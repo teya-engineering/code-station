@@ -67,13 +67,14 @@ struct SkillMarketplaceConfiguration: Codable, Equatable, Sendable {
 
 // The agents that install plugins from the marketplace. Claude Code, Codex and Copilot
 // read the same marketplace format through their own plugin commands, so one catalogue
-// serves every host and only the commands differ. Kiro has no plugin command: the app
-// copies a package's skills to where Kiro loads them (see KiroSkillShelf).
+// serves every host and only the commands differ. Kiro and OpenCode have no command for
+// these packages: the app copies a package's skills to where they load them (see SkillShelf).
 enum SkillHost: String, CaseIterable, Identifiable, Sendable {
     case claude
     case codex
     case copilot
     case kiro
+    case opencode
 
     var id: String { rawValue }
 
@@ -83,6 +84,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         case .codex: "Codex"
         case .copilot: "Copilot"
         case .kiro: "Kiro"
+        case .opencode: "OpenCode"
         }
     }
 
@@ -90,7 +92,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
 
     // Installed by copying files rather than through the agent's own commands, so the
     // argument lists below are never run for it.
-    var copiesSkills: Bool { self == .kiro }
+    var copiesSkills: Bool { self == .kiro || self == .opencode }
 
     // Copilot's `plugin list` has no JSON form; its `plugins` command lists everything it
     // has configured, plugins included, and does.
@@ -98,7 +100,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claude, .codex: ["plugin", "list", "--json"]
         case .copilot: ["plugins", "list", "--json"]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 
@@ -106,7 +108,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claude, .codex: ["plugin", "marketplace", "list", "--json"]
         case .copilot: ["plugin", "marketplace", "list"]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 
@@ -114,7 +116,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         return switch self {
         case .claude, .copilot: ["plugin", "marketplace", "add", source]
         case .codex: ["plugin", "marketplace", "add", source, "--json"]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 
@@ -122,7 +124,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         return switch self {
         case .claude, .copilot: ["plugin", "marketplace", "update", name]
         case .codex: ["plugin", "marketplace", "upgrade", name, "--json"]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 
@@ -132,7 +134,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         case .claude: ["plugin", "install", selector, "--scope", "user"]
         case .codex: ["plugin", "add", selector, "--json"]
         case .copilot: ["plugin", "install", selector]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 
@@ -142,7 +144,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         case .claude: ["plugin", "uninstall", selector, "--scope", "user"]
         case .codex: ["plugin", "remove", selector, "--json"]
         case .copilot: ["plugin", "uninstall", selector]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 
@@ -154,7 +156,7 @@ enum SkillHost: String, CaseIterable, Identifiable, Sendable {
         // refreshed marketplace snapshot.
         case .codex: ["plugin", "add", selector, "--json"]
         case .copilot: ["plugin", "update", selector]
-        case .kiro: []
+        case .kiro, .opencode: []
         }
     }
 }

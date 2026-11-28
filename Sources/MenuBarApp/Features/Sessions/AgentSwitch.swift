@@ -95,15 +95,16 @@ enum AgentAccess: Equatable, Hashable, Sendable {
     case claudeCode(PermissionMode)
     case codex(CodexSandboxMode)
     case copilot(CopilotAccessMode)
-    // Kiro reads the same modes as Claude Code, minus "Risky only".
+    // Kiro and OpenCode read the same modes as Claude Code, minus "Risky only".
     case kiro(PermissionMode)
+    case opencode(PermissionMode)
 
     var title: String {
         switch self {
         case .claudeCode(let mode): mode.shortTitle
         case .codex(let mode): mode.summary
         case .copilot(let mode): mode.summary
-        case .kiro(let mode): mode.shortTitle
+        case .kiro(let mode), .opencode(let mode): mode.shortTitle
         }
     }
 
@@ -113,6 +114,7 @@ enum AgentAccess: Equatable, Hashable, Sendable {
         case .codex(let mode): mode.detail
         case .copilot(let mode): mode.detail
         case .kiro(let mode): mode.detail(for: .kiro)
+        case .opencode(let mode): mode.detail(for: .opencode)
         }
     }
 
@@ -121,7 +123,7 @@ enum AgentAccess: Equatable, Hashable, Sendable {
         case .claudeCode(let mode): TrustTone(mode)
         case .codex(let mode): TrustTone(mode)
         case .copilot(let mode): TrustTone(mode)
-        case .kiro(let mode): TrustTone(mode)
+        case .kiro(let mode), .opencode(let mode): TrustTone(mode)
         }
     }
 
@@ -133,6 +135,7 @@ enum AgentAccess: Equatable, Hashable, Sendable {
         case .codex: CodexSandboxMode.allCases.map(AgentAccess.codex)
         case .copilot: CopilotAccessMode.allCases.map(AgentAccess.copilot)
         case .kiro: PermissionMode.choices(for: .kiro).map(AgentAccess.kiro)
+        case .opencode: PermissionMode.choices(for: .opencode).map(AgentAccess.opencode)
         }
     }
 
@@ -147,7 +150,9 @@ enum AgentAccess: Equatable, Hashable, Sendable {
         case .copilot:
             .copilot(settings?.copilotAccessMode ?? defaults.copilotAccessMode ?? .workspace)
         case .kiro:
-            .kiro(kiroMode(settings?.permissionMode ?? defaults.permissionMode ?? .fallback))
+            .kiro(acpMode(settings?.permissionMode ?? defaults.permissionMode ?? .fallback))
+        case .opencode:
+            .opencode(acpMode(settings?.permissionMode ?? defaults.permissionMode ?? .fallback))
         }
     }
 
@@ -155,7 +160,8 @@ enum AgentAccess: Equatable, Hashable, Sendable {
     // only gets looser on a switch when the person picks it.
     func nearest(on agent: AgentKind) -> AgentAccess {
         switch (self, agent) {
-        case (.claudeCode, .claudeCode), (.codex, .codex), (.copilot, .copilot), (.kiro, .kiro):
+        case (.claudeCode, .claudeCode), (.codex, .codex), (.copilot, .copilot), (.kiro, .kiro),
+             (.opencode, .opencode):
             return self
         case (.claudeCode(let mode), .codex):
             // Codex cannot stop mid-turn to ask. Claude judging each step itself is closest
@@ -172,20 +178,29 @@ enum AgentAccess: Equatable, Hashable, Sendable {
         case (.copilot(let mode), .codex):
             return .codex(mode == .fullAccess ? .fullAccess : .workspaceWrite)
         case (.claudeCode(let mode), .kiro):
-            return .kiro(Self.kiroMode(mode))
-        case (.kiro(let mode), .claudeCode):
+            return .kiro(Self.acpMode(mode))
+        case (.claudeCode(let mode), .opencode):
+            return .opencode(Self.acpMode(mode))
+        case (.kiro(let mode), .claudeCode), (.opencode(let mode), .claudeCode):
             return .claudeCode(mode)
-        case (.kiro, .codex):
+        case (.kiro(let mode), .opencode):
+            return .opencode(mode)
+        case (.opencode(let mode), .kiro):
+            return .kiro(mode)
+        case (.kiro, .codex), (.opencode, .codex):
             return .codex(.workspaceWrite)
-        case (.kiro, .copilot):
+        case (.kiro, .copilot), (.opencode, .copilot):
             return .copilot(.workspace)
         case (.codex, .kiro), (.copilot, .kiro):
             return .kiro(.acceptEdits)
+        case (.codex, .opencode), (.copilot, .opencode):
+            return .opencode(.acceptEdits)
         }
     }
 
-    // Kiro has no judge of its own for risky steps, so "Risky only" runs there as "Allow edits".
-    private static func kiroMode(_ mode: PermissionMode) -> PermissionMode {
+    // Kiro and OpenCode have no judge of their own for risky steps, so "Risky only" runs
+    // there as "Allow edits".
+    private static func acpMode(_ mode: PermissionMode) -> PermissionMode {
         mode == .auto ? .acceptEdits : mode
     }
 
@@ -195,7 +210,7 @@ enum AgentAccess: Equatable, Hashable, Sendable {
         case .claudeCode(let mode): settings.permissionMode = mode
         case .codex(let mode): settings.codexSandboxMode = mode
         case .copilot(let mode): settings.copilotAccessMode = mode
-        case .kiro(let mode): settings.permissionMode = mode
+        case .kiro(let mode), .opencode(let mode): settings.permissionMode = mode
         }
     }
 }
@@ -208,7 +223,7 @@ enum AgentSwitch {
         case .claudeCode: return "Asks before risky steps. Takes prompts mid-turn."
         case .codex: return "Runs in a sandbox. Takes prompts mid-turn."
         case .copilot: return "Prompts sent mid-turn wait for the turn to end."
-        case .kiro: return "Beta. Prompts sent mid-turn wait for the turn to end."
+        case .kiro, .opencode: return "Beta. Prompts sent mid-turn wait for the turn to end."
         }
     }
 
@@ -351,12 +366,15 @@ enum AgentSwitch {
 
     // The number in what "<cli> --version" prints. Each CLI words it differently:
     // "2.1.220 (Claude Code)", "codex-cli 0.52.0", "GitHub Copilot CLI 1.0.83.",
-    // "kiro-cli 3.5.0".
+    // "kiro-cli 3.5.0", "opencode v2.2.5".
     static func versionNumber(from output: String, agent: AgentKind) -> String? {
         guard let line = output.split(whereSeparator: \.isNewline).first else { return nil }
         let words = line.split(separator: " ")
         let word = agent == .claudeCode ? words.first : words.last
-        let number = word.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+        let number = word.map { word in
+            let number = word.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return number.hasPrefix("v") ? String(number.dropFirst()) : number
+        }
         return number?.isEmpty == false ? number : nil
     }
 }

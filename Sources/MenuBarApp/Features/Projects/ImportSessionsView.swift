@@ -251,8 +251,9 @@ struct ImportSessionsView: View {
             .padding(.vertical, Space.sm)
             .contentShape(Rectangle())
             .appMenu {
-                // Kiro's own server finds its history, so there is no folder to pick.
-                AgentKind.allCases.filter { $0 != .kiro }.map { agent in
+                // Kiro's and OpenCode's own servers find their history, so there is no
+                // folder to pick.
+                AgentKind.allCases.filter { !$0.speaksACP }.map { agent in
                     MenuEntry.item("\(agent.title)…") { chooseHistoryFolder(for: agent) }
                 }
             }

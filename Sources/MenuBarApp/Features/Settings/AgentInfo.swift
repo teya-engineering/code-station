@@ -318,6 +318,70 @@ final class KiroAgentInfo {
     }
 }
 
+// OpenCode has no single account: it lists the providers connected to it, and with none
+// it still runs OpenCode's free models, so a reading that worked always counts as ready.
+@MainActor
+@Observable
+final class OpenCodeAgentInfo {
+    private(set) var path: String?
+    private(set) var version: String?
+    private(set) var account: OpenCodeCLI.Account?
+    private(set) var isCheckingAccount = false
+    private(set) var accountCheckFailed = false
+    private(set) var accountProblem: String?
+    private(set) var isCheckingVersion = false
+    private(set) var versionCheckFailed = false
+    private var refreshID = UUID()
+    @ObservationIgnored private var versionTask: Task<Void, Never>?
+    @ObservationIgnored private var accountTask: Task<Void, Never>?
+
+    init() { refresh() }
+
+    func refresh() {
+        versionTask?.cancel()
+        accountTask?.cancel()
+        path = ProcessManager.resolve(AgentKind.opencode.command)
+        version = nil
+        account = nil
+        isCheckingVersion = false
+        versionCheckFailed = false
+        isCheckingAccount = false
+        accountCheckFailed = false
+        accountProblem = nil
+        refreshID = UUID()
+        guard let path else { return }
+        let searchPath = ProcessManager.searchPath
+        let id = refreshID
+        isCheckingVersion = true
+        versionTask = Task {
+            let version = await cliVersion(at: path, searchPath: searchPath).flatMap(OpenCodeCLI.version(in:))
+            guard !Task.isCancelled, refreshID == id else { return }
+            self.version = version
+            self.versionCheckFailed = version == nil
+            self.isCheckingVersion = false
+        }
+        isCheckingAccount = true
+        accountTask = Task {
+            let reading = await OpenCodeCLI.account(at: path, searchPath: searchPath)
+            guard !Task.isCancelled, refreshID == id else { return }
+            switch reading {
+            case .read(let account): self.account = account
+            case .unknown(let said):
+                self.accountCheckFailed = true
+                self.accountProblem = "Could not read the providers"
+                    + (said.map { ": \($0)" } ?? ". Refresh to ask OpenCode again.")
+            }
+            self.isCheckingAccount = false
+        }
+    }
+
+    var readiness: AgentReadiness {
+        AgentReadiness(installed: path != nil, signedIn: account != nil,
+                       checking: isCheckingVersion || isCheckingAccount,
+                       failed: versionCheckFailed || accountCheckFailed)
+    }
+}
+
 // One agent's account, read through the same info object the Agents pane uses, for a
 // screen that only cares about the agent its session runs on.
 @MainActor
@@ -326,6 +390,7 @@ enum AgentAccount {
     case codex(CodexAgentInfo)
     case copilot(CopilotAgentInfo)
     case kiro(KiroAgentInfo)
+    case opencode(OpenCodeAgentInfo)
 
     init(_ agent: AgentKind) {
         switch agent {
@@ -333,6 +398,7 @@ enum AgentAccount {
         case .codex: self = .codex(CodexAgentInfo())
         case .copilot: self = .copilot(CopilotAgentInfo())
         case .kiro: self = .kiro(KiroAgentInfo())
+        case .opencode: self = .opencode(OpenCodeAgentInfo())
         }
     }
 
@@ -342,6 +408,7 @@ enum AgentAccount {
         case .codex(let info): info.refresh()
         case .copilot(let info): info.refresh()
         case .kiro(let info): info.refresh()
+        case .opencode(let info): info.refresh()
         }
     }
 
@@ -355,6 +422,9 @@ enum AgentAccount {
             info.path == nil || info.isCheckingAccount || info.accountCheckFailed
                 ? nil : info.account != nil
         case .kiro(let info):
+            info.path == nil || info.isCheckingAccount || info.accountCheckFailed
+                ? nil : info.account != nil
+        case .opencode(let info):
             info.path == nil || info.isCheckingAccount || info.accountCheckFailed
                 ? nil : info.account != nil
         }
@@ -374,6 +444,8 @@ enum AgentAccount {
         case .copilot(let info):
             info.account?.summary
         case .kiro(let info):
+            info.account?.summary
+        case .opencode(let info):
             info.account?.summary
         }
     }

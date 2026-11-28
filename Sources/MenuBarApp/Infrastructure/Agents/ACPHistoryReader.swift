@@ -1,21 +1,22 @@
 import Foundation
 
-// Kiro's past sessions, read through its own ACP server the way Codex's and Copilot's
-// are read through theirs. Listing asks for the folder's sessions. Importing forks the
-// chosen one first, so the original is never touched and the copy is what later turns
-// resume, then loads the copy: Kiro replays the whole conversation on load, marked as
-// replay, and the replay is folded into the transcript.
-enum KiroHistoryReader {
-    static func list(folder: String, root: URL,
+// An ACP agent's past sessions (Kiro's or OpenCode's), read through its own server the
+// way Codex's and Copilot's are read through theirs. Listing asks for the folder's
+// sessions. Importing forks the chosen one first, so the original is never touched and
+// the copy is what later turns resume, then loads the copy: the agent replays the whole
+// conversation on load, and the replay is folded into the transcript.
+enum ACPHistoryReader {
+    static func list(agent: AgentKind = .kiro, folder: String, root: URL,
                      executable: String? = nil) async throws -> [ExternalSessionCandidate] {
-        try await run(Exchange(folder: folder, root: root, candidate: nil),
+        try await run(Exchange(agent: agent, folder: folder, root: root, candidate: nil),
                       executable: executable, timeout: .seconds(20)).candidates
     }
 
     static func prepare(_ candidate: ExternalSessionCandidate,
                         executable: String? = nil) async throws -> AgentHistoryReader.Reading {
         let root = URL(fileURLWithPath: candidate.origin.configDirectory, isDirectory: true)
-        let reading = try await run(Exchange(folder: candidate.cwd, root: root, candidate: candidate),
+        let reading = try await run(Exchange(agent: candidate.agent, folder: candidate.cwd, root: root,
+                                             candidate: candidate),
                                     executable: executable, timeout: .seconds(90))
         guard !reading.messages.isEmpty else {
             throw AgentFailure(message: "The session has no readable conversation.")
@@ -25,17 +26,20 @@ enum KiroHistoryReader {
 
     private static func run(_ exchange: Exchange, executable: String?,
                             timeout: Duration) async throws -> AgentHistoryReader.Reading {
-        guard let path = executable ?? ProcessManager.resolve(AgentKind.kiro.command) else {
-            throw AgentFailure(message: "Kiro is not installed.")
+        let agent = exchange.agent
+        guard let path = executable ?? ProcessManager.resolve(agent.command) else {
+            throw AgentFailure(message: "\(agent.title) is not installed.")
         }
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = ProcessManager.searchPath
-        // Kiro is told the folder in every request, so a folder that has since moved does
+        if agent == .opencode { environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1" }
+        // The agent is told the folder in every request, so a folder that has since moved does
         // not stop the history being read.
         var isFolder: ObjCBool = false
         let folderExists = FileManager.default.fileExists(atPath: exchange.folder, isDirectory: &isFolder)
             && isFolder.boolValue
-        _ = try await CommandRunner.run(executable: path, arguments: ["acp", "--agent-engine", "v3"],
+        _ = try await CommandRunner.run(executable: path,
+                                        arguments: agent == .kiro ? ["acp", "--agent-engine", "v3"] : ["acp"],
                                         currentDirectory: folderExists ? URL(fileURLWithPath: exchange.folder) : nil,
                                         environment: environment, input: exchange.firstMessage,
                                         outputChunkAction: exchange.receive, timeout: timeout,
@@ -46,6 +50,7 @@ enum KiroHistoryReader {
     final class Exchange: @unchecked Sendable {
         private enum Step { case initialize, list, fork, load }
 
+        let agent: AgentKind
         let folder: String
         private let root: URL
         private let candidate: ExternalSessionCandidate?
@@ -55,8 +60,8 @@ enum KiroHistoryReader {
         private var step = Step.initialize
         private var reading = AgentHistoryReader.Reading()
         private var transcript = ImportedTranscript()
-        private let stream = KiroStream(acceptsReplay: true)
-        // Kiro sends a prompt as one or more chunks under one message id.
+        private let stream: ACPStream
+        // A prompt arrives as one or more chunks under one message id.
         private var promptID: String?
         private var promptText = ""
         private var promptDate: Date?
@@ -64,7 +69,9 @@ enum KiroHistoryReader {
         private var complete = false
         private var pages = 0
 
-        init(folder: String, root: URL, candidate: ExternalSessionCandidate?) {
+        init(agent: AgentKind = .kiro, folder: String, root: URL, candidate: ExternalSessionCandidate?) {
+            self.agent = agent
+            stream = ACPStream(agent: agent, acceptsReplay: true)
             self.folder = folder
             self.root = root
             self.candidate = candidate
@@ -74,7 +81,7 @@ enum KiroHistoryReader {
             lock.withLock {
                 if let failure { return .failure(failure) }
                 guard complete else {
-                    return .failure(.init(message: "Kiro did not finish reading its history."))
+                    return .failure(.init(message: "\(agent.title) did not finish reading its history."))
                 }
                 return .success(reading)
             }
@@ -106,7 +113,7 @@ enum KiroHistoryReader {
                         guard object["method"] == nil, (object["id"] as? NSNumber)?.intValue == requestID
                         else { continue }
                         if let error = object["error"] as? [String: Any] {
-                            return fail("Kiro: \(error["message"] as? String ?? "History request failed.")")
+                            return fail("\(agent.title): \(error["message"] as? String ?? "History request failed.")")
                         }
                         let action = accept(object["result"] as? [String: Any] ?? [:])
                         if case .none = action { continue }
@@ -128,7 +135,7 @@ enum KiroHistoryReader {
                 ]))
             case .list:
                 guard let rows = result["sessions"] as? [[String: Any]] else {
-                    return fail("Kiro returned an unreadable session list.")
+                    return fail("\(agent.title) returned an unreadable session list.")
                 }
                 reading.candidates += rows.compactMap(candidate(from:))
                 pages += 1
@@ -139,7 +146,7 @@ enum KiroHistoryReader {
             case .fork:
                 guard let id = result["sessionId"] as? String, !id.isEmpty,
                       id != candidate?.sessionID else {
-                    return fail("Kiro did not create a separate conversation.")
+                    return fail("\(agent.title) did not create a separate conversation.")
                 }
                 reading.resumeID = id
                 return .write(request(.load, "session/load", [
@@ -162,7 +169,8 @@ enum KiroHistoryReader {
             if update["sessionUpdate"] as? String == "user_message_chunk" {
                 // Chunks without an id run on into the prompt before them, since splitting
                 // one prompt into several messages is worse than joining two.
-                let id = meta?["messageId"] as? String
+                // Kiro names the message in its own notes, OpenCode on the update itself.
+                let id = meta?["messageId"] as? String ?? update["messageId"] as? String
                 if id != promptID { closePrompt() }
                 promptID = id
                 promptDate = promptDate ?? date
@@ -192,12 +200,16 @@ enum KiroHistoryReader {
                   let cwd = row["cwd"] as? String,
                   ClaudeSessionCatalog.standardized(cwd) == folder,
                   (kiro?["source"] as? String ?? "local") == "local" else { return nil }
-            let title = (row["title"] as? String).flatMap { $0.isBlank || $0 == "New Session" ? nil : $0 }
+            // A session that never got going keeps its placeholder title: "New Session" in
+            // Kiro, "New session - <date>" in OpenCode.
+            let title = (row["title"] as? String).flatMap {
+                $0.isBlank || $0 == "New Session" || $0.hasPrefix("New session - ") ? nil : $0
+            }
             guard let title else { return nil }
             let started = ClaudeTranscriptImport.date(kiro?["createdAt"])
             let updated = ClaudeTranscriptImport.date(row["updatedAt"])
             return ExternalSessionCandidate(
-                sessionID: id, agent: .kiro, file: root.appendingPathComponent("sessions"), cwd: cwd,
+                sessionID: id, agent: agent, file: root.appendingPathComponent("sessions"), cwd: cwd,
                 title: title, firstPrompt: nil, startedAt: started,
                 lastActivity: updated ?? started ?? .distantPast, gitBranch: nil, bytes: 0,
                 configDirectory: root)

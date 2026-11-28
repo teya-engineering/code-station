@@ -12,11 +12,11 @@ enum PermissionMode: String, Codable, Sendable, CaseIterable, Identifiable {
     // default it would make every new session read-only, so it is not offered there.
     static let defaultChoices = allCases.filter { $0 != .plan }
 
-    // The modes an agent can honour. Kiro has no judge of its own for which steps are
-    // risky, so "Risky only" is not offered there; a session that holds it from another
-    // agent runs as "Allow edits".
+    // The modes an agent can honour. Kiro and OpenCode have no judge of their own for
+    // which steps are risky, so "Risky only" is not offered there; a session that holds it
+    // from another agent runs as "Allow edits".
     static func choices(for agent: AgentKind) -> [PermissionMode] {
-        agent == .kiro ? [.acceptEdits, .manual, .plan] : allCases
+        agent.speaksACP ? [.acceptEdits, .manual, .plan] : allCases
     }
 
     static func defaultChoices(for agent: AgentKind) -> [PermissionMode] {
@@ -69,17 +69,17 @@ enum PermissionMode: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    // The same modes as Kiro applies them. The app answers Kiro's questions about edits
-    // inside the session's folders, and Kiro plans in a mode of its own.
+    // The same modes as Kiro and OpenCode apply them. The app answers their questions
+    // about edits inside the session's folders, and each plans in a mode of its own.
     func detail(for agent: AgentKind) -> String {
-        guard agent == .kiro else { return detail }
+        guard agent.speaksACP else { return detail }
         return switch self {
         case .acceptEdits, .auto:
             "Edits to files in this session's folders go through on their own. Commands and anything else are asked about."
         case .manual:
             "Every edit and every command waits for an answer."
         case .plan:
-            "Kiro plans in its own Plan mode and changes nothing. Choose another mode to carry the plan out."
+            "\(agent.title) plans in its own Plan mode and changes nothing. Choose another mode to carry the plan out."
         }
     }
 }

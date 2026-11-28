@@ -494,7 +494,7 @@ struct TaskDetailView: View {
 
     private func runChoices(_ task: Project) -> [RunChoice] {
         let access = switch runAgent(task) {
-        case .claudeCode, .kiro: permissionsChoice(task)
+        case .claudeCode, .kiro, .opencode: permissionsChoice(task)
         case .codex: codexAccessChoice(task)
         case .copilot: copilotAccessChoice(task)
         }

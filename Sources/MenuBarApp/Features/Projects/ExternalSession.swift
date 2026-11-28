@@ -59,6 +59,7 @@ extension AgentKind {
         case .codex: "CODEX_HOME"
         case .copilot: "COPILOT_HOME"
         case .kiro: "KIRO_HOME"
+        case .opencode: "OPENCODE_CONFIG_DIR"
         }
     }
 
@@ -66,6 +67,7 @@ extension AgentKind {
     // environment. An empty variable counts as unset.
     func configDirectory(environment: [String: String] = ProcessInfo.processInfo.environment,
                          home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        if self == .opencode { return openCodeConfigDirectory(environment: environment, home: home) }
         let fallback = home.appendingPathComponent(".\(rawValue)")
         guard let path = environment[historyEnvironmentVariable], !path.isEmpty else { return fallback }
         guard self == .kiro else { return URL(fileURLWithPath: path) }
@@ -76,5 +78,18 @@ extension AgentKind {
         guard path.hasPrefix("/"), resolved != "/", resolved != resolvedHome,
               !resolvedHome.hasPrefix(resolved + "/") else { return fallback }
         return candidate
+    }
+
+    // OpenCode keeps its settings, skills and commands in the standard config folder:
+    // `$XDG_CONFIG_HOME/opencode`, or `~/.config/opencode`. Its history sits in a database
+    // elsewhere that only its own server reads.
+    private func openCodeConfigDirectory(environment: [String: String], home: URL) -> URL {
+        if let path = environment[historyEnvironmentVariable], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path)
+        }
+        if let base = environment["XDG_CONFIG_HOME"], base.hasPrefix("/") {
+            return URL(fileURLWithPath: base).appendingPathComponent("opencode")
+        }
+        return home.appendingPathComponent(".config/opencode")
     }
 }

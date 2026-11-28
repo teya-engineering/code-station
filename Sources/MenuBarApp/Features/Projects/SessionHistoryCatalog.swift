@@ -99,9 +99,11 @@ actor SessionHistoryCatalog {
             roots[agent] = path.map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".\(agent.rawValue)")
         }
-        // Kiro's own server lists its history, from wherever KIRO_HOME points it, so there
-        // is no folder to choose.
-        roots[.kiro] = AgentKind.kiro.configDirectory(environment: environment)
+        // Kiro's and OpenCode's own servers list their history, from wherever their
+        // settings point them, so there is no folder to choose.
+        for agent in AgentKind.allCases where agent.speaksACP {
+            roots[agent] = agent.configDirectory(environment: environment)
+        }
         return roots
     }
 

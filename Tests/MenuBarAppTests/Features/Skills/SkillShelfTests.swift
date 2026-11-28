@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import MenuBarApp
 
-struct KiroSkillShelfTests {
+struct SkillShelfTests {
     private let scratch = ScratchDirectory(prefix: "kiro-skills")
 
-    private var shelf: KiroSkillShelf { KiroSkillShelf(directory: scratch.path("kiro/skills")) }
+    private var shelf: SkillShelf { SkillShelf(directory: scratch.path("kiro/skills")) }
 
     // A marketplace checkout with one package holding two skills and an agent Kiro has
     // no place for.
@@ -35,7 +35,7 @@ struct KiroSkillShelfTests {
 
     @Test func installsThePackagesSkillsAndReadsThemBack() throws {
         let root = try marketplace()
-        let folder = try KiroSkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: root)
+        let folder = try SkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: root)
         try shelf.install(package: "docs", marketplace: "team", version: nil, from: folder)
 
         #expect(skillNames() == ["adr-writer", "readme-writer"])
@@ -52,9 +52,9 @@ struct KiroSkillShelfTests {
         try files.createDirectory(at: own, withIntermediateDirectories: true)
         try Data("mine".utf8).write(to: own.appendingPathComponent("SKILL.md"))
 
-        let first = try KiroSkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: try marketplace())
+        let first = try SkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: try marketplace())
         try shelf.install(package: "docs", marketplace: "team", version: "1.0.0", from: first)
-        let second = try KiroSkillShelf.packageFolder(source: "plugins/docs",
+        let second = try SkillShelf.packageFolder(source: "plugins/docs",
                                                       marketplaceRoot: try marketplace(version: "2.0.0", body: "New."))
         try shelf.install(package: "docs", marketplace: "team", version: "2.0.0", from: second)
 
@@ -70,11 +70,11 @@ struct KiroSkillShelfTests {
     // A dangling link is not seen as a skill by the name check, but still blocks the move,
     // which makes the update fail part way through.
     @Test func anUpdateThatFailsPartWayLeavesTheOldInstallInPlace() throws {
-        let first = try KiroSkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: try marketplace())
+        let first = try SkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: try marketplace())
         try shelf.install(package: "docs", marketplace: "team", version: "1.0.0", from: first)
         try FileManager.default.createSymbolicLink(at: shelf.directory.appendingPathComponent("zeta"),
                                                    withDestinationURL: scratch.path("missing"))
-        let second = try KiroSkillShelf.packageFolder(
+        let second = try SkillShelf.packageFolder(
             source: "./plugins/docs",
             marketplaceRoot: try marketplace(version: "2.0.0", body: "New.",
                                              skills: ["readme-writer", "adr-writer", "zeta"]))
@@ -90,7 +90,7 @@ struct KiroSkillShelfTests {
 
     @Test func aPackageAtTheMarketplaceRootCanBeCopied() throws {
         let root = scratch.path("market")
-        #expect(try KiroSkillShelf.packageFolder(source: "./", marketplaceRoot: root).path
+        #expect(try SkillShelf.packageFolder(source: "./", marketplaceRoot: root).path
             == root.standardizedFileURL.path)
     }
 
@@ -98,9 +98,9 @@ struct KiroSkillShelfTests {
         let theirs = shelf.directory.appendingPathComponent("adr-writer")
         try FileManager.default.createDirectory(at: theirs, withIntermediateDirectories: true)
         try Data("theirs".utf8).write(to: theirs.appendingPathComponent("SKILL.md"))
-        let folder = try KiroSkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: try marketplace())
+        let folder = try SkillShelf.packageFolder(source: "./plugins/docs", marketplaceRoot: try marketplace())
 
-        #expect(throws: KiroSkillShelf.Failure.self) {
+        #expect(throws: SkillShelf.Failure.self) {
             try shelf.install(package: "docs", marketplace: "team", version: nil, from: folder)
         }
         #expect(skillNames() == ["adr-writer"])
@@ -110,13 +110,13 @@ struct KiroSkillShelfTests {
     @Test func onlyPackagesInsideTheMarketplaceCanBeCopied() throws {
         let root = scratch.path("market")
         for source in [nil, "", "https://github.com/org/package", "/elsewhere", "../outside"] {
-            #expect(throws: KiroSkillShelf.Failure.self) {
-                _ = try KiroSkillShelf.packageFolder(source: source, marketplaceRoot: root)
+            #expect(throws: SkillShelf.Failure.self) {
+                _ = try SkillShelf.packageFolder(source: source, marketplaceRoot: root)
             }
         }
         let empty = root.appendingPathComponent("plugins/empty")
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        #expect(throws: KiroSkillShelf.Failure.self) {
+        #expect(throws: SkillShelf.Failure.self) {
             try shelf.install(package: "empty", marketplace: "team", version: nil, from: empty)
         }
     }

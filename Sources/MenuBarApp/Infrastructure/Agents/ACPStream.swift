@@ -1,15 +1,16 @@
 import Foundation
 
-// What Kiro said on its ACP stream, folded onto the events the rest of the app already
-// reads. Kiro speaks the Agent Client Protocol: every change to the session arrives as a
-// `session/update` notification, the text in small chunks, and every tool as a call
+// What an ACP agent (Kiro or OpenCode) said on its stream, folded onto the events the rest
+// of the app already reads. The Agent Client Protocol sends every change to the session as
+// a `session/update` notification, the text in small chunks, and every tool as a call
 // followed by updates that carry its result. Each chunk is handed on as it arrives, so
-// the reply is written out as Kiro writes it. A chunk says whether it carries on the
+// the reply is written out as the agent writes it. A chunk says whether it carries on the
 // block before it; a tool call or a turn boundary ends the block.
 //
-// A resumed session opens by replaying its whole history, each update marked as a
-// replay. The app already holds that conversation, so a replay is dropped.
-final class KiroStream: @unchecked Sendable {
+// Kiro opens a resumed session by replaying its whole history, each update marked as a
+// replay. The app already holds that conversation, so a replay is dropped. OpenCode is
+// resumed without a replay, so it has nothing to drop.
+final class ACPStream: @unchecked Sendable {
     struct Call: Equatable {
         var name: String
         var input: String
@@ -17,11 +18,18 @@ final class KiroStream: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let agent: AgentKind
     // Importing a past session reads its replay on purpose; a live session drops it.
     private let acceptsReplay: Bool
+    // What OpenCode's running cost total stood at when this process took the
+    // conversation over. Its reports count from the conversation's first turn, and only
+    // what grew after this belongs to this process.
+    private let costBaseline: Double
 
-    init(acceptsReplay: Bool = false) {
+    init(agent: AgentKind = .kiro, acceptsReplay: Bool = false, costBaseline: Double = 0) {
+        self.agent = agent
         self.acceptsReplay = acceptsReplay
+        self.costBaseline = costBaseline
     }
     // Whether the last piece said was text or thinking, so the next piece of the same
     // kind carries on that block rather than opening a new one.
@@ -32,63 +40,109 @@ final class KiroStream: @unchecked Sendable {
     // Kiro's own bookkeeping, such as loading an MCP tool before using it. Not work worth
     // a row, so its result is not worth one either.
     private var ignoredCalls: Set<String> = []
-    // Credits this process has spent, reported as a running total the way the runner
+    // OpenCode announces a call before the model has finished writing its input, and
+    // sends the input with a later update. The row waits for it, so it never shows an
+    // empty command.
+    private var pendingCalls: [String: [String: Any]] = [:]
+    // OpenCode says nothing when a turn starts, so the first thing it says after a
+    // prompt goes out opens the turn.
+    private var turnPending = false
+    // What this process has spent, reported as a running total the way the runner
     // reads every usage report: it records what has grown since the one before.
-    private var credits: Double = 0
+    private var usage = TurnUsage()
+
+    // A prompt has gone out. Only OpenCode needs telling, since Kiro marks its own turns.
+    func beginTurn() {
+        lock.withLock { if agent == .opencode { turnPending = true } }
+    }
 
     func events(_ update: [String: Any]) -> [StreamEvent] {
         lock.withLock {
-            let meta = (update["_meta"] as? [String: Any])?["kiro"] as? [String: Any]
-            if meta?["replay"] as? Bool == true, !acceptsReplay { return [] }
-            switch update["sessionUpdate"] as? String {
-            case "agent_message_chunk":
-                let text = Self.chunkText(update)
-                guard !text.isEmpty else { return [] }
-                thoughtOpen = false
-                defer { textOpen = true }
-                return [.textChunk(text, continuing: textOpen)]
-            case "agent_thought_chunk":
-                let text = Self.chunkText(update)
-                guard !text.isEmpty else { return [] }
-                textOpen = false
-                defer { thoughtOpen = true }
-                return [.thinkingChunk(text, continuing: thoughtOpen)]
-            case "tool_call":
-                closeBlocks()
-                return toolCall(update)
-            case "tool_call_update":
-                closeBlocks()
-                return toolCallUpdate(update)
-            case "session_info_update":
-                switch meta?["kind"] as? String {
-                case "turn_start":
-                    closeBlocks()
-                    return [.turnStarted]
-                case "turn_end":
-                    closeBlocks()
-                    return []
-                case "turn_completion":
-                    // What the turn cost, one summary per model request it made.
-                    let spent = (meta?["promptTurnSummaries"] as? [[String: Any]] ?? [])
-                        .filter { ($0["unit"] as? String ?? "credit") == "credit" }
-                        .compactMap { ($0["usage"] as? NSNumber)?.doubleValue }
-                        .reduce(0, +)
-                    guard spent > 0 else { return [] }
-                    credits += spent
-                    return [.usage(TurnUsage(credits: credits))]
-                default: return []
-                }
-            default:
-                return []
-            }
+            let events = updateEvents(update)
+            guard turnPending, !events.isEmpty else { return events }
+            turnPending = false
+            closeBlocks()
+            return [.turnStarted] + events
         }
     }
 
-    // The turn is over: whatever comes next starts a block of its own. Nothing is held
-    // back, so there is nothing left to hand on.
-    func finish() -> [StreamEvent] {
-        lock.withLock { closeBlocks() }
-        return []
+    private func updateEvents(_ update: [String: Any]) -> [StreamEvent] {
+        let meta = (update["_meta"] as? [String: Any])?["kiro"] as? [String: Any]
+        if meta?["replay"] as? Bool == true, !acceptsReplay { return [] }
+        switch update["sessionUpdate"] as? String {
+        case "agent_message_chunk":
+            let text = Self.chunkText(update)
+            guard !text.isEmpty else { return [] }
+            thoughtOpen = false
+            defer { textOpen = true }
+            return [.textChunk(text, continuing: textOpen)]
+        case "agent_thought_chunk":
+            let text = Self.chunkText(update)
+            guard !text.isEmpty else { return [] }
+            textOpen = false
+            defer { thoughtOpen = true }
+            return [.thinkingChunk(text, continuing: thoughtOpen)]
+        case "tool_call":
+            closeBlocks()
+            return toolCall(update)
+        case "tool_call_update":
+            closeBlocks()
+            return toolCallUpdate(update)
+        case "session_info_update":
+            switch meta?["kind"] as? String {
+            case "turn_start":
+                closeBlocks()
+                return [.turnStarted]
+            case "turn_end":
+                closeBlocks()
+                return []
+            case "turn_completion":
+                // What the turn cost, one summary per model request it made.
+                let spent = (meta?["promptTurnSummaries"] as? [[String: Any]] ?? [])
+                    .filter { ($0["unit"] as? String ?? "credit") == "credit" }
+                    .compactMap { ($0["usage"] as? NSNumber)?.doubleValue }
+                    .reduce(0, +)
+                guard spent > 0 else { return [] }
+                usage.credits += spent
+                return [.usage(usage)]
+            default: return []
+            }
+        case "usage_update" where agent == .opencode:
+            // How full the context window is, and what the conversation has cost so
+            // far, counted from its first turn.
+            var events: [StreamEvent] = []
+            if let size = (update["size"] as? NSNumber)?.intValue, size > 0 { usage.contextWindow = size }
+            if let total = ((update["cost"] as? [String: Any])?["amount"] as? NSNumber)?.doubleValue,
+               (update["cost"] as? [String: Any])?["currency"] as? String ?? "USD" == "USD" {
+                usage.costUSD = max(0, total - costBaseline)
+                usage.reportedCostTotal = total
+                events.append(.usage(usage))
+            }
+            if let used = (update["used"] as? NSNumber)?.intValue, used > 0 {
+                events.append(.context(tokens: used))
+            }
+            return events
+        default:
+            return []
+        }
+    }
+
+    // The turn is over: whatever comes next starts a block of its own. The prompt's
+    // answer carries the tokens the turn used, which are added to the running total.
+    func finish(result: [String: Any] = [:]) -> [StreamEvent] {
+        lock.withLock {
+            closeBlocks()
+            turnPending = false
+            pendingCalls = [:]
+            // Kiro counts in credits, which it reports on its own.
+            guard agent == .opencode, let tokens = result["usage"] as? [String: Any] else { return [] }
+            func count(_ key: String) -> Int { (tokens[key] as? NSNumber)?.intValue ?? 0 }
+            usage.inputTokens += count("inputTokens")
+            usage.outputTokens += count("outputTokens")
+            usage.cacheReadTokens += count("cachedReadTokens")
+            usage.cacheWriteTokens += count("cachedWriteTokens")
+            return [.usage(usage)]
+        }
     }
 
     // The call a permission request is about, as the stream described it.
@@ -109,10 +163,28 @@ final class KiroStream: @unchecked Sendable {
             ignoredCalls.insert(id)
             return []
         }
+        var update = update
+        if agent == .opencode, calls[id] == nil {
+            // The first sight of a call names the tool; a later one brings its input.
+            var known = pendingCalls[id] ?? [:]
+            for (key, value) in update { known[key] = value }
+            let input = known["rawInput"] as? [String: Any] ?? [:]
+            let status = known["status"] as? String
+            guard !input.isEmpty || status == "completed" || status == "failed" else {
+                pendingCalls[id] = known
+                return []
+            }
+            pendingCalls[id] = nil
+            update = known
+        }
         var events: [StreamEvent] = []
         if calls[id] == nil {
+            // OpenCode titles a call with what it does, such as the command it runs, and
+            // names the tool separately.
+            let title = agent == .opencode ? update["name"] as? String ?? update["title"] as? String
+                : update["title"] as? String
             let call = Self.call(kind: update["kind"] as? String,
-                                 title: update["title"] as? String,
+                                 title: title,
                                  input: update["rawInput"] as? [String: Any] ?? [:])
             calls[id] = call
             events.append(.toolUse(ToolUse(id: id, name: call.name, input: call.input)))
@@ -140,6 +212,7 @@ final class KiroStream: @unchecked Sendable {
             ?? (raw as? String)
             ?? Self.contentText(update["content"])
         let exitCode = (fields?["exitCode"] as? NSNumber)?.intValue
+            ?? ((fields?["metadata"] as? [String: Any])?["exit"] as? NSNumber)?.intValue
         return [.toolResult(id: id, output: StreamEvent.truncated(output),
                             isError: status == "failed", exitCode: exitCode)]
     }
@@ -165,16 +238,16 @@ final class KiroStream: @unchecked Sendable {
             let server = title[title.index(after: title.startIndex)..<slash]
             return mcpCall(server: String(server), tool: String(title[title.index(after: slash)...]))
         }
-        let path = input["path"] ?? input["file_path"]
+        let path = input["path"] ?? input["file_path"] ?? input["filePath"]
         if let command = input["command"] as? String, kind == "execute" || kind == nil {
             return Call(name: "Bash", input: json(["command": command]), kind: kind)
         }
         switch kind {
         case "edit":
-            if let old = input["oldStr"] ?? input["old_str"] ?? input["old_string"] {
+            if let old = input["oldStr"] ?? input["old_str"] ?? input["old_string"] ?? input["oldString"] {
                 return Call(name: "Edit", input: json([
                     "file_path": path, "old_string": old,
-                    "new_string": input["newStr"] ?? input["new_str"] ?? input["new_string"],
+                    "new_string": input["newStr"] ?? input["new_str"] ?? input["new_string"] ?? input["newString"],
                 ]), kind: kind)
             }
             return Call(name: "Write", input: json([

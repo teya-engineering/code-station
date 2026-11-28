@@ -504,21 +504,21 @@ struct KiroServiceTests {
     }
 
     @Test func namesKirosToolsTheWayTheAppDrawsThem() {
-        #expect(KiroStream.call(kind: "edit", title: "Replace in File",
+        #expect(ACPStream.call(kind: "edit", title: "Replace in File",
                                 input: ["path": "a.txt", "oldStr": "hello", "newStr": "goodbye"]).name == "Edit")
-        #expect(KiroStream.call(kind: "edit", title: "Write File",
+        #expect(ACPStream.call(kind: "edit", title: "Write File",
                                 input: ["path": "a.txt", "text": "hello"]).name == "Write")
-        #expect(KiroStream.call(kind: "execute", title: "Run Command",
+        #expect(ACPStream.call(kind: "execute", title: "Run Command",
                                 input: ["command": "ls", "cwd": "/tmp"]).name == "Bash")
-        #expect(KiroStream.call(kind: "read", title: "Read File",
+        #expect(ACPStream.call(kind: "read", title: "Read File",
                                 input: ["path": "a.txt", "offset": NSNull()]).name == "Read")
-        let other = KiroStream.call(kind: "other", title: "Knowledge", input: ["query": "auth"])
+        let other = ACPStream.call(kind: "other", title: "Knowledge", input: ["query": "auth"])
         #expect(other.name == "Knowledge")
         #expect(other.input.contains("\"query\" : \"auth\""))
     }
 
-    @Test func onlyKiroIsMarkedBeta() {
-        #expect(AgentKind.allCases.filter(\.isBeta) == [.kiro])
+    @Test func onlyTheACPAgentsAreMarkedBeta() {
+        #expect(AgentKind.allCases.filter(\.isBeta) == [.kiro, .opencode])
         #expect(AgentKind.kiro.blurb.hasPrefix("Beta"))
         #expect(AgentKind.kiro.betaNote?.contains("beta") == true)
         #expect(AgentKind.codex.betaNote == nil)
@@ -610,7 +610,7 @@ private final class KiroWire {
 
 // Kiro's reply reaches the transcript piece by piece, through the real runner.
 @MainActor
-struct KiroStreamingRunnerTests {
+struct ACPStreamingRunnerTests {
     @Test func piecesJoinIntoTheReplyAndAToolCallStartsANewParagraph() async throws {
         let harness = try RunnerHarness(agent: .kiro, script: FixtureCLI.kiroServer(onPrompt: """
             kiro_think 'Reading '
@@ -635,7 +635,7 @@ struct KiroStreamingRunnerTests {
 
 // Kiro sessions are handed Code Station's MCP servers when they open, following the
 // session's own choices.
-struct KiroMCPServerTests {
+struct ACPMCPServerTests {
     private static let local = Server(name: "grafana", command: "npx", args: ["-y", "grafana,mcp"],
                                       env: [EnvVar(key: "TOKEN", value: "t")], headers: [], disabled: false)
     private static let remote = Server(name: "docs", args: [], url: "https://docs.example/mcp", type: "http",
@@ -646,7 +646,7 @@ struct KiroMCPServerTests {
     private static let all = [local, remote, switchedOff]
 
     @Test func handsOverEveryServerSwitchedOnInTheApp() {
-        let handed = KiroMCPServer.handedTo(SessionSettings(), from: Self.all,
+        let handed = ACPMCPServer.handedTo(SessionSettings(), from: Self.all,
                                             resolve: { $0 == "npx" ? "/opt/homebrew/bin/npx" : nil })
         #expect(handed.map(\.name) == ["grafana", "docs"])
         #expect(handed[0].command == "/opt/homebrew/bin/npx")
@@ -657,10 +657,10 @@ struct KiroMCPServerTests {
     }
 
     @Test func followsTheSessionsChoices() {
-        #expect(KiroMCPServer.handedTo(SessionSettings(mcpServersEnabled: false), from: Self.all).isEmpty)
-        #expect(KiroMCPServer.handedTo(SessionSettings(allowedMCPServerNames: ["docs"]), from: Self.all)
+        #expect(ACPMCPServer.handedTo(SessionSettings(mcpServersEnabled: false), from: Self.all).isEmpty)
+        #expect(ACPMCPServer.handedTo(SessionSettings(allowedMCPServerNames: ["docs"]), from: Self.all)
             .map(\.name) == ["docs"])
-        #expect(KiroMCPServer.handedTo(
+        #expect(ACPMCPServer.handedTo(
             SessionSettings(disabledMCPServers: [DisabledMCPServer(name: "grafana", transport: .stdio)]),
             from: Self.all).map(\.name) == ["docs"])
     }
@@ -668,11 +668,11 @@ struct KiroMCPServerTests {
     @Test func leavesOutServersKiroCannotReach() {
         let websocket = Server(name: "ws", args: [], url: "wss://x", type: "ws", env: [], headers: [], disabled: false)
         let empty = Server(name: "empty", args: [], env: [], headers: [], disabled: false)
-        #expect(KiroMCPServer.handedTo(SessionSettings(), from: [websocket, empty]).isEmpty)
+        #expect(ACPMCPServer.handedTo(SessionSettings(), from: [websocket, empty]).isEmpty)
     }
 
     @Test func writesTheEntriesTheWayACPTakesThem() throws {
-        let handed = KiroMCPServer.handedTo(SessionSettings(), from: [Self.local, Self.remote])
+        let handed = ACPMCPServer.handedTo(SessionSettings(), from: [Self.local, Self.remote])
         let local = handed[0].acp
         #expect(local["name"] as? String == "grafana")
         #expect(local["command"] as? String == "npx")
@@ -685,12 +685,12 @@ struct KiroMCPServerTests {
     }
 
     @Test func aKiroSessionOpensAndResumesWithItsServers() throws {
-        let servers = KiroMCPServer.handedTo(SessionSettings(), from: [Self.local])
+        let servers = ACPMCPServer.handedTo(SessionSettings(), from: [Self.local])
         for resume in [nil, "sess_old"] as [String?] {
             let launch = try AgentServerLaunch(
                 configuration: AgentLaunchConfiguration(agent: .kiro, settings: SessionSettings(),
                                                         defaults: SessionSettings(), resume: resume,
-                                                        kiroMCPServers: servers),
+                                                        acpMCPServers: servers),
                 directory: "/tmp/project")
             let params = try #require(JSONSerialization.jsonObject(with: launch.sessionParameters) as? [String: Any])
             let handed = try #require(params["mcpServers"] as? [[String: Any]])
@@ -714,10 +714,10 @@ struct KiroMCPServerTests {
 // How Kiro's MCP calls read in the transcript, from what kiro-cli 3.5.0 sent.
 struct KiroMCPCallTests {
     @Test func anMCPCallReadsLikeTheOtherAgents() {
-        let call = KiroStream.call(kind: "other", title: "@ping-local/ping", input: [:])
+        let call = ACPStream.call(kind: "other", title: "@ping-local/ping", input: [:])
         #expect(call.name == "MCP")
         #expect(call.input == "ping-local.ping")
-        #expect(KiroStream.mcpCall(resource: "ping-local/ping")?.input == "ping-local.ping")
+        #expect(ACPStream.mcpCall(resource: "ping-local/ping")?.input == "ping-local.ping")
     }
 
     @Test func kirosToolLoadingIsHidden() throws {

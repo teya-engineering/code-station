@@ -45,7 +45,7 @@ struct SessionRunSettingsControls: View {
                         .unlockWave(unlockWave, index: 2)
                 }
                 switch agent {
-                case .claudeCode, .kiro: permissionsControl(agent: agent)
+                case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
                 case .codex: codexAccessControl(agent: agent)
                 case .copilot: copilotAccessControl(agent: agent)
                 }

@@ -52,7 +52,7 @@ enum FixtureCLI {
             case "$line" in
                 *'"initialize"'*)
                     printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\\n' "$id" ;;
-                *'/new"'*|*'/load"'*)
+                *'/new"'*|*'/load"'*|*'/resume"'*)
                     printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"kiro-1"}}\\n' "$id" ;;
                 *'set_config_option'*)
                     printf '{"jsonrpc":"2.0","id":%s,"result":{}}\\n' "$id" ;;

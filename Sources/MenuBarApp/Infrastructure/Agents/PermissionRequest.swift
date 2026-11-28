@@ -221,11 +221,12 @@ extension PermissionRequest {
 }
 
 extension PermissionRequest {
-    // Built from Kiro's `session/request_permission`. The request itself names only the
-    // call and a title; what the call will do came earlier on the stream, which is where
-    // the subject is read from, so the card shows the command or the file and not
-    // Kiro's paraphrase of it. Kiro offers "always allow" for every kind of call.
-    static func kiro(id: String, call: KiroStream.Call?, title: String,
+    // Built from an ACP agent's `session/request_permission`. Kiro's request names only
+    // the call and a title; what the call will do came earlier on the stream, which is
+    // where the subject is read from, so the card shows the command or the file and not
+    // Kiro's paraphrase of it. OpenCode's request carries the call's input itself. Both
+    // offer "always allow" for every kind of call.
+    static func acp(id: String, call: ACPStream.Call?, title: String,
                      projectPath: String) -> PermissionRequest {
         let toolName = call?.name ?? title
         let inputText = call?.input ?? "{}"

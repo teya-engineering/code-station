@@ -9,8 +9,8 @@ final class AgentSessionConnection: @unchecked Sendable {
         case agentStatus(String, Int)
         case cancel, ignore
         case steer
-        // Kiro: a session option set before the first prompt, such as the model. One that
-        // is optional is skipped when Kiro refuses it, rather than failing the turn.
+        // ACP: a session option set before the first prompt, such as the model. One that
+        // is optional is skipped when the agent refuses it, rather than failing the turn.
         case configure(optional: Bool)
     }
 
@@ -35,11 +35,11 @@ final class AgentSessionConnection: @unchecked Sendable {
     private var agentReads: Set<String> = []
     private var terminals: [BackgroundTask] = []
     private let copilot = CopilotStream()
-    private let kiro = KiroStream()
-    // Kiro's permission requests waiting on the person, by the id the card carries.
-    private var kiroPermissions: [String: (id: Any, options: [[String: Any]])] = [:]
-    // Kiro session options still to be set before the first prompt goes out.
-    private var kiroOptions: [KiroOption] = []
+    private let acp: ACPStream
+    // ACP permission requests waiting on the person, by the id the card carries.
+    private var acpPermissions: [String: (id: Any, options: [[String: Any]])] = [:]
+    // ACP session options still to be set before the first prompt goes out.
+    private var acpOptions: [ACPOption] = []
     private var usageBaseline: [String: Int]?
     private var activeTurnID: String?
     private var questions: [String: (id: Any, method: String, params: [String: Any])] = [:]
@@ -48,6 +48,7 @@ final class AgentSessionConnection: @unchecked Sendable {
         framer = AgentMessageFramer(format: launch.agent == .copilot ? .contentLength : .jsonLines)
         self.launch = launch
         self.write = write
+        acp = ACPStream(agent: launch.agent, costBaseline: launch.costBaseline)
     }
 
     func start(_ prompt: String) -> Bool {
@@ -56,14 +57,16 @@ final class AgentSessionConnection: @unchecked Sendable {
             if launch.agent == .codex {
                 request("initialize", ["clientInfo": ["name": "code_station", "version": "1.0"],
                                        "capabilities": ["experimentalApi": true]], as: .initialize)
-            } else if launch.agent == .kiro {
+            } else if launch.agent.speaksACP {
                 // The app reads and writes no files on the agent's behalf and runs no
                 // terminals for it. It does run sign-in in a terminal of its own, which
                 // is what the terminal-auth flag tells Kiro.
+                var capabilities: [String: Any] = ["fs": ["readTextFile": false, "writeTextFile": false],
+                                                   "terminal": false]
+                if launch.agent == .kiro { capabilities["_meta"] = ["terminal-auth": true] }
                 request("initialize", [
                     "protocolVersion": 1,
-                    "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false],
-                                           "terminal": false, "_meta": ["terminal-auth": true]],
+                    "clientCapabilities": capabilities,
                     "clientInfo": ["name": "code-station", "version": "1.0"],
                 ], as: .initialize)
             } else {
@@ -106,7 +109,7 @@ final class AgentSessionConnection: @unchecked Sendable {
             if requests.hasExpired(at: date, timeout: 180, where: { request in
                 // ACP answers a prompt only when the whole turn ends, including time
                 // spent waiting for permission. It is not a short-lived RPC.
-                if launch.agent == .kiro, case .send = request { return false }
+                if launch.agent.speaksACP, case .send = request { return false }
                 return true
             }) { return false }
             if idle { requestTasks() }
@@ -117,7 +120,7 @@ final class AgentSessionConnection: @unchecked Sendable {
     func close() {
         lock.withLock {
             closed = true
-            kiroPermissions = [:]
+            acpPermissions = [:]
         }
     }
 
@@ -128,7 +131,7 @@ final class AgentSessionConnection: @unchecked Sendable {
             idle = false
             if launch.agent == .codex {
                 request("thread/backgroundTerminals/clean", ["threadId": sessionID], as: .cancel)
-            } else if launch.agent == .kiro {
+            } else if launch.agent.speaksACP {
                 // ACP's cancel is a notification. The prompt it stops answers with a
                 // cancelled stop reason, which is what ends the turn.
                 emit(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]])
@@ -180,10 +183,13 @@ final class AgentSessionConnection: @unchecked Sendable {
     private func openSession() {
         var params = (try? JSONSerialization.jsonObject(with: launch.sessionParameters)) as? [String: Any] ?? [:]
         if let initial = params.removeValue(forKey: "initialPrompt") as? String { prompt = initial }
-        if launch.agent == .kiro {
+        if launch.agent.speaksACP {
             // Loading answers without the id it loaded, so the id asked for is the one kept.
+            // OpenCode can resume without replaying the conversation, which the app
+            // already holds; Kiro can only load it.
             sessionID = launch.resume ? params["sessionId"] as? String : nil
-            request(launch.resume ? "session/load" : "session/new", params, as: .session)
+            let reopen = launch.agent == .opencode ? "session/resume" : "session/load"
+            request(launch.resume ? reopen : "session/new", params, as: .session)
             return
         }
         request(launch.agent == .codex ? (launch.resume ? "thread/resume" : "thread/start")
@@ -200,7 +206,8 @@ final class AgentSessionConnection: @unchecked Sendable {
         if launch.agent == .codex {
             request("turn/start", ["threadId": sessionID,
                                    "input": [["type": "text", "text": prompt]]], as: .send)
-        } else if launch.agent == .kiro {
+        } else if launch.agent.speaksACP {
+            acp.beginTurn()
             request("session/prompt", ["sessionId": sessionID,
                                        "prompt": [["type": "text", "text": prompt]]], as: .send)
         } else {
@@ -209,9 +216,9 @@ final class AgentSessionConnection: @unchecked Sendable {
     }
 
     private func requestTasks(cursor: String? = nil) {
-        // Kiro has no list of background work to ask for: a turn is over when its prompt
-        // is answered.
-        guard launch.agent != .kiro else { return }
+        // An ACP agent has no list of background work to ask for: a turn is over when its
+        // prompt is answered.
+        guard !launch.agent.speaksACP else { return }
         guard let sessionID, cursor != nil || !taskRequestPending else { return }
         taskRequestPending = true
         var params: [String: Any] = [launch.agent == .codex ? "threadId" : "sessionId": sessionID]
@@ -229,7 +236,7 @@ final class AgentSessionConnection: @unchecked Sendable {
             if let id = message.id { return serverRequest(id: id, method: method, params: params) }
             switch launch.agent {
             case .codex: return codexNotification(method, params)
-            case .kiro: return kiroNotification(method, params)
+            case .kiro, .opencode: return acpNotification(method, params)
             default: return copilotNotification(method, params)
             }
         }
@@ -257,8 +264,8 @@ final class AgentSessionConnection: @unchecked Sendable {
             return [.steerAccepted(requestID: id)]
         }
         if case .configure(optional: true) = kind, let error = message.error {
-            SessionLog.note("kiro skipped a session option: \(error.message)")
-            configureKiroOrSend()
+            SessionLog.note("\(launch.agent.rawValue) skipped a session option: \(error.message)")
+            configureACPOrSend()
             return []
         }
         if let error = message.error {
@@ -268,18 +275,18 @@ final class AgentSessionConnection: @unchecked Sendable {
         let result = message.result
         switch kind {
         case .initialize:
-            if launch.agent != .kiro { emit(["jsonrpc": "2.0", "method": "initialized", "params": [:]]) }
+            if !launch.agent.speaksACP { emit(["jsonrpc": "2.0", "method": "initialized", "params": [:]]) }
             openSession()
         case .session:
-            if launch.agent == .kiro {
+            if launch.agent.speaksACP {
                 sessionID = sessionID ?? result["sessionId"] as? String
                 guard let sessionID else {
-                    return [.finished(isError: true, message: "Kiro did not return a session ID.")]
+                    return [.finished(isError: true, message: "\(launch.agent.title) did not return a session ID.")]
                 }
-                kiroOptions = Self.kiroSessionOptions(current: result["configOptions"] as? [[String: Any]],
-                                                      model: launch.model,
-                                                      planning: launch.permissionMode == .plan)
-                configureKiroOrSend()
+                acpOptions = Self.acpSessionOptions(current: result["configOptions"] as? [[String: Any]],
+                                                    model: launch.model,
+                                                    planning: launch.permissionMode == .plan)
+                configureACPOrSend()
                 return [.initialized(sessionID: sessionID)]
             }
             sessionID = launch.agent == .codex
@@ -339,20 +346,21 @@ final class AgentSessionConnection: @unchecked Sendable {
                 return [.backgroundTasks([]), .finished(isError: false, message: nil)]
             }
         case .configure:
-            configureKiroOrSend()
-        case .send where launch.agent == .kiro:
+            configureACPOrSend()
+        case .send where launch.agent.speaksACP:
             // The prompt's answer is the end of the turn: ACP has nothing else to wait on,
             // and no request the turn made can still be answered.
             idle = true
-            kiroPermissions = [:]
-            var events = kiro.finish()
+            acpPermissions = [:]
+            var events = acp.finish(result: result)
+            let title = launch.agent.title
             switch result["stopReason"] as? String {
             case "refusal":
-                events.append(.finished(isError: true, message: "Kiro declined to answer this request."))
+                events.append(.finished(isError: true, message: "\(title) declined to answer this request."))
             case "max_tokens":
-                events.append(.finished(isError: true, message: "Kiro stopped: the reply reached its length limit."))
+                events.append(.finished(isError: true, message: "\(title) stopped: the reply reached its length limit."))
             case "max_turn_requests":
-                events.append(.finished(isError: true, message: "Kiro stopped: the turn made too many model requests."))
+                events.append(.finished(isError: true, message: "\(title) stopped: the turn made too many model requests."))
             default:
                 events.append(.finished(isError: false, message: nil))
             }
@@ -363,33 +371,33 @@ final class AgentSessionConnection: @unchecked Sendable {
         return []
     }
 
-    struct KiroOption: Equatable {
+    struct ACPOption: Equatable {
         let id: String
         let value: String
         var optional = false
     }
 
-    // The options a Kiro session is opened with before its first prompt: the model the
-    // session chose, and Kiro's own planning mode for a plan-first session. An option the
-    // session already has is not set again.
-    static func kiroSessionOptions(current: [[String: Any]]?, model: String?,
-                                   planning: Bool) -> [KiroOption] {
+    // The options an ACP session is opened with before its first prompt: the model the
+    // session chose, and the agent's own planning mode for a plan-first session. An option
+    // the session already has is not set again.
+    static func acpSessionOptions(current: [[String: Any]]?, model: String?,
+                                  planning: Bool) -> [ACPOption] {
         let mode = current?.first { $0["id"] as? String == "mode" }
         func now(_ id: String) -> String? {
             current?.first { $0["id"] as? String == id }?["currentValue"] as? String
         }
-        var wanted: [KiroOption] = []
-        if let model, now("model") != model { wanted.append(KiroOption(id: "model", value: model)) }
-        // Planning is asked for outright. Leaving it is only sent to a session Kiro says
-        // is still planning, which a resumed one can be. The way out is one of the modes
-        // Kiro lists, and if it refuses, the turn still goes ahead in plan mode, which
-        // only asks more of the person, never less.
+        var wanted: [ACPOption] = []
+        if let model, now("model") != model { wanted.append(ACPOption(id: "model", value: model)) }
+        // Planning is asked for outright. Leaving it is only sent to a session the agent
+        // says is still planning, which a resumed one can be. The way out is one of the
+        // modes the agent lists (Kiro's "vibe", OpenCode's "build"), and if it refuses, the
+        // turn still goes ahead in plan mode, which only asks more of the person, never less.
         if planning {
-            if now("mode") != "plan" { wanted.append(KiroOption(id: "mode", value: "plan")) }
+            if now("mode") != "plan" { wanted.append(ACPOption(id: "mode", value: "plan")) }
         } else if now("mode") == "plan" {
             let listed = selectValues(mode?["options"]).filter { $0 != "plan" }
-            let leave = listed.first { $0 == "vibe" } ?? listed.first ?? "vibe"
-            wanted.append(KiroOption(id: "mode", value: leave, optional: true))
+            let leave = listed.first { $0 == "vibe" || $0 == "build" } ?? listed.first ?? "vibe"
+            wanted.append(ACPOption(id: "mode", value: leave, optional: true))
         }
         return wanted
     }
@@ -402,13 +410,13 @@ final class AgentSessionConnection: @unchecked Sendable {
         }
     }
 
-    private func configureKiroOrSend() {
+    private func configureACPOrSend() {
         guard let sessionID else { return }
-        guard !kiroOptions.isEmpty else {
+        guard !acpOptions.isEmpty else {
             sendPrompt(prompt)
             return
         }
-        let option = kiroOptions.removeFirst()
+        let option = acpOptions.removeFirst()
         request("session/set_config_option",
                 ["sessionId": sessionID, "configId": option.id, "value": option.value],
                 as: .configure(optional: option.optional))
@@ -572,10 +580,10 @@ private extension AgentSessionConnection {
         return copilot.events(event)
     }
 
-    func kiroNotification(_ method: String, _ params: [String: Any]) -> [StreamEvent] {
+    func acpNotification(_ method: String, _ params: [String: Any]) -> [StreamEvent] {
         guard method == "session/update", params["sessionId"] as? String == sessionID,
               let update = params["update"] as? [String: Any] else { return [] }
-        let events = kiro.events(update)
+        let events = acp.events(update)
         if events.contains(where: { if case .turnStarted = $0 { return true }; return false }) {
             hasStartedTurn = true
             generation += 1
@@ -584,36 +592,55 @@ private extension AgentSessionConnection {
         return events
     }
 
-    // Kiro asks before a call its own settings do not already allow. The session's access
-    // mode answers what it covers - edits inside the session's folders, when edits are
-    // allowed - and everything else goes to the person.
-    func kiroPermission(id: Any, params: [String: Any]) -> [StreamEvent] {
+    // An ACP agent asks before a call its own settings do not already allow. The session's
+    // access mode answers what it covers - edits inside the session's folders, when edits
+    // are allowed - and everything else goes to the person.
+    func acpPermission(id: Any, params: [String: Any]) -> [StreamEvent] {
         let options = params["options"] as? [[String: Any]] ?? []
         let toolCall = params["toolCall"] as? [String: Any] ?? [:]
         let callID = toolCall["toolCallId"] as? String ?? ""
+        let input = toolCall["rawInput"] as? [String: Any] ?? [:]
         let consent = ((params["_meta"] as? [String: Any])?["kiro"] as? [String: Any])?["consent"]
             as? [String: Any]
-        if allowsWithoutAsking(capability: consent?["capability"] as? String,
-                               resource: consent?["resource"] as? String),
+        // Kiro names what a call needs in its own consent note. OpenCode marks a change to
+        // files by the call's kind and names the files in its input or its locations.
+        let writes: [String]? = if launch.agent == .opencode {
+            toolCall["kind"] as? String == "edit"
+                ? Self.editedPaths(input: input, locations: toolCall["locations"]) : nil
+        } else {
+            consent?["capability"] as? String == "fs_write"
+                ? (consent?["resource"] as? String).map { [$0] } : nil
+        }
+        if let writes, !writes.isEmpty, writes.allSatisfy(allowsWriteWithoutAsking),
            let allow = options.first(where: { $0["kind"] as? String == "allow_once" })?["optionId"] {
             emit(["jsonrpc": "2.0", "id": id,
                   "result": ["outcome": ["outcome": "selected", "optionId": allow]]])
             return []
         }
         let key = UUID().uuidString
-        kiroPermissions[key] = (id, options)
-        let call = kiro.call(callID)
+        acpPermissions[key] = (id, options)
+        let call = acp.call(callID)
             ?? (consent?["capability"] as? String == "mcp"
-                ? (consent?["resource"] as? String).flatMap(KiroStream.mcpCall(resource:)) : nil)
-        return [.permissionRequest(.kiro(id: key, call: call,
-                                         title: toolCall["title"] as? String ?? "Tool",
-                                         projectPath: launch.directory))]
+                ? (consent?["resource"] as? String).flatMap(ACPStream.mcpCall(resource:)) : nil)
+            ?? (launch.agent == .opencode && !input.isEmpty
+                ? ACPStream.call(kind: toolCall["kind"] as? String,
+                                 title: toolCall["name"] as? String ?? toolCall["title"] as? String,
+                                 input: input) : nil)
+        return [.permissionRequest(.acp(id: key, call: call,
+                                        title: toolCall["title"] as? String ?? "Tool",
+                                        projectPath: launch.directory))]
     }
 
-    private func allowsWithoutAsking(capability: String?, resource: String?) -> Bool {
-        guard capability == "fs_write",
-              [.acceptEdits, .auto].contains(launch.permissionMode),
-              let resource, !resource.isEmpty else { return false }
+    // The files an OpenCode edit names: the one in its input, or every location it lists.
+    private static func editedPaths(input: [String: Any], locations: Any?) -> [String] {
+        if let path = (input["path"] ?? input["filePath"] ?? input["file_path"]) as? String {
+            return [path]
+        }
+        return (locations as? [[String: Any]] ?? []).compactMap { $0["path"] as? String }
+    }
+
+    private func allowsWriteWithoutAsking(_ resource: String) -> Bool {
+        guard [.acceptEdits, .auto].contains(launch.permissionMode), !resource.isEmpty else { return false }
         let absolute = resource.hasPrefix("/") ? resource : launch.directory + "/" + resource
         guard let path = Self.resolvedWritePath(absolute) else { return false }
         return ([launch.directory] + launch.directories).contains { root in
@@ -650,8 +677,8 @@ private extension AgentSessionConnection {
     }
 
     func serverRequest(id: Any, method: String, params: [String: Any]) -> [StreamEvent] {
-        if launch.agent == .kiro, method == "session/request_permission" {
-            return kiroPermission(id: id, params: params)
+        if launch.agent.speaksACP, method == "session/request_permission" {
+            return acpPermission(id: id, params: params)
         }
         if method == "item/tool/requestUserInput" || method == "userInput.request" {
             let raw: [[String: Any]] = method == "userInput.request"
@@ -685,9 +712,9 @@ private extension AgentSessionConnection {
 extension AgentSessionConnection {
     func answer(_ request: PermissionRequest, with answer: PermissionAnswer) -> Bool {
         lock.withLock {
-            if let pending = kiroPermissions.removeValue(forKey: request.id) {
+            if let pending = acpPermissions.removeValue(forKey: request.id) {
                 guard !closed else { return false }
-                // Kiro names its own options; the answer picks the one of the matching kind.
+                // The agent names its own options; the answer picks the one of the matching kind.
                 let kind = switch answer {
                 case .allowAlways: "allow_always"
                 case .deny, .revise: "reject_once"

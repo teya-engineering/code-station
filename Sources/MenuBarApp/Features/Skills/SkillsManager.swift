@@ -18,7 +18,7 @@ final class SkillsManager {
     private(set) var catalogueNotice: String?
 
     private let cacheURLOverride: URL?
-    private let kiroShelf: KiroSkillShelf
+    private let shelves: [SkillHost: SkillShelf]
     @ObservationIgnored private let preferences: UserDefaults
 
     private var configurationRevision = 0
@@ -85,11 +85,11 @@ final class SkillsManager {
     }
 
     init(cacheURL: URL? = nil, preferences: UserDefaults = .standard,
-         kiroShelf: KiroSkillShelf = .standard,
+         shelves: [SkillHost: SkillShelf] = SkillShelf.standard,
          persistExclusions: (([String]) throws -> Void)? = nil,
          siteSkills: @escaping () -> SiteDefaults.Skills? = { SiteDefaults.current.skills }) {
         cacheURLOverride = cacheURL
-        self.kiroShelf = kiroShelf
+        self.shelves = shelves
         self.preferences = preferences
         self.siteSkills = siteSkills
         self.persistExclusions = persistExclusions ?? { names in
@@ -129,7 +129,7 @@ final class SkillsManager {
         isRefreshing = true
         defer { isRefreshing = false }
         let names = Set(marketplaceConfigurations.map(\.marketplace))
-        for (host, load) in await Self.loadInstallations(marketplaces: names, kiroShelf: kiroShelf) {
+        for (host, load) in await Self.loadInstallations(marketplaces: names, shelves: shelves) {
             apply(load, to: host)
         }
     }
@@ -272,7 +272,7 @@ final class SkillsManager {
                             preloaded: [String: CatalogueLoad] = [:]) async {
         let configurations = marketplaceConfigurations
         let names = Set(configurations.map(\.marketplace))
-        async let hostLoads = Self.loadInstallations(marketplaces: names, kiroShelf: kiroShelf)
+        async let hostLoads = Self.loadInstallations(marketplaces: names, shelves: shelves)
         let loads = await withTaskGroup(of: (String, CatalogueLoad).self) { group in
             for configuration in configurations {
                 let cache = cacheURL(source: configuration.source)
@@ -325,7 +325,7 @@ final class SkillsManager {
         let result: CommandResult
         if host.copiesSkills {
             actionProgress[action] = installed ? .installing : .uninstalling
-            result = await shelve(plugin, installed: installed)
+            result = await shelve(plugin, on: host, installed: installed)
         } else if installed {
             let ready = await prepareMarketplace(for: host, plugin: plugin, action: action)
             if ready.ok {
@@ -362,7 +362,7 @@ final class SkillsManager {
         let result: CommandResult
         if host.copiesSkills {
             actionProgress[action] = .updating
-            result = await shelve(plugin, installed: true)
+            result = await shelve(plugin, on: host, installed: true)
         } else if ready.ok {
             actionProgress[action] = .updating
             result = await Self.run(host.command,
@@ -394,10 +394,13 @@ final class SkillsManager {
         }
     }
 
-    // Kiro's copies come from the app's own copy of the marketplace, which the catalogue
+    // Copied skills come from the app's own copy of the marketplace, which the catalogue
     // refresh keeps current, so the version installed is the one the list shows.
-    private func shelve(_ plugin: SkillMarketplace.Plugin, installed: Bool) async -> CommandResult {
-        let shelf = kiroShelf
+    private func shelve(_ plugin: SkillMarketplace.Plugin, on host: SkillHost,
+                        installed: Bool) async -> CommandResult {
+        guard let shelf = shelves[host] else {
+            return CommandResult(errorText: "\(host.title) has no folder for copied skills.", status: 1)
+        }
         guard installed else {
             return Self.shelfResult { try shelf.remove(package: plugin.name, marketplace: plugin.marketplace) }
         }
@@ -407,7 +410,7 @@ final class SkillsManager {
         let root = Self.marketplaceRoot(configuration, cache: cacheURL(source: configuration.source))
         return await Task.detached {
             Self.shelfResult {
-                let folder = try KiroSkillShelf.packageFolder(source: plugin.source, marketplaceRoot: root)
+                let folder = try SkillShelf.packageFolder(source: plugin.source, marketplaceRoot: root)
                 try shelf.install(package: plugin.name, marketplace: plugin.marketplace,
                                   version: plugin.version, from: folder)
             }
@@ -433,7 +436,7 @@ final class SkillsManager {
 
     private func refreshInstallations(for host: SkillHost) async {
         apply(await Self.loadInstallations(for: host, marketplaces: Set(marketplaceConfigurations.map(\.marketplace)),
-                                           kiroShelf: kiroShelf), to: host)
+                                           shelves: shelves), to: host)
     }
 
     func apply(_ load: InstallationLoad, to host: SkillHost) {

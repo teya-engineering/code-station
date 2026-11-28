@@ -13,4 +13,8 @@ struct TurnUsage: Equatable, Sendable {
     // What the model is told to use for this model, when it says.
     var contextWindow = 0
     var model: String?
+    // The running cost total the agent last reported for its whole conversation, for an
+    // agent that counts from the conversation's first turn rather than this process's
+    // (OpenCode). A later process subtracts it, so nothing is counted twice.
+    var reportedCostTotal: Double?
 }

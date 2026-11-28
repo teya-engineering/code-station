@@ -44,7 +44,7 @@ struct KiroHistoryTests {
 
     @Test func listsOnlyThisFoldersSessionsOnThisMacAcrossPages() async throws {
         let scratch = ScratchDirectory(prefix: "kiro-history")
-        let found = try await KiroHistoryReader.list(folder: Self.folder, root: scratch.url,
+        let found = try await ACPHistoryReader.list(folder: Self.folder, root: scratch.url,
                                                      executable: try Self.fakeKiro(in: scratch).path)
         #expect(found.map(\.sessionID) == ["sess_old", "sess_older"])
         #expect(found.first?.agent == .kiro)
@@ -55,9 +55,9 @@ struct KiroHistoryTests {
     @Test func importsAForkSoTheOriginalStaysUntouched() async throws {
         let scratch = ScratchDirectory(prefix: "kiro-history")
         let executable = try Self.fakeKiro(in: scratch).path
-        let candidate = try #require(try await KiroHistoryReader.list(folder: Self.folder, root: scratch.url,
+        let candidate = try #require(try await ACPHistoryReader.list(folder: Self.folder, root: scratch.url,
                                                                       executable: executable).first)
-        let reading = try await KiroHistoryReader.prepare(candidate, executable: executable)
+        let reading = try await ACPHistoryReader.prepare(candidate, executable: executable)
         #expect(reading.resumeID == "sess_fork")
         #expect(reading.messages.map(\.role) == [.user, .assistant, .user, .assistant])
         #expect(reading.messages.map(\.text) == ["Fix the login retry", "Fixed it.", "Thanks", "Any time."])
@@ -72,9 +72,9 @@ struct KiroHistoryTests {
         guard ProcessInfo.processInfo.environment["CODE_STATION_LIVE_AGENT_TESTS"] == "1",
               let folder = ProcessInfo.processInfo.environment["CODE_STATION_LIVE_KIRO_FOLDER"] else { return }
         let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".kiro")
-        let found = try await KiroHistoryReader.list(folder: ClaudeSessionCatalog.standardized(folder), root: root)
+        let found = try await ACPHistoryReader.list(folder: ClaudeSessionCatalog.standardized(folder), root: root)
         let candidate = try #require(found.first)
-        let reading = try await KiroHistoryReader.prepare(candidate)
+        let reading = try await ACPHistoryReader.prepare(candidate)
         #expect(!reading.messages.isEmpty)
         #expect(reading.resumeID != candidate.sessionID)
         print("live kiro import:", candidate.displayTitle, reading.messages.map(\.role))

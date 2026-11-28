@@ -47,12 +47,19 @@ enum ModelChoice {
         Option(id: "claude-haiku-4.5", title: "Claude Haiku 4.5", detail: "The fastest Claude model; best for small, mechanical work."),
     ]
 
+    // OpenCode's models depend on the providers connected to it, so without its live
+    // catalog only its own setting can be offered.
+    static let opencodeFallback: [Option] = [
+        Option(id: nil, title: "Default", detail: "Whatever OpenCode is set to use."),
+    ]
+
     static func fallback(for agent: AgentKind) -> [Option] {
         switch agent {
         case .claudeCode: claude
         case .codex: codexFallback
         case .copilot: copilotFallback
         case .kiro: kiroFallback
+        case .opencode: opencodeFallback
         }
     }
 
@@ -76,8 +83,8 @@ enum ModelChoice {
                 guard !claude.contains(where: { $0.id == id }), !id.hasPrefix("claude-")
                 else { return nil }
             }
-        case .copilot, .kiro:
-            // Copilot's and Kiro's catalogs name Claude models too, so nothing about the id
+        case .copilot, .kiro, .opencode:
+            // Copilot's, Kiro's and OpenCode's catalogs name Claude models too, so nothing about the id
             // itself says whether it belongs here. Without a catalog the CLI is left to judge.
             if let discovered {
                 guard discovered.contains(where: { $0.id == id }) else { return nil }

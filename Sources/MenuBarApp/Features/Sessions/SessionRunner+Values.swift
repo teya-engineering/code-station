@@ -13,6 +13,9 @@ extension SessionRunner {
         // Loading an id Kiro does not know quietly opens an empty session under it, so
         // there is no message to watch for.
         case .kiro: nil
+        // Resuming an id OpenCode does not know fails the request: "Invalid params:
+        // session not found: <id>".
+        case .opencode: "session not found: ses_"
         }
     }
 
@@ -29,6 +32,8 @@ extension SessionRunner {
                         "no authentication information"]
         case .kiro: ["authentication required", "kiro-cli login", "not logged in",
                      "token has expired", "session has expired"]
+        case .opencode: ["opencode auth login", "unauthorized", "invalid api key",
+                         "authentication failed", "free usage limit reached"]
         }
         let lowered = message.lowercased()
         return phrases.contains { lowered.contains($0) }

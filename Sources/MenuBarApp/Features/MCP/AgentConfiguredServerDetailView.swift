@@ -113,8 +113,9 @@ struct AgentConfiguredServerDetailView: View {
             case .claudeCode: claude.checkedAt
             case .codex: codex.checkedAt
             case .copilot: copilot.checkedAt
-            // The app does not read Kiro's own MCP configuration, so no server here comes from Kiro.
-            case .kiro: nil
+            // The app does not read Kiro's or OpenCode's own MCP configuration, so no server
+            // here comes from them.
+            case .kiro, .opencode: nil
             }
         }
         guard !dates.contains(where: { $0 == nil }) else { return nil }
@@ -384,8 +385,9 @@ struct AgentConfiguredServerDetailView: View {
         case .claudeCode: claude.serverWork
         case .codex: codex.serverWork
         case .copilot: copilot.serverWork
-        // The app does not read Kiro's own MCP configuration, so no server here comes from Kiro.
-        case .kiro: AgentServerWork()
+        // The app does not read Kiro's or OpenCode's own MCP configuration, so no server
+        // here comes from them.
+        case .kiro, .opencode: AgentServerWork()
         }
     }
 
@@ -395,7 +397,7 @@ struct AgentConfiguredServerDetailView: View {
             case .claudeCode: claude.checkHealth(of: server.name)
             case .codex: codex.refresh(store.servers)
             case .copilot: copilot.refresh(store.servers)
-            case .kiro: break
+            case .kiro, .opencode: break
             }
         }
     }
@@ -409,7 +411,7 @@ struct AgentConfiguredServerDetailView: View {
             case .claudeCode: break
             case .codex: codex.setEnabled(enabled, for: server.name, servers: store.servers)
             case .copilot: copilot.setEnabled(enabled, for: server.name, servers: store.servers)
-            case .kiro: break
+            case .kiro, .opencode: break
             }
         }
     }
@@ -419,7 +421,7 @@ struct AgentConfiguredServerDetailView: View {
         switch registration.source {
         case .claudeCode: claude.signIn(server.name)
         case .codex: codex.signIn(server.name, servers: store.servers)
-        case .copilot, .kiro: break
+        case .copilot, .kiro, .opencode: break
         }
     }
 
@@ -428,7 +430,7 @@ struct AgentConfiguredServerDetailView: View {
         switch registration.source {
         case .claudeCode: claude.signOut(server.name)
         case .codex: codex.signOut(server.name, servers: store.servers)
-        case .copilot, .kiro: break
+        case .copilot, .kiro, .opencode: break
         }
     }
 

@@ -120,6 +120,7 @@ struct SecondOpinionSettingsView: View {
         case .codex: "OpenAI"
         case .copilot: reviewer.model == nil ? "Copilot picks the model" : "Several makers"
         case .kiro: reviewer.model == nil || reviewer.model == "auto" ? "Kiro picks the model" : "Several makers"
+        case .opencode: reviewer.model == nil ? "OpenCode's own choice" : "Several makers"
         }
     }
 

@@ -148,7 +148,7 @@ struct DesignImplementationDialog: View {
             }
             FormPair {
                 LabeledField("Effort") {
-                    // Kiro takes no effort level, so its field stays on Default with
+                    // Kiro and OpenCode take no effort level, so the field stays on Default with
                     // nothing to open; the row keeps its place beside Permissions.
                     if draft.agent.choosesEffort {
                         EffortPill(title: draft.effortTitle,
@@ -246,7 +246,7 @@ struct DesignImplementationDialog: View {
 
     private var permissionTone: TrustTone {
         switch draft.agent {
-        case .claudeCode, .kiro: TrustTone(draft.permission)
+        case .claudeCode, .kiro, .opencode: TrustTone(draft.permission)
         case .codex: TrustTone(draft.codexAccess)
         case .copilot: TrustTone(draft.copilotAccess)
         }
@@ -255,7 +255,7 @@ struct DesignImplementationDialog: View {
     private var permissionEntries: [MenuEntry] {
         let defaults = draft.catalog.defaults(for: draft.agent)
         switch draft.agent {
-        case .claudeCode, .kiro:
+        case .claudeCode, .kiro, .opencode:
             let agent = draft.agent
             return permissions(defaultTitle: (defaults.permissionMode ?? .fallback).shortTitle,
                                selected: draft.settings.permissionMode, choices: PermissionMode.choices(for: agent),

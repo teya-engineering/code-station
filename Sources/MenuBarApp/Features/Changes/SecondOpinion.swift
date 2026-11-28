@@ -121,8 +121,10 @@ enum SecondOpinion {
         switch reviewer.agent {
         case .claudeCode: return "anthropic"
         case .codex: return "openai"
-        case .copilot, .kiro:
-            guard let model = reviewer.model?.lowercased(), model != "auto" else { return nil }
+        case .copilot, .kiro, .opencode:
+            guard var model = reviewer.model?.lowercased(), model != "auto" else { return nil }
+            // OpenCode names a model under its provider, as "anthropic/claude-sonnet-5".
+            if let slash = model.firstIndex(of: "/") { model = String(model[model.index(after: slash)...]) }
             if model.hasPrefix("claude") { return "anthropic" }
             if model.hasPrefix("gpt") || model.hasPrefix("o1") || model.hasPrefix("o3") || model.hasPrefix("o4") {
                 return "openai"
@@ -393,6 +395,11 @@ enum SecondOpinion {
             // run selects a profile that denies writes even when Kiro's saved rules allow them.
             return ["chat", "--agent-engine", "v3", "--no-interactive"]
                 + model + ["--", prompt]
+        case .opencode:
+            // run hands OpenCode settings that deny everything but reading, and nothing
+            // the person saved comes after them. `--standalone` keeps its shared
+            // background service from being left running.
+            return ["run", "--standalone", "--format", "json"] + model + ["--", prompt]
         }
     }
 
@@ -489,6 +496,10 @@ enum SecondOpinion {
                     return .failure(Failure(message: "Could not list Codex's MCP servers to disable them."))
                 }
                 codexServers = servers
+            }
+            if agent == .opencode {
+                environment[OpenCodeConfig.environmentVariable] = OpenCodeConfig.oneShot(readsFiles: true)
+                environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
             }
             let kiroProfile = agent == .kiro ? try KiroReviewProfile(environment: environment) : nil
             defer { kiroProfile?.remove() }
@@ -598,7 +609,7 @@ enum SecondOpinion {
                 return result
             }
             return output
-        case .codex, .copilot:
+        case .codex, .copilot, .opencode:
             let parser = AgentStreamParser(agent: agent)
             var parts: [String] = []
             for line in output.split(separator: "\n") {

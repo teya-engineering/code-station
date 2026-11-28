@@ -101,6 +101,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     var codexSessionID: String?
     var copilotSessionID: String?
     var kiroSessionID: String?
+    var opencodeSessionID: String?
     var importedOrigin: ImportedSessionOrigin?
     var knownAgentSessionIDs: Set<String>? = []
     var createdAt: Date = Date()
@@ -180,7 +181,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     // came from a version that did not save dates.
     var hasStarted: Bool {
         summary.lastMessageAt != nil || claudeSessionID != nil || codexSessionID != nil
-            || copilotSessionID != nil || kiroSessionID != nil
+            || copilotSessionID != nil || kiroSessionID != nil || opencodeSessionID != nil
     }
 
     // The shell command behind a running task. A task is reported by its description,
@@ -221,6 +222,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case .codex: codexSessionID
         case .copilot: copilotSessionID
         case .kiro: kiroSessionID
+        case .opencode: opencodeSessionID
         }
     }
 
@@ -283,7 +285,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case agent, agentSwitches, mode, designPhase
         case designRevisions, approvedDesignRevisionID, sourceDesignSessionID
         case handedOffDesignRevisionID, designSourceSessionID
-        case claudeSessionID, codexSessionID, copilotSessionID, kiroSessionID, createdAt
+        case claudeSessionID, codexSessionID, copilotSessionID, kiroSessionID, opencodeSessionID, createdAt
         case importedOrigin, knownAgentSessionIDs
         case worktreePath, worktreeBranch
         case workspaceID, sessionProjects, settings, designAmbitionRan, usage, agentAvatarName
@@ -336,6 +338,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         codexSessionID = try container.decodeIfPresent(String.self, forKey: .codexSessionID)
         copilotSessionID = try container.decodeIfPresent(String.self, forKey: .copilotSessionID)
         kiroSessionID = try container.decodeIfPresent(String.self, forKey: .kiroSessionID)
+        opencodeSessionID = try container.decodeIfPresent(String.self, forKey: .opencodeSessionID)
         importedOrigin = try container.decodeIfPresent(ImportedSessionOrigin.self, forKey: .importedOrigin)
         knownAgentSessionIDs = try container.decodeIfPresent(Set<String>.self, forKey: .knownAgentSessionIDs)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
@@ -400,6 +403,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(codexSessionID, forKey: .codexSessionID)
         try container.encodeIfPresent(copilotSessionID, forKey: .copilotSessionID)
         try container.encodeIfPresent(kiroSessionID, forKey: .kiroSessionID)
+        try container.encodeIfPresent(opencodeSessionID, forKey: .opencodeSessionID)
         try container.encodeIfPresent(importedOrigin, forKey: .importedOrigin)
         try container.encodeIfPresent(knownAgentSessionIDs, forKey: .knownAgentSessionIDs)
         try container.encode(createdAt, forKey: .createdAt)

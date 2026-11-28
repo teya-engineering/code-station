@@ -217,6 +217,9 @@ enum Preferences {
         case .kiro:
             SessionSettings(model: text("kiroDefaultModel", in: store),
                             permissionMode: PermissionMode(stored: store.string(forKey: "kiroPermissionMode")))
+        case .opencode:
+            SessionSettings(model: text("opencodeDefaultModel", in: store),
+                            permissionMode: PermissionMode(stored: store.string(forKey: "opencodePermissionMode")))
         }
     }
 
@@ -242,6 +245,10 @@ enum Preferences {
             set(settings.model, "kiroDefaultModel", in: store)
             store.set((settings.permissionMode ?? .fallback).rawValue,
                       forKey: "kiroPermissionMode")
+        case .opencode:
+            set(settings.model, "opencodeDefaultModel", in: store)
+            store.set((settings.permissionMode ?? .fallback).rawValue,
+                      forKey: "opencodePermissionMode")
         }
     }
 

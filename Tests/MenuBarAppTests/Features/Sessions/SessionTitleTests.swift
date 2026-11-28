@@ -294,12 +294,13 @@ struct SessionTitleRunnerTests {
 
     private func script(_ agent: AgentKind, holdsTitle: Bool = false,
                         titleOutcome: String = "success") -> String {
-        if agent == .kiro { return kiroScript(holdsTitle: holdsTitle, titleOutcome: titleOutcome) }
+        // Kiro and OpenCode speak the same ACP, so one scripted server stands in for both.
+        if agent.speaksACP { return kiroScript(holdsTitle: holdsTitle, titleOutcome: titleOutcome) }
         let read = switch agent {
         case .claudeCode: "IFS= read -r input"
         case .codex: "input=$(cat)"
         case .copilot: "input=\"$*\""
-        case .kiro: fatalError("Kiro is scripted by kiroScript")
+        case .kiro, .opencode: fatalError("ACP agents are scripted by kiroScript")
         }
         let output = switch agent {
         case .claudeCode:
@@ -316,7 +317,7 @@ struct SessionTitleRunnerTests {
             """
             printf '%s\\n' '{"type":"assistant.message","data":{"messageId":"answer","content":"'"$answer"'"}}'
             """
-        case .kiro: fatalError("Kiro is scripted by kiroScript")
+        case .kiro, .opencode: fatalError("ACP agents are scripted by kiroScript")
         }
         let completion = switch agent {
         case .claudeCode:
@@ -331,7 +332,7 @@ struct SessionTitleRunnerTests {
             """
             printf '%s\\n' '{"type":"result","sessionId":"copilot-1","exitCode":0}'
             """
-        case .kiro: fatalError("Kiro is scripted by kiroScript")
+        case .kiro, .opencode: fatalError("ACP agents are scripted by kiroScript")
         }
         return """
         \(read)

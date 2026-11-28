@@ -8,6 +8,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
     case codex = "codex"
     case copilot = "copilot"
     case kiro = "kiro"
+    case opencode = "opencode"
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: "Codex"
         case .copilot: "Copilot"
         case .kiro: "Kiro"
+        case .opencode: "OpenCode"
         }
     }
 
@@ -31,6 +33,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: "OpenAI"
         case .copilot: "GitHub"
         case .kiro: "AWS"
+        case .opencode: "Anomaly"
         }
     }
 
@@ -39,12 +42,13 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
 
     // An agent the app runs but does not yet support in full. It is marked BETA wherever
     // it can be picked, and says what that means where its settings are.
-    var isBeta: Bool { self == .kiro }
+    var isBeta: Bool { self == .kiro || self == .opencode }
 
     // What beta means for this agent, in one sentence a person can act on.
     var betaNote: String? {
         guard isBeta else { return nil }
-        return "\(title) support is in beta. Sessions, permissions, models, credits, Code Station's MCP servers, "
+        let usage = self == .kiro ? "credits" : "cost"
+        return "\(title) support is in beta. Sessions, permissions, models, \(usage), Code Station's MCP servers, "
             + "importing past sessions and marketplace skills work. A marketplace package brings only its skills to \(title)."
     }
 
@@ -54,6 +58,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: "sparkles"
         case .copilot: "airplane"
         case .kiro: "cloud"
+        case .opencode: "chevron.left.forwardslash.chevron.right"
         }
     }
 
@@ -63,6 +68,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: "npm install -g @openai/codex"
         case .copilot: "npm install -g @github/copilot"
         case .kiro: "brew install --cask kiro-cli"
+        case .opencode: "brew install anomalyco/tap/opencode-v2"
         }
     }
 
@@ -75,6 +81,7 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: "0.147.0" // --approve-for-me
         case .copilot: "1.0.32" // --session-id
         case .kiro: "3.5.0" // ACP v3 model choice through session/set_config_option
+        case .opencode: "2.0.0" // the v2 ACP server and its ordered permissions list
         }
     }
 
@@ -105,24 +112,29 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: "codex login"
         case .copilot: "copilot login"
         case .kiro: "kiro-cli login"
+        case .opencode: "opencode auth login"
         }
     }
 
     // Whether tool access can be approved interactively. Codex and Copilot keep the
     // access policy chosen in settings, even though their servers accept follow-ups.
-    // Kiro asks over ACP for each call its access mode does not already allow.
-    var asksPermissions: Bool { self == .claudeCode || self == .kiro }
+    // Kiro and OpenCode ask over ACP for each call their access mode does not already allow.
+    var asksPermissions: Bool { self == .claudeCode || speaksACP }
+
+    // Whether the agent runs as an Agent Client Protocol server over standard input and
+    // output. Both such agents share one connection and one stream reader.
+    var speaksACP: Bool { self == .kiro || self == .opencode }
 
     // Whether a prompt sent during a turn can reach the agent before that turn ends.
     // Claude Code takes a message written to its open input at its next step, and Codex
     // has a request for steering its active turn. Copilot holds a second message until
     // the turn is over, which is no better than the app's own queue. ACP has no way to
-    // add to a running prompt, so Kiro waits the same way.
-    var canSteer: Bool { self != .copilot && self != .kiro }
+    // add to a running prompt, so Kiro and OpenCode wait the same way.
+    var canSteer: Bool { self != .copilot && !speaksACP }
 
-    // Whether the CLI takes an effort level at all. Kiro's ACP server has none, so its
-    // effort control would offer nothing but "Default" and is left out.
-    var choosesEffort: Bool { self != .kiro }
+    // Whether the CLI takes an effort level at all. Kiro's and OpenCode's ACP servers have
+    // none, so their effort control would offer nothing but "Default" and is left out.
+    var choosesEffort: Bool { !speaksACP }
 
     // Whether the CLI predicts the next prompt itself and reports it on its stream. The
     // others have to be asked in a run of their own, so a suggestion costs them far more.

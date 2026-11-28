@@ -13,6 +13,7 @@ enum TroubleshootSkills {
         case .codex: .codex
         case .copilot: .copilot
         case .kiro: .kiro
+        case .opencode: .opencode
         }
     }
 
@@ -398,12 +399,12 @@ enum TroubleshootMCPState: Equatable {
                     disabledNames: Set(codex.entries.compactMap {
                         $0.value.enabled ? nil : $0.key
                     }))
-        case .kiro:
-            // Kiro is handed the app's servers when the session opens, so a server is
-            // there unless it is switched off in the app or Kiro cannot reach it.
+        case .kiro, .opencode:
+            // An ACP agent is handed the app's servers when the session opens, so a server
+            // is there unless it is switched off in the app or the agent cannot reach it.
             resolve(enabled: enabled, servers: servers, hasStartedCheck: true,
                     isRefreshing: false,
-                    registeredNames: Set(servers.filter { KiroMCPServer($0, resolve: { _ in nil }) != nil }
+                    registeredNames: Set(servers.filter { ACPMCPServer($0, agent: agent, resolve: { _ in nil }) != nil }
                         .map(\.name)),
                     disabledNames: Set(servers.filter(\.disabled).map(\.name)))
         }

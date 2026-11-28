@@ -777,6 +777,7 @@ final class SessionRunner {
                                      codexSessionID: checkpoint.codexSessionID,
                                      copilotSessionID: checkpoint.copilotSessionID,
                                      kiroSessionID: checkpoint.kiroSessionID,
+                                     opencodeSessionID: checkpoint.opencodeSessionID,
                                      for: sessionID)
         // How full the window was described the discarded turns; the next turn
         // measures the conversation as it stands now.
@@ -1072,7 +1073,8 @@ final class SessionRunner {
                                                 claudeSessionID: session.claudeSessionID,
                                                 codexSessionID: session.codexSessionID,
                                                 copilotSessionID: session.copilotSessionID,
-                                                kiroSessionID: session.kiroSessionID)
+                                                kiroSessionID: session.kiroSessionID,
+                                                opencodeSessionID: session.opencodeSessionID)
         let titleSession = store.session(store.userFacingSessionID(for: sessionID)) ?? session
         let isFirstTurn = !next.isAppCommand && !session.hasStarted && !titleSession.hasStarted
             && titleSession.title == "New session"
@@ -1428,13 +1430,15 @@ final class SessionRunner {
             } ?? implementationReference.map(AgentInstructions.implementationSystemPrompt),
             suggestsPrompts: suggestsPrompts,
             discovered: catalog.discoveredModels[agent],
-            kiroMCPServers: agent == .kiro
-                ? KiroMCPServer.handedTo(session.settings ?? SessionSettings(),
-                                         from: configs?.servers ?? [],
-                                         resolve: { ProcessManager.resolve($0) })
-                : [])
-        // Kiro has no one-shot streaming mode, so it is always run as a session server.
-        let serverLaunch = (persistentAgentSessions || agent == .kiro) && agent != .claudeCode
+            acpMCPServers: agent.speaksACP
+                ? ACPMCPServer.handedTo(session.settings ?? SessionSettings(),
+                                        from: configs?.servers ?? [], agent: agent,
+                                        resolve: { ProcessManager.resolve($0) })
+                : [],
+            costBaseline: resume.flatMap { session.usage?.reportedCostTotals?[$0] } ?? 0)
+        // Kiro and OpenCode have no one-shot streaming mode, so they always run as a
+        // session server.
+        let serverLaunch = (persistentAgentSessions || agent.speaksACP) && agent != .claudeCode
             ? try AgentServerLaunch(configuration: configuration, directory: workingDirectories[0]) : nil
         return TurnPlan(agent: agent, arguments: serverLaunch?.arguments ?? configuration.arguments, prompt: promptForAgent,
                         resumeSessionID: resume, presetSessionID: presetSessionID,
@@ -1457,6 +1461,7 @@ final class SessionRunner {
             env[plan.agent.historyEnvironmentVariable] = directory
         }
         if plan.suggestsPrompts { env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"] = "1" }
+        env.merge(plan.serverLaunch?.environment ?? [:]) { $1 }
 
         let out = try ProcessPipe()
         let errors = try ProcessPipe()
@@ -1654,8 +1659,8 @@ final class SessionRunner {
                 // close before it starts, so the pipe is shut straight away.
                 sent = true
                 turn.closeInput()
-            case .kiro:
-                // Only reached without a session server, which Kiro always has.
+            case .kiro, .opencode:
+                // Only reached without a session server, which ACP agents always have.
                 sent = false
             }
         }
@@ -2062,6 +2067,11 @@ final class SessionRunner {
                 store.recordUsage(Self.grown(totals, since: turn.recordedUsage),
                                   from: turn.agent, for: sessionID)
                 turn.recordedUsage = totals
+                if let total = totals.reportedCostTotal,
+                   let conversation = turn.agentSessionID
+                    ?? store.session(sessionID)?.agentSessionID(for: turn.agent) {
+                    store.recordReportedCost(total, conversation: conversation, for: sessionID)
+                }
                 if turn.agent == .codex,
                    let threadID = turn.agentSessionID
                     ?? store.session(sessionID)?.agentSessionID(for: .codex) {

@@ -44,6 +44,8 @@ enum OneShotAgent {
     // one. Codex merges an empty server table with the person's own config, so each
     // enabled server has to be switched off by name for the run. Kiro's saved rules
     // still allow what they allow, so it runs under a throwaway profile with no tools.
+    // OpenCode reads settings handed to it last, so a rule list denying every tool is
+    // enough there.
     static func ask(agent: AgentKind, at path: String, searchPath: String,
                     workingDirectory: String, prompt: String, model: String? = nil,
                     environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -69,6 +71,11 @@ enum OneShotAgent {
             arguments.insert(contentsOf: ["--agent", profile.name], at: 1)
         }
         defer { kiroProfile?.remove() }
+        var environment = environment
+        if agent == .opencode {
+            environment[OpenCodeConfig.environmentVariable] = OpenCodeConfig.oneShot(readsFiles: false)
+            environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
+        }
         return await read(
             agent: agent, at: path, arguments: arguments,
             searchPath: searchPath, workingDirectory: workingDirectory, environment: environment,

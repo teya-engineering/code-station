@@ -1,12 +1,12 @@
 import Foundation
 
-// Kiro has no plugin command, but its agent loads every `skills/<name>/SKILL.md` in its home.
-// So a marketplace package reaches Kiro by copying the package's skills there. Each copy
-// carries a marker naming the package it came from, which is how the installed list is
-// read back and how an update or removal finds the copies, never touching a skill the
-// person put there themselves. Only skills are copied: a package's agents, commands,
-// hooks and MCP servers have no place in Kiro.
-struct KiroSkillShelf: Sendable {
+// Kiro and OpenCode have no command that installs marketplace packages, but each loads
+// every `skills/<name>/SKILL.md` in its own folder. So a marketplace package reaches them
+// by copying the package's skills there. Each copy carries a marker naming the package it
+// came from, which is how the installed list is read back and how an update or removal
+// finds the copies, never touching a skill the person put there themselves. Only skills
+// are copied: a package's agents, commands, hooks and MCP servers have no place there.
+struct SkillShelf: Sendable {
     static let markerName = ".code-station-package.json"
 
     struct Marker: Codable, Equatable, Sendable {
@@ -21,10 +21,15 @@ struct KiroSkillShelf: Sendable {
     }
 
     let directory: URL
+    // The agent the skills are for, as messages name it.
+    var agent = "Kiro"
 
-    static var standard: KiroSkillShelf {
-        KiroSkillShelf(directory: AgentKind.kiro.configDirectory()
-            .appendingPathComponent("skills", isDirectory: true))
+    // The shelf for every host that takes copies rather than its own plugin command.
+    static var standard: [SkillHost: SkillShelf] {
+        [.kiro: SkillShelf(directory: AgentKind.kiro.configDirectory()
+            .appendingPathComponent("skills", isDirectory: true)),
+         .opencode: SkillShelf(directory: AgentKind.opencode.configDirectory()
+            .appendingPathComponent("skills", isDirectory: true), agent: "OpenCode")]
     }
 
     // Installed packages, keyed `package@marketplace`, for the marketplaces asked about.
@@ -46,19 +51,19 @@ struct KiroSkillShelf: Sendable {
             .filter { files.fileExists(atPath: $0.appendingPathComponent("SKILL.md").path) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         guard !skills.isEmpty else {
-            throw Failure(message: "This package has no skills Kiro can use.")
+            throw Failure(message: "This package has no skills \(agent) can use.")
         }
         let owned = Set(markers().filter { $0.1.package == package && $0.1.marketplace == marketplace }
             .map(\.0.lastPathComponent))
         for skill in skills where !owned.contains(skill.lastPathComponent)
             && files.fileExists(atPath: directory.appendingPathComponent(skill.lastPathComponent).path) {
-            throw Failure(message: "Kiro already has a skill named \(skill.lastPathComponent) from somewhere else.")
+            throw Failure(message: "\(agent) already has a skill named \(skill.lastPathComponent) from somewhere else.")
         }
 
         let marker = Marker(package: package, marketplace: marketplace,
                             version: version ?? Self.manifestVersion(in: packageFolder) ?? "unknown")
         let markerData = try JSONEncoder().encode(marker)
-        // Staged beside the shelf, so each skill lands with one move and Kiro never reads
+        // Staged beside the shelf, so each skill lands with one move and the agent never reads
         // a half-copied one.
         let staging = directory.appendingPathComponent(".code-station-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -123,13 +128,13 @@ struct KiroSkillShelf: Sendable {
     // in the marketplace's repository can be copied; one fetched from elsewhere cannot.
     static func packageFolder(source: String?, marketplaceRoot: URL) throws -> URL {
         guard let source, !source.isBlank, !source.contains("://"), !source.hasPrefix("/") else {
-            throw Failure(message: "Kiro can only take packages kept in the marketplace's own repository.")
+            throw Failure(message: "Only packages kept in the marketplace's own repository can be copied.")
         }
         let folder = marketplaceRoot.appendingPathComponent(source, isDirectory: true).standardizedFileURL
         let root = marketplaceRoot.standardizedFileURL.path
         // A marketplace of one package often keeps it at its own root, as "./".
         guard folder.path == root || folder.path.hasPrefix(root + "/") else {
-            throw Failure(message: "Kiro can only take packages kept in the marketplace's own repository.")
+            throw Failure(message: "Only packages kept in the marketplace's own repository can be copied.")
         }
         return folder
     }

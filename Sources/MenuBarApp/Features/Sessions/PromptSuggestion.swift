@@ -111,6 +111,9 @@ enum PromptSuggestion {
         case .copilot: "auto"
         // On every Kiro plan, and a fraction of the credits "auto" costs.
         case .kiro: "claude-haiku-4.5"
+        // OpenCode's models depend on the providers connected to it, so none is safe to
+        // name here; the session's own model is used.
+        case .opencode: nil
         }
     }
 
@@ -151,6 +154,14 @@ enum PromptSuggestion {
             // since the person's saved rules still allow what they allow.
             var arguments = ["chat", "--agent-engine", "v3", "--no-interactive"]
             if let model = quickModel(for: agent) { arguments += ["--model", model] }
+            arguments += ["--", prompt]
+            return arguments
+
+        case .opencode:
+            // `OneShotAgent.ask` adds settings that deny every tool. `--standalone` keeps
+            // OpenCode from leaving its shared background service running afterwards.
+            var arguments = ["run", "--standalone", "--format", "json"]
+            if let model = model ?? quickModel(for: agent) { arguments += ["--model", model] }
             arguments += ["--", prompt]
             return arguments
         }

@@ -471,9 +471,9 @@ struct TroubleshootTabView: View {
             defer { isStarting = false }
             let managedServers = configs.servers
             var disabledServers: [DisabledMCPServer] = []
-            // Kiro is only handed the servers the session allows, so with MCP off it gets
-            // none of the app's. Servers in Kiro's own configuration still load: Kiro has
-            // no way to switch those off for one session.
+            // Kiro and OpenCode are only handed the servers the session allows, so with MCP
+            // off they get none of the app's. Servers in their own configuration still load:
+            // neither has a way to switch those off for one session.
             if [.codex, .copilot].contains(session.agent), let directory, !enableMCPServers {
                 do {
                     disabledServers = try await session.agent == .copilot

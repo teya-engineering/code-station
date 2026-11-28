@@ -16,8 +16,10 @@ struct AgentLaunchConfiguration: Sendable {
     let mcpConfigPath: String?
     let additionalSystemPrompt: String?
     let suggestsPrompts: Bool
-    // The app's MCP servers a Kiro session is handed when it opens.
-    let kiroMCPServers: [KiroMCPServer]
+    // The app's MCP servers an ACP session is handed when it opens.
+    let acpMCPServers: [ACPMCPServer]
+    // What OpenCode last reported as the running cost of the conversation being resumed.
+    let costBaseline: Double
 
     init(agent: AgentKind = .claudeCode,
          settings: SessionSettings, defaults: SessionSettings,
@@ -25,7 +27,7 @@ struct AgentLaunchConfiguration: Sendable {
          resume: String? = nil, newSessionID: String? = nil, prompt: String? = nil,
          mcpConfigPath: String? = nil, additionalSystemPrompt: String? = nil,
          suggestsPrompts: Bool = false, discovered: [ModelChoice.Option]? = nil,
-         kiroMCPServers: [KiroMCPServer] = []) {
+         acpMCPServers: [ACPMCPServer] = [], costBaseline: Double = 0) {
         self.agent = agent
         self.settings = settings
         // A session keeps its model until the user changes it, even if the app default changes.
@@ -43,7 +45,8 @@ struct AgentLaunchConfiguration: Sendable {
         self.mcpConfigPath = mcpConfigPath
         self.additionalSystemPrompt = additionalSystemPrompt
         self.suggestsPrompts = suggestsPrompts
-        self.kiroMCPServers = kiroMCPServers
+        self.acpMCPServers = acpMCPServers
+        self.costBaseline = costBaseline
     }
 
     var copilotPrompt: String {
@@ -105,6 +108,9 @@ struct AgentLaunchConfiguration: Sendable {
             // Kiro always runs as a session server (see AgentServerLaunch); these are the
             // same arguments, for anything that asks before the server launch is made.
             return ["acp", "--agent-engine", "v3"]
+        case .opencode:
+            // OpenCode, too, always runs as a session server.
+            return ["acp"]
         }
     }
 

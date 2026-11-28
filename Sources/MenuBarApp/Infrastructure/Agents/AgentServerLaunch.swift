@@ -13,9 +13,14 @@ struct AgentServerLaunch: Sendable {
     // session's access mode lets edits through without asking.
     let directory: String
     let permissionMode: PermissionMode
-    // The model to switch to once the session is open. Kiro takes it as a session
-    // option rather than with the session's own parameters.
+    // The model to switch to once the session is open. Kiro and OpenCode take it as a
+    // session option rather than with the session's own parameters.
     let model: String?
+    // Settings the process is started with on top of the app's own environment.
+    let environment: [String: String]
+    // What OpenCode's running cost total stood at for this conversation before this
+    // process, so only what grows after it is counted.
+    let costBaseline: Double
 
     init(configuration: AgentLaunchConfiguration, directory: String) throws {
         agent = configuration.agent
@@ -24,6 +29,8 @@ struct AgentServerLaunch: Sendable {
         self.directory = directory
         permissionMode = PermissionMode(stored: configuration.permissionMode)
         model = configuration.model
+        costBaseline = configuration.costBaseline
+        var environment: [String: String] = [:]
         var parameters: [String: Any] = [:]
         if let model = configuration.model { parameters["model"] = model }
 
@@ -58,14 +65,28 @@ struct AgentServerLaunch: Sendable {
             fullAccess = false
             arguments = ["acp", "--agent-engine", "v3"]
             // Opening and loading both take the servers, so a resumed session has them too.
-            parameters = ["cwd": directory, "mcpServers": configuration.kiroMCPServers.map(\.acp)]
+            parameters = ["cwd": directory, "mcpServers": configuration.acpMCPServers.map(\.acp)]
             if let resumeID = configuration.resume { parameters["sessionId"] = resumeID }
             if configuration.prompt != nil || configuration.additionalSystemPrompt != nil {
                 parameters["initialPrompt"] = configuration.copilotPrompt
             }
+        case .opencode:
+            fullAccess = false
+            arguments = ["acp"]
+            parameters = ["cwd": directory, "mcpServers": configuration.acpMCPServers.map(\.acp)]
+            // The session's folders outside the one it runs in, which OpenCode would
+            // otherwise ask about on every read.
+            if !directories.isEmpty { parameters["additionalDirectories"] = directories }
+            if let resumeID = configuration.resume { parameters["sessionId"] = resumeID }
+            if configuration.prompt != nil || configuration.additionalSystemPrompt != nil {
+                parameters["initialPrompt"] = configuration.copilotPrompt
+            }
+            environment[OpenCodeConfig.environmentVariable] = OpenCodeConfig.session(directory: directory)
+            environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
         case .claudeCode:
             throw LaunchError.unsupportedAgent
         }
+        self.environment = environment
         sessionParameters = try JSONSerialization.data(withJSONObject: parameters)
     }
 }

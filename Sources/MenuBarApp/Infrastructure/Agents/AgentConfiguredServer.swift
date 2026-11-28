@@ -115,7 +115,7 @@ struct AgentConfiguredServer: Identifiable, Equatable {
             switch source {
             case .claudeCode: isRemote
             case .codex: auth != .none
-            case .copilot, .kiro: false
+            case .copilot, .kiro, .opencode: false
             }
         }
 
@@ -123,7 +123,7 @@ struct AgentConfiguredServer: Identifiable, Equatable {
             switch source {
             case .claudeCode: isRemote && health == .connected
             case .codex, .copilot: auth == .signedIn
-            case .kiro: false
+            case .kiro, .opencode: false
             }
         }
 
@@ -235,6 +235,7 @@ extension AgentKind {
         case .codex: "The next Codex turn loads the change."
         case .copilot: "The next Copilot turn loads the change."
         case .kiro: "The next Kiro session loads the change."
+        case .opencode: "The next OpenCode session loads the change."
         }
     }
 }

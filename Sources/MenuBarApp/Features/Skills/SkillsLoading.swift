@@ -250,12 +250,12 @@ extension SkillsManager {
     }
 
     nonisolated static func loadInstallations(marketplaces: Set<String>,
-                                              kiroShelf: KiroSkillShelf) async
+                                              shelves: [SkillHost: SkillShelf]) async
         -> [SkillHost: InstallationLoad] {
         await withTaskGroup(of: (SkillHost, InstallationLoad).self) { group in
             for host in SkillHost.allCases {
                 group.addTask {
-                    (host, await loadInstallations(for: host, marketplaces: marketplaces, kiroShelf: kiroShelf))
+                    (host, await loadInstallations(for: host, marketplaces: marketplaces, shelves: shelves))
                 }
             }
             var loads: [SkillHost: InstallationLoad] = [:]
@@ -266,13 +266,13 @@ extension SkillsManager {
 
     nonisolated static func loadInstallations(for host: SkillHost,
                                               marketplaces: Set<String>,
-                                              kiroShelf: KiroSkillShelf) async
+                                              shelves: [SkillHost: SkillShelf]) async
         -> InstallationLoad {
         guard !marketplaces.isEmpty, ProcessManager.resolve(host.command) != nil else {
             return InstallationLoad(installations: [:], failure: nil)
         }
         if host.copiesSkills {
-            return InstallationLoad(installations: kiroShelf.installations(marketplaces: marketplaces),
+            return InstallationLoad(installations: shelves[host]?.installations(marketplaces: marketplaces) ?? [:],
                                     failure: nil)
         }
         let result = await run(host.command, host.listArguments)

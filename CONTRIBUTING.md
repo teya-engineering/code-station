@@ -83,6 +83,7 @@ All docs live in [`docs/`](docs). The decisions behind how the app is built are 
 - [Dispatch requests](docs/adrs/0007-dispatch-requests.md)
 - [Evidence blocks](docs/adrs/0008-evidence-blocks.md)
 - [Kiro agent](docs/adrs/0009-kiro-agent.md)
+- [OpenCode agent](docs/adrs/0010-opencode-agent.md)
 
 Guides for working on specific areas:
 

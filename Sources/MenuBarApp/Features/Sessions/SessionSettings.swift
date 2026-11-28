@@ -147,6 +147,10 @@ struct SessionUsage: Codable, Equatable, Sendable {
     // to the one that produced them.
     var latestAgent: AgentKind?
     var model: String?
+    // The running cost total OpenCode last reported for each of its conversations, by
+    // conversation id. OpenCode counts from a conversation's first turn, so a resumed one
+    // is only charged for what grows past this.
+    var reportedCostTotals: [String: Double]?
 
     mutating func add(_ turn: TurnUsage, from agent: AgentKind) {
         costUSD += turn.costUSD

@@ -12,6 +12,7 @@ struct AgentSettingsView: View {
     @State private var codex = CodexAgentInfo()
     @State private var copilot = CopilotAgentInfo()
     @State private var kiro = KiroAgentInfo()
+    @State private var opencode = OpenCodeAgentInfo()
     @State private var loggingIn: AgentKind?
 
     let requestedAgent: AgentKind?
@@ -47,6 +48,7 @@ struct AgentSettingsView: View {
         codex.refresh()
         copilot.refresh()
         kiro.refresh()
+        opencode.refresh()
         Task { await runner.catalog.refreshDiscoveredModels() }
     }
 
@@ -217,6 +219,26 @@ struct AgentSettingsView: View {
                     kiro.refresh()
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
+        case .opencode:
+            AgentProfile(
+                heading: "OPENCODE",
+                path: opencode.path,
+                version: opencode.version,
+                account: opencode.account?.summary
+                    ?? (opencode.isCheckingAccount ? "Checking…" : opencode.accountProblem),
+                signedIn: opencode.account != nil,
+                plan: nil,
+                usage: [],
+                usageCheckedAt: nil,
+                usageLoading: false,
+                usageEmptyMessage: "OpenCode does not share its providers' allowances with other apps.",
+                usageNote: "OpenCode reports what each turn cost, in dollars, from its providers' prices.",
+                fileTitle: "OpenCode config",
+                configFile: ".config/opencode/opencode.json",
+                refresh: {
+                    opencode.refresh()
+                    Task { await runner.catalog.refreshDiscoveredModels() }
+                })
         }
     }
 
@@ -327,15 +349,15 @@ struct AgentSettingsView: View {
 
     @ViewBuilder private func permissions(for agent: AgentKind) -> some View {
         switch agent {
-        case .claudeCode, .kiro: claudePermissions(for: agent)
+        case .claudeCode, .kiro, .opencode: claudePermissions(for: agent)
         case .codex: codexPermissions
         case .copilot: copilotPermissions
         }
     }
 
     private func claudePermissions(for agent: AgentKind) -> some View {
-        ChoiceBlock("PERMISSIONS", note: agent == .kiro
-                    ? "Used by every Kiro session unless that session has its own choice. Changes apply from its next turn."
+        ChoiceBlock("PERMISSIONS", note: agent.speaksACP
+                    ? "Used by every \(agent.title) session unless that session has its own choice. Changes apply from its next turn."
                     : nil) {
             SettingsCard {
                 let modes = PermissionMode.defaultChoices(for: agent)
@@ -390,7 +412,7 @@ struct AgentSettingsView: View {
     // spent, so turning this back on shows the full total rather than starting again.
     private func cost(for agent: AgentKind) -> some View {
         let note: String? = switch agent {
-        case .claudeCode: nil
+        case .claudeCode, .opencode: nil
         case .kiro: "Kiro counts usage in plan credits, so its sessions show the credits they used rather than dollars."
         default: "\(agent.title) reports no cost of its own, so its sessions have nothing to show until it does."
         }

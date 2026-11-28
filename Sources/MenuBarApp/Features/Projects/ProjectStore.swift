@@ -1357,6 +1357,7 @@ final class ProjectStore {
         implementation.codexSessionID = nil
         implementation.copilotSessionID = nil
         implementation.kiroSessionID = nil
+        implementation.opencodeSessionID = nil
         implementation.usage = nil
         implementation.summary = SessionSummary()
         implementation.messages = []
@@ -1544,6 +1545,16 @@ final class ProjectStore {
         update(sessionID) {
             var usage = $0.usage ?? SessionUsage()
             usage.add(turn, from: agent)
+            $0.usage = usage
+        }
+    }
+
+    // The running cost total an agent last reported for one of its conversations, which
+    // the next process that resumes that conversation counts on from.
+    func recordReportedCost(_ total: Double, conversation: String, for sessionID: UUID) {
+        update(sessionID) {
+            var usage = $0.usage ?? SessionUsage()
+            usage.reportedCostTotals = (usage.reportedCostTotals ?? [:]).merging([conversation: total]) { $1 }
             $0.usage = usage
         }
     }
@@ -1857,7 +1868,7 @@ final class ProjectStore {
         loadTranscript(i)
         sessions[i].messages.append(message)
         if let checkpoint = message.checkpoint {
-            for (agent, id) in [(AgentKind.claudeCode, checkpoint.claudeSessionID), (.codex, checkpoint.codexSessionID), (.copilot, checkpoint.copilotSessionID), (.kiro, checkpoint.kiroSessionID)] {
+            for (agent, id) in [(AgentKind.claudeCode, checkpoint.claudeSessionID), (.codex, checkpoint.codexSessionID), (.copilot, checkpoint.copilotSessionID), (.kiro, checkpoint.kiroSessionID), (.opencode, checkpoint.opencodeSessionID)] {
                 if let id { sessions[i].knownAgentSessionIDs?.insert(ImportedSessionOrigin.key(agent: agent, sessionID: id)) }
             }
         }
@@ -1952,6 +1963,7 @@ final class ProjectStore {
             case .codex: session.codexSessionID = agentID
             case .copilot: session.copilotSessionID = agentID
             case .kiro: session.kiroSessionID = agentID
+            case .opencode: session.opencodeSessionID = agentID
             }
         }
     }
@@ -1966,6 +1978,7 @@ final class ProjectStore {
             case .codex: $0.codexSessionID = nil
             case .copilot: $0.copilotSessionID = nil
             case .kiro: $0.kiroSessionID = nil
+            case .opencode: $0.opencodeSessionID = nil
             }
         }
     }
@@ -2006,12 +2019,14 @@ final class ProjectStore {
     func restoreAgentSessionIDs(claudeSessionID: String?, codexSessionID: String?,
                                 copilotSessionID: String? = nil,
                                 kiroSessionID: String? = nil,
+                                opencodeSessionID: String? = nil,
                                 for sessionID: UUID) {
         update(sessionID) {
             $0.claudeSessionID = claudeSessionID
             $0.codexSessionID = codexSessionID
             $0.copilotSessionID = copilotSessionID
             $0.kiroSessionID = kiroSessionID
+            $0.opencodeSessionID = opencodeSessionID
         }
     }
 
@@ -2129,6 +2144,7 @@ final class ProjectStore {
         case .codex: session.codexSessionID = resumeID
         case .copilot: session.copilotSessionID = resumeID
         case .kiro: session.kiroSessionID = resumeID
+        case .opencode: session.opencodeSessionID = resumeID
         }
         session.importedOrigin = item.candidate.origin
         session.importedAt = Date()

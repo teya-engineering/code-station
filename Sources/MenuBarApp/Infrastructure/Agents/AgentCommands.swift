@@ -103,7 +103,7 @@ enum AgentCommands {
              AgentCommand(name: "review", summary: "Review a pull request", scope: .builtIn),
              AgentCommand(name: "security-review", summary: "Review the current changes for security problems",
                           scope: .builtIn)]
-        case .codex, .copilot, .kiro:
+        case .codex, .copilot, .kiro, .opencode:
             []
         }
     }
@@ -155,6 +155,15 @@ enum AgentCommands {
                                       holds: .commands) }
                 + [Folder(url: base.appendingPathComponent("prompts"), scope: .user, holds: .commands)]
                 + roots.map { Folder(url: $0.appendingPathComponent(".kiro/skills"), scope: .project,
+                                     holds: .skills) }
+                + [Folder(url: base.appendingPathComponent("skills"), scope: .user, holds: .skills)]
+        case .opencode:
+            // OpenCode offers each skill as a command too, the marketplace's included.
+            let base = agent.configDirectory(environment: environment, home: home)
+            return roots.map { Folder(url: $0.appendingPathComponent(".opencode/commands"), scope: .project,
+                                      holds: .commands) }
+                + [Folder(url: base.appendingPathComponent("commands"), scope: .user, holds: .commands)]
+                + roots.map { Folder(url: $0.appendingPathComponent(".opencode/skills"), scope: .project,
                                      holds: .skills) }
                 + [Folder(url: base.appendingPathComponent("skills"), scope: .user, holds: .skills)]
         }

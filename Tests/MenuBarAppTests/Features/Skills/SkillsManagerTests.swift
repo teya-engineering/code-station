@@ -250,7 +250,7 @@ struct SkillsManagerTests {
             output = #"{"installed":[{"pluginId":"shared@first","version":"1"},{"pluginId":"shared@second","version":"2"},{"pluginId":"shared@other","version":"9"}]}"#
         case .copilot:
             output = #"{"plugins":[{"kind":"plugin","name":"shared","source":"marketplace:first","version":"1"},{"kind":"plugin","name":"shared","source":"marketplace:second","version":"2"},{"kind":"plugin","name":"shared","source":"marketplace:other","version":"9"}]}"#
-        case .kiro:
+        case .kiro, .opencode:
             return
         }
         let installed = SkillsManager.installedPlugins(from: output, for: host, marketplaces: ["first", "second"])

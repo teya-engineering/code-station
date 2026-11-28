@@ -110,7 +110,7 @@ struct PromptSuggestionTests {
         #expect(!FileManager.default.fileExists(atPath: scratch.path("started").path))
     }
 
-    @Test(arguments: [AgentKind.claudeCode, .codex, .copilot, .kiro], [0, 7])
+    @Test(arguments: [AgentKind.claudeCode, .codex, .copilot, .kiro, .opencode], [0, 7])
     func readsTheLastLineOnlyWhenTheCommandSucceeds(agent: AgentKind, status: Int) async throws {
         let scratch = ScratchDirectory(prefix: "prompt-suggestion")
         let executable = scratch.path("agent")
@@ -123,6 +123,8 @@ struct PromptSuggestionTests {
             #"{"type":"assistant.message","data":{"messageId":"answer","content":"Run the tests"}}"#
         case .kiro:
             "Run the tests"
+        case .opencode:
+            #"{"type":"text","part":{"type":"text","text":"Run the tests"}}"#
         }
         try FixtureCLI.write("""
             cat >/dev/null
@@ -222,7 +224,7 @@ struct PromptSuggestionRunnerTests {
         #expect(!(try Self.arguments(harness).contains("--prompt-suggestions")))
     }
 
-    @Test(arguments: [AgentKind.codex, .copilot, .kiro])
+    @Test(arguments: [AgentKind.codex, .copilot, .kiro, .opencode])
     func asksTheCLIsThatCannotPredictInARunOfTheirOwn(agent: AgentKind) async throws {
         let harness = try RunnerHarness(agent: agent, script: Self.script(agent),
                                         promptSuggestionsEnabled: { true })
@@ -323,7 +325,7 @@ struct PromptSuggestionRunnerTests {
         case .claudeCode: "IFS= read -r input"
         case .codex: ""
         case .copilot: "input=\"$*\""
-        case .kiro: ""
+        case .kiro, .opencode: ""
         }
         let turn = switch agent {
         case .claudeCode:
@@ -344,7 +346,7 @@ struct PromptSuggestionRunnerTests {
             printf '%s\\n' '{"type":"assistant.message","data":{"messageId":"answer","content":"Work complete"}}'
             printf '%s\\n' '{"type":"result","sessionId":"copilot-1","exitCode":0}'
             """
-        case .kiro:
+        case .kiro, .opencode:
             FixtureCLI.kiroServer(onPrompt: """
                 kiro_say 'Work complete'
                 kiro_end
@@ -370,6 +372,10 @@ struct PromptSuggestionRunnerTests {
         case .kiro:
             // `kiro-cli chat --no-interactive` prints the answer as plain text.
             "printf 'Add a regression test\\n'"
+        case .opencode:
+            """
+            printf '%s\\n' '{"type":"text","part":{"type":"text","text":"Add a regression test"}}'
+            """
         }
         // Codex drains stdin even when the prompt is an argument. An open input pipe
         // would keep it from reaching the suggestion request.

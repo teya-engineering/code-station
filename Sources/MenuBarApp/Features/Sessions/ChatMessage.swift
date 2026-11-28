@@ -93,6 +93,7 @@ struct ConversationCheckpoint: Codable, Equatable, Sendable {
     var codexSessionID: String?
     var copilotSessionID: String? = nil
     var kiroSessionID: String? = nil
+    var opencodeSessionID: String? = nil
 }
 
 struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
