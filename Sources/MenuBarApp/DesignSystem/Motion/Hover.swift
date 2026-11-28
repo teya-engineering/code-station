@@ -141,6 +141,15 @@ extension AnyTransition {
     // For content that closes onto nothing rather than onto the view that replaces it: it
     // fades as the frame around it shrinks, so the close is seen out instead of cut.
     static var fold: AnyTransition { .opacity }
+
+    // Controls that come up while the pointer is over their owner, such as the actions on
+    // a message. They fade in and fade out again, so passing the pointer across a list
+    // reads as the actions waking up rather than flickering. A fade is already the
+    // Reduce Motion fallback, so it plays either way.
+    static var hoverReveal: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(Motion.reveal),
+                    removal: .opacity.animation(Motion.leave))
+    }
 }
 
 extension View {

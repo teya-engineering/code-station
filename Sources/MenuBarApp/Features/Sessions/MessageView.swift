@@ -513,7 +513,7 @@ private struct TranscriptCopyButton: ViewModifier {
                         }
                     }
                     .padding(inset)
-                    .transition(.fadeIn)
+                    .transition(.hoverReveal)
                 }
             }
             .onPointerHover { hovering = $0 }
