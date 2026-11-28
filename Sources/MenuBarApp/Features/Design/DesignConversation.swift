@@ -614,7 +614,9 @@ struct DesignConversation: View {
         let state = runner.state(sessionID)
         let projectPath = store.workingDirectory(for: session) ?? ""
         let question = runner.question(sessionID)
-        let waiting = state == .waiting && !waitNoticeDismissed
+        // A dismissed notice comes back if the wait runs past its next deadline, since the
+        // row is asking for someone again and this card holds the only answers.
+        let waiting = state == .waiting && (!waitNoticeDismissed || runner.waitIsStale(sessionID))
             ? runner.waitingSince(sessionID) : nil
         VStack(alignment: .leading, spacing: Space.md) {
             if let request = question {
@@ -632,7 +634,10 @@ struct DesignConversation: View {
                               tasks: runner.backgroundTasks(sessionID),
                               agentTitle: session.agent.title,
                               command: { session.shellCommand(for: $0) },
-                              onKeepWaiting: { waitNoticeDismissed = true },
+                              onKeepWaiting: {
+                                  waitNoticeDismissed = true
+                                  runner.keepWaiting(sessionID)
+                              },
                               onEnd: { runner.endWait(sessionID) })
             }
 

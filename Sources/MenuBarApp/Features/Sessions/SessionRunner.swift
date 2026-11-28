@@ -273,6 +273,16 @@ final class SessionRunner {
     // to stop reading as a live session and start asking for someone.
     func waitIsStale(_ sessionID: UUID) -> Bool { records[sessionID]?.wait?.isStale ?? false }
 
+    // The answer to a long wait that says it is fine: a test suite or a build can run well
+    // past the deadline and still end. Once someone has said so, the row stops asking for
+    // them and the clock starts again, so a task that still has not reported asks again.
+    func keepWaiting(_ sessionID: UUID) {
+        guard let record = records[sessionID], record.wait != nil,
+              let turn = record.turn else { return }
+        record.wait?.isStale = false
+        startWaitWatchdog(sessionID, token: turn.token)
+    }
+
     // Lets go of a turn that is only being held open for its tasks. The tasks are the
     // CLI's own children, so there is no way to keep them and end the turn: closing the
     // input is an ordinary end of turn, and the CLI stops them on its way out. The wait is

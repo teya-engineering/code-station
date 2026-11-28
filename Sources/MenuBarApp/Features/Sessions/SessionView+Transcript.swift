@@ -311,7 +311,9 @@ extension SessionView {
                     .transition(.fadeIn)
             }
 
-            if state == .waiting, !waitNoticeDismissed,
+            // A dismissed notice comes back if the wait runs past its next deadline, since
+            // the row is asking for someone again and this card holds the only answers.
+            if state == .waiting, !waitNoticeDismissed || runner.waitIsStale(sessionID),
                let waitingSince = runner.waitingSince(sessionID) {
                 WaitingNotice(since: waitingSince,
                               tasks: runner.backgroundTasks(sessionID),
@@ -321,6 +323,7 @@ extension SessionView {
                                   withAnimation(reduceMotion ? nil : Motion.leave) {
                                       waitNoticeDismissed = true
                                   }
+                                  runner.keepWaiting(sessionID)
                               },
                               onEnd: { runner.endWait(sessionID) })
                     .transition(dismissal)

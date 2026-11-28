@@ -387,6 +387,22 @@ struct BackgroundTaskTests {
         #expect(!fixture.runner.backgroundTasks(fixture.session.id).isEmpty)
     }
 
+    // A long test run or build can pass the deadline and still end. Saying so has to take
+    // the row off NEEDS YOU, and a task that still does not report has to ask again.
+    @MainActor @Test func keepingAStaleWaitClearsItUntilTheNextDeadline() async throws {
+        let fixture = try heldOpenTurn(waitingStaleAfter: 0.3)
+        defer { fixture.tearDown() }
+        let id = fixture.session.id
+        #expect(await waitUntil { fixture.runner.waitIsStale(id) })
+
+        fixture.runner.keepWaiting(id)
+        #expect(!fixture.runner.waitIsStale(id))
+        #expect(fixture.runner.state(id) == .waiting)
+
+        #expect(await waitUntil { fixture.runner.waitIsStale(id) })
+        #expect(fixture.runner.state(id) == .waiting)
+    }
+
     // The deadline belongs to the wait it was armed for. A wait that ends on its own has
     // to take its watchdog with it, or the next quiet moment inherits the alarm.
     @MainActor @Test func aWaitThatEndsIsNeverCalledStale() async throws {
