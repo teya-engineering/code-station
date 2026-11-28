@@ -13,6 +13,11 @@ struct NumberField: View {
     let accessibilityLabel: String
     var validatesEntry = false
     var onValidityChange: (Bool) -> Void = { _ in }
+    // A mark before the number, such as "+" for a count added to another one.
+    var prefix: String? = nil
+    // Leaving the field with text that cannot be saved puts the saved number back,
+    // instead of keeping the text and its correction on screen.
+    var revertsOnBlur = false
 
     @State private var draft: String?
     @FocusState private var focused: Bool
@@ -42,13 +47,18 @@ struct NumberField: View {
         self.draft = nil
     }
 
+    private func leave() {
+        commit()
+        if revertsOnBlur { draft = nil }
+    }
+
     @ViewBuilder private var entry: some View {
         if validatesEntry {
             TextField(unit.many.capitalized,
                       text: Binding(get: { draft ?? String(value) }, set: { draft = $0 }))
                 .focused($focused)
                 .onSubmit { commit() }
-                .onChange(of: focused) { _, active in if !active { commit() } }
+                .onChange(of: focused) { _, active in if !active { leave() } }
                 .onKeyPress(.escape) {
                     draft = nil
                     focused = false
@@ -75,6 +85,12 @@ struct NumberField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(spacing: Space.sm) {
+                if let prefix {
+                    Text(prefix)
+                        .font(Typography.body.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
                 entry
                     .textFieldStyle(.plain)
                     .font(Typography.body.weight(.semibold))
@@ -85,6 +101,7 @@ struct NumberField: View {
                 Text(value == 1 ? unit.one : unit.many)
                     .font(Typography.body.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 VStack(spacing: 0) {
                     NumberStepButton(icon: "chevron.up", label: stepLabel("more"),
                                      enabled: value < range.upperBound) {
@@ -102,6 +119,8 @@ struct NumberField: View {
             .padding(.trailing, Space.xs)
             .frame(height: ControlHeight.lg)
             .fieldSurface(cornerRadius: Radius.card)
+            .background(invalid ? Theme.warningBackground : .clear,
+                        in: RoundedRectangle(cornerRadius: Radius.card))
             .overlay {
                 if invalid {
                     RoundedRectangle(cornerRadius: Radius.card).stroke(Theme.deletion)
@@ -134,6 +153,9 @@ struct DayField: View {
     var accessibilityLabel = "Old session age in days"
     var validatesEntry = false
     var onValidityChange: (Bool) -> Void = { _ in }
+    var prefix: String? = nil
+    var width: CGFloat = NumberFieldMetrics.compactWidth
+    var revertsOnBlur = false
 
     static func validDays(_ text: String, in range: ClosedRange<Int>) -> Int? {
         NumberField.validNumber(text, in: range)
@@ -141,8 +163,9 @@ struct DayField: View {
 
     var body: some View {
         NumberField(value: $days, range: range, unit: (one: "day", many: "days"),
-                    accessibilityLabel: accessibilityLabel, validatesEntry: validatesEntry,
-                    onValidityChange: onValidityChange)
+                    width: width, accessibilityLabel: accessibilityLabel, validatesEntry: validatesEntry,
+                    onValidityChange: onValidityChange, prefix: prefix,
+                    revertsOnBlur: revertsOnBlur)
     }
 }
 

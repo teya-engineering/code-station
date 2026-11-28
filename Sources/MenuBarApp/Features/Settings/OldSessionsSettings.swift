@@ -12,6 +12,10 @@ struct OldSessionsSettings: View {
     @State private var changedRow: String?
     @State private var saves = 0
     @State private var invalidRows: Set<String> = []
+    @State private var invalidForceRows: Set<String> = []
+    // The rule the lifeline under the table describes: the one last under the pointer,
+    // holding the keyboard, or changed.
+    @State private var activeRule: CleanupReason?
     @FocusState private var helpFocused: Bool
 
     var body: some View {
@@ -22,7 +26,7 @@ struct OldSessionsSettings: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Text("\(automaticCount) of 6 on auto-delete")
+                Text(Self.count(settings.cleanupRule))
                     .font(Typography.caption)
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
@@ -32,7 +36,7 @@ struct OldSessionsSettings: View {
                     .accessibilityLabel("How old session rules work")
                     .focused($helpFocused)
             }
-            .motion(Motion.pop, value: automaticCount)
+            .motion(Motion.pop, value: Self.count(settings.cleanupRule))
 
             SettingsCard {
                 if !narrow {
@@ -42,6 +46,9 @@ struct OldSessionsSettings: View {
                             .frame(width: SettingsRuleMetrics.ageWidth, alignment: .leading)
                         Text("Auto-delete")
                             .frame(width: SettingsRuleMetrics.actionWidth, alignment: .leading)
+                        Label("Force delete", systemImage: "hourglass")
+                            .foregroundStyle(Theme.warningText)
+                            .frame(width: SettingsRuleMetrics.forceWidth, alignment: .leading)
                     }
                     .font(Typography.caption)
                     .foregroundStyle(.secondary)
@@ -50,23 +57,15 @@ struct OldSessionsSettings: View {
                     .accessibilityHidden(true)
                     SettingsRowDivider()
                 }
-                ruleRow(nil)
-                ForEach(CleanupReason.allCases) { reason in
-                    SettingsRowDivider()
+                ForEach(CleanupRule.allRules, id: \.self) { reason in
                     ruleRow(reason)
+                    SettingsRowDivider()
                 }
-                SettingsRowDivider()
-                Label {
-                    Text("**Auto-delete on:** a one-hour countdown in the sidebar. **Off:** wait for your review.")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "clock").foregroundStyle(Theme.accent)
-                }
-                .font(Typography.detail)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.lg)
-                .background(Theme.sunken)
+                OldSessionLifeline(title: Self.title(activeRule),
+                                   days: settings.cleanupRule.age(for: activeRule),
+                                   end: Self.end(of: activeRule, in: settings.cleanupRule))
+                    .padding(Space.lg)
+                    .background(Theme.sunken)
             }
 
             VStack(alignment: .leading, spacing: Space.sm) {
@@ -74,6 +73,8 @@ struct OldSessionsSettings: View {
                       systemImage: "shield")
                 Label("The longest matching period wins. If any matching rule has auto-delete off, you review first.",
                       systemImage: "square.3.layers.3d")
+                Label("Force delete is the last day a session waits for your OK. It is always at least one day after the session turns old, and keeping a session in the review stops it.",
+                      systemImage: "hourglass")
             }
             .font(Typography.detail)
             .foregroundStyle(.secondary)
@@ -90,21 +91,42 @@ struct OldSessionsSettings: View {
         .headerNote(note, top: Space.md)
     }
 
-    private var automaticCount: Int {
-        (settings.oldSessionsDeleteOnTheirOwn ? 1 : 0)
-            + CleanupReason.allCases.count { !settings.cleanupRule.asks($0) }
+    // "2 of 6 on auto-delete, 2 on force delete"
+    nonisolated static func count(_ rule: CleanupRule) -> String {
+        let rules = CleanupRule.allRules
+        return "\(rules.count(where: rule.autoDeletes)) of \(rules.count) on auto-delete, "
+            + "\(rules.count(where: rule.forces)) on force delete"
     }
 
+    nonisolated static func title(_ reason: CleanupReason?) -> String {
+        reason?.title ?? "All other sessions"
+    }
+
+    nonisolated static func end(of reason: CleanupReason?, in rule: CleanupRule)
+        -> OldSessionLifeline.End {
+        if rule.autoDeletes(reason) { return .countdown }
+        return rule.forces(reason) ? .forced(extraDays: rule.force(for: reason).extraDays) : .stays
+    }
+
+    private func rowID(_ reason: CleanupReason?) -> String { reason?.rawValue ?? "other" }
+
     private func ruleRow(_ reason: CleanupReason?) -> some View {
-        let title = reason?.title ?? "All other sessions"
+        let title = Self.title(reason)
+        let id = rowID(reason)
+        let rule = settings.cleanupRule
         return OldSessionRuleRow(
             reason: reason, narrow: narrow,
             onValidityChange: { valid in
-                let id = reason?.rawValue ?? "other"
                 if valid { invalidRows.remove(id) } else { invalidRows.insert(id) }
             },
-            changed: changedRow == (reason?.rawValue ?? "other") && note.text != nil,
-            days: Binding(get: { settings.cleanupRule.age(for: reason) }, set: { days in
+            onForceValidityChange: { valid in
+                if valid { invalidForceRows.remove(id) } else { invalidForceRows.insert(id) }
+            },
+            changed: changedRow == id && note.text != nil,
+            active: activeRule == reason,
+            activate: { if activeRule != reason { activeRule = reason } },
+            forceDay: rule.forceDay(for: reason),
+            days: Binding(get: { rule.age(for: reason) }, set: { days in
                 let previous = settings.cleanupRule.age(for: reason)
                 guard previous != days else { return }
                 setDays(days, for: reason)
@@ -112,12 +134,31 @@ struct OldSessionsSettings: View {
                     setDays(previous, for: reason)
                 }
             }),
-            autoDelete: Binding(get: {
-                reason.map { !settings.cleanupRule.asks($0) } ?? settings.oldSessionsDeleteOnTheirOwn
-            }, set: { enabled in
+            autoDelete: Binding(get: { rule.autoDeletes(reason) }, set: { enabled in
                 setAutoDelete(enabled, for: reason)
+                // The force delete field leaves the row with auto-delete on, and takes
+                // any unsaved entry with it.
+                invalidForceRows.remove(id)
                 saved("\(title): \(enabled ? "auto-delete on" : "review first")", reason: reason) {
                     setAutoDelete(!enabled, for: reason)
+                }
+            }),
+            force: Binding(get: { rule.forces(reason) }, set: { enabled in
+                setForce(for: reason) { $0.isOn = enabled }
+                invalidForceRows.remove(id)
+                let day = settings.cleanupRule.forceDay(for: reason)
+                saved("\(title): \(enabled ? "force delete on day \(day)" : "waits for you, no deadline")",
+                      reason: reason) {
+                    setForce(for: reason) { $0.isOn = !enabled }
+                }
+            }),
+            extraDays: Binding(get: { rule.force(for: reason).extraDays }, set: { days in
+                let previous = settings.cleanupRule.force(for: reason).extraDays
+                guard previous != days else { return }
+                setForce(for: reason) { $0.extraDays = days }
+                saved("\(title): force delete on day \(settings.cleanupRule.forceDay(for: reason))",
+                      reason: reason) {
+                    setForce(for: reason) { $0.extraDays = previous }
                 }
             }))
     }
@@ -136,23 +177,37 @@ struct OldSessionsSettings: View {
         }
     }
 
+    private func setForce(for reason: CleanupReason?, _ change: (inout ForceDelete) -> Void) {
+        var force = settings.cleanupRule.force(for: reason)
+        change(&force)
+        settings.oldSessionForceDelete[reason] = force
+    }
+
     private func saved(_ message: String, reason: CleanupReason?, undo: @escaping () -> Void) {
         self.undo = undo
-        changedRow = reason?.rawValue ?? "other"
+        changedRow = rowID(reason)
+        activeRule = reason
         saves += 1
         note.show(message, icon: "checkmark")
         AccessibilityNotification.Announcement(message + ". Changes saved.").post()
     }
 
+    private var isValid: Bool { invalidRows.isEmpty && invalidForceRows.isEmpty }
+
+    private var statusText: String {
+        if !invalidForceRows.isEmpty { return "Force delete needs 1 to 30 more days" }
+        if !invalidRows.isEmpty { return "Enter 1 to 30 whole days" }
+        return saves == 0 ? "Changes saved automatically" : "All changes saved"
+    }
+
     private var saveStatus: some View {
         HStack(spacing: Space.sm) {
-            Image(systemName: invalidRows.isEmpty ? "checkmark.circle" : "exclamationmark.circle")
-                .foregroundStyle(invalidRows.isEmpty ? Theme.accent : Theme.warningText)
+            Image(systemName: isValid ? "checkmark.circle" : "exclamationmark.circle")
+                .foregroundStyle(isValid ? Theme.accent : Theme.warningText)
                 .contentTransition(.symbolEffect(.replace))
                 .actOut("checkmark", trigger: saves)
-            Text(invalidRows.isEmpty ? (saves == 0 ? "Changes saved automatically" : "All changes saved")
-                 : "Enter 1 to 30 whole days")
-                .foregroundStyle(invalidRows.isEmpty ? .secondary : Theme.warningText)
+            Text(statusText)
+                .foregroundStyle(isValid ? .secondary : Theme.warningText)
                 .contentTransition(.opacity)
             if let undo {
                 InlineLink(title: "Undo") {
@@ -167,7 +222,7 @@ struct OldSessionsSettings: View {
         }
         .font(Typography.caption)
         .motion(Motion.pop, value: saves)
-        .motion(Motion.control, value: invalidRows.isEmpty)
+        .motion(Motion.control, value: statusText)
     }
 
     private var reviewButton: some View {
@@ -176,10 +231,12 @@ struct OldSessionsSettings: View {
 
     private func showHelp() {
         var dialog = Dialog.notice("How old session rules work", message:
-            "Set 1 to 30 days from a session's last turn, or from when it was imported if it has not been used since. With auto-delete off, that is when it appears for review and it stays until you decide.\n\n"
+            "Set 1 to 30 days from a session's last turn, or from when it was imported if it has not been used since. With auto-delete off, that is when it appears for review.\n\n"
             + "Auto-delete on starts the existing one-hour sidebar countdown. You can keep a session during that hour.\n\n"
-            + "When conditions overlap, the longest period applies and every matching switch must be on for auto-delete. All other sessions applies only when no conditions match.\n\n"
-            + "Pinned, open and running sessions are excluded. Project snoozes and ask-again-later deferrals still hold off cleanup.")
+            + "Force delete puts an end to the wait. Add 1 to 30 more days, and a session that is still not reviewed by then is deleted. It is always at least one day after the session turns old, so you get the warning first.\n\n"
+            + "A force delete day that is already behind a session never deletes it on the spot. It starts the usual one-hour countdown.\n\n"
+            + "When conditions overlap, the longest period applies and every matching switch must be on for auto-delete. A session is only force deleted when every matching rule that asks for review has a deadline. The latest one counts. All other sessions applies only when no conditions match.\n\n"
+            + "Pinned, open and running sessions are excluded. Project snoozes and ask-again-later deferrals still hold off cleanup, and the wait for your OK starts again when they end.")
         dialog.width = FormMetrics.dialogWidth
         dialog.isModal = true
         dialog.onCancel = { helpFocused = true }
@@ -192,12 +249,22 @@ private struct OldSessionRuleRow: View {
     let reason: CleanupReason?
     let narrow: Bool
     let onValidityChange: (Bool) -> Void
+    let onForceValidityChange: (Bool) -> Void
     let changed: Bool
+    let active: Bool
+    let activate: () -> Void
+    let forceDay: Int
     @Binding var days: Int
     @Binding var autoDelete: Bool
+    @Binding var force: Bool
+    @Binding var extraDays: Int
 
-    private var title: String { reason?.title ?? "All other sessions" }
+    @FocusState private var focused: Bool
+
+    private var title: String { OldSessionsSettings.title(reason) }
     private var warns: Bool { reason?.family == .losesWork }
+    // A rule that can delete work on its own says so in the attention colour.
+    private var risky: Bool { warns && (autoDelete || force) }
 
     var body: some View {
         let layout = narrow
@@ -205,51 +272,84 @@ private struct OldSessionRuleRow: View {
             : AnyLayout(HStackLayout(spacing: Space.lg))
         layout {
             identity
-            HStack(alignment: .top, spacing: Space.lg) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    if narrow {
-                        Text("Old after").font(Typography.caption).foregroundStyle(.secondary)
+            if narrow {
+                VStack(alignment: .leading, spacing: Space.lg) {
+                    HStack(alignment: .top, spacing: Space.lg) {
+                        labelled("Old after") { age }
+                        Spacer(minLength: 0)
+                        labelled("Auto-delete") { choice }
                     }
+                    labelled("Force delete") { forceChoice }
+                }
+            } else {
+                HStack(alignment: .top, spacing: Space.lg) {
                     age
-                }
-                if narrow { Spacer(minLength: 0) }
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    if narrow {
-                        Text("Auto-delete").font(Typography.caption).foregroundStyle(.secondary)
-                    }
                     choice
+                    forceChoice
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .fixedSize(horizontal: !narrow, vertical: false)
         }
         .padding(Space.lg)
         .background(changed ? Theme.accent.opacity(0.12) : reason == nil ? Theme.accent.opacity(0.05) : .clear)
         .hoverFill(cornerRadius: Radius.inset)
+        .overlay(alignment: .leading) {
+            // Marks the rule the lifeline under the table is describing.
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: Space.xxs)
+                .padding(.vertical, Space.lg)
+                .opacity(active ? 1 : 0)
+        }
+        .focused($focused)
+        .onPointerHover { if $0 { activate() } }
+        .onChange(of: focused) { _, focused in if focused { activate() } }
         .motion(Motion.control, value: changed)
         .motion(Motion.control, value: autoDelete)
+        .motion(Motion.control, value: force)
+        .motion(Motion.draw, value: active)
         .accessibilityElement(children: .contain)
+    }
+
+    private func labelled(_ label: String, @ViewBuilder _ control: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(label).font(Typography.caption).foregroundStyle(.secondary)
+            control()
+        }
     }
 
     private var identity: some View {
         HStack(spacing: Space.lg) {
             IconBadge(icon: icon, tint: tint, side: ControlHeight.lg)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                HStack(spacing: Space.md) {
-                    Text(title).font(Typography.body.weight(.semibold))
-                    if reason == nil { MonoChip(text: "Default") }
+                if reason == nil {
+                    // The chip drops under the name when the column is too tight for both.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.md) { name; MonoChip(text: "Default") }
+                        VStack(alignment: .leading, spacing: Space.xxs) { name; MonoChip(text: "Default") }
+                    }
+                } else {
+                    name
                 }
                 Text(reason?.detail ?? "No conditions below apply.")
                     .font(Typography.detail)
-                    .foregroundStyle(warns && autoDelete ? Theme.attentionText : .secondary)
+                    .foregroundStyle(risky ? Theme.attentionText : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var name: some View {
+        Text(title)
+            .font(Typography.body.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var age: some View {
         DayField(days: $days, accessibilityLabel: "\(title): old after, in days", validatesEntry: true,
-                 onValidityChange: onValidityChange)
+                 onValidityChange: onValidityChange, width: NumberFieldMetrics.twoDigitWidth,
+                 revertsOnBlur: true)
             .frame(width: SettingsRuleMetrics.ageWidth, alignment: .leading)
     }
 
@@ -265,6 +365,52 @@ private struct OldSessionRuleRow: View {
         .accessibilityValue(autoDelete ? "On" : "Off, review first")
         .accessibilityHint(reason?.detail ?? "Applies when no other condition matches.")
         .frame(width: SettingsRuleMetrics.actionWidth, height: ControlHeight.lg, alignment: .leading)
+    }
+
+    // Three states: not needed while auto-delete is on, off, or on with the extra days
+    // and the day they land on.
+    private var forceChoice: some View {
+        HStack(alignment: .top, spacing: Space.md) {
+            Toggle(isOn: $force) { EmptyView() }
+                .toggleStyle(.appSwitch(warns: warns, leading: true))
+                .disabled(autoDelete)
+                .opacity(autoDelete ? 0.4 : 1)
+                .frame(height: ControlHeight.lg)
+                .accessibilityLabel("Force delete \(title.lowercased())")
+                .accessibilityValue(autoDelete ? "Not needed" : force ? "On, on day \(forceDay)" : "Off, waits for you")
+                .accessibilityHint(autoDelete
+                    ? "Auto-delete already deletes these after the one-hour countdown."
+                    : "Deletes a session that is still not reviewed by the deadline.")
+            if force {
+                HStack(alignment: .top, spacing: Space.md) {
+                    DayField(days: $extraDays, range: OldSessions.forceDayRange,
+                             accessibilityLabel: "\(title): force delete this many days after it turns old",
+                             validatesEntry: true, onValidityChange: onForceValidityChange,
+                             prefix: "+", width: NumberFieldMetrics.twoDigitWidth,
+                             revertsOnBlur: true)
+                    (Text("on day ") + Text(verbatim: "\(forceDay)").fontWeight(.semibold))
+                        .font(Typography.detail)
+                        .monospacedDigit()
+                        .foregroundStyle(warns ? Theme.warningText : .secondary)
+                        .contentTransition(.numericText(value: Double(forceDay)))
+                        .fixedSize()
+                        .frame(height: ControlHeight.lg)
+                        .accessibilityHidden(true)
+                }
+                .transition(.fadeIn)
+            } else {
+                Text(autoDelete ? "Not needed" : "Off, waits for you")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                    .fixedSize()
+                    .frame(height: ControlHeight.lg)
+                    .accessibilityHidden(true)
+                    .transition(.fadeIn)
+            }
+        }
+        .frame(width: SettingsRuleMetrics.forceWidth, alignment: .leading)
+        .motion(Motion.pop, value: forceDay)
     }
 
     private var icon: String {
@@ -283,6 +429,159 @@ private struct OldSessionRuleRow: View {
         case .unbuiltDesign, .snoozed: Theme.snoozeText
         case nil: Theme.accent
         default: .secondary
+        }
+    }
+}
+
+// What becomes of a session under one rule, drawn along its life: kept, then waiting
+// for a yes, then how it ends. The segments are sized to read, not to scale, so a rule
+// of one day and a rule of thirty both leave room for their words.
+struct OldSessionLifeline: View {
+    enum End: Equatable {
+        // Auto-delete: no wait, straight to the warning hour.
+        case countdown
+        case forced(extraDays: Int)
+        case stays
+    }
+
+    let title: String
+    let days: Int
+    let end: End
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            (Text(title).fontWeight(.semibold).foregroundStyle(Color.primary)
+                + Text("  ") + Text(Self.sentence(days: days, end: end)))
+                .font(Typography.detail)
+                .foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
+                .contentTransition(.opacity)
+            HStack(alignment: .top, spacing: Space.xxs) {
+                GeometryReader { proxy in
+                    let kept = Self.keptShare(days: days, end: end) * proxy.size.width
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: Space.xxs) {
+                            segment("Kept", ink: Theme.accent, fill: Theme.accent.opacity(0.15),
+                                    shape: UnevenRoundedRectangle(topLeadingRadius: Radius.inset,
+                                                                  bottomLeadingRadius: Radius.inset))
+                                .frame(width: end == .countdown ? proxy.size.width : kept)
+                            if end != .countdown {
+                                segment(Self.waitLabel(end), ink: Theme.attentionText,
+                                        fill: Theme.attention.opacity(0.22), shape: Rectangle())
+                                    // A wait with no end fades out rather than stopping.
+                                    .mask(LinearGradient(
+                                        stops: [.init(color: .black, location: 0.45),
+                                                .init(color: .black.opacity(end == .stays ? 0 : 1),
+                                                      location: 1)],
+                                        startPoint: .leading, endPoint: .trailing))
+                                    .transition(.fadeIn)
+                            }
+                        }
+                        .frame(height: SettingsRuleMetrics.lifelineHeight)
+                        ZStack(alignment: .topLeading) {
+                            Text("last turn").padding(.top, Space.sm)
+                            tick("day \(days)", ink: .secondary)
+                                .offset(x: end == .countdown ? proxy.size.width : kept)
+                            if case .forced(let extra) = end {
+                                tick("day \(days + extra)", ink: Theme.warningText)
+                                    .offset(x: proxy.size.width)
+                                    .transition(.fadeIn)
+                            }
+                        }
+                        .font(Font.mono(Typography.Size.micro))
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(height: SettingsRuleMetrics.lifelineHeight + SettingsRuleMetrics.lifelineAxisHeight)
+                cap
+            }
+        }
+        .motion(Motion.draw, value: days)
+        .motion(Motion.draw, value: end)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title). \(Self.sentence(days: days, end: end))")
+    }
+
+    private func segment(_ text: String, ink: Color, fill: Color, shape: some Shape) -> some View {
+        Text(text)
+            .font(Typography.caption.weight(.semibold))
+            .foregroundStyle(ink)
+            .lineLimit(1)
+            .contentTransition(.opacity)
+            .padding(.horizontal, Space.md)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(fill, in: shape)
+    }
+
+    // A mark on the axis with its day under it, centred on the point it names.
+    private func tick(_ text: String, ink: Color) -> some View {
+        VStack(spacing: Space.xxs) {
+            Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 1, height: Space.xs)
+            Text(text).foregroundStyle(ink).contentTransition(.numericText()).fixedSize()
+        }
+        // No width of its own, so the offset places its middle rather than its edge.
+        .frame(width: 0)
+    }
+
+    private var cap: some View {
+        let stays = end == .stays
+        let shape = UnevenRoundedRectangle(bottomTrailingRadius: Radius.inset,
+                                           topTrailingRadius: Radius.inset)
+        return Label(Self.capLabel(end), systemImage: Self.capIcon(end))
+            .font(Typography.caption.weight(.semibold))
+            .foregroundStyle(stays ? Theme.attentionText : Theme.onFill)
+            .contentTransition(.opacity)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, Space.md)
+            .frame(height: SettingsRuleMetrics.lifelineHeight)
+            .background(stays ? Theme.attention.opacity(0.12) : Theme.deletion, in: shape)
+            .overlay(shape.strokeBorder(Theme.attention.opacity(stays ? 0.45 : 0)))
+    }
+
+    // The share of the track the kept days take. Held between two ends so neither
+    // segment gets too short for its label.
+    nonisolated static func keptShare(days: Int, end: End) -> Double {
+        let wait: Double = switch end {
+        case .countdown: 0
+        case .forced(let extraDays): Double(extraDays)
+        case .stays: Double(days) * 0.7
+        }
+        return min(0.62, max(0.3, Double(days) / (Double(days) + wait)))
+    }
+
+    nonisolated static func sentence(days: Int, end: End) -> String {
+        let kept = "Kept for \(counted(days, "day"))."
+        switch end {
+        case .countdown:
+            return "\(kept) Then a one-hour countdown starts in the sidebar and it is deleted."
+        case .forced(let extraDays):
+            return "\(kept) Then it waits for your OK for \(extraDays) more, and on day \(days + extraDays) it is deleted whether you looked or not."
+        case .stays:
+            return "\(kept) Then it waits in the sidebar until you review it. Nothing is deleted without you."
+        }
+    }
+
+    nonisolated static func waitLabel(_ end: End) -> String {
+        if case .forced(let extraDays) = end {
+            return "Waits for your OK, \(counted(extraDays, "day"))"
+        }
+        return "Waits for your OK"
+    }
+
+    nonisolated static func capLabel(_ end: End) -> String {
+        switch end {
+        case .countdown: "Deleted after a one-hour countdown"
+        case .forced: "Deleted, reviewed or not"
+        case .stays: "Stays until you decide"
+        }
+    }
+
+    nonisolated static func capIcon(_ end: End) -> String {
+        switch end {
+        case .countdown: "timer"
+        case .forced: "hourglass"
+        case .stays: "infinity"
         }
     }
 }

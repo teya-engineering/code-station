@@ -220,14 +220,20 @@ enum FormMetrics {
 
 enum NumberFieldMetrics {
     static let compactWidth: CGFloat = 36
+    // For a number that never passes two digits, in a row with no width to spare.
+    static let twoDigitWidth: CGFloat = 24
     static let wideWidth: CGFloat = 60
 }
 
-// Aligned age and action columns in a settings rule table.
+// Aligned age, auto-delete and force delete columns in a settings rule table, and the
+// lifeline under it.
 enum SettingsRuleMetrics {
-    static let stackedWidth: CGFloat = 520
-    static let ageWidth: CGFloat = 120
-    static let actionWidth: CGFloat = 150
+    static let stackedWidth: CGFloat = 680
+    static let ageWidth: CGFloat = 100
+    static let actionWidth: CGFloat = 138
+    static let forceWidth: CGFloat = 220
+    static let lifelineHeight: CGFloat = 24
+    static let lifelineAxisHeight: CGFloat = 20
 }
 
 // The sizes Dispatch's sheet holds to, so the request list, the address and the answer

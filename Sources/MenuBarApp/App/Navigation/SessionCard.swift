@@ -21,6 +21,9 @@ struct SessionCard: View {
     var completionActivity: SessionCompletionActivity?
     // Set while the session is put out of the way, so the card can say so.
     var snoozed: SessionSnooze? = nil
+    // Set while the session waits for a yes with a force delete deadline, so the card
+    // can say how long is left.
+    var deleteDeadline: Date? = nil
     // Worked out inside the card rather than handed in, because it reads the tool the
     // session is running. A tool starts and ends many times a turn, and only this card
     // has to be redrawn for it, not the whole rail.
@@ -136,6 +139,9 @@ struct SessionCard: View {
         if selected { labels.append("Currently viewing") }
         if session.isPinned { labels.append("Pinned") }
         if let snoozed { labels.append("Snoozed \(snoozed.phrase())") }
+        if let deleteDeadline {
+            labels.append("Deleted in \(CleanupDeadline.phrase(until: deleteDeadline)) unless you keep it")
+        }
         if uncommitted { labels.append("Uncommitted changes") }
         if session.agentsUsed.count > 1 { labels.append("Now on \(session.agent.title)") }
         if connected { labels.append("Phone connected") }
@@ -194,11 +200,16 @@ struct SessionCard: View {
                     .accessibilityHidden(true)
                 }
                 Spacer(minLength: 4)
+                if let deleteDeadline {
+                    CleanupDeadlineMark(deadline: deleteDeadline)
+                        .transition(.opacity)
+                }
                 Text(RelativeTime.short(waiting ? waitingSince ?? session.lastActivity
                                                 : session.lastActivity))
                     .font(Font.mono(Typography.Size.micro))
                     .foregroundStyle(.tertiary)
             }
+            .motion(Motion.pop, value: deleteDeadline != nil)
             .padding(.leading, leading)
             .padding(.trailing, Space.md)
             .padding(.top, band == nil ? edge : 6)
@@ -241,6 +252,11 @@ struct SessionCard: View {
         var rows = [Tooltip.Row(label: "State", value: word.capitalized)]
         if let snoozed {
             rows.append(Tooltip.Row(label: "Snoozed", value: snoozed.phrase()))
+        }
+        if let deleteDeadline {
+            rows.append(Tooltip.Row(
+                label: "Deleted",
+                value: "in \(CleanupDeadline.phrase(until: deleteDeadline)), unless you keep it"))
         }
         if let branch {
             rows.append(Tooltip.Row(label: "Branch", value: branch))

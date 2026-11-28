@@ -86,6 +86,144 @@ struct OldSessionRulesTests {
         #expect(!settings.cleanupRule.hasAutomaticDeletion)
     }
 
+    // MARK: - Force delete
+
+    private func session(quietFor days: Double, now: Date) -> ChatSession {
+        var session = ChatSession(projectID: UUID())
+        session.createdAt = now.addingTimeInterval(-days * 86_400)
+        return session
+    }
+
+    @Test func forceDeleteOnlyCountsWhileAutoDeleteIsOff() {
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread], includesOrphans: false,
+                               days: 3, conditionDays: [.unread: 5])
+        rule.force[nil] = ForceDelete(isOn: true, extraDays: 4)
+        rule.force[.unread] = ForceDelete(isOn: true, extraDays: 2)
+
+        #expect(!rule.forces(nil))
+        #expect(rule.forces(.unread))
+        #expect(rule.forceDay(for: .unread) == 7)
+        // Turning auto-delete off brings the stored days back.
+        rule.deletesOnItsOwn = false
+        #expect(rule.forces(nil))
+        #expect(rule.forceDay(for: nil) == 7)
+    }
+
+    @Test func forceDeleteAloneKeepsTheSweepRunning() {
+        var rule = CleanupRule(deletesOnItsOwn: false, asked: CleanupRule.askedByDefault,
+                               includesOrphans: false)
+        #expect(!rule.hasAutomaticDeletion)
+        rule.force[.snoozed] = ForceDelete(isOn: true)
+        #expect(rule.hasAutomaticDeletion)
+    }
+
+    @Test func theExtraDaysNeverGoUnderOne() {
+        var rule = CleanupRule(deletesOnItsOwn: false, asked: [], includesOrphans: false, days: 4)
+        rule.force[nil] = ForceDelete(isOn: true, extraDays: 0)
+        #expect(rule.force(for: nil).extraDays == 1)
+        #expect(rule.forceDay(for: nil) == 5)
+        rule.force[nil] = ForceDelete(isOn: true, extraDays: 99)
+        #expect(rule.force(for: nil).extraDays == 30)
+        // Moving "old after" moves the deadline with it.
+        rule.days = 10
+        #expect(rule.forceDay(for: nil) == 40)
+    }
+
+    @Test func everyHoldingRuleNeedsADeadlineAndTheLatestWins() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let quiet = session(quietFor: 20, now: now)
+        let lastTurn = quiet.cleanupActivity
+        var rule = CleanupRule(deletesOnItsOwn: false, asked: [.unread, .snoozed],
+                               includesOrphans: false, days: 3,
+                               conditionDays: [.unread: 5, .snoozed: 2, .unbuiltDesign: 30])
+        rule.force[.unread] = ForceDelete(isOn: true, extraDays: 3)
+
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unread])?.at
+                == lastTurn.addingTimeInterval(8 * 86_400))
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .snoozed]) == nil)
+        // A matching rule with auto-delete on holds nothing, so it needs no deadline.
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .unbuiltDesign])?.at
+                == lastTurn.addingTimeInterval(8 * 86_400))
+        #expect(rule.forceDeadline(for: quiet, reasons: []) == nil)
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unbuiltDesign]) == nil)
+
+        rule.force[.snoozed] = ForceDelete(isOn: true, extraDays: 10)
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .snoozed])?.at
+                == lastTurn.addingTimeInterval(12 * 86_400))
+        #expect(rule.deletes(quiet, reasons: [.unread, .snoozed], now: now))
+        #expect(!rule.deletes(session(quietFor: 11, now: now), reasons: [.unread, .snoozed],
+                              now: now))
+    }
+
+    @Test func theTimeLeftReadsInDaysThenHoursThenMinutes() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func text(_ seconds: TimeInterval) -> String {
+            CleanupDeadline.text(until: now.addingTimeInterval(seconds), now: now)
+        }
+        #expect(text(3 * 86_400 + 5) == "3d")
+        #expect(text(2 * 86_400) == "2d")
+        #expect(text(2 * 86_400 - 1) == "47h")
+        #expect(text(21 * 3_600 + 59 * 60) == "21h")
+        #expect(text(3_600) == "1h")
+        #expect(text(3_599) == "59m")
+        #expect(text(20) == "1m")
+        #expect(text(-5) == "1m")
+        #expect(CleanupDeadline.phrase(until: now.addingTimeInterval(3_700), now: now) == "1 hour")
+        #expect(CleanupDeadline.isUrgent(until: now.addingTimeInterval(86_399), now: now))
+        #expect(!CleanupDeadline.isUrgent(until: now.addingTimeInterval(86_400), now: now))
+
+        let deadline = ForceDeadline(from: now, at: now.addingTimeInterval(100))
+        #expect(deadline.share(now: now.addingTimeInterval(25)) == 0.75)
+        #expect(deadline.share(now: now.addingTimeInterval(500)) == 0)
+        #expect(deadline.share(now: now.addingTimeInterval(-500)) == 1)
+    }
+
+    @Test @MainActor func forceDeleteStartsOffAndPersistsPerRule() {
+        let preferences = scratchDefaults()
+        let settings = AppSettings(preferences: preferences)
+        for reason in CleanupRule.allRules {
+            #expect(!settings.cleanupRule.forces(reason))
+            #expect(settings.cleanupRule.force(for: reason).extraDays == 2)
+        }
+
+        settings.oldSessionsDeleteOnTheirOwn = false
+        settings.oldSessionForceDelete[nil] = ForceDelete(isOn: true, extraDays: 6)
+        settings.oldSessionForceDelete[.unread] = ForceDelete(isOn: false, extraDays: 9)
+        let restored = AppSettings(preferences: preferences).cleanupRule
+        #expect(restored.forces(nil))
+        #expect(restored.force(for: nil).extraDays == 6)
+        #expect(!restored.forces(.unread))
+        #expect(restored.force(for: .unread).extraDays == 9)
+        #expect(!restored.forces(.snoozed))
+    }
+
+    @Test func theSettingsHeaderCountsBothKindsOfDeletion() {
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .snoozed, .unbuiltDesign],
+                               includesOrphans: false)
+        rule.force[.unread] = ForceDelete(isOn: true)
+        rule.force[.uncommittedChanges] = ForceDelete(isOn: true)
+        #expect(OldSessionsSettings.count(rule) == "3 of 6 on auto-delete, 1 on force delete")
+    }
+
+    @Test func theLifelineSaysHowEachRuleEnds() {
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .snoozed],
+                               includesOrphans: false, days: 2, conditionDays: [.unread: 5])
+        rule.force[.unread] = ForceDelete(isOn: true, extraDays: 3)
+
+        #expect(OldSessionsSettings.end(of: nil, in: rule) == .countdown)
+        #expect(OldSessionsSettings.end(of: .unread, in: rule) == .forced(extraDays: 3))
+        #expect(OldSessionsSettings.end(of: .snoozed, in: rule) == .stays)
+        #expect(OldSessionLifeline.sentence(days: 5, end: .forced(extraDays: 3))
+                == "Kept for 5 days. Then it waits for your OK for 3 more, and on day 8 it is deleted whether you looked or not.")
+        #expect(OldSessionLifeline.waitLabel(.forced(extraDays: 1)) == "Waits for your OK, 1 day")
+        for days in [1, 30] {
+            for end in [OldSessionLifeline.End.forced(extraDays: 1), .forced(extraDays: 30), .stays] {
+                let share = OldSessionLifeline.keptShare(days: days, end: end)
+                #expect(share >= 0.3 && share <= 0.62)
+            }
+        }
+    }
+
     @Test @MainActor func dayEntryRejectsInvalidValuesWithoutClamping() {
         for text in ["", " ", "0", "31", "-1", "1.5", "3.0", "abc", "1e1", "9999999999999999999999"] {
             #expect(DayField.validDays(text, in: 1...30) == nil)

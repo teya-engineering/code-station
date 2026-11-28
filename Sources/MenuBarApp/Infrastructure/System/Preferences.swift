@@ -324,6 +324,33 @@ enum Preferences {
         }), forKey: "oldSessionConditionDays")
     }
 
+    // Force delete, per rule: which rules have it on, and how many more days each waits.
+    // The default rule has no condition to be named by, so it is stored as "other".
+    static func oldSessionForceDelete(in store: UserDefaults) -> [CleanupReason?: ForceDelete] {
+        let enabled = Set(store.stringArray(forKey: "oldSessionForceDeleteRules") ?? [])
+        let days = store.dictionary(forKey: "oldSessionForceDeleteDays") ?? [:]
+        return Dictionary(uniqueKeysWithValues: CleanupRule.allRules.map { reason in
+            let key = forceDeleteKey(reason)
+            return (reason, ForceDelete(
+                isOn: enabled.contains(key),
+                extraDays: OldSessions.resolvedForceDays(
+                    days[key] as? Int ?? OldSessions.defaultForceDays)))
+        })
+    }
+
+    static func setOldSessionForceDelete(_ values: [CleanupReason?: ForceDelete],
+                                         in store: UserDefaults) {
+        store.set(values.filter(\.value.isOn).map { forceDeleteKey($0.key) }.sorted(),
+                  forKey: "oldSessionForceDeleteRules")
+        store.set(Dictionary(uniqueKeysWithValues: values.map {
+            (forceDeleteKey($0.key), OldSessions.resolvedForceDays($0.value.extraDays))
+        }), forKey: "oldSessionForceDeleteDays")
+    }
+
+    private static func forceDeleteKey(_ reason: CleanupReason?) -> String {
+        reason?.rawValue ?? "other"
+    }
+
     // Orphaned worktrees the person asked to hear about later, by path.
     static func orphanCleanupDeferrals(in store: UserDefaults = .standard) -> [String: Date] {
         store.dictionary(forKey: "orphanCleanupDeferrals") as? [String: Date] ?? [:]

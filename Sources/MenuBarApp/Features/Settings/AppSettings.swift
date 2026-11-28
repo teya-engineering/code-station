@@ -73,6 +73,11 @@ final class AppSettings {
         didSet { Preferences.setOldSessionAskReasons(oldSessionAskReasons, in: preferences) }
     }
 
+    // Keyed by condition, with nil for the default rule.
+    var oldSessionForceDelete: [CleanupReason?: ForceDelete] {
+        didSet { Preferences.setOldSessionForceDelete(oldSessionForceDelete, in: preferences) }
+    }
+
     var sessionMemoryLimit: SessionMemoryLimit {
         didSet { Preferences.sessionMemoryLimit.write(sessionMemoryLimit, in: preferences) }
     }
@@ -97,7 +102,8 @@ final class AppSettings {
         CleanupRule(deletesOnItsOwn: oldSessionsDeleteOnTheirOwn,
                     asked: oldSessionAskReasons,
                     includesOrphans: sweepsOrphanedWorktrees,
-                    days: oldSessionDays, conditionDays: oldSessionConditionDays)
+                    days: oldSessionDays, conditionDays: oldSessionConditionDays,
+                    force: oldSessionForceDelete)
     }
 
     var skillsRefreshInterval: SkillsRefreshInterval {
@@ -276,6 +282,7 @@ final class AppSettings {
         oldSessionDays = Preferences.oldSessionDays.read(in: preferences)
         oldSessionsDeleteOnTheirOwn = Preferences.oldSessionsDeleteOnTheirOwn(in: preferences)
         oldSessionAskReasons = Preferences.oldSessionAskReasons(in: preferences)
+        oldSessionForceDelete = Preferences.oldSessionForceDelete(in: preferences)
         sweepsOrphanedWorktrees = Preferences.sweepsOrphanedWorktrees.read(in: preferences)
         sessionMemoryLimit = Preferences.sessionMemoryLimit.read(in: preferences)
         statsEnabled = Preferences.statsEnabled.read(in: preferences)

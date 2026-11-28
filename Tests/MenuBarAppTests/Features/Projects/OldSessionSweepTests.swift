@@ -608,7 +608,142 @@ struct OldSessionSweepTests {
         #expect(buffer.parked.isEmpty)
     }
 
+    // MARK: - Force delete
+
+    // Review first, with a deadline: unread sessions wait two more days once old.
+    private func forcing(_ reasons: Set<CleanupReason>, extraDays: Int = 2) -> CleanupRule {
+        var rule = rule
+        for reason in reasons { rule.force[reason] = ForceDelete(isOn: true, extraDays: extraDays) }
+        return rule
+    }
+
+    @Test func aWaitingSessionWithADeadlineIsParkedUntilItThenTakenThroughTheCountdown() async throws {
+        let old = agedSession()
+        store.setMarkedUnread(true, for: old.id)
+        let rule = forcing([.unread])
+        let firstSeen = Date()
+        var buffer = OldSessionSweep.EligibilityBuffer()
+
+        _ = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
+                                      buffer: &buffer, now: firstSeen)
+        let deadline = try #require(buffer.parked.first?.deadline)
+        let activity = try #require(store.session(old.id)).cleanupActivity
+        #expect(buffer.parked.map(\.sessionID) == [old.id])
+        #expect(deadline.from == activity.addingTimeInterval(7 * 86_400))
+        #expect(deadline.at == activity.addingTimeInterval(9 * 86_400))
+        #expect(buffer.deletion == nil)
+
+        // The deadline never deletes on the spot. It starts the usual warning hour.
+        let due = deadline.at.addingTimeInterval(1)
+        let onTheDay = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
+                                                 buffer: &buffer, now: due)
+        #expect(onTheDay == 0)
+        #expect(store.session(old.id) != nil)
+        #expect(buffer.parked.isEmpty)
+        #expect(buffer.deletion?.sessions == 1)
+
+        let deleted = await OldSessionSweep.run(
+            rule: rule, store: store, runner: runner, buffer: &buffer,
+            now: due.addingTimeInterval(OldSessionSweep.gracePeriod))
+        #expect(deleted == 1)
+        #expect(store.session(old.id) == nil)
+    }
+
+    @Test func oneMatchingRuleWithoutADeadlineKeepsTheSessionWaiting() async throws {
+        let old = agedSession()
+        store.setMarkedUnread(true, for: old.id)
+        store.snooze(old.id, .untilWoken)
+        let rule = forcing([.unread])
+        var buffer = OldSessionSweep.EligibilityBuffer()
+
+        let muchLater = Date().addingTimeInterval(60 * 86_400)
+        _ = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
+                                      buffer: &buffer, now: muchLater)
+        let deleted = await OldSessionSweep.run(
+            rule: rule, store: store, runner: runner, buffer: &buffer,
+            now: muchLater.addingTimeInterval(OldSessionSweep.gracePeriod))
+
+        #expect(deleted == 0)
+        #expect(buffer.parked.map(\.sessionID) == [old.id])
+        #expect(buffer.parked.first?.deadline == nil)
+        #expect(buffer.deletion == nil)
+    }
+
+    @Test func aDeadlineAlreadyBehindASessionStartsTheCountdownInsteadOfDeleting() async throws {
+        let old = agedSession()
+        store.setMarkedUnread(true, for: old.id)
+        let rule = forcing([.unread], extraDays: 1)
+        let firstSeen = Date().addingTimeInterval(30 * 86_400)
+        var buffer = OldSessionSweep.EligibilityBuffer()
+
+        let atOnce = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
+                                               buffer: &buffer, now: firstSeen)
+
+        #expect(atOnce == 0)
+        #expect(store.session(old.id) != nil)
+        #expect(buffer.deletion?.at == firstSeen.addingTimeInterval(OldSessionSweep.gracePeriod))
+    }
+
+    // Keeping a session must not hand it to the first sweep after the week is over.
+    @Test func keepingASessionStartsItsWaitOverWhenItComesBack() async throws {
+        let old = agedSession()
+        store.setMarkedUnread(true, for: old.id)
+        let rule = forcing([.unread])
+        let back = Date().addingTimeInterval(OldSessions.deferral)
+        store.deferCleanup(of: old.id, until: back)
+        var buffer = OldSessionSweep.EligibilityBuffer()
+
+        _ = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
+                                      buffer: &buffer, now: back.addingTimeInterval(60))
+
+        #expect(buffer.deletion == nil)
+        #expect(buffer.parked.first?.deadline
+                == ForceDeadline(from: back, at: back.addingTimeInterval(2 * 86_400)))
+    }
+
+    // Work started during the warning hour is spared when its own rule has no deadline.
+    @Test func aForcedSessionThatGainsUnforcedWorkDuringTheCountdownIsKept() async throws {
+        let old = agedSession(worktreePath: try folderOnDisk())
+        store.setMarkedUnread(true, for: old.id)
+        let rule = forcing([.unread], extraDays: 1)
+        let firstSeen = Date().addingTimeInterval(30 * 86_400)
+        var buffer = OldSessionSweep.EligibilityBuffer()
+
+        _ = await OldSessionSweep.run(
+            rule: rule, store: store, runner: runner,
+            buffer: &buffer, now: firstSeen) { _ in self.snapshot(changedFiles: 0) }
+        #expect(buffer.deletion?.sessions == 1)
+        let deleted = await OldSessionSweep.run(
+            rule: rule, store: store, runner: runner, buffer: &buffer,
+            now: firstSeen.addingTimeInterval(OldSessionSweep.gracePeriod)) { _ in
+                self.snapshot(changedFiles: 1)
+            }
+
+        #expect(deleted == 0)
+        #expect(store.session(old.id) != nil)
+    }
+
     // MARK: - What the strip says
+
+    @Test func stripSplitsWhatWaitsByWhetherItHasADeadline() {
+        let soon = ForceDeadline(from: now, at: now.addingTimeInterval(3_600))
+        let later = ForceDeadline(from: now, at: now.addingTimeInterval(86_400))
+        let forever = OldSessionSweep.Parked(item: .session(UUID()), reasons: [.unread])
+        let second = OldSessionSweep.Parked(item: .session(UUID()), reasons: [.unread],
+                                            deadline: later)
+        let first = OldSessionSweep.Parked(item: .session(UUID()),
+                                           reasons: [.uncommittedChanges], deadline: soon)
+        let status = OldSessionSweep.Status(parked: [forever, second, first])
+
+        #expect(status.forced == [first, second])
+        #expect(status.waiting == [forever])
+        #expect(first.sessionID.map(status.waits) == false)
+        #expect(forever.sessionID.map(status.waits) == true)
+        #expect(first.sessionID.flatMap(status.deadline) == soon)
+        #expect(CleanupStrip.forcedTitle(status.forced) == "2 will be deleted")
+        #expect(CleanupStrip.forcedDetail(status.forced) == "without review · 1 holds work")
+        #expect(CleanupStrip.forcedDetail([second]) == "without review")
+    }
 
     @Test func stripNamesWhatGoesAndWhatWaits() {
         let deletion = OldSessionSweep.Deletion(at: now, sessions: 6, worktrees: 1)

@@ -780,6 +780,7 @@ struct AppSidebar: View {
                             finished: finished,
                             completionActivity: runner.rowActivity(session.id, live: live.id),
                             snoozed: snooze,
+                            deleteDeadline: cleanup.status.deadline(session.id)?.at,
                             activity: { [runner, store] in
                                 Self.activity(live, of: session.id, runner: runner, store: store)
                             },
@@ -1351,7 +1352,8 @@ struct AppSidebar: View {
         .padding(.horizontal, Space.lg)
         .padding(.top, Space.lg)
         .padding(.bottom, Space.lg)
-        .motion(Motion.reveal, value: cleanup.status.parked.isEmpty)
+        .motion(Motion.reveal, value: cleanup.status.waiting.isEmpty)
+        .motion(Motion.reveal, value: cleanup.status.forced.isEmpty)
         .motion(Motion.reveal, value: cleanup.status.deletion == nil)
         .motion(Motion.reveal, value: oldSessions.summary.sessions > 0)
         .motion(Motion.reveal, value: cleanup.workspaceRemoval == nil)
@@ -1369,6 +1371,7 @@ struct AppSidebar: View {
     private func cleanupMark(_ sessionID: UUID) -> SidebarCleanupMark.Tone? {
         switch cleanupHighlight {
         case .goes: cleanup.status.goes(sessionID) ? .goes : nil
+        case .deadline: cleanup.status.deadline(sessionID) != nil ? .deadline : nil
         case .waits: cleanup.status.waits(sessionID) ? .waits : nil
         case nil: nil
         }
@@ -1715,10 +1718,12 @@ private struct SidebarRevealGlow: ViewModifier {
 }
 
 // The wash a row wears while a cleanup line that names it is under the pointer: red
-// for what the countdown will take, amber for what waits for a yes.
+// for what the countdown or a force delete deadline will take, amber for what waits
+// for a yes.
 private struct SidebarCleanupMark: ViewModifier {
     enum Tone {
         case goes
+        case deadline
         case waits
     }
 
@@ -1726,7 +1731,7 @@ private struct SidebarCleanupMark: ViewModifier {
 
     private var colour: Color {
         switch tone {
-        case .goes: Theme.deletion
+        case .goes, .deadline: Theme.deletion
         case .waits: Theme.attention
         case nil: .clear
         }

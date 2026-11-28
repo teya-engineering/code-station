@@ -30,6 +30,29 @@ struct CleanupStripSizeTests {
         #expect(height <= 104, "the card wrapped to \(height)pt in the sidebar column")
     }
 
+    // All three lines at once, with the deadline taking room from the red line's text.
+    @Test func theDeadlineLineKeepsToOneRowBetweenTheOtherTwo() {
+        let deadline = ForceDeadline(from: Date().addingTimeInterval(-86_400),
+                                     at: Date().addingTimeInterval(21 * 3_600))
+        let forced = (0..<128).map { _ in
+            OldSessionSweep.Parked(item: .session(UUID()), reasons: [.uncommittedChanges],
+                                   deadline: deadline)
+        }
+        let status = OldSessionSweep.Status(
+            deletion: .init(at: Date().addingTimeInterval(59 * 60), sessions: 128,
+                            worktrees: 12),
+            parked: forced + parked(88, reasons: [.unread]))
+
+        let all = measuredHeight(of: CleanupStrip(status: status, onReview: { _ in }))
+        let alone = measuredHeight(of: CleanupStrip(
+            status: .init(parked: forced), onReview: { _ in }))
+        let waits = measuredHeight(of: CleanupStrip(
+            status: .init(parked: parked(3, reasons: [.unread])), onReview: { _ in }))
+
+        #expect(alone == waits, "the deadline line drew \(alone)pt against \(waits)pt")
+        #expect(all == alone * 3, "three lines drew \(all)pt against \(alone)pt each")
+    }
+
     // A card with one line is the same height whichever line it is, so the bottom bar
     // does not jump as the countdown ends and only the waiting line is left.
     @Test func eitherLineAloneIsTheSameHeight() {

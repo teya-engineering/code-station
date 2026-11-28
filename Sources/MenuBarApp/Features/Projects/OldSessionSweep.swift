@@ -1,7 +1,8 @@
 import Foundation
 
 // The only place that deletes sessions nobody chose. Every matching rule must allow
-// deletion, the longest age must have passed, and a full warning hour must finish.
+// deletion, or the wait for a yes must have run out under force delete. The longest age
+// must have passed, and a full warning hour must finish.
 // Open, running, pinned and deferred sessions stay out. Clean orphaned worktrees keep
 // their own opt-in under the default rule; those with changes always wait for review.
 @MainActor
@@ -25,8 +26,9 @@ enum OldSessionSweep {
         var total: Int { sessions + worktrees }
     }
 
-    // Something the sweep will not take without a yes, and why. Nothing about it runs
-    // out: it waits until someone answers or it stops being old.
+    // Something the sweep will not take without a yes, and why. It waits until someone
+    // answers or it stops being old. With a deadline the wait has an end: once it
+    // passes, the session joins the next countdown.
     struct Parked: Equatable, Identifiable {
         enum Item: Hashable {
             case session(UUID)
@@ -35,6 +37,7 @@ enum OldSessionSweep {
 
         let item: Item
         let reasons: [CleanupReason]
+        var deadline: ForceDeadline? = nil
 
         var id: Item { item }
 
@@ -63,7 +66,21 @@ enum OldSessionSweep {
 
         func goes(_ id: UUID) -> Bool { cohort.contains(id) }
 
-        func waits(_ id: UUID) -> Bool { parked.contains { $0.item == .session(id) } }
+        func waits(_ id: UUID) -> Bool {
+            parked.contains { $0.item == .session(id) && $0.deadline == nil }
+        }
+
+        func deadline(_ id: UUID) -> ForceDeadline? {
+            parked.first { $0.item == .session(id) }?.deadline
+        }
+
+        // What waits with an end, soonest first, and what waits for good.
+        var forced: [Parked] {
+            parked.filter { $0.deadline != nil }
+                .sorted { ($0.deadline?.at ?? .distantFuture) < ($1.deadline?.at ?? .distantFuture) }
+        }
+
+        var waiting: [Parked] { parked.filter { $0.deadline == nil } }
     }
 
     // One cohort waits at a time. Its members are settled when the countdown starts, so a
@@ -177,6 +194,13 @@ enum OldSessionSweep {
         return (cost?.reasons ?? []) + attention
     }
 
+    // The last date the session was held out of cleanup: an "ask again later" or a
+    // project snooze. The wait for a yes starts over from there.
+    static func keptUntil(_ session: ChatSession, store: ProjectStore) -> Date? {
+        [session.cleanupDeferredUntil, store.snoozeDeadline(for: session)]
+            .compactMap { $0 }.max()
+    }
+
     @discardableResult
     static func run(rule: CleanupRule,
                     store: ProjectStore, runner: SessionRunner,
@@ -253,9 +277,13 @@ enum OldSessionSweep {
                   let current = store.session(sessionID) else { continue }
             let matching = reasons(of: current, cost: cost, store: store, now: now)
             guard rule.isOld(current, reasons: matching, now: now),
-                  rule.automaticallyDeletes(matching) else { continue }
+                  rule.deletes(current, reasons: matching,
+                               keptUntil: keptUntil(current, store: store), now: now)
+            else { continue }
 
-            SessionLog.note("auto deletion started outcome=\(cost.label)", session: sessionID)
+            let forced = !rule.automaticallyDeletes(matching)
+            SessionLog.note("auto deletion started outcome=\(cost.label) forced=\(forced)",
+                            session: sessionID)
             let result = await SessionLifecycle.remove(
                 session, from: store, runner: runner, worktrees: worktreeOperations)
             if case .failure(let failure) = result {
@@ -298,7 +326,8 @@ enum OldSessionSweep {
     // Sorts what is old into what waits for a yes and what may go, from what is known
     // right now. The waiting list is rebuilt on every pass, so reading a session or
     // taking a reason off the ask list moves it at once. Only what git has already said
-    // is safe can go: a session or worktree nobody has looked into is neither.
+    // is safe can go: a session or worktree nobody has looked into is neither. A waiting
+    // session whose force delete day has passed goes too, through the same warning hour.
     @discardableResult
     private static func settle(_ buffer: inout EligibilityBuffer, old: [ChatSession],
                                orphans: [OrphanedWorktree], rule: CleanupRule,
@@ -312,10 +341,17 @@ enum OldSessionSweep {
             // Unknown worktree conditions may have a longer age, so they cannot be
             // offered for review or deletion until the inspection has finished.
             guard let cost, cost.canSelect, rule.isOld(session, reasons: matching, now: now) else { continue }
-            if !rule.automaticallyDeletes(matching) {
-                parked.append(Parked(item: .session(session.id), reasons: rule.held(matching)))
-            } else {
+            if rule.automaticallyDeletes(matching) {
                 goes.append(session.id)
+                continue
+            }
+            let deadline = rule.forceDeadline(for: session, reasons: matching,
+                                              keptUntil: keptUntil(session, store: store))
+            if deadline?.isDue(now: now) == true {
+                goes.append(session.id)
+            } else {
+                parked.append(Parked(item: .session(session.id), reasons: rule.held(matching),
+                                     deadline: deadline))
             }
         }
         var cleanWorktrees: [String] = []

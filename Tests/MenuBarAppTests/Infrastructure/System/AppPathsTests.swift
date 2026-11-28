@@ -172,7 +172,8 @@ struct AppPathsTests {
         #expect(settings.cleanupRule == CleanupRule(deletesOnItsOwn: true,
                                                     asked: CleanupRule.askedByDefault,
                                                     includesOrphans: false,
-                                                    conditionDays: settings.oldSessionConditionDays))
+                                                    conditionDays: settings.oldSessionConditionDays,
+                                                    force: settings.oldSessionForceDelete))
 
         settings.oldSessionsDeleteOnTheirOwn = false
         settings.oldSessionAskReasons = [.snoozed]
@@ -181,7 +182,8 @@ struct AppPathsTests {
         let reloaded = AppSettings(agentAvatarURL: avatar, preferences: defaults)
         #expect(reloaded.cleanupRule == CleanupRule(deletesOnItsOwn: false, asked: [.snoozed],
                                                     includesOrphans: true,
-                                                    conditionDays: settings.oldSessionConditionDays))
+                                                    conditionDays: settings.oldSessionConditionDays,
+                                                    force: settings.oldSessionForceDelete))
         #expect(!reloaded.cleanupRule.asks(.uncommittedChanges))
         #expect(!reloaded.cleanupRule.asks(.unread))
     }

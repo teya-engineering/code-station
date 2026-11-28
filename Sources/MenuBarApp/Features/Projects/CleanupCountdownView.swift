@@ -127,12 +127,12 @@ struct CleanupCountdownView: View {
 
     @ViewBuilder
     private var waitingLink: some View {
-        if !status.parked.isEmpty {
+        if !status.waiting.isEmpty {
             HStack(spacing: Space.sm) {
                 Image(systemName: "hourglass")
                     .font(Typography.caption)
                     .foregroundStyle(Theme.attentionText)
-                Text(Self.waitingLink(status.parked.count))
+                Text(Self.waitingLink(status.waiting.count))
                     .font(Typography.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

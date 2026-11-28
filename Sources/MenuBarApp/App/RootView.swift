@@ -58,7 +58,13 @@ struct RootView: View {
                 AppSidebar(skills: skills,
                            tools: tools,
                            onReviewOldSessions: { sheet = .oldSessions },
-                           onReviewCleanup: { sheet = $0 == .goes ? .cleanupGoing : .cleanupWaiting },
+                           onReviewCleanup: { line in
+                               sheet = switch line {
+                               case .goes: .cleanupGoing
+                               case .deadline: .cleanupDeadline
+                               case .waits: .cleanupWaiting
+                               }
+                           },
                            paneOwnsFindShortcut: paneOwnsFindShortcut)
                 Divider().overlay(Theme.hairline)
                 detail
@@ -254,7 +260,7 @@ struct RootView: View {
     // place to sit, which is why none of them is a pane of its own.
     enum Sheet: Identifiable {
         case servers, skills, docker, settings, dispatch, shortcuts
-        case oldSessions, cleanupGoing, cleanupWaiting, onboarding
+        case oldSessions, cleanupGoing, cleanupDeadline, cleanupWaiting, onboarding
 
         var id: Self { self }
     }
@@ -274,6 +280,8 @@ struct RootView: View {
         // item lets the old sheet go before the new one arrives.
         case .cleanupGoing:
             CleanupCountdownView(status: cleanup.status) { self.sheet = .cleanupWaiting }
+        case .cleanupDeadline:
+            CleanupReviewView(status: cleanup.status, line: .deadline) { self.sheet = .cleanupGoing }
         case .cleanupWaiting:
             CleanupReviewView(status: cleanup.status) { self.sheet = .cleanupGoing }
         case .onboarding:

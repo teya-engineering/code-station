@@ -2,18 +2,24 @@ import SwiftUI
 
 // One line of a cleanup card: what is piled up, what it is, and either how long is left
 // before the app acts on its own or a chevron that says the line opens a review. The
-// whole line is the button, so the card reads as two answers to one question.
+// whole line is the button, so the card reads as answers to one question.
 struct CleanupLine: View {
     enum Tone {
         case plain
         // Something here waits for a person, so the words wear the amber of attention.
         case attention
+        // Something here goes without a yes once its wait runs out, so the line wears
+        // the red of a deletion.
+        case deletion
     }
 
     let title: String
     let detail: String
     var tone: Tone = .plain
     var countdownAt: Date? = nil
+    // The nearest force delete deadline the line stands for. It shows the time left and
+    // a bar that drains as the wait runs out.
+    var deadline: ForceDeadline? = nil
     let label: String
     var onHover: (Bool) -> Void = { _ in }
     let action: () -> Void
@@ -26,30 +32,45 @@ struct CleanupLine: View {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(title)
                         .font(Typography.label)
-                        .foregroundStyle(tone == .attention ? Theme.attentionText : Color.primary)
+                        .foregroundStyle(ink ?? Color.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .contentTransition(.numericText())
                     Text(detail)
                         .font(Font.mono(Typography.Size.micro))
-                        .foregroundStyle(tone == .attention ? Theme.attentionText : Color.secondary)
+                        .foregroundStyle(ink.map { $0.opacity(tone == .deletion ? 0.85 : 1) }
+                            ?? Color.secondary)
                         .lineLimit(1)
                         .contentTransition(.numericText())
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.md)
                 if let countdownAt {
                     CleanupCountdownLabel(deadline: countdownAt)
+                } else if let deadline {
+                    CleanupDeadlineLabel(deadline: deadline.at)
                 } else {
                     Image(systemName: "chevron.right")
                         .font(Typography.micro)
-                        .foregroundStyle(tone == .attention ? Theme.attentionText : Color.secondary)
-                        .offset(x: hovering ? 2 : 0)
+                        .foregroundStyle(ink ?? Color.secondary)
+                        .offset(x: hovering ? Space.xxs : 0)
                 }
             }
             .padding(.horizontal, Space.lg)
             .padding(.vertical, Space.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(hovering ? 0.05 : 0))
+            .background(tone == .deletion ? Theme.deletion.opacity(hovering ? 0.14 : 0)
+                        : Color.primary.opacity(hovering ? 0.05 : 0))
+            .background(tone == .deletion ? Theme.warningBackground : .clear)
+            .overlay(alignment: .leading) {
+                if tone == .deletion {
+                    Rectangle().fill(Theme.deletion).frame(width: Space.xs)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let deadline {
+                    CleanupDrainBar(deadline: deadline).padding(.leading, Space.xs)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -59,7 +80,89 @@ struct CleanupLine: View {
             onHover($0)
         }
         .accessibilityLabel(label)
-        .accessibilityValue("\(title), \(detail)")
+        .accessibilityValue(deadline.map {
+            "\(title), \(detail), in \(CleanupDeadline.phrase(until: $0.at))"
+        } ?? "\(title), \(detail)")
+    }
+
+    private var ink: Color? {
+        switch tone {
+        case .plain: nil
+        case .attention: Theme.attentionText
+        case .deletion: Theme.warningText
+        }
+    }
+}
+
+// The time left before force delete takes a waiting session. It reads in days, hours
+// or minutes, so a look every half minute keeps it true. The hourglass turns once the
+// deadline is under a day away.
+struct CleanupDeadlineLabel: View {
+    let deadline: Date
+    var size: CGFloat = Typography.Size.micro
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            HStack(spacing: Space.xs) {
+                TurningHourglass(size: size + 1,
+                                 turning: CleanupDeadline.isUrgent(until: deadline, now: context.date))
+                Text(CleanupDeadline.text(until: deadline, now: context.date))
+                    .font(.mono(size, .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(Theme.deletion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Force delete in")
+            .accessibilityValue(CleanupDeadline.phrase(until: deadline, now: context.date))
+        }
+    }
+}
+
+// How much of a wait for a yes is left, as a thin bar that empties toward the deadline.
+struct CleanupDrainBar: View {
+    let deadline: ForceDeadline
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            // Never drawn from nothing: a sliver is left until the session is taken.
+            let share = max(0.03, deadline.share(now: context.date))
+            Rectangle()
+                .fill(Theme.deletion.opacity(0.18))
+                .overlay {
+                    Rectangle()
+                        .fill(Theme.deletion)
+                        .scaleEffect(x: share, anchor: .leading)
+                }
+                .frame(height: Space.xxs)
+                .motion(Motion.draw, value: share)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// The mark a sidebar row wears while its session waits with a force delete deadline:
+// an hourglass and the time left, in the red of a deletion.
+struct CleanupDeadlineMark: View {
+    let deadline: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            HStack(spacing: Space.xxs) {
+                TurningHourglass(colour: Theme.warningText, size: Typography.Size.micro,
+                                 turning: false)
+                Text(CleanupDeadline.text(until: deadline, now: context.date))
+                    .font(.mono(Typography.Size.micro, .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(Theme.warningText)
+            .padding(.horizontal, Space.xs)
+            .padding(.vertical, Space.xxs)
+            .background(Theme.warningBackground, in: RoundedRectangle(cornerRadius: Radius.tag))
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
     }
 }
 
@@ -105,9 +208,10 @@ private struct CleanupCard<Content: View>: View {
 // MARK: - Old sessions
 
 // Everything cleanup has to say, in one card. The top line is the promise: what goes when
-// the countdown ends. The bottom line is the standing question: what waits for a yes and
-// why. Each line opens the list that answers it. Hovering a line lights up the sidebar
-// rows it is talking about, so the numbers are never abstract.
+// the countdown ends. The red line under it is the warning: what goes without a yes once
+// its force delete day comes. The bottom line is the standing question: what waits for a
+// yes with no end. Each line opens the list that answers it. Hovering a line lights up
+// the sidebar rows it is talking about, so the numbers are never abstract.
 struct CleanupStrip: View {
     let status: OldSessionSweep.Status
     let onReview: (CleanupHighlight) -> Void
@@ -116,8 +220,9 @@ struct CleanupStrip: View {
 
     var body: some View {
         let deletion = status.deletion
-        let parked = status.parked
-        if deletion == nil && parked.isEmpty {
+        let forced = status.forced
+        let parked = status.waiting
+        if deletion == nil && forced.isEmpty && parked.isEmpty {
             if status.swept > 0 {
                 Text("Nothing old is left. Sessions are checked again every hour.")
                     .font(Typography.caption)
@@ -127,7 +232,7 @@ struct CleanupStrip: View {
                     .transition(.fadeIn)
             }
         } else {
-            CleanupCard(isUrgent: deletion == nil) {
+            CleanupCard(isUrgent: deletion == nil && forced.isEmpty) {
                 if let deletion {
                     CleanupLine(title: Self.deletionTitle(deletion),
                                 detail: Self.deletionDetail(deletion),
@@ -136,7 +241,17 @@ struct CleanupStrip: View {
                                 onHover: { onHighlight($0 ? .goes : nil) },
                                 action: { onReview(.goes) })
                 }
-                if deletion != nil && !parked.isEmpty {
+                if let deadline = forced.first?.deadline {
+                    CleanupLine(title: Self.forcedTitle(forced),
+                                detail: Self.forcedDetail(forced),
+                                tone: .deletion,
+                                deadline: deadline,
+                                label: "Review sessions that will be deleted without review",
+                                onHover: { onHighlight($0 ? .deadline : nil) },
+                                action: { onReview(.deadline) })
+                        .transition(.fold)
+                }
+                if deletion != nil && forced.isEmpty && !parked.isEmpty {
                     Rectangle()
                         .fill(Theme.attention.opacity(0.35))
                         .frame(height: 1)
@@ -148,7 +263,9 @@ struct CleanupStrip: View {
                                 label: "Review sessions waiting for your OK",
                                 onHover: { onHighlight($0 ? .waits : nil) },
                                 action: { onReview(.waits) })
-                        .background(deletion == nil ? .clear : Theme.attention.opacity(0.10))
+                        .background(deletion == nil && forced.isEmpty
+                                    ? .clear : Theme.attention.opacity(0.10))
+                        .transition(.fold)
                 }
             }
             .transition(.fold)
@@ -166,6 +283,19 @@ struct CleanupStrip: View {
         if deletion.sessions > 0 { parts.append(counted(deletion.sessions, "session")) }
         if deletion.worktrees > 0 { parts.append(counted(deletion.worktrees, "worktree")) }
         return parts.joined(separator: ", ")
+    }
+
+    // "2 will be deleted"
+    nonisolated static func forcedTitle(_ forced: [OldSessionSweep.Parked]) -> String {
+        "\(forced.count) will be deleted"
+    }
+
+    // "without review · 2 hold work"
+    nonisolated static func forcedDetail(_ forced: [OldSessionSweep.Parked]) -> String {
+        let work = forced.count { $0.family == .losesWork }
+        var parts = ["without review"]
+        if work > 0 { parts.append("\(work) \(work == 1 ? "holds" : "hold") work") }
+        return parts.joined(separator: " · ")
     }
 
     nonisolated static func waitingTitle(_ parked: [OldSessionSweep.Parked]) -> String {
@@ -189,6 +319,8 @@ struct CleanupStrip: View {
 // it opens on a click.
 enum CleanupHighlight: Equatable {
     case goes
+    // Waiting with a force delete deadline.
+    case deadline
     case waits
 }
 

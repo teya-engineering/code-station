@@ -289,6 +289,102 @@ final class LoopSpinnerView: LoopLayerView {
     }
 }
 
+// An hourglass that turns over every few seconds while a wait is close to its end. With
+// `turning` off, or under Reduce Motion, it stands still.
+struct TurningHourglass: View {
+    var colour: Color = Theme.deletion
+    var size: CGFloat = 11
+    var turning = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TurningHourglassLayer(colour: colour, moving: turning && !reduceMotion)
+            .frame(width: size, height: size)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct TurningHourglassLayer: NSViewRepresentable {
+    let colour: Color
+    let moving: Bool
+
+    func makeNSView(context: Context) -> TurningHourglassView { TurningHourglassView() }
+
+    func updateNSView(_ view: TurningHourglassView, context: Context) {
+        view.update(colour: colour.resolve(in: context.environment).cgColor, moving: moving)
+    }
+}
+
+// Drawn on a 16 point grid and scaled to the view. The glass looks the same upside
+// down, so a half turn that then holds can start over without a jump.
+final class TurningHourglassView: LoopLayerView {
+    static let period: CFTimeInterval = 2.4
+    private static let grid: CGFloat = 16
+
+    private let turner = CALayer()
+    private let glass = CAShapeLayer()
+    private(set) var moving = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        glass.fillColor = nil
+        glass.lineWidth = 1.7
+        glass.lineCap = .round
+        glass.lineJoin = .round
+        glass.bounds = CGRect(x: 0, y: 0, width: Self.grid, height: Self.grid)
+        glass.path = Self.outline
+        turner.addSublayer(glass)
+        layer?.addSublayer(turner)
+    }
+
+    var loops: [String] { turner.animationKeys() ?? [] }
+
+    func update(colour: CGColor, moving: Bool) {
+        LayerLoop.still { glass.strokeColor = colour }
+        guard moving != self.moving else { return }
+        self.moving = moving
+        restartLoops()
+    }
+
+    override func layoutLayers() {
+        let scale = bounds.width / Self.grid
+        turner.bounds = bounds
+        turner.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        glass.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        glass.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    override func restartLoops() {
+        turner.removeAnimation(forKey: "turn")
+        guard moving else { return }
+        let turn = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        turn.values = [0, 0, CGFloat.pi, CGFloat.pi]
+        turn.keyTimes = [0, 0.7, 0.8, 1]
+        turn.timingFunctions = [CAMediaTimingFunction(name: .linear), LayerLoop.swingCurve,
+                                CAMediaTimingFunction(name: .linear)]
+        turn.duration = Self.period
+        turner.add(LayerLoop.repeating(turn, period: Self.period), forKey: "turn")
+    }
+
+    private static var outline: CGPath {
+        let path = CGMutablePath()
+        for y in [2.5, 13.5] {
+            path.move(to: CGPoint(x: 4.2, y: y))
+            path.addLine(to: CGPoint(x: 11.8, y: y))
+        }
+        for x in [5.2, 10.8] {
+            path.move(to: CGPoint(x: x, y: 2.5))
+            path.addCurve(to: CGPoint(x: 8, y: 8), control1: CGPoint(x: x, y: 5.5),
+                          control2: CGPoint(x: 8, y: 6.1))
+            path.addCurve(to: CGPoint(x: x, y: 13.5), control1: CGPoint(x: 8, y: 9.9),
+                          control2: CGPoint(x: x, y: 10.5))
+        }
+        return path
+    }
+}
+
 enum Stripes {
     static let period: CGFloat = 14
     // The time the pattern takes to move one whole stripe along. It then starts over,

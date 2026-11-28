@@ -5,9 +5,12 @@ import SwiftUI
 // is the sweep's own, so its length is the number on the sidebar card. Each row says why
 // it waits and what deleting it would cost, and offers three answers: open it, keep it
 // (for a week, for good, or by reading it), or delete it after a dialog that names what
-// goes. What the countdown will take lives in its own sheet, one link away.
+// goes. What the countdown will take lives in its own sheet, one link away. The sheet
+// shows one line of the sidebar card at a time: what waits with no end, or what waits
+// with a force delete deadline, where keeping a row is what stops its deadline.
 struct CleanupReviewView: View {
     let status: OldSessionSweep.Status
+    var line: CleanupHighlight = .waits
     // Swaps this sheet for the list of what the countdown will take.
     let showCountdown: () -> Void
 
@@ -64,7 +67,8 @@ struct CleanupReviewView: View {
                         family(.losesWork, title: "Would lose work", dot: Theme.deletion,
                                detail: "Deleting throws away something that exists nowhere else.")
                         family(.notLookedAt, title: "Review first", dot: Theme.attention,
-                               detail: "Your rules keep these until you decide.")
+                               detail: forced ? "Your rules keep these until their force delete day."
+                                   : "Your rules keep these until you decide.")
                     }
                 }
                 .padding(Space.pane)
@@ -99,11 +103,17 @@ struct CleanupReviewView: View {
 
     // MARK: - Header
 
+    private var forced: Bool { line == .deadline }
+
     private var header: some View {
-        SheetTitle(name: "Waiting for your OK", icon: "hourglass",
-                   tint: Theme.attention, ink: Theme.attentionText, count: items.count) {
-            WhyButton(label: "Why these wait", isOpen: $showsWhy) {
-                Text("These have reached the age set by their matching rules, and at least one rule asks for review. They stay until you decide, however old they get.")
+        SheetTitle(name: forced ? "Deleted without review" : "Waiting for your OK",
+                   icon: "hourglass",
+                   tint: forced ? Theme.deletion : Theme.attention,
+                   ink: forced ? Theme.warningText : Theme.attentionText, count: items.count) {
+            WhyButton(label: forced ? "Why these go" : "Why these wait", isOpen: $showsWhy) {
+                Text(forced
+                     ? "These have reached the age set by their matching rules and wait for your OK, but every rule holding them has a force delete day. A session still here on that day joins the one-hour countdown. Keep one to stop its deadline."
+                     : "These have reached the age set by their matching rules, and at least one rule asks for review. They stay until you decide, however old they get.")
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -120,7 +130,7 @@ struct CleanupReviewView: View {
             if items.isEmpty {
                 StatusCaps(text: "NOTHING IS WAITING")
             } else {
-                StatusCaps(text: "OLD UNDER YOUR RULES")
+                StatusCaps(text: forced ? "FORCE DELETE ON" : "OLD UNDER YOUR RULES")
                 StatusRule()
                 if stake.isEmpty {
                     StatusCaps(text: "NOTHING AT STAKE")
@@ -191,9 +201,11 @@ struct CleanupReviewView: View {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 20))
                 .foregroundStyle(Theme.dotOnText)
-            Text("Nothing is waiting for you")
+            Text(forced ? "Nothing has a deadline" : "Nothing is waiting for you")
                 .font(Typography.title)
-            Text("Sessions whose matching rules ask for review wait here until you decide. Rules that allow auto-delete start a one-hour countdown instead.")
+            Text(forced
+                 ? "Sessions that wait for your OK under a rule with force delete show up here, with the time they have left."
+                 : "Sessions whose matching rules ask for review wait here until you decide. Rules that allow auto-delete start a one-hour countdown instead.")
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -207,7 +219,7 @@ struct CleanupReviewView: View {
     // MARK: - Waiting list
 
     private var items: [Item] {
-        status.parked.compactMap { parked in
+        (forced ? status.forced : status.waiting).compactMap { parked in
             guard !answered.contains(parked.item) else { return nil }
             switch parked.item {
             case .session(let id):
@@ -561,6 +573,10 @@ private struct WaitingRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: Space.xs) {
+                    if let deadline = item.parked.deadline {
+                        CleanupDeadlineLabel(deadline: deadline.at, size: Typography.Size.caption)
+                            .padding(.trailing, Space.sm)
+                    }
                     GlyphButton(icon: item.session == nil ? "folder" : "arrow.up.right",
                                 side: ControlHeight.sm, action: open)
                         .appTooltip(item.session == nil ? "Show in Finder" : "Open")

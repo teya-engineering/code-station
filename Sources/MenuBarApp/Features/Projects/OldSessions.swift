@@ -11,6 +11,15 @@ enum OldSessions {
         min(max(days, dayRange.lowerBound), dayRange.upperBound)
     }
 
+    // How many more days a session waits for a yes before force delete takes it. Never
+    // under one, so the wait is always shown before it ends.
+    static let forceDayRange = 1...30
+    static let defaultForceDays = 2
+
+    static func resolvedForceDays(_ days: Int) -> Int {
+        min(max(days, forceDayRange.lowerBound), forceDayRange.upperBound)
+    }
+
     // A session whose project is snoozed is not old, whatever its last turn says. The
     // deadline is asked for per session rather than read from a project here, so the
     // sheet can leave it out and keep showing what a snooze has taken from the count.
@@ -117,8 +126,33 @@ enum CleanupReason: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
+// The end a rule can put to the wait for a yes. The days are kept while the switch is
+// off, so turning it back on brings the same deadline back.
+struct ForceDelete: Equatable, Sendable {
+    var isOn = false
+    // Counted from the day the session turns old, not from its last turn, so moving
+    // "old after" moves the deadline with it.
+    var extraDays = OldSessions.defaultForceDays
+}
+
+// When a waiting session stops waiting: the wait began at `from` and ends at `at`.
+struct ForceDeadline: Equatable, Sendable {
+    let from: Date
+    let at: Date
+
+    func isDue(now: Date = Date()) -> Bool { now >= at }
+
+    // How much of the wait is left, from one down to nothing.
+    func share(now: Date = Date()) -> Double {
+        let whole = at.timeIntervalSince(from)
+        guard whole > 0 else { return 0 }
+        return min(1, max(0, at.timeIntervalSince(now) / whole))
+    }
+}
+
 // The default applies only when no conditions match. Matching conditions keep the
-// longest age and each must allow deletion before a countdown can start.
+// longest age and each must allow deletion before a countdown can start. A rule that
+// asks for review can still end the wait with a force delete day.
 struct CleanupRule: Equatable, Sendable {
     // Applies only to sessions without conditions and to opted-in clean orphans.
     var deletesOnItsOwn: Bool
@@ -126,15 +160,40 @@ struct CleanupRule: Equatable, Sendable {
     var includesOrphans: Bool
     var days = OldSessions.defaultDays
     var conditionDays: [CleanupReason: Int] = [:]
+    // Keyed by condition, with nil for the default rule.
+    var force: [CleanupReason?: ForceDelete] = [:]
 
     static let askedByDefault = Set(CleanupReason.allCases)
+    // Every rule in the order the settings list them: the default, then each condition.
+    static let allRules: [CleanupReason?] = [nil] + CleanupReason.allCases
 
     var minimumDays: Int {
         ([age(for: nil)] + CleanupReason.allCases.map { age(for: $0) }).min() ?? days
     }
 
     var hasAutomaticDeletion: Bool {
-        deletesOnItsOwn || CleanupReason.allCases.contains { !asks($0) }
+        Self.allRules.contains { autoDeletes($0) || forces($0) }
+    }
+
+    func autoDeletes(_ reason: CleanupReason?) -> Bool {
+        reason.map { !asks($0) } ?? deletesOnItsOwn
+    }
+
+    func force(for reason: CleanupReason?) -> ForceDelete {
+        var force = self.force[reason] ?? ForceDelete()
+        force.extraDays = OldSessions.resolvedForceDays(force.extraDays)
+        return force
+    }
+
+    // Auto-delete already takes the session after its countdown, so a rule with it on
+    // has no wait for force delete to end.
+    func forces(_ reason: CleanupReason?) -> Bool {
+        !autoDeletes(reason) && force(for: reason).isOn
+    }
+
+    // The day, counted from the last turn, on which the rule stops waiting.
+    func forceDay(for reason: CleanupReason?) -> Int {
+        age(for: reason) + force(for: reason).extraDays
     }
 
     func age(for reason: CleanupReason?) -> Int {
@@ -159,6 +218,39 @@ struct CleanupRule: Equatable, Sendable {
 
     func automaticallyDeletes(_ reasons: [CleanupReason]) -> Bool {
         reasons.isEmpty ? deletesOnItsOwn : held(reasons).isEmpty
+    }
+
+    // The rules that make a session with these reasons wait for a yes.
+    func holding(_ reasons: [CleanupReason]) -> [CleanupReason?] {
+        if reasons.isEmpty { return deletesOnItsOwn ? [] : [nil] }
+        return held(reasons)
+    }
+
+    // When the wait for a yes ends, or nil when it never does. One rule without a
+    // deadline is enough to keep the session, and of several deadlines the latest
+    // counts. A session kept until a date starts its wait over from that date, so
+    // keeping one never hands it straight to the next sweep.
+    func forceDeadline(for session: ChatSession, reasons: [CleanupReason],
+                       keptUntil: Date? = nil) -> ForceDeadline? {
+        let holding = holding(reasons)
+        guard !holding.isEmpty, holding.allSatisfy(forces) else { return nil }
+        return holding.map { reason in
+            let turnsOld = session.cleanupActivity
+                .addingTimeInterval(Double(age(for: reason)) * 86_400)
+            let from = max(turnsOld, keptUntil ?? .distantPast)
+            return ForceDeadline(
+                from: from,
+                at: from.addingTimeInterval(Double(force(for: reason).extraDays) * 86_400))
+        }.max { $0.at < $1.at }
+    }
+
+    // Whether the sweep may take the session: every matching rule allows it, or the
+    // wait for a yes has run out.
+    func deletes(_ session: ChatSession, reasons: [CleanupReason], keptUntil: Date? = nil,
+                 now: Date = Date()) -> Bool {
+        automaticallyDeletes(reasons)
+            || forceDeadline(for: session, reasons: reasons, keptUntil: keptUntil)?
+                .isDue(now: now) == true
     }
 }
 
@@ -393,6 +485,36 @@ enum SessionAge {
         let since = session.cleanupActivity
         let event = since > session.lastActivity ? "imported" : "last turn"
         return "\(event) \(phrase(since: since, now: now))"
+    }
+}
+
+// How long a waiting session has before force delete takes it: days, then hours under
+// two days, then minutes in the last hour. Rounded down, with the last minute held at
+// one, so it never promises more time than there is and never reads zero early.
+enum CleanupDeadline {
+    private static let urgentThreshold: TimeInterval = 86_400
+
+    static func isUrgent(until deadline: Date, now: Date = Date()) -> Bool {
+        deadline.timeIntervalSince(now) < urgentThreshold
+    }
+
+    // "3d", "21h", "12m"
+    static func text(until deadline: Date, now: Date = Date()) -> String {
+        let (count, unit) = reading(until: deadline, now: now)
+        return "\(count)\(unit.prefix(1))"
+    }
+
+    // "3 days", "21 hours", "1 minute"
+    static func phrase(until deadline: Date, now: Date = Date()) -> String {
+        let (count, unit) = reading(until: deadline, now: now)
+        return counted(count, unit)
+    }
+
+    private static func reading(until deadline: Date, now: Date) -> (Int, String) {
+        let seconds = max(0, deadline.timeIntervalSince(now))
+        if seconds >= 2 * 86_400 { return (Int(seconds / 86_400), "day") }
+        if seconds >= 3_600 { return (Int(seconds / 3_600), "hour") }
+        return (max(1, Int(seconds / 60)), "minute")
     }
 }
 

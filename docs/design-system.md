@@ -151,7 +151,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `SkillsMetrics` sets the width of each agent's column in the skills list.
 
-`SettingsRuleMetrics` aligns the age and auto-delete columns in a settings card. Below its stacking width, put the description above both controls and repeat their labels.
+`SettingsRuleMetrics` aligns the age, auto-delete and force delete columns in a settings card, and sizes the lifeline under them. Below its stacking width, put the description above the controls and repeat their labels.
 
 ### Chart sizes
 
@@ -215,6 +215,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 - A reading that changes in place because of something the person did, such as a count on a status band, takes `.washes(on:)`: a wash of the brand colour behind it that fades on `Motion.washDuration`. Pass a `colour` to mark something else, such as a row that has just been added in its project's colour. Nothing plays on first appearance or under Reduce Motion.
 - A loop that runs while something works is played by `LayerLoop`, not by a SwiftUI clock.
 - Something on its way along a line, such as a request sent and not yet answered, is a `CometLine` (`Motion/CometLine.swift`): a streak that runs the length of the line it is given. Under Reduce Motion the line is lit and holds still. `CometPath` runs the same streak along a bent path over a dotted ghost of it, for something that will be a line once it arrives, such as a chart still being written. Under Reduce Motion only the ghost is drawn.
+- A wait that is close to its end is a `TurningHourglass` (`Motion/LayerLoops.swift`): it turns over every few seconds while `turning` is on. With it off, or under Reduce Motion, it stands still.
 - A header rail shortcut gives its seat a `tool:` (`Motion/RailSignature.swift`). Its glyph is drawn as layers by `RailGlyph` and plays a short act while pointed at, never at rest. One wash per rail (`.railWash()` on the row, `.railSeat` on each seat) floods in from where the pointer came, slides from seat to seat and leaves on `Motion.leave`. The seat's hint slides with it: a `Tooltip` with `glides: true` waits `Motion.railHandoff` for the next source and moves there on `Motion.control` instead of fading out and in. Keyboard focus shows the colour without the act. Under Reduce Motion the colour and wash stay as a plain fade, with no act, slide or flood.
 - Motion confirms what the person did and never makes them wait. The brand wordmark's colour flow is decorative and runs only while hovered; other motion answers an action or shows work in progress.
 
@@ -286,8 +287,8 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | A number in a range | `AppSlider` |
 | Text | `.appTextField()`, `AppTextEditor` |
 | One line of text the machine reads, with some words tinted | `TintedLineField` (`Controls/TintedLineField.swift`): pass a `Mark` for each stretch to tint, such as the `{{property}}` and `:name` parts of an address, and `lit:` for one to light up for a moment. The tint is painted over the text and is never part of the value. Return submits and Tab moves on. |
-| A whole number, typed or stepped | `NumberField` (`Controls/NumberField.swift`): a range, a step for the arrows, and the unit beside it. Widths come from `NumberFieldMetrics`. A number typed past either end lands on that end. Use `validatesEntry: true` to keep invalid text visible with a correction instead; Return or leaving the field saves a valid whole number, and Escape restores the saved value. Always use this mode when applying an intermediate value could discard data, such as terminal scrollback. |
-| A count of days | `DayField`, a `NumberField` in days. |
+| A whole number, typed or stepped | `NumberField` (`Controls/NumberField.swift`): a range, a step for the arrows, and the unit beside it. Widths come from `NumberFieldMetrics`. A number typed past either end lands on that end. Use `validatesEntry: true` to keep invalid text visible with a correction instead; Return or leaving the field saves a valid whole number, and Escape restores the saved value. Add `revertsOnBlur: true` when leaving the field with invalid text should restore it too. Pass a `prefix` such as "+" for a count added to another one. Always use this mode when applying an intermediate value could discard data, such as terminal scrollback. |
+| A count of days | `DayField`, a `NumberField` in days. Pass `width: NumberFieldMetrics.twoDigitWidth` in a row with no width to spare. |
 | A file or folder | `FilePicker` |
 | A label over a field | `LabeledField` |
 | A key beside its value | `LabeledRow` |
