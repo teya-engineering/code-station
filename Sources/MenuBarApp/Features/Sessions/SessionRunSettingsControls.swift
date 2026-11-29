@@ -525,37 +525,3 @@ private struct AmbitionPill: View {
         DesignAmbition.allCases.firstIndex(of: ambition) ?? 0
     }
 }
-
-// Says on the right of the composer bar why the agent, model and effort cannot be changed
-// while a turn runs, and when they can. Between turns it names the key for switching.
-struct RunSettingsLockHint: View {
-    let agent: AgentKind
-    let locked: Bool
-    var canSwitch = true
-
-    @Environment(\.keyBindings) private var keyBindings
-
-    var body: some View {
-        Group {
-            if locked {
-                Label("Unlocks when \(AgentSwitch.shortName(of: agent)) finishes", systemImage: "lock")
-                    .id("locked")
-            } else if canSwitch, let keys = keyBindings.keys(for: .switchAgent) {
-                HStack(spacing: Space.xs) {
-                    Keycap(keys.compactLabel)
-                    Text("switch agent")
-                }
-                .id("unlocked")
-            }
-        }
-        .font(Typography.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        // The hint is the first thing to give way when the bar is short of room.
-        .layoutPriority(-1)
-        .transition(.opacity.combined(with: .offset(y: Space.xs)))
-        .motion(Motion.reveal, value: locked)
-        .accessibilityElement(children: .combine)
-    }
-}

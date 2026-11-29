@@ -68,8 +68,6 @@ extension SessionView {
             }
             SessionRunSettingsControls(sessionID: sessionID, takesShortcuts: true)
             Spacer(minLength: Space.lg)
-            RunSettingsLockHint(agent: session.agent, locked: runner.state(sessionID).isBusy,
-                                canSwitch: !session.isDesignSession && !session.isTroubleshooting)
 
             // Ad-hoc tasks run in a private folder the app made for one prompt, so there
             // is nothing there worth saving a command against.
