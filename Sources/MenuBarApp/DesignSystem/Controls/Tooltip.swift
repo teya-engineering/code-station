@@ -29,9 +29,18 @@ struct Tooltip {
         var arrival: Animation = Motion.reveal
     }
 
+    // One more sentence under the rows, led by a glyph, for something about the thing's
+    // state that the rows cannot say as a number.
+    struct Footnote {
+        let icon: String
+        let text: String
+        var colour: Color?
+    }
+
     let title: String
     var subtitle: String?
     var note: String?
+    var footnote: Footnote?
     // The keys that do the same thing, each drawn as a keycap beside the title.
     var keys: [String] = []
     var rows: [Row] = []
@@ -50,7 +59,8 @@ struct Tooltip {
     // A hint that is only words needs no panel around it, so it is drawn as a plain line
     // instead.
     var isPlain: Bool {
-        subtitle == nil && note == nil && keys.isEmpty && rows.isEmpty && hanging == nil
+        subtitle == nil && note == nil && keys.isEmpty && rows.isEmpty && footnote == nil
+            && hanging == nil
     }
 
     // A whole sentence on one line would run off the side of the window, so past a few
@@ -60,7 +70,8 @@ struct Tooltip {
     // Some hints only have something to say part of the time. Asking for an empty one
     // shows nothing rather than a blank card.
     var isEmpty: Bool {
-        title.isEmpty && subtitle == nil && note == nil && rows.isEmpty && hanging == nil
+        title.isEmpty && subtitle == nil && note == nil && rows.isEmpty && footnote == nil
+            && hanging == nil
     }
 }
 
@@ -481,6 +492,21 @@ struct TooltipHost: View {
                         }
                     }
                 }
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.md)
+            }
+
+            if let footnote = tooltip.footnote {
+                Divider().overlay(Theme.hairline)
+                HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+                    Image(systemName: footnote.icon)
+                        .font(Typography.micro)
+                        .accessibilityHidden(true)
+                    Text(footnote.text)
+                        .font(Typography.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(footnote.colour ?? Color.secondary)
                 .padding(.horizontal, Space.lg)
                 .padding(.vertical, Space.md)
             }

@@ -89,38 +89,68 @@ enum EmptyWorkspaceSweep {
         guard removed.count == 1, let workspace = removed.first else {
             return "Removed \(counted(removed.count, "empty workspace")). Their projects stay."
         }
-        let projects = workspace.projectIDs.count
-        return "Removed \(workspace.name). Its \(counted(projects, "project")) \(projects == 1 ? "stays" : "stay")."
+        return "Removed \(workspace.name). \(projectsStay(workspace.projectIDs.count))"
     }
 
-    // The line under a workspace that will remove itself: how long it has, and whether
-    // it is in its final hour.
+    nonisolated static func projectsStay(_ count: Int) -> String {
+        "Its \(counted(count, "project")) \(count == 1 ? "stays" : "stay")."
+    }
+
+    // What the sidebar says about a workspace that will remove itself.
     struct LifeLine: Equatable {
+        // The whole line in words, which is also what VoiceOver reads.
         let text: String
+        // The time left on its own, such as "3 days". Nil while sessions keep the workspace.
+        let timeLeft: String?
+        // The sentence for the row's hint, which has room to explain the rule.
+        let hint: String
+        // How much of the wait is left, from 1 down to 0. The final hour is counted on
+        // its own, so its last minutes stay readable on the tile's ring.
+        let share: Double
         let isFinalHour: Bool
     }
 
+    // The ring keeps a sliver lit to the end, so a workspace about to go never looks
+    // like one with no clock.
+    private nonisolated static let leastShare = 0.03
+
     nonisolated static func lifeLine(for workspace: ProjectWorkspace, holdsSessions: Bool,
                                      removalAt: Date?, now: Date = Date()) -> LifeLine? {
-        guard workspace.removeWhenEmptyAfterDays != nil else { return nil }
-        if holdsSessions { return LifeLine(text: "Kept while it has sessions", isFinalHour: false) }
+        guard let days = workspace.removeWhenEmptyAfterDays.map(OldSessions.resolvedDays) else {
+            return nil
+        }
+        let stay = projectsStay(workspace.projectIDs.count)
+        if holdsSessions {
+            return LifeLine(
+                text: "Kept while it has sessions", timeLeft: nil,
+                hint: "Removes itself after \(counted(days, "day")) with no session. Kept while it has sessions.",
+                share: 1, isFinalHour: false)
+        }
         if let removalAt {
-            let minutes = max(1, Int(ceil(removalAt.timeIntervalSince(now) / 60)))
-            return LifeLine(text: "Goes in \(minutes) min", isFinalHour: true)
+            let left = removalAt.timeIntervalSince(now)
+            let minutes = max(1, Int(ceil(left / 60)))
+            return LifeLine(text: "Goes in \(minutes) min", timeLeft: "\(minutes) min",
+                            hint: "Goes in \(minutes) min. \(stay)",
+                            share: min(1, max(leastShare, left / OldSessionSweep.gracePeriod)),
+                            isFinalHour: true)
         }
         guard let turnsOld = turnsOldAt(workspace, holdsSessions: false) else { return nil }
         let left = turnsOld.timeIntervalSince(now)
-        let when = if left <= 0 {
-            "Goes within the hour"
+        let timeLeft = if left <= 0 {
+            "within the hour"
         } else if left < 86_400 {
-            "Goes in \(counted(Int(ceil(left / 3_600)), "hour"))"
+            counted(Int(ceil(left / 3_600)), "hour")
         } else {
-            "Goes in \(counted(Int(ceil(left / 86_400)), "day"))"
+            counted(Int(ceil(left / 86_400)), "day")
         }
+        let when = left <= 0 ? "Goes within the hour" : "Goes in \(timeLeft)"
         let quietDays = workspace.emptySince.map { Int(max(0, now.timeIntervalSince($0)) / 86_400) } ?? 0
         let why = quietDays > 0
             ? " · no session for \(counted(quietDays, "day"))"
             : " if no session starts"
-        return LifeLine(text: when + why, isFinalHour: false)
+        return LifeLine(text: when + why, timeLeft: timeLeft,
+                        hint: "\(when) if no session starts. \(stay)",
+                        share: min(1, max(leastShare, left / (Double(days) * 86_400))),
+                        isFinalHour: false)
     }
 }
