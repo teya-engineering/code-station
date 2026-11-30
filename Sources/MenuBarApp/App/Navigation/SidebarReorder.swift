@@ -43,6 +43,9 @@ struct SidebarDropSlot: Equatable {
 struct SidebarDrag: Equatable {
     var itemID: UUID?
     var slot: SidebarDropSlot?
+    // Counts drags as they start. A drag let go on nothing can leave `itemID` set, so
+    // the next drag of the same row needs something that changes to be noticed.
+    var lifts = 0
 
     // Where the carry layer and the rows it reads from meet.
     static let space = "sidebarDrag"
@@ -147,6 +150,7 @@ private struct SidebarDragModifier: ViewModifier {
                 .motion(Motion.reveal, value: drag.itemID == id)
                 .onDrag {
                     drag.itemID = id
+                    drag.lifts += 1
                     return NSItemProvider(object: id.uuidString as NSString)
                 } preview: {
                     Color.clear.frame(width: 1, height: 1)
@@ -154,6 +158,7 @@ private struct SidebarDragModifier: ViewModifier {
         } else if drags {
             content.onDrag {
                 drag.itemID = id
+                drag.lifts += 1
                 return NSItemProvider(object: id.uuidString as NSString)
             }
         } else {
