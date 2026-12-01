@@ -85,6 +85,33 @@ final class CometLineView: LoopLayerView {
     }
 }
 
+// What a comet's line does when the thing it waited for lands: it draws itself full in
+// the given colour, then lets go. Draw it in the comet's place, and skip it under Reduce
+// Motion, where nothing travelled along the line to begin with.
+struct LandedLine: View {
+    let colour: Color
+    @State private var drawn = false
+    @State private var gone = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule()
+                .fill(colour)
+                .frame(width: drawn ? geometry.size.width : 0)
+        }
+        .opacity(gone ? 0 : 1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            withAnimation(Motion.draw) {
+                drawn = true
+            } completion: {
+                withAnimation(Motion.leave) { gone = true }
+            }
+        }
+    }
+}
+
 // The same streak following a path instead of a straight line, over a dotted ghost of
 // the path, for something that will be a line once it arrives, such as a chart still
 // being written. The path is given in a unit square and stretched to the view. Under

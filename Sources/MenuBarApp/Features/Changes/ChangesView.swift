@@ -63,9 +63,20 @@ struct ChangesView: View {
     @State var historyTally: ViewedTally?
     @State var advanceTask: Task<Void, Never>?
     @State private var foregroundRefresh = 0
-    // Until the project is read, it shows the last snapshot taken of its tree, so its
-    // files are listed at once instead of after git.
-    var snapshot: GitSnapshot? { model.snapshot ?? gitStats.snapshot(at: root) }
+    // Set once a read has run long enough to be noticed, which is when the screen starts
+    // to say it is reading.
+    @State var waitedForRead = false
+    @State var readingSince: Date?
+    // On while the first read is awaited and for a moment after it lands, so the rows it
+    // brings arrive in turn and rows scrolled into view later do not.
+    @State var rowsArrive = false
+    // The next read was asked for by the person, so a file whose counts it changes is
+    // marked. Bumped per file to play the wash.
+    @State var washesNextRead = false
+    @State var rowWashes: [String: Int] = [:]
+    // Until the project is read, it shows the last read made for the same comparison, so
+    // its files are listed at once instead of after git.
+    var snapshot: GitSnapshot? { model.snapshot ?? model.remembered(cached: gitStats.snapshot(at: root)) }
     var mode: Mode {
         get { navigation.showingHistory ? .history : .changes }
         nonmutating set { navigation.showingHistory = newValue == .history }
@@ -147,7 +158,15 @@ struct ChangesView: View {
             freshRevealKey = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            washesNextRead = true
             foregroundRefresh += 1
+        }
+        .task(id: ReadWait(root: root, reading: reading)) { await waitForRead() }
+        .task(id: awaitingFirstRead) { await armRowArrival() }
+        .onChange(of: files) { old, new in markChangedCounts(from: old, to: new) }
+        .onChange(of: model.loading) { _, loading in
+            // After the list has been compared, which the same update does.
+            if !loading { Task { washesNextRead = false } }
         }
     }
 
@@ -212,13 +231,6 @@ struct ChangesView: View {
         }
         .overlay { wholeChangeCard }
         .motion(Motion.reveal, value: navigation.askingWholeChange)
-        .overlay(alignment: .top) {
-            if model.loading && snapshot != nil {
-                Breathing { Rectangle().fill(Theme.accent) }
-                    .frame(height: 2).allowsHitTesting(false)
-                    .accessibilityLabel("Refreshing Git status")
-            }
-        }
         .background(WindowKeyAnchor(handler: reviewKeys))
         .motion(Motion.reveal, value: toast?.id)
         .task(id: toast?.id) {
@@ -229,6 +241,8 @@ struct ChangesView: View {
         .onAppear {
             reviewKeys.start { handleReviewKey($0) }
             takeSecondOpinionRequest()
+            // Coming back to a project already read is a visit the person made.
+            washesNextRead = snapshot != nil
         }
         .onDisappear { reviewKeys.stop(); advanceTask?.cancel() }
         .onChange(of: review.map { $0.reviews.runs($0.sessionID) } ?? []) { old, new in
@@ -236,7 +250,7 @@ struct ChangesView: View {
         }
         .onChange(of: navigation.secondOpinionRequest) { _, _ in takeSecondOpinionRequest() }
         .task(id: refreshRequest) {
-            if model.snapshot == nil { model.snapshot = gitStats.snapshot(at: root) }
+            if model.snapshot == nil { model.snapshot = model.remembered(cached: gitStats.snapshot(at: root)) }
             await reload()
             await model.refreshOthers(for: screen)
         }
@@ -399,33 +413,84 @@ struct ChangesView: View {
 
     // The header names the project only while the navigator is hidden, so the name is
     // never shown twice.
+    // The band keeps one layout through a read: ghosts stand where the branch controls
+    // will, the stage words sit where the sync words will, and the remote controls hold
+    // their room before they can be seen.
     private func header(compact: Bool, namesProject: Bool) -> some View {
-        VStack(spacing: Space.sm) {
-            if let snapshot, snapshot.state == .ready {
-                HStack(spacing: Space.md) {
-                    if namesProject && !compact { projectLabel }
-                    branchControl(snapshot)
-                    compareChoices(snapshot, compact: compact)
-                    if !compact {
-                        Spacer(minLength: 0)
-                        ViewThatFits(in: .horizontal) {
-                            Text(syncStatus).font(Typography.caption).foregroundStyle(.secondary).fixedSize()
-                            Color.clear.frame(width: 0, height: 0)
-                        }.layoutPriority(-1)
-                        remoteControls(snapshot, compact: false)
+        let ready = snapshot.flatMap { $0.state == .ready ? $0 : nil }
+        return VStack(spacing: Space.sm) {
+            HStack(spacing: Space.md) {
+                if let ready {
+                    HStack(spacing: Space.md) {
+                        if namesProject && !compact { projectLabel }
+                        branchControl(ready)
+                        compareChoices(ready, compact: compact)
                     }
+                    .transition(.fadeIn)
+                } else if showsGhosts {
+                    // The words saying what is read matter more than the ghosts, so in a
+                    // narrow pane the ghosts give way first.
+                    ViewThatFits(in: .horizontal) {
+                        ChangesHeaderGhost(compact: compact)
+                        ChangesHeaderGhost(compact: true)
+                    }
+                    .layoutPriority(-2)
+                    .transition(.fadeIn)
                 }
                 if compact {
-                    HStack(spacing: Space.md) {
-                        if namesProject { projectLabel }
+                    if showsProgress {
                         Spacer(minLength: 0)
-                        remoteControls(snapshot, compact: true)
+                        ChangesStageLabel(title: stageWords, since: readingSince, compact: true)
+                            .transition(.fadeIn)
                     }
+                } else {
+                    Spacer(minLength: 0)
+                    headerStatus(showsSync: ready != nil)
+                    remoteControls(ready ?? GitSnapshot(state: .ready), compact: false)
+                        .opacity(ready == nil ? 0 : 1)
+                        .allowsHitTesting(ready != nil)
+                        .disabled(ready == nil)
+                        .accessibilityHidden(ready == nil)
                 }
             }
+            if compact, let ready {
+                HStack(spacing: Space.md) {
+                    if namesProject { projectLabel }
+                    Spacer(minLength: 0)
+                    remoteControls(ready, compact: true)
+                }
+                .transition(.fadeIn)
+            }
         }
-        .padding(.horizontal, compact ? 12 : 20)
-        .headerBand(height: compact ? 82 : Theme.headerHeight)
+        .motion(Motion.reveal, value: ready != nil)
+        .motion(Motion.reveal, value: showsGhosts)
+        .motion(Motion.reveal, value: showsProgress)
+        .padding(.horizontal, compact ? Space.lg : Space.xxl)
+        .headerBand(height: compact ? 82 : Theme.headerHeight) {
+            ChangesReadRule(reading: showsProgress)
+        }
+    }
+
+    // The stage words take the place of the sync words while a read is under way, so
+    // nothing beside them moves when the two swap.
+    private func headerStatus(showsSync: Bool) -> some View {
+        ZStack(alignment: .trailing) {
+            if showsProgress {
+                ViewThatFits(in: .horizontal) {
+                    ChangesStageLabel(title: stageWords, since: readingSince).fixedSize()
+                    ChangesStageLabel(title: stageWords, since: readingSince, compact: true)
+                }
+                .foregroundStyle(.secondary)
+                .transition(.fadeIn)
+            } else if showsSync {
+                ViewThatFits(in: .horizontal) {
+                    Text(syncStatus).font(Typography.caption).foregroundStyle(.secondary).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .transition(.fadeIn)
+            }
+        }
+        .layoutPriority(-1)
     }
 
     private func branchControl(_ snapshot: GitSnapshot) -> some View {
@@ -536,6 +601,7 @@ struct ChangesView: View {
             pushButton(snapshot, compact: compact)
             Button {
                 fetches += 1
+                washesNextRead = true
                 Task {
                     await reload(fetchOrigin: true)
                     announce(self.snapshot?.state != .ready ? "Could not read Git status. Try again."
@@ -705,25 +771,33 @@ struct ChangesView: View {
 
     // MARK: - Content
 
+    // The diff pane is there from the first frame and through the first read, so the
+    // ghost of the diff holds still while the file's name lands above it.
     @ViewBuilder private func content(narrowHistory: Bool, placed: DiffPlacements) -> some View {
-        switch snapshot?.state {
-        case .ready:
+        if awaitingFirstRead || snapshot?.state == .ready {
             Group {
                 if mode == .history {
-                    historyContent(narrow: narrowHistory)
-                } else if files.isEmpty {
-                    cleanContent
+                    if awaitingFirstRead {
+                        ChangesLoadingPlaceholder(title: "Loading history…").padding(Space.xxxl)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    } else {
+                        historyContent(narrow: narrowHistory)
+                    }
+                } else if !awaitingFirstRead && files.isEmpty {
+                    cleanContent.transition(.fadeIn)
                 } else {
                     HStack(spacing: 0) {
-                        if let file = shownFile {
+                        if awaitingFirstRead || shownFile != nil {
                             diffPane(truncationHint: "Open the file to see the rest.", placed: placed,
-                                     reveal: { reveal(file) }) {
-                                fileName(file)
-                                counts(file)
-                                if model.fileSelection.ids.count > 1 {
-                                    Text("\(model.fileSelection.ids.count) files selected")
-                                        .font(Typography.caption)
-                                        .foregroundStyle(.secondary)
+                                     reveal: shownFile.map { file in { reveal(file) } }) {
+                                if let file = shownFile {
+                                    fileName(file)
+                                    counts(file)
+                                    if model.fileSelection.ids.count > 1 {
+                                        Text("\(model.fileSelection.ids.count) files selected")
+                                            .font(Typography.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .transition(.fadeIn)
@@ -738,6 +812,16 @@ struct ChangesView: View {
             }
             .id(mode)
             .transition(.headerPage(reduceMotion: reduceMotion))
+            .motion(Motion.reveal, value: awaitingFirstRead)
+        } else {
+            unreadableContent
+        }
+    }
+
+    @ViewBuilder private var unreadableContent: some View {
+        switch snapshot?.state {
+        case .ready, nil:
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         case .notARepo:
             PaneMessage(icon: "folder", title: "Not a git repository",
                         detail: "This folder is not tracked by git, so there is nothing to compare against.")
@@ -749,9 +833,12 @@ struct ChangesView: View {
                         detail: "Install the command line developer tools or add git to your PATH.")
         case .failed(let reason):
             PaneMessage(icon: "exclamationmark.triangle", title: "Could not read this repository",
-                        detail: reason, mono: true)
-        case nil:
-            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        detail: reason, mono: true) {
+                ActionButton(title: "Read again") {
+                    Task { await reload() }
+                }
+                .padding(.top, Space.md)
+            }
         }
     }
 
@@ -766,6 +853,8 @@ struct ChangesView: View {
                     .foregroundStyle(Theme.deletion)
             }
             .font(Typography.data.weight(.medium))
+            .contentTransition(.numericText())
+            .motion(Motion.control, value: [file.added, file.removed])
         }
     }
 
@@ -776,11 +865,18 @@ struct ChangesView: View {
                                        reveal: (() -> Void)? = nil,
                                        @ViewBuilder title: () -> Title) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                if awaitingFirstRead {
+                    if showsGhosts { ChangesTitleGhost().transition(.fadeIn) }
+                } else {
             HStack(spacing: Space.md) {
                 title()
                 // Beside the title rather than among the controls, so the buttons do not
-                // shift under the pointer while comments are stepped through.
-                if model.loadingDiff { ChangesProgressLabel(title: "Reading diff…", compact: true) }
+                // shift under the pointer while comments are stepped through. The first
+                // diff of a visit is told by the header and the ghost under it instead.
+                if model.loadingDiff && !diffPending {
+                    ChangesProgressLabel(title: "Reading diff…", compact: true)
+                }
                 Spacer()
                 if mode == .changes, review != nil, !orderedComments.isEmpty { commentNavigation }
                 if mode == .changes, let file = shownFile, let viewed = viewedState(file, in: root) {
@@ -821,8 +917,21 @@ struct ChangesView: View {
                 .accessibilityLabel("Close diff")
                 .foregroundStyle(.secondary)
             }
+            .transition(.fadeIn)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: ControlHeight.md)
+            .motion(Motion.reveal, value: awaitingFirstRead)
+            .motion(Motion.reveal, value: showsGhosts)
             .padding(.horizontal, Space.xxl)
             .padding(.vertical, Space.md)
+
+            if awaitingFirstRead && showsGhosts {
+                ChangesSlowNote(title: "Still comparing with \(model.comparisonTarget). "
+                                    + "A large repository takes a moment, and nothing is stuck.",
+                                since: readingSince)
+                    .padding(.horizontal, Space.xxl)
+            }
 
             ZStack {
                 if mode == .changes, let file = shownFile, case .edited(let since)? = viewedState(file, in: root) {
@@ -845,10 +954,17 @@ struct ChangesView: View {
             }
             // A new file's diff fades in once it has been read. The one before goes at once,
             // so two diffs are never drawn over each other.
-            diffBody(truncationHint: truncationHint, placed: placed)
+            // The ghost sits under the diff rather than in it, so it holds still while the
+            // file under it is picked, and goes the moment the diff is there.
+            ZStack(alignment: .topLeading) {
+                if showsDiffGhost { ChangesDiffGhost().transition(.fadeIn) }
+            VStack(alignment: .leading, spacing: 0) {
+                diffBody(truncationHint: truncationHint, placed: placed)
+            }
                 .id(mode == .changes ? shownFile?.id : nil)
                 .transition(.fadeIn)
                 .motion(Motion.reveal, value: mode == .changes ? shownFile?.id : nil)
+                .motion(Motion.reveal, value: model.diff == nil)
                 .overlay(alignment: .topLeading) {
                     ZStack(alignment: .topLeading) {
                         if mode == .changes, review != nil, !coachSeen, model.diff?.lines.isEmpty == false,
@@ -859,6 +975,8 @@ struct ChangesView: View {
                         }
                     }
                 }
+            }
+            .motion(Motion.reveal, value: showsDiffGhost)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.card)
@@ -902,10 +1020,12 @@ struct ChangesView: View {
                              fresh: shownFreshKeys,
                              threads: threadViews(review, placed),
                              reveal: revealedLine(placed))
+                    .transition(.fadeIn)
             } else {
                 DiffTextView(text: diffText, scroll: model.diffScroll) { gap, direction in
                     expand(gap, direction)
                 }
+                .transition(.fadeIn)
             }
         } else {
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1050,6 +1170,10 @@ struct ChangesView: View {
 
     // What was half done in the project before belongs to its files, so it goes.
     private func switchedProject(from old: String) {
+        waitedForRead = false
+        readingSince = nil
+        washesNextRead = false
+        rowWashes = [:]
         freshRevealKey = nil
         freshLines = nil
         advanceTask?.cancel()

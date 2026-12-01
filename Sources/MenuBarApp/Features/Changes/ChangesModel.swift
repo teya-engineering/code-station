@@ -18,6 +18,11 @@ struct ChangesScreen {
     var fetchFailed: (String) -> Void = { _ in }
 }
 
+// What the read of a project is doing right now.
+enum ChangesReadStage: Equatable {
+    case fetching, branches, comparing
+}
+
 @MainActor
 @Observable
 final class ChangesModel {
@@ -36,6 +41,8 @@ final class ChangesModel {
     // The remotes' branches as last fetched, for the menu that picks one.
     var remoteBranches: GitRemoteBranches?
     var loading = false
+    // Nil while no read of the project is under way.
+    var readStage: ChangesReadStage?
     var working: String?
     var commits: [GitCommitSummary]?
     var historyNote: String?
@@ -91,6 +98,30 @@ final class ChangesModel {
 
     var busy: Bool { loading || working != nil }
 
+    // The last read that may be shown while this visit's own read is under way. Only a
+    // read made for the comparison now picked counts. Files compared with something else
+    // would be shown as this comparison's answer, and a branch whose work is all
+    // committed would read as clean until the real answer lands.
+    func remembered(cached: GitSnapshot?) -> GitSnapshot? {
+        if let kept = navigation.snapshots[root] {
+            // A project with no remote can only ever be compared with its last commit.
+            let sameComparison = kept.comparedToRemote == comparesToRemote
+                || (comparesToRemote && kept.remoteBase == nil)
+            let picked = navigation.compareRefs[root]
+            let sameBranch = !kept.comparedToRemote || picked == nil || kept.remoteBase?.ref == picked
+            if kept.state != .ready || (sameComparison && sameBranch) { return kept }
+        }
+        // The shared cache only ever holds the comparison with the last commit.
+        if let cached, cached.state != .ready || (!comparesToRemote && !cached.comparedToRemote) { return cached }
+        return nil
+    }
+
+    // What the files are being compared with, as the words on screen name it.
+    var comparisonTarget: String {
+        guard comparesToRemote else { return "the last commit" }
+        return remoteRef ?? navigation.compareRefs[root] ?? navigation.snapshots[root]?.remoteBase?.ref ?? "origin"
+    }
+
     var commitDraft: ChangesCommitDraft { navigation.commitDraft(for: root) }
     var historySelection: CommitHistorySelection { navigation.history(for: root) }
     var fileSelection: ChangeFileSelection {
@@ -116,14 +147,22 @@ final class ChangesModel {
         // or the log is read after it.
         do {
             loading = true
-            defer { if generation == refreshGeneration { loading = false } }
-            if fetchOrigin { refreshFailed = false }
-            if fetchOrigin, snapshot?.state == .ready,
-               let error = await GitActions.fetchOrigin(at: snapshot?.root ?? root) {
-                guard !Task.isCancelled, generation == refreshGeneration else { return }
-                refreshFailed = true
-                screen.fetchFailed(error)
+            defer {
+                if generation == refreshGeneration {
+                    loading = false
+                    readStage = nil
+                }
             }
+            if fetchOrigin { refreshFailed = false }
+            if fetchOrigin, snapshot?.state == .ready {
+                readStage = .fetching
+                if let error = await GitActions.fetchOrigin(at: snapshot?.root ?? root) {
+                    guard !Task.isCancelled, generation == refreshGeneration else { return }
+                    refreshFailed = true
+                    screen.fetchFailed(error)
+                }
+            }
+            readStage = .branches
             let branch = GitHead.branch(at: root)
             if remoteBranches == nil || fetchOrigin || remoteBranches?.branch != branch {
                 let branches = await GitInspector.remoteBranches(at: root, branch: branch)
@@ -132,6 +171,7 @@ final class ChangesModel {
             }
             if screen.review != nil { comparesToRemote = !navigation.lastCommitCompares.contains(root) }
             remoteRef = navigation.compareRefs[root] ?? pullRequestRef(screen.pullRequestBases, branch: branch)
+            readStage = .comparing
             fresh = await readSnapshot(root, comparesToRemote, remoteRef)
             guard !Task.isCancelled, generation == refreshGeneration else { return }
             if screen.review != nil { fresh.reviewChanges = await GitInspector.reviewChanges(in: fresh) }

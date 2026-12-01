@@ -323,7 +323,7 @@ struct ChangesRepository: Identifiable {
     var id: String { root }
 
     static func statusLabel(for snapshot: GitSnapshot?) -> String {
-        guard let snapshot else { return "Checking" }
+        guard let snapshot else { return "Reading" }
         guard snapshot.state == .ready else { return "Unavailable" }
         return snapshot.files.isEmpty ? "Clean" : "\(snapshot.files.count) changed"
     }

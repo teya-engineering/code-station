@@ -58,6 +58,14 @@ enum Motion {
     // read as a list unfolding rather than a block appearing.
     static let stagger: TimeInterval = 0.02
 
+    // How long a read may take before the screen says it is reading. A read that lands
+    // sooner shows no placeholder at all, so a quick or cached one never flashes.
+    static let waitNoticed: TimeInterval = 0.15
+    // How long a read may take before the screen says it is slow, and counts the seconds.
+    static let waitSlow: TimeInterval = 3
+    // How far each ghost bar's breath trails the one above it.
+    static let ghostStep: TimeInterval = 0.07
+
     // The header rail's signatures: what each shortcut's glyph plays while it is pointed
     // at. An act plays once on arrival; a loop then runs for as long as the pointer stays.
     static let railHopDuration: TimeInterval = 0.3

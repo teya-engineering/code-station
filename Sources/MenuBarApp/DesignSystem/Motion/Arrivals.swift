@@ -3,22 +3,24 @@ import SwiftUI
 // A row that arrives with the rows around it, each a step after the one before, so a
 // list that opens reads top to bottom instead of landing as one block. The count stops
 // at `limit`, so the last row of a long list is not kept waiting. Under Reduce Motion
-// the row is simply there.
-private struct ArrivesInTurn: ViewModifier {
+// the row is simply there. With `active` off the row is there at once too, for a list
+// whose rows should only take turns when the list itself has just landed.
+fileprivate struct ArrivesInTurn: ViewModifier {
     static var limit: Int { 8 }
 
     let index: Int
+    let active: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
 
     func body(content: Content) -> some View {
-        let shown = arrived || reduceMotion
+        let shown = arrived || reduceMotion || !active
         content
             .opacity(shown ? 1 : 0)
             .offset(y: shown ? 0 : Space.xs)
             .onAppear {
-                guard !arrived else { return }
+                guard active, !arrived else { return }
                 let wait = Motion.stagger * Double(min(index, Self.limit) + 1)
                 withAnimation(Motion.reveal.delay(wait)) { arrived = true }
             }
@@ -56,9 +58,16 @@ private struct ReadingWash<Value: Equatable>: ViewModifier {
     }
 }
 
+enum Arrivals {
+    // How long a list that has just landed takes to bring in all its rows.
+    static var window: TimeInterval {
+        Motion.stagger * Double(ArrivesInTurn.limit + 1) + Motion.revealDuration
+    }
+}
+
 extension View {
-    func arrivesInTurn(_ index: Int) -> some View {
-        modifier(ArrivesInTurn(index: index))
+    func arrivesInTurn(_ index: Int, active: Bool = true) -> some View {
+        modifier(ArrivesInTurn(index: index, active: active))
     }
 
     func washes<Value: Equatable>(on value: Value, colour: Color = Theme.brand, strength: Double = 0.6,

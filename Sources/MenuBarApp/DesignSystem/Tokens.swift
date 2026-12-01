@@ -274,6 +274,22 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
+// The bars that stand in for content still being read, and the rule that runs while it is.
+enum LoadingMetrics {
+    // A line of words, and the quieter line under it.
+    static let line: CGFloat = 10
+    static let softLine: CGFloat = 8
+    // How long the words stood in for are: a figure, a word, a label, a name, a sentence.
+    static let figure: CGFloat = 44
+    static let word: CGFloat = 64
+    static let label: CGFloat = 96
+    static let name: CGFloat = 150
+    static let sentence: CGFloat = 240
+    // A line number in a diff's gutter.
+    static let gutter: CGFloat = 22
+    static let rule: CGFloat = 2
+}
+
 enum SkillsMetrics {
     // One column per agent, narrow enough that four leave the package names room.
     static let hostColumnWidth: CGFloat = 160

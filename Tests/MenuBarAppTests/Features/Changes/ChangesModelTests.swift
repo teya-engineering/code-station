@@ -227,6 +227,64 @@ struct ChangesModelTests {
         await model.loadHistory(at: repo.path)
         #expect(model.historySelection.commit?.subject == "first")
     }
+
+    // A branch whose work is all committed is clean next to its last commit. Shown while
+    // the compare with the remote is read, that would say there are no changes.
+    @Test func aReadMadeForAnotherComparisonIsNotShownWhileThisOneIsRead() {
+        let navigation = ChangesNavigationMemory()
+        let model = ChangesModel(root: "/repo", navigation: navigation)
+        let lastCommit = GitSnapshot(state: .ready, root: "/repo")
+        var remote = GitSnapshot(state: .ready, root: "/repo")
+        remote.remoteBase = GitCompareBase(ref: "origin/main", commit: "abc")
+        remote.comparedToRemote = true
+
+        model.comparesToRemote = true
+        #expect(model.remembered(cached: lastCommit) == nil)
+        navigation.snapshots["/repo"] = remote
+        #expect(model.remembered(cached: lastCommit) == remote)
+
+        // Another branch was picked since, so the files kept belong to the old one.
+        navigation.compareRefs["/repo"] = "origin/release"
+        #expect(model.remembered(cached: nil) == nil)
+
+        model.comparesToRemote = false
+        #expect(model.remembered(cached: lastCommit) == lastCommit)
+        navigation.snapshots["/repo"] = lastCommit
+        #expect(model.remembered(cached: nil) == lastCommit)
+    }
+
+    @Test func aProjectWithNoRemoteKeepsItsLastReadWhenTheRemoteIsAskedFor() {
+        let navigation = ChangesNavigationMemory()
+        let model = ChangesModel(root: "/repo", navigation: navigation)
+        model.comparesToRemote = true
+        let local = GitSnapshot(state: .ready, root: "/repo")
+        navigation.snapshots["/repo"] = local
+        #expect(model.remembered(cached: nil) == local)
+    }
+
+    @Test func aFolderThatCouldNotBeReadSaysSoAtOnce() {
+        let model = ChangesModel(root: "/repo", navigation: ChangesNavigationMemory())
+        model.comparesToRemote = true
+        #expect(model.remembered(cached: GitSnapshot(state: .notARepo))?.state == .notARepo)
+    }
+
+    @Test func theReadSaysWhatItIsDoingAndStopsWhenItLands() async {
+        let reads = SnapshotReads()
+        let navigation = ChangesNavigationMemory()
+        navigation.compareRefs["/repo"] = "origin/release"
+        let model = ChangesModel(root: "/repo", navigation: navigation,
+                                 readSnapshot: { root, _, _ in await reads.read(root) })
+        model.comparesToRemote = true
+        #expect(model.readStage == nil)
+        let task = Task { await model.reload(for: ChangesScreen(gitStats: GitStatsCache())) }
+        #expect(await waitUntil { reads.pending.count == 1 })
+        #expect(model.readStage == .comparing)
+        #expect(model.comparisonTarget == "origin/release")
+        reads.pending[0].resume(returning: GitSnapshot(state: .ready, root: "/repo", hasCommits: false))
+        await task.value
+        #expect(model.readStage == nil)
+        #expect(model.comparisonTarget == "the last commit")
+    }
 }
 
 @MainActor
