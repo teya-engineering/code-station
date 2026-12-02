@@ -36,11 +36,11 @@ struct WorkspaceDetailView: View {
                 header(workspace)
                 statusStrip(workspace)
                 RetainedPane(hidden: terminals.isMaximized(terminalScope)
-                             && store.project(workspace.leadProjectID) != nil) {
+                             && store.lead(of: workspace) != nil) {
                     content(workspace)
                         .transition(.headerPage(reduceMotion: reduceMotion))
                 }
-                if terminals.isOpen(terminalScope), let lead = store.project(workspace.leadProjectID) {
+                if terminals.isOpen(terminalScope), let lead = store.lead(of: workspace) {
                     TerminalDrawer(scope: terminalScope,
                                    directory: lead.path,
                                    focusTerminal: $terminalFocused)
@@ -49,10 +49,10 @@ struct WorkspaceDetailView: View {
             }
             .background(Theme.background)
             .background(TerminalShortcut(scope: terminalScope,
-                                         directory: store.project(workspace.leadProjectID)?.path ?? "",
+                                         directory: store.lead(of: workspace)?.path ?? "",
                                          focusTerminal: $terminalFocused)
                             .disabled(hasMissingProjects(workspace)
-                                      || store.project(workspace.leadProjectID) == nil))
+                                      || store.lead(of: workspace) == nil))
             .headerNote(note, top: Theme.headerHeight + 8, trailing: Space.xxxl)
             .task(id: workspace.projectIDs) { await checkFreshness(workspace) }
             .task(id: workspace.projectIDs) { await watchWorkingTrees(workspace) }
@@ -100,12 +100,12 @@ struct WorkspaceDetailView: View {
             HStack(spacing: Space.lg) {
                 // Both shells land in the lead project, the same folder the drawer uses.
                 TerminalToggle(isOpen: terminals.isOpen(terminalScope),
-                               directory: store.project(workspace.leadProjectID)?.path ?? "") {
+                               directory: store.lead(of: workspace)?.path ?? "") {
                     toggleTerminal(workspace)
                 }
-                .disabled(hasMissingProjects(workspace))
+                .disabled(hasMissingProjects(workspace) || workspace.leadProjectID == nil)
                 .environment(\.showExternalNote, ExternalNote { text, _ in showNote(text) })
-                .opacity(hasMissingProjects(workspace) ? 0.4 : 1)
+                .opacity(hasMissingProjects(workspace) || workspace.leadProjectID == nil ? 0.4 : 1)
 
                 ActionButton(title: "New session", tone: .green, size: Typography.Size.detail) {
                     creatingSession = workspace
@@ -132,7 +132,7 @@ struct WorkspaceDetailView: View {
     // pushing the page wider than the window. What it drops is also on the rows
     // below: each row has its own chips and a Reveal in Finder item in its menu.
     private func statusStrip(_ workspace: ProjectWorkspace) -> some View {
-        let lead = store.project(workspace.leadProjectID)
+        let lead = store.lead(of: workspace)
         return ViewThatFits(in: .horizontal) {
             statusReadings(workspace, lead: lead, verdicts: true, revealLink: true)
             statusReadings(workspace, lead: lead, verdicts: true, revealLink: false)
@@ -144,12 +144,20 @@ struct WorkspaceDetailView: View {
     private func statusReadings(_ workspace: ProjectWorkspace, lead: Project?,
                                 verdicts: Bool, revealLink: Bool) -> some View {
         HStack(spacing: Space.lg) {
-            StatusCaps(text: "WORKSPACE · \(workspace.projectIDs.count) PROJECTS",
+            StatusCaps(text: "WORKSPACE · \(memberTally(workspace))",
                        tint: Theme.workspaceTint.ink)
                 .contentTransition(.numericText())
                 .motion(Motion.pop, value: workspace.projectIDs.count)
             StatusRule()
-            if let lead { leadTag(lead) }
+            if let lead {
+                leadTag(lead)
+            } else {
+                StatusCaps(text: "WORKS IN")
+                StatusValue(text: "Its own folder")
+                    .appTooltip(workspace.projectIDs.isEmpty
+                                ? "With no project, each session works in a folder made for this workspace."
+                                : "No project leads. Each session works in a folder made for this workspace, with its projects attached for context.")
+            }
             if verdicts {
                 freshnessVerdict(workspace)
                 uncommittedVerdict(workspace)
@@ -163,6 +171,17 @@ struct WorkspaceDetailView: View {
                     .layoutPriority(1)
             }
         }
+    }
+
+    // How many projects and plain folders the workspace holds, in the strip's capitals.
+    private func memberTally(_ workspace: ProjectWorkspace) -> String {
+        let members = workspace.projectIDs.compactMap(store.project)
+        let folders = members.count { $0.kind == .folder }
+        let projects = members.count - folders
+        guard !members.isEmpty else { return "NO PROJECTS" }
+        return [projects > 0 ? counted(projects, "project") : nil,
+                folders > 0 ? counted(folders, "folder") : nil]
+            .compactMap { $0 }.joined(separator: " · ").uppercased()
     }
 
     // The lead project reads as a path into it rather than as a label: it is the folder
@@ -186,7 +205,7 @@ struct WorkspaceDetailView: View {
         }
         .buttonStyle(.plain)
         .hoverLift()
-        .appTooltip("\(project.name) is the working directory here. Open it.")
+        .appTooltip("\(project.name) is the working directory here. \(project.kind == .folder ? "Show it in Finder." : "Open it.")")
     }
 
     // One word for the whole workspace: what the chips on the rows below add up to.
@@ -239,27 +258,44 @@ struct WorkspaceDetailView: View {
     }
 
     private func projects(_ workspace: ProjectWorkspace) -> some View {
-        let lead = store.project(workspace.leadProjectID)
+        let lead = store.lead(of: workspace)
         let attached = workspace.projectIDs
             .filter { $0 != workspace.leadProjectID }
             .compactMap(store.project)
 
         return VStack(alignment: .leading, spacing: Space.lg) {
             SectionRule(title: "PROJECTS") {
-                Text("The lead project is the working directory. Defaults can still be changed per session.")
+                Text(lead != nil
+                     ? "The lead is the working directory. Defaults can still be changed per session."
+                     : attached.isEmpty
+                         ? "Add a project or a folder, or start a session without one."
+                         : "No project leads. Sessions work in the workspace's own folder.")
                     .font(Typography.detail)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
 
             VStack(alignment: .leading, spacing: Space.lg) {
-                if let lead { leadRow(lead, workspace: workspace) }
+                if let lead {
+                    leadRow(lead, workspace: workspace)
+                        .transition(.fadeIn)
+                } else {
+                    Text(attached.isEmpty
+                         ? "No projects yet. Sessions here work in a folder of the workspace's own, with your MCP servers and skills."
+                         : "Sessions here work in a folder of the workspace's own. The projects below are attached for context, and the agent changes one only when asked.")
+                        .font(Typography.body)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.fadeIn)
+                }
 
                 VStack(alignment: .leading, spacing: Space.md) {
-                    Text("ATTACHED TO THE SAME CONVERSATION")
-                        .font(Typography.caps)
-                        .kerning(1.2)
-                        .foregroundStyle(.tertiary)
+                    if lead != nil || !attached.isEmpty {
+                        Text("ATTACHED TO THE SAME CONVERSATION")
+                            .font(Typography.caps)
+                            .kerning(1.2)
+                            .foregroundStyle(.tertiary)
+                    }
                     ForEach(attached) { project in
                         attachedRow(project, workspace: workspace)
                             .transition(.fold)
@@ -273,6 +309,8 @@ struct WorkspaceDetailView: View {
                 }
                 .padding(.leading, Space.xl)
             }
+            // Giving up the lead moves no project, so the rows are told to move by it.
+            .motion(Motion.reveal, value: workspace.worksInOwnFolder)
             .padding(Space.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Radius.floating).fill(Theme.card))
@@ -303,6 +341,10 @@ struct WorkspaceDetailView: View {
             Spacer(minLength: 12)
 
             checkoutControl(project, workspace: workspace, height: ControlHeight.md)
+            InlineLink(title: "No lead", size: Typography.Size.detail) {
+                store.setWorksInOwnFolder(true, inWorkspace: workspace.id)
+            }
+            .appTooltip("Sessions work in a folder of the workspace's own, with every project attached for context.")
             GlyphButton(icon: "ellipsis")
                 .appMenu { projectMenu(project, workspace: workspace, isLead: true) }
         }
@@ -316,7 +358,7 @@ struct WorkspaceDetailView: View {
         .onTapGesture { open(project) }
         .motion(Motion.hover, value: hoveredProjectID)
         .onPointerHover { hovering(project, $0) }
-        .appTooltip("Open \(project.name)")
+        .appTooltip(openHint(project))
         .padding(.horizontal, -11)
         .padding(.vertical, -9)
     }
@@ -349,11 +391,7 @@ struct WorkspaceDetailView: View {
             GlyphButton(icon: "xmark", side: ControlHeight.md) {
                 store.removeProject(project.id, fromWorkspace: workspace.id)
             }
-            .disabled(workspace.projectIDs.count <= 2)
-            .opacity(workspace.projectIDs.count <= 2 ? 0.35 : 1)
-            .appTooltip(workspace.projectIDs.count <= 2
-                        ? "A workspace needs at least two projects"
-                        : "Remove from workspace")
+            .appTooltip("Remove from workspace")
         }
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.lg)
@@ -363,7 +401,7 @@ struct WorkspaceDetailView: View {
         .onTapGesture { open(project) }
         .motion(Motion.hover, value: hoveredProjectID)
         .onPointerHover { hovering(project, $0) }
-        .appTooltip("Open \(project.name)")
+        .appTooltip(openHint(project))
     }
 
     // The chips keep their full width, so in a narrow pane they are dropped from the end
@@ -377,6 +415,9 @@ struct WorkspaceDetailView: View {
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: spacing) {
                 name
+                if project.kind == .folder {
+                    MonoChip(text: "FOLDER", size: Typography.Size.micro, tint: Theme.secondaryText)
+                }
                 if isLead {
                     MonoChip(text: "LEAD · WORKING DIRECTORY", size: Typography.Size.micro, tint: Theme.accent)
                 }
@@ -412,8 +453,14 @@ struct WorkspaceDetailView: View {
 
     // Leaving a workspace for one of its projects means leaving the rail's place in the
     // list as well, so the project screen opens with its row scrolled into view.
+    // A plain folder has no page of its own to open, so it is shown in Finder instead.
     private func open(_ project: Project) {
+        guard project.kind == .project else { reveal(project); return }
         store.selectProject(project.id, revealingInSidebar: true)
+    }
+
+    private func openHint(_ project: Project) -> String {
+        project.kind == .folder ? "Show \(project.name) in Finder" : "Open \(project.name)"
     }
 
     // Answers "is this project on main and up to date?" at a glance, next to the name.
@@ -568,7 +615,7 @@ struct WorkspaceDetailView: View {
             Text("+ Add project")
                 .font(Typography.body.weight(.semibold))
                 .foregroundStyle(Theme.accent)
-            Text("from your projects, or attach a folder…")
+            Text("from your projects, or attach a folder that isn't one…")
                 .font(Typography.data)
                 .foregroundStyle(.tertiary)
             Spacer(minLength: 0)
@@ -606,21 +653,23 @@ struct WorkspaceDetailView: View {
 
     private func projectMenu(_ project: Project, workspace: ProjectWorkspace,
                              isLead: Bool) -> [MenuEntry] {
-        var entries: [MenuEntry] = [
-            .item("Open project") { open(project) },
-            .item("Reveal in Finder") { reveal(project) }
-        ]
-        if !isLead {
+        var entries: [MenuEntry] = project.kind == .folder
+            ? [.item("Add to projects") { store.addProject(at: project.url) }]
+            : [.item("Open project") { open(project) }]
+        entries.append(.item("Reveal in Finder") { reveal(project) })
+        if isLead {
+            entries.append(.item("Work in the workspace's own folder") {
+                store.setWorksInOwnFolder(true, inWorkspace: workspace.id)
+            })
+        } else {
             entries.append(.item("Make lead") {
                 store.setLeadProject(project.id, inWorkspace: workspace.id)
             })
         }
-        if workspace.projectIDs.count > 2 {
-            entries.append(.separator)
-            entries.append(.item("Remove from workspace", kind: .destructive) {
-                store.removeProject(project.id, fromWorkspace: workspace.id)
-            })
-        }
+        entries.append(.separator)
+        entries.append(.item("Remove from workspace", kind: .destructive) {
+            store.removeProject(project.id, fromWorkspace: workspace.id)
+        })
         return entries
     }
 
@@ -710,10 +759,18 @@ struct WorkspaceDetailView: View {
     // is never the button next to the one that starts work.
     private func removal(_ workspace: ProjectWorkspace,
                          sessions: [ChatSession]) -> some View {
-        let projects = workspace.projectIDs.count
+        let members = workspace.projectIDs.compactMap(store.project)
+        let folders = members.count { $0.kind == .folder }
+        // With nothing in it there is nothing to say stays. A mix is not counted out: the
+        // strip has one line, and the dialog behind the button names each one.
+        let noun = folders == 0 ? "project" : "folder"
+        let kept = members.isEmpty ? ""
+            : folders > 0 && folders < members.count ? " · what it holds stays"
+            : members.count == 1 ? " · its \(noun) stays"
+            : " · its \(counted(members.count, noun)) stay"
         return FooterStrip(
             title: "Delete this workspace",
-            detail: "\(counted(sessions.count, "session")) and their worktrees go with it · its \(projects) projects stay") {
+            detail: "\(counted(sessions.count, "session")) and their worktrees go with it\(kept)") {
             ActionButton(title: "Delete workspace", tone: .danger, size: Typography.Size.detail) {
                 WorkspaceRemoval.confirm(workspace, in: store, runner: runner, dialogs: dialogs)
             }
@@ -729,7 +786,7 @@ struct WorkspaceDetailView: View {
     }
 
     private func toggleTerminal(_ workspace: ProjectWorkspace) {
-        guard let lead = store.project(workspace.leadProjectID) else { return }
+        guard let lead = store.lead(of: workspace) else { return }
         terminalFocused = terminals.toggle(terminalScope, directory: lead.path)
     }
 
@@ -752,9 +809,8 @@ struct WorkspaceDetailView: View {
         guard let url = FilePicker.chooseFolder(
             prompt: "Add Folder",
             message: "Pick a folder to add to this workspace.") else { return }
-        let added = store.addProject(at: url)
-        guard let id = added?.id ?? store.selectedProjectID else { return }
-        store.selectWorkspace(workspace.id)
+        // A folder that is already a project joins as that project.
+        guard let id = store.addFolder(at: url)?.id else { return }
         add(id, to: workspace)
     }
 

@@ -185,7 +185,7 @@ enum SessionLifecycle {
 
         guard store.workspace(workspace.id) != nil else {
             return await creationFailure(
-                "The workspace no longer has a valid lead project.",
+                "The workspace is no longer in the app.",
                 created: created, worktrees: worktrees)
         }
 

@@ -1,7 +1,9 @@
 import SwiftUI
 
-// Creates a reusable group of projects. The order matters because the first selected
-// project is the lead and supplies the working directory for every session.
+// Creates a reusable group of projects and plain folders, which may be empty. The order
+// matters because the first one picked is the lead and supplies the working directory for
+// every session. With nothing picked, or when asked to, sessions work in a folder of the
+// workspace's own.
 struct NewWorkspaceView: View {
     let onCreate: (ProjectWorkspace) -> Void
 
@@ -13,6 +15,8 @@ struct NewWorkspaceView: View {
     @State private var projectFilter = ""
     @State private var selected: [UUID] = []
     @State private var leadProjectID: UUID?
+    // No project leads: sessions work in the workspace's own folder with every pick attached.
+    @State private var worksInOwnFolder = false
     @State private var listHeight: CGFloat?
     // Off by default: a workspace stays until it is deleted unless asked otherwise.
     @State private var removesWhenEmpty = false
@@ -69,9 +73,10 @@ struct NewWorkspaceView: View {
 
                     ForEach(filteredProjects) { project in
                         projectRow(project)
+                            .transition(.fadeIn)
                     }
 
-                    ActionButton(title: "Add a folder that isn't a project yet", tone: .outlined,
+                    ActionButton(title: "Add a folder that isn't a project", tone: .outlined,
                                  height: ControlHeight.xl, size: Typography.Size.body, icon: "plus", action: addFolder)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, Space.xs)
@@ -90,6 +95,8 @@ struct NewWorkspaceView: View {
             // list as it was does not start an animation.
             .motion(Motion.reveal, value: filteredProjects.map(\.id))
 
+            WorkspaceOwnFolderBand(isOn: $worksInOwnFolder, hasMembers: !selected.isEmpty)
+
             RemoveWhenEmptyBand(title: "Remove it when it sits empty",
                                 offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
                                 isOn: $removesWhenEmpty,
@@ -103,18 +110,21 @@ struct NewWorkspaceView: View {
                                              onBlockedClick: { blockedClicks += 1 },
                                              action: create),
                         dismiss: closeOrDismiss) {
-                CreateHint(gap: gap, replay: blockedClicks)
+                CreateHint(gap: gap, picked: selected.count, ownFolder: worksInOwnFolder,
+                           replay: blockedClicks)
             }
         }
         .frame(width: 650)
         .background(Theme.background)
+        // A folder added here and then left out of the workspace has nothing using it.
+        .onDisappear { store.forgetUnusedFolders() }
         .onChange(of: gap) { _, gap in
             AccessibilityNotification.Announcement(gap?.sentence ?? "Ready to create the workspace.").post()
         }
     }
 
     private var gap: NewWorkspaceGap? {
-        NewWorkspaceGap(picked: selected.count, name: name)
+        NewWorkspaceGap(name: name)
     }
 
     // Escape puts the explanation away before it closes the sheet.
@@ -129,7 +139,7 @@ struct NewWorkspaceView: View {
     private var header: some View {
         SheetTitle(name: "New workspace", icon: "square.stack.3d.up") {
             WhyButton(label: "What a workspace is", isOpen: $showsWhy) {
-                Text("A group of projects that get worked on together. Every session starts with all of them, and the lead project is where the agent works.")
+                Text("A group of projects and folders that get worked on together. Every session starts with all of them, and the lead is where the agent works. With none, or with no lead, sessions work in a folder of their own and still have your MCP servers and skills.")
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -139,22 +149,27 @@ struct NewWorkspaceView: View {
         .headerBand()
     }
 
-    // How many projects are picked, and which one leads. A workspace needs two.
+    // How many projects and folders are picked, and which one leads. With none picked it
+    // says where sessions will work instead.
     private var readings: some View {
-        let lead = leadProjectID.flatMap(store.project)?.name
+        let lead = shownLeadID.flatMap(store.project)?.name
         return HStack(spacing: Space.md) {
-            StatusCaps(text: selected.count < 2 ? "PICK AT LEAST 2 PROJECTS" : "\(selected.count) PROJECTS")
+            StatusCaps(text: tally)
                 .contentTransition(.numericText())
+            StatusRule()
             if let lead {
-                StatusRule()
                 StatusCaps(text: "LEAD")
                 StatusValue(text: lead, tint: Theme.accent)
+                    .contentTransition(.opacity)
+            } else {
+                StatusCaps(text: "WORKS IN")
+                StatusValue(text: "Its own folder", tint: Theme.accent)
                     .contentTransition(.opacity)
             }
             Spacer(minLength: 0)
         }
         .motion(Motion.control, value: selected.count)
-        .motion(Motion.control, value: leadProjectID)
+        .motion(Motion.control, value: shownLeadID)
         .accessibilityElement(children: .combine)
         .statusBand(padding: Space.pane)
     }
@@ -186,10 +201,21 @@ struct NewWorkspaceView: View {
         .fieldSurface(cornerRadius: Radius.control)
     }
 
+    private var tally: String {
+        let folders = selected.count { store.project($0)?.kind == .folder }
+        let projects = selected.count - folders
+        guard !selected.isEmpty else { return "NO PROJECTS" }
+        return [projects > 0 ? counted(projects, "project") : nil,
+                folders > 0 ? counted(folders, "folder") : nil]
+            .compactMap { $0 }.joined(separator: " · ").uppercased()
+    }
+
+    // Projects first, then the plain folders the app knows through its workspaces.
     private var filteredProjects: [Project] {
+        let listed = store.regularProjects + store.plainFolders
         let query = projectFilter.trimmed
-        guard !query.isEmpty else { return store.regularProjects }
-        return store.regularProjects.filter {
+        guard !query.isEmpty else { return listed }
+        return listed.filter {
             $0.name.localizedCaseInsensitiveContains(query)
                 || $0.path.localizedCaseInsensitiveContains(query)
                 || $0.collapsedPath.localizedCaseInsensitiveContains(query)
@@ -198,7 +224,7 @@ struct NewWorkspaceView: View {
 
     private func projectRow(_ project: Project) -> some View {
         let isSelected = selected.contains(project.id)
-        let isLead = leadProjectID == project.id
+        let isLead = shownLeadID == project.id
         return HStack(spacing: Space.lg) {
             Toggle(isOn: Binding(get: { selected.contains(project.id) },
                                  set: { _ in toggle(project.id) })) {
@@ -213,6 +239,10 @@ struct NewWorkspaceView: View {
                     Text(project.name)
                         .font(Typography.body.weight(.semibold))
                         .lineLimit(1)
+                    if project.kind == .folder {
+                        MonoChip(text: "FOLDER", size: Typography.Size.micro,
+                                 tint: Theme.secondaryText)
+                    }
                     if isLead {
                         MonoChip(text: "LEAD", size: Typography.Size.micro, tint: Theme.accent)
                             .transition(.fadeIn)
@@ -227,7 +257,7 @@ struct NewWorkspaceView: View {
 
             Spacer(minLength: 10)
 
-            if isSelected && !isLead {
+            if isSelected && !isLead && !worksInOwnFolder {
                 ActionButton(title: "Make lead", tone: .outlined, height: ControlHeight.sm, size: Typography.Size.caption) {
                     leadProjectID = project.id
                 }
@@ -247,9 +277,10 @@ struct NewWorkspaceView: View {
         .motion(Motion.control, value: isLead)
     }
 
-    private var canCreate: Bool {
-        gap == nil && leadProjectID != nil
-    }
+    private var canCreate: Bool { gap == nil }
+
+    // The pick that leads, which is none while the workspace is to work in its own folder.
+    private var shownLeadID: UUID? { worksInOwnFolder ? nil : leadProjectID }
 
     private func toggle(_ id: UUID) {
         if let index = selected.firstIndex(of: id) {
@@ -265,16 +296,16 @@ struct NewWorkspaceView: View {
         guard let url = FilePicker.chooseFolder(prompt: "Add Folder",
                                                 message: "Pick a folder to add to this workspace.")
         else { return }
-        let added = store.addProject(at: url)
-        guard let id = added?.id ?? store.selectedProjectID else { return }
+        // A folder that is already a project is ticked as that project.
+        guard let id = store.addFolder(at: url)?.id else { return }
         if !selected.contains(id) { selected.append(id) }
         if leadProjectID == nil { leadProjectID = id }
     }
 
     private func create() {
-        guard let leadProjectID,
-              let workspace = store.addWorkspace(
-                  name: name, projectIDs: selected, leadProjectID: leadProjectID,
+        guard let workspace = store.addWorkspace(
+                  name: name, projectIDs: selected, leadProjectID: shownLeadID,
+                  worksInOwnFolder: worksInOwnFolder && !selected.isEmpty,
                   removeWhenEmptyAfterDays: removesWhenEmpty
                       ? removalDays ?? EmptyWorkspaceSweep.defaultDays : nil) else { return }
         onCreate(workspace)
@@ -282,74 +313,51 @@ struct NewWorkspaceView: View {
     }
 }
 
-// What the sheet still needs before Create works, in the order a person fixes it. The
-// projects come first because that is the step they are on; the name is usually filled in.
+// What the sheet still needs before Create works. A workspace can be empty, so the name
+// is all it asks for.
 enum NewWorkspaceGap: Equatable {
-    case projects(picked: Int, nameMissing: Bool)
     case name
 
-    static let minimumProjects = 2
-
-    init?(picked: Int, name: String) {
-        if picked < Self.minimumProjects {
-            self = .projects(picked: picked, nameMissing: name.isBlank)
-        } else if name.isBlank {
-            self = .name
-        } else {
-            return nil
-        }
+    init?(name: String) {
+        guard name.isBlank else { return nil }
+        self = .name
     }
 
     // The part that says what to do, set in bold.
-    var instruction: String {
-        switch self {
-        case .projects(let picked, _):
-            picked == Self.minimumProjects - 1 ? "Pick one more project." : "Pick at least two projects."
-        case .name:
-            "Give the workspace a name"
-        }
-    }
+    var instruction: String { "Give the workspace a name" }
 
-    var detail: String {
-        switch self {
-        case .projects(_, nameMissing: true): "Then give the workspace a name."
-        case .projects(let picked, _) where picked == Self.minimumProjects - 1: "A workspace needs two or more."
-        case .projects: "A workspace holds projects worked on together."
-        case .name: "to create it."
-        }
-    }
+    var detail: String { "to create it." }
 
     var sentence: String { "\(instruction) \(detail)" }
-
-    var picked: Int? {
-        if case .projects(let picked, _) = self { picked } else { nil }
-    }
 }
 
-// The left end of the footer. While Create is off it says what is missing, next to a
-// count of the projects picked so far; once Create is on it is the usual small print.
+// The left end of the footer. While Create is off it says what is missing; once Create is
+// on it says what the workspace will be, which matters most when nothing is picked.
 private struct CreateHint: View {
     let gap: NewWorkspaceGap?
+    let picked: Int
+    let ownFolder: Bool
     let replay: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: Space.md) {
-            if let picked = gap?.picked {
-                ProjectTally(picked: picked)
-                    .transition(.fadeIn)
-            }
-            // A new identity only when the words change or a dead click asks for them
-            // again, so typing in the name field does not replay the line.
-            ZStack(alignment: .leading) {
-                message
-                    .id("\(gap?.sentence ?? "")#\(replay)")
-                    .transition(.asymmetric(insertion: .popover(reduceMotion: reduceMotion),
-                                            removal: .identity))
-            }
+        // A new identity only when the words change or a dead click asks for them again,
+        // so typing in the name field does not replay the line.
+        ZStack(alignment: .leading) {
+            message
+                .id("\(gap?.sentence ?? note)#\(replay)")
+                .transition(.asymmetric(insertion: .popover(reduceMotion: reduceMotion),
+                                        removal: .identity))
         }
-        .motion(Motion.reveal, value: gap?.picked == nil)
+        .motion(Motion.reveal, value: note)
+    }
+
+    private var note: String {
+        if picked == 0 { return "With nothing picked, sessions work in a folder of their own." }
+        return ownFolder
+            ? "Sessions work in a folder of their own, with what is picked attached."
+            : "Projects can belong to several workspaces."
     }
 
     @ViewBuilder private var message: some View {
@@ -359,45 +367,10 @@ private struct CreateHint: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("Projects can belong to several workspaces.")
+            Text(note)
                 .font(Typography.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-// How many of the two projects a workspace needs have been picked: the number, then a pip
-// for each project that fills as it is picked. It reads as one figure, so it is spoken by
-// the sentence beside it rather than on its own.
-private struct ProjectTally: View {
-    let picked: Int
-
-    var body: some View {
-        HStack(spacing: Space.xxs) {
-            HStack(spacing: 0) {
-                Text("\(picked)")
-                    .contentTransition(.numericText(value: Double(picked)))
-                    .motion(Motion.pop, value: picked)
-                Text("/\(NewWorkspaceGap.minimumProjects)")
-            }
-            HStack(spacing: Space.xxs) {
-                ForEach(0..<NewWorkspaceGap.minimumProjects, id: \.self) { index in
-                    Circle()
-                        .fill(index < picked ? Theme.workspaceTint.ink : .clear)
-                        .overlay(Circle().strokeBorder(Theme.workspaceTint.ink, lineWidth: 1.25))
-                        .frame(width: Space.sm, height: Space.sm)
-                }
-            }
-            .padding(.leading, Space.xxs)
-            .motion(Motion.control, value: picked)
-        }
-        .font(Typography.data.weight(.semibold))
-        .foregroundStyle(Theme.workspaceTint.ink)
-        .padding(.horizontal, Space.sm)
-        .frame(height: ControlHeight.xs)
-        .background(Theme.workspaceTint.fill, in: Capsule())
-        .fixedSize()
-        .accessibilityHidden(true)
     }
 }

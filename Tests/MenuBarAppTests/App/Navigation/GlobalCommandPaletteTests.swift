@@ -89,6 +89,66 @@ struct GlobalCommandPaletteTests {
         #expect(results.map(\.id) == [project.id])
     }
 
+    @Test func aWorkspaceKeepsOnlyWhatBelongsToItAndTheActions() {
+        let workspace = UUID()
+        let other = UUID()
+        var inside = item(.session(UUID()), category: .sessions, group: .recent,
+                          title: "Read the logs", priority: 2)
+        inside.workspaces = [workspace]
+        var elsewhere = item(.session(UUID()), category: .sessions, group: .recent,
+                             title: "Read the docs", priority: 2)
+        elsewhere.workspaces = [other]
+        let standalone = item(.session(UUID()), category: .sessions, group: .recent,
+                              title: "Read the code", priority: 2)
+        var shared = item(.project(UUID()), category: .projects, group: .projects,
+                          title: "Reader", priority: 3)
+        shared.workspaces = [workspace, other]
+        let action = item(.settings, category: .actions, group: .actions,
+                          title: "Open Settings", priority: 5)
+        let all = [inside, elsewhere, standalone, shared, action]
+
+        let scoped = GlobalCommandSearch.results(in: all, query: "", category: .all,
+                                                 workspace: workspace)
+        #expect(scoped.map(\.title) == ["Read the logs", "Reader", "Open Settings"])
+
+        let searched = GlobalCommandSearch.results(in: all, query: "read", category: .sessions,
+                                                   workspace: workspace)
+        #expect(searched.map(\.title) == ["Read the logs"])
+
+        let everywhere = GlobalCommandSearch.results(in: all, query: "read", category: .all)
+        #expect(everywhere.count == 4)
+    }
+
+    @MainActor
+    @Test func theWorkspaceInViewIsTheOpenPageOrTheOpenSessionsOwn() throws {
+        let (store, _) = TestStore.make()
+        let project = try TestStore.project(in: store, named: "api")
+        let workspace = try #require(store.addWorkspace(name: "Logs", projectIDs: [],
+                                                        leadProjectID: nil))
+        let inside = try #require(store.newSession(in: workspace.id, projects: []))
+        let standalone = store.newSession(in: project.id)
+
+        store.selectWorkspace(workspace.id)
+        #expect(store.workspaceInView?.id == workspace.id)
+
+        store.selectSession(inside.id)
+        #expect(store.workspaceInView?.id == workspace.id)
+
+        store.selectSession(standalone.id)
+        #expect(store.workspaceInView == nil)
+
+        store.selectProject(project.id, revealingInSidebar: false)
+        #expect(store.workspaceInView == nil)
+    }
+
+    @MainActor
+    @Test func aLongWorkspaceNameIsCutOnTheFilterChip() {
+        #expect(GlobalCommandPalette.shortName("Logs") == "Logs")
+        let long = GlobalCommandPalette.shortName("Production incident follow up for payments")
+        #expect(long == "Production incident follow…")
+        #expect(long.count <= 28)
+    }
+
     @Test func anExactTitleWinsInsideTheSamePriority() {
         let containing = item(.project(UUID()), category: .projects, group: .projects,
                               title: "Payments API", priority: 3)

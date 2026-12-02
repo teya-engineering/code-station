@@ -5,6 +5,10 @@ import SwiftUI
 @Observable
 final class GlobalCommandPaletteController {
     var isPresented = false
+    // Kept for as long as the app runs, so someone working inside one workspace does not
+    // turn the filter on again each time they search. It only narrows anything while a
+    // workspace is in view.
+    var onlyCurrentWorkspace = false
     private(set) var newSessionRequest = 0
     private(set) var sidebarFocusRequest = 0
 
@@ -84,6 +88,9 @@ struct GlobalCommandItem: Identifiable, Equatable {
     var needsAttention = false
     var priority = 0
     var activity = Date.distantPast
+    // The workspaces the row belongs to: a session's own, a workspace itself, and every
+    // workspace a project is a member of.
+    var workspaces: Set<UUID> = []
 
     var id: GlobalCommandDestination { destination }
 
@@ -93,11 +100,16 @@ struct GlobalCommandItem: Identifiable, Equatable {
 }
 
 enum GlobalCommandSearch {
+    // With a workspace, only what belongs to it is kept. Actions stay: they are things
+    // to do rather than things kept in a workspace.
     static func results(in items: [GlobalCommandItem], query: String,
-                        category: GlobalCommandCategory) -> [GlobalCommandItem] {
+                        category: GlobalCommandCategory,
+                        workspace: UUID? = nil) -> [GlobalCommandItem] {
         let words = query.foldedForSearch.split(whereSeparator: \.isWhitespace).map(String.init)
         return items.filter { item in
             guard category == .all || item.category == category else { return false }
+            if let workspace, item.category != .actions,
+               !item.workspaces.contains(workspace) { return false }
             return words.allSatisfy(item.searchableText.contains)
         }
         .sorted { lhs, rhs in
@@ -179,7 +191,21 @@ struct GlobalCommandPalette: View {
     @FocusState private var searchFocused: Bool
 
     private var results: [GlobalCommandItem] {
-        GlobalCommandSearch.results(in: items, query: query, category: category)
+        GlobalCommandSearch.results(in: items, query: query, category: category,
+                                    workspace: scope?.id)
+    }
+
+    // The workspace the search is kept to, when the filter is on and there is one in view.
+    private var scope: ProjectWorkspace? {
+        controller.onlyCurrentWorkspace ? store.workspaceInView : nil
+    }
+
+    private var onlyCurrentWorkspace: Binding<Bool> {
+        Binding(get: { controller.onlyCurrentWorkspace },
+                set: { on in
+                    controller.onlyCurrentWorkspace = on
+                    searchFocused = true
+                })
     }
 
     var body: some View {
@@ -213,6 +239,7 @@ struct GlobalCommandPalette: View {
         }
         .onChange(of: query) { _, _ in resetResults() }
         .onChange(of: category) { _, _ in resetResults() }
+        .onChange(of: controller.onlyCurrentWorkspace) { _, _ in resetResults() }
         .motion(Motion.reveal, value: resultWindow.visibleResults(in: results).map(\.id))
     }
 
@@ -268,9 +295,27 @@ struct GlobalCommandPalette: View {
                 }
             }
             Spacer(minLength: 0)
+            if let workspace = store.workspaceInView {
+                // Drawn as one more pill in the row, so it reads as a filter of the same
+                // weight as the kinds beside it rather than as a smaller afterthought.
+                ChoicePill(title: "Only \(Self.shortName(workspace.name))",
+                           selected: controller.onlyCurrentWorkspace,
+                           icon: "line.3.horizontal.decrease") {
+                    onlyCurrentWorkspace.wrappedValue.toggle()
+                }
+                .accessibilityLabel("Only search in \(workspace.name)")
+                .accessibilityValue(controller.onlyCurrentWorkspace ? "On" : "Off")
+                .accessibilityAddTraits(.isToggle)
+            }
         }
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.md)
+    }
+
+    // The chip never folds or squeezes its title, so a long workspace name is cut here
+    // rather than pushing the row out of the card.
+    static func shortName(_ name: String, limit: Int = 28) -> String {
+        name.count > limit ? name.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…" : name
     }
 
     private func resultList(_ results: [GlobalCommandItem]) -> some View {
@@ -279,13 +324,19 @@ struct GlobalCommandPalette: View {
             ScrollView {
                 if results.isEmpty {
                     VStack(spacing: Space.lg) {
-                        Text("No matching projects, sessions, or actions.")
+                        Text(scope.map { "Nothing in \($0.name) matches." }
+                             ?? "No matching projects, sessions, or actions.")
                             .font(Typography.body)
                             .foregroundStyle(.secondary)
-                        if !query.isEmpty {
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        if scope != nil {
+                            InlineLink(title: "Search everywhere") { onlyCurrentWorkspace.wrappedValue = false }
+                        } else if !query.isEmpty {
                             InlineLink(title: "Clear search", action: clearSearch)
                         }
                     }
+                    .padding(.horizontal, Space.xl)
                     .padding(.vertical, 44)
                     .frame(maxWidth: .infinity)
                 } else {
@@ -561,7 +612,8 @@ struct GlobalCommandPalette: View {
                 badge: badge,
                 needsAttention: needsAttention,
                 priority: needsAttention ? 0 : (session.id == selectedSessionID ? 1 : 2),
-                activity: session.lastActivity))
+                activity: session.lastActivity,
+                workspaces: session.workspaceID.map { [$0] } ?? []))
         }
 
         for workspace in store.workspaces {
@@ -574,7 +626,8 @@ struct GlobalCommandPalette: View {
                 subtitle: "Workspace · \(counted(workspace.projectIDs.count, "project"))",
                 keywords: names.joined(separator: " "),
                 badge: "WORKSPACE",
-                priority: 3))
+                priority: 3,
+                workspaces: [workspace.id]))
         }
 
         for project in store.projects {
@@ -587,7 +640,9 @@ struct GlobalCommandPalette: View {
                 subtitle: "\(project.kind == .adHoc ? "Task" : "Project") · \(counted(sessions, "session"))",
                 keywords: project.path,
                 badge: project.kind == .adHoc ? "TASK" : "PROJECT",
-                priority: 3))
+                priority: 3,
+                workspaces: Set(store.workspaces.filter { $0.projectIDs.contains(project.id) }
+                    .map(\.id))))
         }
 
         found.append(GlobalCommandItem(

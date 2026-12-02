@@ -6,6 +6,15 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
     enum Kind: String, Codable, Sendable {
         case project
         case adHoc
+        // A folder a workspace holds without it being a project of its own. It has no row
+        // in the sidebar and is forgotten once no workspace or session uses it.
+        case folder
+        // The empty folder the app makes for a workspace that has no project to work in.
+        // It belongs to that workspace and is deleted with it.
+        case workspaceHome
+
+        // Whether a workspace can list it as one of its members.
+        var joinsWorkspaces: Bool { self == .project || self == .folder }
     }
 
     var id: UUID

@@ -1,7 +1,9 @@
 import SwiftUI
 
 // Chooses how each repository in a workspace is opened for one session. Every workspace
-// member starts attached, while extra projects can be added to this session alone. Each
+// member starts attached, while extra projects can be added to this session alone. A
+// workspace with no member starts a session with no project, in a folder of its own, and
+// one set to work in its own folder starts there with its members attached. Each
 // repository is checked against the default branch and its remote, the same way the
 // single-project sheet does it, so a checkout that is stale or dirty says so on its card
 // before the session forks from it.
@@ -77,11 +79,20 @@ struct NewWorkspaceSessionView: View {
                     }
                     ForEach(projectIDs, id: \.self) { id in
                         if let project = store.project(id) {
-                            projectCard(project, lead: id == workspace.leadProjectID)
+                            projectCard(project, lead: id == leadID)
                                 .transition(cardTransition)
                         }
                     }
+                    if projectIDs.isEmpty {
+                        Text("No project in this session. The agent works in a folder of the workspace's own, with your MCP servers and skills. Attach a project to give it code to read.")
+                            .font(Typography.body)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .transition(.fadeIn)
+                    }
 
+                    if !projectIDs.isEmpty {
                     SessionCheckoutPaths(entries: projectIDs.compactMap { id in
                         guard let project = store.project(id) else { return nil }
                         let usesWorktree = project.isGitRepository && worktrees.contains(id)
@@ -104,6 +115,7 @@ struct NewWorkspaceSessionView: View {
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 .padding(Space.pane)
                 .smoothlyResizes(when: worktreeProjects.isEmpty)
@@ -142,7 +154,7 @@ struct NewWorkspaceSessionView: View {
     private var header: some View {
         SheetTitle(name: "New session", icon: "plus.bubble") {
             WhyButton(label: "How a workspace session works", isOpen: $showsWhy) {
-                Text("The lead project is the agent's working directory. Attached projects are available to the same conversation.")
+                Text("The lead is the agent's working directory. Attached projects are available to the same conversation. With no project, or in a workspace with no lead, the agent works in a folder of the workspace's own.")
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -154,17 +166,23 @@ struct NewWorkspaceSessionView: View {
 
     // The workspace the session belongs to, and the project the agent works in.
     private var readings: some View {
-        let lead = store.project(workspace.leadProjectID)?.name
+        let lead = leadID.flatMap(store.project)?.name
         return HStack(spacing: Space.md) {
             StatusCaps(text: "IN")
             StatusValue(text: workspace.name, tint: Theme.workspaceTint.ink)
+            StatusRule()
             if let lead {
-                StatusRule()
                 StatusCaps(text: "LEAD")
                 StatusValue(text: lead, tint: Theme.projectTint(for: lead).ink)
+                    .contentTransition(.opacity)
+            } else {
+                StatusCaps(text: "WORKS IN")
+                StatusValue(text: "Its own folder")
+                    .contentTransition(.opacity)
             }
             Spacer(minLength: 0)
         }
+        .motion(Motion.control, value: leadID)
         .accessibilityElement(children: .combine)
         .statusBand(padding: Space.pane)
     }
@@ -184,7 +202,13 @@ struct NewWorkspaceSessionView: View {
     }
 
     private var canCreate: Bool {
-        hasEnoughProjects && (worktreeProjects.isEmpty || branchAccepted)
+        worktreeProjects.isEmpty || branchAccepted
+    }
+
+    // The workspace's lead, or the first project attached here when it has none. Nobody
+    // leads in a workspace that works in its own folder.
+    private var leadID: UUID? {
+        workspace.worksInOwnFolder ? nil : workspace.leadProjectID ?? projectIDs.first
     }
 
     private func check(_ projects: [Project]) async {
@@ -233,7 +257,8 @@ struct NewWorkspaceSessionView: View {
                 }
             },
             stopFetch: { retries.stop(project.id) },
-            detach: lead ? nil : { detach(project.id) })
+            // The workspace's own lead stays. One attached here alone can come off again.
+            detach: project.id == workspace.leadProjectID ? nil : { detach(project.id) })
     }
 
     private var retryingNames: String? {
@@ -259,12 +284,9 @@ struct NewWorkspaceSessionView: View {
         }.count
         let trees = worktreeProjects.count
         let impact = SessionCreationImpact(updates: updates, worktrees: trees).text
-        return hasEnoughProjects ? impact : "Attach at least two projects to create a workspace session. " + impact
-    }
-
-    // A workspace session is a conversation across projects, so it needs at least two.
-    private var hasEnoughProjects: Bool {
-        projectIDs.count >= 2
+        if projectIDs.isEmpty { return "Starts with no project, in the workspace's own folder." }
+        return workspace.worksInOwnFolder
+            ? "Works in the workspace's own folder. \(impact)" : impact
     }
 
     private var attachableProjects: [Project] {

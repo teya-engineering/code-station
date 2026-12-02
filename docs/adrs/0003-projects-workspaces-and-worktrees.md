@@ -2,22 +2,34 @@
 
 ## Context
 
-People run several agents at once, often on the same repository, and sometimes on a change that spans more than one repository. Two agents editing the same checkout would trip over each other.
+People run several agents at once, often on the same repository, and sometimes on a change that spans more than one repository. Two agents editing the same checkout would trip over each other. Other work needs less than a project: a question answered from logs or documents through MCP servers and skills needs no code at all, and a folder of notes is not worth a place in the project list.
 
 ## Decision
 
-A project is a reference to a folder on disk. A workspace is a reusable group of projects with one lead project, whose folder is the agent's working directory. The other projects are attached to the same conversation.
+A project is a reference to a folder on disk. A workspace is a reusable group of members, and it can hold any number of them, none included. A member is a project, or a plain folder that the workspace holds without it being a project: it has no row in the sidebar and is forgotten once nothing uses it. The lead member's folder is the agent's working directory. The others are attached to the same conversation.
 
-A session can work in the project folder directly, or in a Git worktree with its own branch. In a workspace, each Git project can get its own worktree. The app manages these worktrees under `~/.code-station/`, which keeps paths short and free of spaces.
+A workspace with no member is still a place to work. Its sessions run in an empty folder the app makes for that workspace, so a person can use their MCP servers and skills without picking any code. The folder belongs to the workspace and is deleted with it.
 
-When a session starts, it records its own project paths and worktree choices. Editing a workspace later does not change a conversation that already exists. Attaching a project to a session adds it to both the session and its workspace. A single-project session moves into a new workspace containing both projects. That workspace is a by-product rather than something the person set out to make, so it removes itself once it has sat empty for a week by default, unless they turn that off before attaching. A workspace the session is already in keeps its own rule.
+A workspace with members can be set to work in that same folder of its own. Then no member leads: every one is attached to the session for context, and the agent is told to change one only when asked. This suits work that reads across several repositories without belonging to any of them. Naming a lead ends it.
+
+A session can work in a member's folder directly, or in a Git worktree with its own branch. In a workspace, each Git member can get its own worktree. The app manages these worktrees under `~/.code-station/`, which keeps paths short and free of spaces.
+
+When a session starts, it records its own folders and worktree choices. Editing a workspace later does not change a conversation that already exists. This also holds for a session that started with no member: it keeps working in the workspace's own folder after a project is added, since moving it would lose the agent's conversation. Only sessions started afterwards work in the new lead.
+
+Attaching a project to a session adds it to both the session and its workspace. A single-project session moves into a new workspace containing both projects. That workspace is a by-product rather than something the person set out to make, so it removes itself once it has sat empty for a week by default, unless they turn that off before attaching. A workspace the session is already in keeps its own rule.
 
 A swarm's coordinator can create sessions too. Each worker or verifier it adds gets a new worktree of every Git project in the coordinator's session, forked from the coordinator's branch, and its work reaches the coordinator only through a merge (see [the swarm ADR](0012-swarm.md)). Creating one does not move the person away from the session they are looking at.
 
 Each attached project can use its folder or a new worktree. The session's linked Design conversation gets the same checkout. A note in each conversation's draft names the new folder and asks the agent to read its local instructions on the next turn. A failed save restores the session and workspace and removes any worktree created for the attachment.
+
+Removing a project from the app takes it out of every workspace that held it and removes the sessions that worked in it. The workspaces stay, with whatever members are left.
 
 ## Consequences
 
 - Sessions can run side by side on the same repository without sharing a checkout.
 - Worktrees take disk space, so the app removes a session's worktree with the session and cleans up any it finds left behind.
 - A conversation can grow to cover another project without losing its history or changing other sessions in the workspace.
+- A workspace needs only a name, so the same screens serve a question with no code behind it, one project, or a change across several.
+- A folder can be a plain folder in a workspace and later become a project. It keeps its identity, so the workspaces and sessions that use it carry on.
+- A workspace with no lead gives up what a lead brings: its terminal has no project to open in, and no project's local instructions load on their own.
+- A session that started with no member reads a project added later as an attached folder. Settings an agent loads only from its working directory apply to sessions started after the add.

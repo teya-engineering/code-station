@@ -218,6 +218,16 @@ extension SessionView {
         }
     }
 
+    private func emptyTranscriptHint(for session: ChatSession) -> String {
+        guard store.project(session.projectID)?.kind == .workspaceHome else {
+            return "Ask for a change. \(session.agent.title) runs in the project folder, so what it edits is your working tree."
+        }
+        let opening = "Ask anything. \(session.agent.title) works in a folder of this workspace's own, with your MCP servers and skills."
+        return (session.sessionProjects?.count ?? 0) > 1
+            ? opening + " Its projects are attached to read, and it changes one only when you ask."
+            : opening + " Attach a project when it needs code to read."
+    }
+
     // Not lazy, deliberately. A lazy stack decides what to build from where the scroll
     // view is looking, and when that offset stops being a valid one - the pane resizing
     // under a transcript sitting at the bottom, a message landing as the bottom anchor
@@ -238,7 +248,8 @@ extension SessionView {
             // Only for a session that has nothing to say yet, never for one whose
             // conversation is still being read in.
             if session.messages.isEmpty, !store.isTranscriptLoading(sessionID) {
-                Text("Ask for a change. \(session.agent.title) runs in the project folder, so what it edits is your working tree.")
+                // A session in the workspace's own folder has no working tree to warn about.
+                Text(emptyTranscriptHint(for: session))
                     .font(Typography.body)
                     .foregroundStyle(.secondary)
                     .padding(.top, Space.md)
