@@ -21,6 +21,9 @@ struct SwarmPane: View {
     // Where this member had read up to when the pane opened, which is where the New line
     // stays while the pane is open, even as the member reads on.
     @State private var seenThrough: Int?
+    // The posts opened to their full text. Every post starts folded to its first lines,
+    // so the board reads as an overview of who said what to whom.
+    @State private var unfolded: Set<Int> = []
     @Namespace private var track
 
     var body: some View {
@@ -47,6 +50,16 @@ struct SwarmPane: View {
     private func header(_ swarm: Swarm) -> some View {
         VStack(spacing: 0) {
             SheetTitle(name: swarm.title, icon: "person.3", count: swarm.live.count) {
+                if page == .board, !swarm.posts.isEmpty {
+                    let allOpen = swarm.posts.allSatisfy { unfolded.contains($0.number) }
+                    GlyphButton(icon: allOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
+                                side: ControlHeight.sm) {
+                        unfolded = allOpen ? [] : Set(swarm.posts.map(\.number))
+                    }
+                    .appTooltip(allOpen ? "Fold every post" : "Open every post")
+                    .transition(.opacity)
+                    .accessibilityIdentifier("swarm-fold-all")
+                }
                 GlyphButton(icon: "xmark", side: ControlHeight.sm, action: close)
                     .appTooltip("Close the swarm pane")
             }
@@ -83,7 +96,8 @@ struct SwarmPane: View {
                                 if post.number == firstNew(in: swarm) {
                                     newLine
                                 }
-                                SwarmPostRow(post: post, viewer: viewer.name)
+                                SwarmPostRow(post: post, viewer: viewer.name,
+                                             isUnfolded: unfoldedBinding(post.number))
                                     .id(post.number)
                                     .transition(.fadeIn)
                             }
@@ -98,6 +112,13 @@ struct SwarmPane: View {
                 }
             }
         }
+    }
+
+    private func unfoldedBinding(_ number: Int) -> Binding<Bool> {
+        Binding(get: { unfolded.contains(number) },
+                set: { open in
+                    if open { unfolded.insert(number) } else { unfolded.remove(number) }
+                })
     }
 
     private func firstNew(in swarm: Swarm) -> Int? {
@@ -169,43 +190,67 @@ struct SwarmPane: View {
     }
 }
 
-// One post: its number, who wrote it, who it reached, when, and what it said.
+// One post: its number, who wrote it, who it reached, when, and what it said. Folded, it
+// shows the first lines of what it said; open, all of it.
 struct SwarmPostRow: View {
+    static let foldedLines = 2
+
     let post: Swarm.Post
     // The member whose pane this is, whose name is picked out where it is addressed.
     let viewer: String
+    @Binding var isUnfolded: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            // In a narrow pane the recipients give way first, then the author; the number
-            // and the time stay whole.
-            HStack(spacing: Space.sm) {
-                Text("#\(post.number)").font(Typography.data).foregroundStyle(.tertiary)
-                    .fixedSize()
-                Text("@\(post.from)").font(Typography.label)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Image(systemName: "arrow.right").font(Typography.caption).foregroundStyle(.tertiary)
-                Text(post.to.map { "@\($0)" }.joined(separator: ", "))
-                    .font(Typography.caption)
-                    .foregroundStyle(post.to.contains(viewer) ? Theme.accent : .secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: Space.sm)
-                Text(post.date, format: .dateTime.hour().minute())
-                    .font(Typography.data)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize()
+            DisclosureHeader(isExpanded: $isUnfolded, show: "Show the whole post", hide: "Fold the post") {
+                headerLine
             }
-            Text(post.text)
+            // One text that gives up its line limit, rather than two swapped, so opening
+            // a post grows the card in place. Folded, its line breaks become spaces, so
+            // the first lines are words rather than the blank line under a heading.
+            Text(isUnfolded ? post.text : folded)
                 .font(Typography.body)
+                .foregroundStyle(isUnfolded ? .primary : .secondary)
+                .lineLimit(isUnfolded ? nil : Self.foldedLines)
+                .truncationMode(.tail)
+                .contentTransition(.opacity)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .smoothlyResizes(when: isUnfolded)
         .padding(Space.card)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("swarm-post-\(post.number)")
+    }
+
+    private var folded: String {
+        post.text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+
+    // In a narrow pane the recipients give way first, then the author; the number and the
+    // time stay whole.
+    private var headerLine: some View {
+        HStack(spacing: Space.sm) {
+            Text("#\(post.number)").font(Typography.data).foregroundStyle(.tertiary)
+                .fixedSize()
+            Text("@\(post.from)").font(Typography.label)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Image(systemName: "arrow.right").font(Typography.caption).foregroundStyle(.tertiary)
+            Text(post.to.map { "@\($0)" }.joined(separator: ", "))
+                .font(Typography.caption)
+                .foregroundStyle(post.to.contains(viewer) ? Theme.accent : .secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: Space.sm)
+            Text(post.date, format: .dateTime.hour().minute())
+                .font(Typography.data)
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+        }
     }
 }
 
