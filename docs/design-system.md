@@ -151,6 +151,8 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `SkillsMetrics` sets the width of each agent's column in the skills list.
 
+`SwarmMetrics` sets the width of the Swarm pane beside a session's chat, the narrowest it gives way to in a small window, and the size of a member's state dot.
+
 `SettingsRuleMetrics` aligns the age, auto-delete and force delete columns in a settings card, and sizes the lifeline under them. Below its stacking width, put the description above the controls and repeat their labels.
 
 ### Chart sizes

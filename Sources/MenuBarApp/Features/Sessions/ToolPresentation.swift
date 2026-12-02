@@ -80,7 +80,8 @@ struct ToolPresentation: Sendable {
     init(tool: ToolUse, projectPath: String) {
         let grafana = GrafanaToolCall(tool: tool)
         let trace = grafana == nil ? TraceToolCall(tool: tool) : nil
-        verb = grafana?.title ?? (trace == nil ? tool.name : TraceToolCall.title)
+        let swarm = grafana == nil && trace == nil ? SwarmToolCall(tool: tool) : nil
+        verb = grafana?.title ?? (trace == nil ? (swarm == nil ? tool.name : SwarmToolCall.verb) : TraceToolCall.title)
         let input = Self.object(from: tool.input)
 
         if let path = input["file_path"] as? String ?? input["notebook_path"] as? String {
@@ -151,6 +152,8 @@ struct ToolPresentation: Sendable {
                 argument = grafana.argument
             } else if let trace {
                 argument = trace.argument
+            } else if let swarm {
+                argument = swarm.argument
             } else if argument.isEmpty {
                 argument = Self.singleLine(tool.input)
             }

@@ -36,6 +36,9 @@ struct SessionView: View {
     @Environment(ShortcutStore.self) private var shortcuts
     @Environment(GlobalCommandPaletteController.self) private var commandPalette
     @Environment(PullRequestReviewStore.self) var pullRequestReviews
+    // Optional so a session view built without the app around it, as tests make, still
+    // draws; it simply has no swarm.
+    @Environment(SwarmStore.self) var swarms: SwarmStore?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     let sessionID: UUID
 

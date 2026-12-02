@@ -1,0 +1,148 @@
+import Foundation
+
+// What each member of a swarm is told. The system prompt says how the board works and
+// what the member's role is; it goes with every launch, so a member that is woken many
+// turns later still knows. The coordinator's brief is the /swarm prompt itself.
+enum SwarmInstructions {
+    static func systemPrompt(for member: Swarm.Member, in swarm: Swarm) -> String {
+        let tools = "The board's tools come from the MCP server \"\(SwarmBoardServer.serverName)\"."
+        let common = """
+        You are @\(member.name), the \(member.role.rawValue) of a swarm: a team of coding agents in Code Station \
+        working one task together. Every member is a separate session, and the members talk only on one shared \
+        board. \(tools)
+
+        - Talk to other members only with board_post, addressing them as @name, a numbered group such as @fix, \
+        or @all. Your chat replies are read by the person, never by another member.
+        - board_read shows the posts addressed to you that you have not seen. board_read with all set to true \
+        shows the whole board.
+        - Keep posts short and concrete: what you did, the exact files and commands, and what you need.
+        - When you have nothing left to do, end your turn. You use nothing while you wait, and the app wakes you \
+        with the new posts the next time someone mentions you.
+        """
+        switch member.role {
+        case .coordinator:
+            return common + "\n\n" + """
+            As the coordinator you do not do the technical work yourself. You split the task, add members with \
+            swarm_add_member, judge what they report, merge their work with swarm_merge, and report to the person. \
+            Every worker and verifier gets its own Git worktree of every project in this session, on a branch of its \
+            own, so nothing they do reaches your checkout until you merge it.
+            """
+        case .worker:
+            return common + "\n\n" + """
+            As a worker you work in your own Git worktree on your own branch. Stay inside what your brief says you \
+            own. Commit your work on your branch before you report it, since only committed work can be merged. \
+            When you are done, post a short report to whoever your brief says to report to, with the commit and \
+            the checks you ran.
+            """
+        case .verifier:
+            return common + "\n\n" + """
+            As a verifier you check other members' work; you do not write it. Read their diffs with git in their \
+            worktrees (swarm_members lists where each one is), run the checks your brief names, and post every \
+            problem back to the member who wrote the code, with the file, the line and what is wrong. When the work \
+            passes, post your sign-off to @\(Swarm.coordinatorName) with the commands you ran and their results.
+            """
+        }
+    }
+
+    // The coordinator's first turn: the task, and how to run the swarm on it.
+    static func coordinatorBrief(task: String, agents: [AgentKind]) -> String {
+        let installed = agents.map { "\($0.rawValue) (\($0.title))" }.joined(separator: ", ")
+        return """
+        Run this task as a swarm, as its coordinator.
+
+        Task: \(task)
+
+        1. Read enough of the code to split the task into pieces that do not touch the same files, usually one \
+        piece per file, package, repository or question.
+        2. Add a worker for each piece with swarm_add_member. Give it a short lower-case name such as parser or \
+        api-tests, or a numbered group such as fix-1, fix-2 for similar pieces. Its brief is posted on the board, \
+        so make it say what the worker owns, what it must not touch, what done means, and who to report to.
+        3. Add a verifier for every two to four workers, with the checks to run, and tell workers to report to it.
+        4. End your turn once everyone is briefed. You will be woken when someone posts to you.
+        5. When the verifier signs off, merge each worker with swarm_merge, run the checks once more in your own \
+        checkout, remove the members who are done with swarm_remove_member, and report the result to the person.
+
+        Agents you can put a member on: \(installed). Use the same agent as yourself unless the person asked for \
+        another one, and put the verifier on a different agent when more than one is installed and the person \
+        asked for an independent check.
+        """
+    }
+
+    // What a member is sent when posts that mention it arrive while it waits.
+    static func wake(_ member: Swarm.Member, posts: [Swarm.Post]) -> String {
+        """
+        New posts on the swarm board for @\(member.name):
+
+        \(Swarm.transcript(of: posts))
+
+        Act on them. Post anything another member needs with board_post, then end your turn.
+        """
+    }
+}
+
+// A call one of the agents made to the board, read back from the transcript so the call
+// row can say what it did. Claude Code names an MCP tool "mcp__<server>__<tool>" and
+// sends its input. Codex, Copilot and Kiro name it "MCP" with "<server>.<tool>" as the
+// input. OpenCode names it "<server>_<tool>" and sends its input.
+struct SwarmToolCall: Equatable, Sendable {
+    enum Action: String, CaseIterable, Sendable {
+        case post = "board_post"
+        case read = "board_read"
+        case members = "swarm_members"
+        case add = "swarm_add_member"
+        case remove = "swarm_remove_member"
+        case merge = "swarm_merge"
+
+        var title: String {
+            switch self {
+            case .post: "Post"
+            case .read: "Read"
+            case .members: "Members"
+            case .add: "Add member"
+            case .remove: "Remove member"
+            case .merge: "Merge"
+            }
+        }
+    }
+
+    static let verb = "Board"
+
+    let action: Action
+    // What the call's input said, when the agent sent it: who a post went to and its
+    // first line, or the member a call names.
+    var subject: String?
+
+    init?(tool: ToolUse) {
+        let server = SwarmBoardServer.serverName
+        let name: String
+        var input: [String: Any] = [:]
+        if tool.name.hasPrefix("mcp__\(server)__") {
+            name = String(tool.name.dropFirst("mcp__\(server)__".count))
+            input = (try? JSONSerialization.jsonObject(with: Data(tool.input.utf8))) as? [String: Any] ?? [:]
+        } else if tool.name.hasPrefix("\(server)_") {
+            name = String(tool.name.dropFirst(server.count + 1))
+            input = (try? JSONSerialization.jsonObject(with: Data(tool.input.utf8))) as? [String: Any] ?? [:]
+        } else if tool.name == "MCP", tool.input.hasPrefix("\(server).") {
+            name = String(tool.input.dropFirst(server.count + 1))
+        } else {
+            return nil
+        }
+        guard let action = Action(rawValue: name) else { return nil }
+        self.action = action
+        switch action {
+        case .post:
+            let to = (input["to"] as? [String] ?? []).map { "@" + $0.trimmingCharacters(in: CharacterSet(charactersIn: "@")) }
+            let line = (input["text"] as? String)?.trimmed.split(separator: "\n").first.map(String.init)
+            let parts = [to.isEmpty ? nil : to.joined(separator: ", "), line].compactMap { $0 }
+            subject = parts.isEmpty ? nil : parts.joined(separator: " · ")
+        case .add, .remove, .merge:
+            subject = (input["name"] as? String).map { "@" + $0 }
+        case .read, .members:
+            subject = nil
+        }
+    }
+
+    var argument: String {
+        [action.title, subject].compactMap { $0 }.joined(separator: " · ")
+    }
+}

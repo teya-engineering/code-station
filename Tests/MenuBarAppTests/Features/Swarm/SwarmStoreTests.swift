@@ -1,0 +1,403 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import MenuBarApp
+
+// A swarm on real repositories: members are sessions in real Git worktrees, kept in a
+// scratch folder, and the turns the board starts are recorded instead of run.
+@MainActor
+final class SwarmFixture {
+    final class Log: Sendable {
+        private let items = Mutex<[String]>([])
+        func add(_ item: String) { items.withLock { $0.append(item) } }
+        var all: [String] { items.withLock { $0 } }
+    }
+
+    let store: ProjectStore
+    let scratch: ScratchDirectory
+    let worktreeRoot = ScratchDirectory(prefix: "swarm-worktrees")
+    let removedWorktrees = Log()
+    let runner: SessionRunner
+    var repos: [GitRepo] = []
+    var delivered: [(sessionID: UUID, prompt: String)] = []
+    var busy: Set<UUID> = []
+    private(set) var swarms: SwarmStore!
+
+    init(url: URL? = nil) {
+        (store, scratch) = TestStore.make()
+        runner = SessionRunner(store: store, preferences: scratch.preferences.store,
+                               persistentAgentSessions: false)
+        swarms = SwarmStore(store: store, hands: hands(), worktrees: worktrees(), url: url)
+    }
+
+    func hands() -> SwarmStore.Hands {
+        SwarmStore.Hands(
+            isBusy: { [unowned self] in busy.contains($0) },
+            deliver: { [unowned self] in delivered.append(($0, $1)) },
+            removeSession: { [unowned self] session in
+                await SessionLifecycle.remove(session, from: store, runner: runner, worktrees: worktrees())
+                    .mapError { Swarm.Failure($0.message) }
+            },
+            availableAgents: { [.claudeCode, .codex, .copilot, .kiro, .opencode] })
+    }
+
+    // Git's own worktrees, under a scratch folder rather than the person's home.
+    func worktrees() -> WorktreeOperations {
+        let root = worktreeRoot.url.path
+        let removed = removedWorktrees
+        @Sendable func add(_ project: String, _ folder: String, _ base: String?, _ branch: String?)
+            -> Result<GitWorktree.Created, GitWorktree.Failure> {
+            let path = root + "/" + folder
+            let branch = branch ?? "code-station/\(folder)"
+            do {
+                try GitRepo.run(["-C", project, "worktree", "add", path, "-b", branch] + (base.map { [$0] } ?? []),
+                                in: URL(fileURLWithPath: project))
+                return .success(GitWorktree.Created(path: path, branch: branch))
+            } catch {
+                return .failure(GitWorktree.Failure(message: "\(error)"))
+            }
+        }
+        return WorktreeOperations(
+            addProject: { path, name, sessionID, base, branch in
+                add(path, "\(name)-\(sessionID.uuidString.prefix(8))", base, branch)
+            },
+            addWorkspaceProject: { path, name, projectID, sessionID, base, branch in
+                add(path, "\(sessionID.uuidString.prefix(8))/\(name)-\(projectID.uuidString.prefix(8))", base, branch)
+            },
+            remove: { worktree, project, branch in
+                removed.add(worktree)
+                guard let project else { return .success(()) }
+                _ = try? GitRepo.run(["-C", project, "worktree", "remove", "--force", worktree],
+                                     in: URL(fileURLWithPath: project))
+                if let branch { _ = try? GitRepo.run(["-C", project, "branch", "-D", branch], in: URL(fileURLWithPath: project)) }
+                return .success(())
+            })
+    }
+
+    func repository(named name: String) throws -> (GitRepo, Project) {
+        let repo = try GitRepo()
+        repos.append(repo)
+        let project = try #require(store.addProject(at: repo.url))
+        store.renameProject(project.id, to: name)
+        return (repo, try #require(store.project(project.id)))
+    }
+
+    // A coordinator in one repository's own folder.
+    func coordinator(agent: AgentKind = .claudeCode) throws -> (GitRepo, ChatSession) {
+        let (repo, project) = try repository(named: "app")
+        let session = try store.insertSession(in: project.id, seed: .init(agent: agent)).get()
+        _ = try swarms.start(task: "Add tests for the parser and the API", coordinator: session.id).get()
+        return (repo, session)
+    }
+
+    func add(_ name: String, role: Swarm.Role = .worker, agent: AgentKind = .claudeCode,
+             to swarmID: UUID) async throws -> ChatSession {
+        _ = try await swarms.addMember(.init(name: name, role: role, agent: agent, model: nil,
+                                             brief: "You own \(name). Report to @coordinator."),
+                                       to: swarmID).get()
+        let member = try #require(swarms.swarm(swarmID)?.member(named: name))
+        return try #require(store.session(member.sessionID))
+    }
+
+    func tearDown() {
+        swarms.stopServer()
+    }
+}
+
+@MainActor
+struct SwarmStoreTests {
+    @Test func startingMakesTheSessionTheCoordinatorAndBriefsItsAgent() throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let session = try fixture.store.insertSession(in: project.id, seed: .init(agent: .codex)).get()
+        let brief = try fixture.swarms.start(task: "Split the parser work", coordinator: session.id).get()
+        #expect(brief.contains("Task: Split the parser work"))
+        #expect(brief.contains("swarm_add_member"))
+        let (swarm, member) = try #require(fixture.swarms.membership(of: session.id))
+        #expect(member.role == .coordinator && member.agent == .codex)
+        #expect(swarm.members.count == 1 && swarm.posts.isEmpty)
+        #expect(fixture.swarms.isPaneOpen(session.id))
+        #expect(throws: Swarm.Failure.self) {
+            try fixture.swarms.start(task: "again", coordinator: session.id).get()
+        }
+    }
+
+    @Test func aSwarmNeedsATaskAndAGitRepository() throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let plain = try TestStore.project(in: fixture.store)
+        let session = try fixture.store.insertSession(in: plain.id).get()
+        #expect(throws: Swarm.Failure.self) { try fixture.swarms.start(task: "go", coordinator: session.id).get() }
+        let (_, repo) = try fixture.repository(named: "app")
+        let other = try fixture.store.insertSession(in: repo.id).get()
+        #expect(throws: Swarm.Failure.self) { try fixture.swarms.start(task: "   ", coordinator: other.id).get() }
+        #expect(fixture.swarms.swarms.isEmpty)
+    }
+
+    @Test func aMemberGetsItsOwnWorktreeOfEveryProjectAndIsBriefedOnTheBoard() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, web) = try fixture.repository(named: "web")
+        let (_, api) = try fixture.repository(named: "api")
+        let (_, infra) = try fixture.repository(named: "infra")
+        let workspace = try #require(fixture.store.addWorkspace(name: "shop", projectIDs: [web.id, api.id, infra.id],
+                                                                leadProjectID: web.id))
+        let lead = try fixture.store.insertSession(in: workspace.id, projects: [web, api, infra].map {
+            SessionProject(projectID: $0.id, worktreePath: nil, worktreeBranch: nil)
+        }).get()
+        _ = try fixture.swarms.start(task: "Rename the order id across all three", coordinator: lead.id).get()
+        fixture.store.selectSession(lead.id)
+
+        let worker = try await fixture.add("web-fix", agent: .copilot, to: lead.id)
+
+        let checkouts = fixture.store.checkoutProjects(for: worker)
+        #expect(checkouts.map(\.projectID) == [web.id, api.id, infra.id])
+        for checkout in checkouts {
+            let path = try #require(checkout.worktreePath)
+            #expect(path.hasPrefix(fixture.worktreeRoot.url.path))
+            #expect(try GitRepo.run(["branch", "--show-current"], in: URL(fileURLWithPath: path))
+                    == "code-station/swarm-\(lead.id.uuidString.prefix(8).lowercased())-web-fix")
+        }
+        #expect(Set(checkouts.compactMap(\.worktreePath)).count == 3)
+        #expect(worker.agent == .copilot)
+        // The person is still looking at the coordinator.
+        #expect(fixture.store.selection == .session(lead.id))
+        let swarm = try #require(fixture.swarms.swarm(lead.id))
+        #expect(swarm.posts.map(\.to) == [["web-fix"]])
+        #expect(fixture.delivered.map(\.sessionID) == [worker.id])
+        #expect(fixture.delivered.first?.prompt.contains("You own web-fix") == true)
+    }
+
+    @Test func aPostWakesOnlyTheMembersItNames() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let parser = try await fixture.add("fix-1", to: lead.id)
+        let api = try await fixture.add("fix-2", to: lead.id)
+        let verifier = try await fixture.add("verifier", role: .verifier, agent: .codex, to: lead.id)
+        fixture.delivered = []
+
+        try fixture.swarms.post(from: "fix-1", in: lead.id, text: "@verifier ready for review").get()
+        #expect(fixture.delivered.map(\.sessionID) == [verifier.id])
+        #expect(fixture.delivered.last?.prompt.contains("#4 @fix-1 → @verifier") == true)
+
+        fixture.delivered = []
+        try fixture.swarms.post(from: "verifier", in: lead.id, text: "@fix please rerun the tests").get()
+        #expect(Set(fixture.delivered.map(\.sessionID)) == [parser.id, api.id])
+        #expect(!fixture.delivered.contains { $0.sessionID == lead.id })
+        // What woke the member is in its transcript, since the prompt itself is not.
+        #expect(fixture.store.transcript(of: api.id).contains { $0.role == .system && $0.text.contains("please rerun") })
+    }
+
+    @Test func aBusyMemberGetsItsPostsWhenItsTurnEnds() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        fixture.delivered = []
+        fixture.busy = [worker.id, lead.id]
+        func toParser() -> [String] { fixture.delivered.filter { $0.sessionID == worker.id }.map(\.prompt) }
+
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@parser also cover empty input").get()
+        // Its own report mid-turn must not swallow what is waiting for it.
+        try fixture.swarms.post(from: "parser", in: lead.id, text: "@coordinator first half done").get()
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@parser and unicode").get()
+        #expect(fixture.delivered.isEmpty)
+        #expect(fixture.swarms.state(of: try #require(fixture.swarms.swarm(lead.id)?.member(named: "parser"))) == .active)
+
+        fixture.busy = []
+        fixture.swarms.turnEnded(worker.id)
+        #expect(await waitUntil { toParser().count == 1 })
+        let prompt = try #require(toParser().first)
+        #expect(prompt.contains("empty input") && prompt.contains("unicode"))
+        #expect(!prompt.contains("first half done"))
+        // Ending another turn with nothing new does not wake it again.
+        fixture.swarms.turnEnded(worker.id)
+        fixture.swarms.turnEnded(lead.id)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(toParser().count == 1)
+        #expect(fixture.swarms.state(of: try #require(fixture.swarms.swarm(lead.id)?.member(named: "parser"))) == .waiting)
+    }
+
+    @Test func mergingBringsAWorkersCommitsIntoTheCoordinatorsCheckout() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let worktree = try #require(worker.worktreePath)
+        try "func parse() {}\n".write(toFile: worktree + "/Parser.swift", atomically: true, encoding: .utf8)
+
+        let uncommitted = await fixture.swarms.merge("parser", in: lead.id)
+        #expect(throws: Swarm.Failure.self) { try uncommitted.get() }
+        #expect(repo.read("Parser.swift") == nil)
+
+        try GitRepo.run(["add", "-A"], in: URL(fileURLWithPath: worktree))
+        try GitRepo.run(["commit", "-qm", "Add the parser"], in: URL(fileURLWithPath: worktree))
+        let report = try await fixture.swarms.merge("parser", in: lead.id).get()
+        #expect(report.contains("merged"))
+        #expect(repo.read("Parser.swift") == "func parse() {}\n")
+        #expect(try repo.git("log", "--format=%s").contains("Add the parser"))
+    }
+
+    @Test func aConflictingMergeIsUndone() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let worktree = try #require(worker.worktreePath)
+        try "theirs\n".write(toFile: worktree + "/README.md", atomically: true, encoding: .utf8)
+        try GitRepo.run(["commit", "-qam", "Theirs"], in: URL(fileURLWithPath: worktree))
+        try repo.write("README.md", "ours\n")
+        try repo.commit("Ours")
+        let before = repo.head
+
+        let result = await fixture.swarms.merge("parser", in: lead.id)
+        #expect(throws: Swarm.Failure.self) { try result.get() }
+        if case .failure(let failure) = result { #expect(failure.message.contains("README.md")) }
+        #expect(repo.head == before)
+        #expect(try repo.git("status", "--porcelain").isEmpty)
+        #expect(repo.read("README.md") == "ours\n")
+    }
+
+    @Test func removingAMemberKeepsUnmergedWorkUnlessForced() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let worktree = try #require(worker.worktreePath)
+        try "wip\n".write(toFile: worktree + "/Draft.swift", atomically: true, encoding: .utf8)
+        try GitRepo.run(["add", "-A"], in: URL(fileURLWithPath: worktree))
+        try GitRepo.run(["commit", "-qm", "Draft"], in: URL(fileURLWithPath: worktree))
+
+        let refused = await fixture.swarms.removeMember("parser", from: lead.id)
+        #expect(throws: Swarm.Failure.self) { try refused.get() }
+        #expect(FileManager.default.fileExists(atPath: worktree))
+
+        fixture.busy = [worker.id]
+        let whileBusy = await fixture.swarms.removeMember("parser", from: lead.id, force: true)
+        #expect(throws: Swarm.Failure.self) { try whileBusy.get() }
+        fixture.busy = []
+
+        _ = try await fixture.swarms.removeMember("parser", from: lead.id, force: true).get()
+        #expect(fixture.removedWorktrees.all == [worktree])
+        #expect(!FileManager.default.fileExists(atPath: worktree))
+        #expect(fixture.store.session(worker.id) == nil)
+        let member = try #require(fixture.swarms.swarm(lead.id)?.member(named: "parser"))
+        #expect(fixture.swarms.state(of: member) == .killed)
+        #expect(fixture.swarms.membership(of: worker.id) == nil)
+    }
+
+    @Test func aMergedMemberIsRemovedWithItsWorktrees() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let worktree = try #require(worker.worktreePath)
+        _ = try await fixture.swarms.removeMember("parser", from: lead.id).get()
+        #expect(fixture.removedWorktrees.all == [worktree])
+        #expect(!FileManager.default.fileExists(atPath: worktree))
+    }
+
+    @Test func onlyTheCoordinatorCanChangeTheTeam() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("parser", to: lead.id)
+        let tools = ["swarm_add_member": ["name": "sneaky", "role": "worker", "brief": "x"],
+                     "swarm_remove_member": ["name": "coordinator"],
+                     "swarm_merge": ["name": "parser"]] as [String: [String: Any]]
+        for (tool, arguments) in tools {
+            let result = await fixture.swarms.call(tool, arguments: SwarmJSON(arguments), from: "parser", in: lead.id)
+            #expect(throws: Swarm.Failure.self) { try result.get() }
+        }
+        #expect(fixture.swarms.swarm(lead.id)?.members.count == 2)
+    }
+
+    @Test func theBoardIsKeptAcrossLaunches() async throws {
+        let scratch = ScratchDirectory(prefix: "swarm-index")
+        let url = scratch.path("swarms.json")
+        let fixture = SwarmFixture(url: url)
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("parser", to: lead.id)
+        try fixture.swarms.post(from: "parser", in: lead.id, text: "@coordinator done").get()
+
+        let reloaded = SwarmStore(store: fixture.store, hands: fixture.hands(), url: url)
+        let swarm = try #require(reloaded.swarm(lead.id))
+        #expect(swarm.posts.map(\.number) == [1, 2])
+        #expect(swarm.member(named: "parser")?.readThrough == 1)
+    }
+}
+
+// The board as the members' agents reach it: MCP over HTTP on the loopback interface,
+// one address per member.
+@MainActor
+struct SwarmBoardServerTests {
+    private func call(_ url: String, _ body: [String: Any]) async throws -> [String: Any] {
+        var request = URLRequest(url: try #require(URL(string: url)))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func toolCall(_ url: String, _ name: String, _ arguments: [String: Any]) async throws -> (String, Bool) {
+        let reply = try await call(url, ["jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                         "params": ["name": name, "arguments": arguments]])
+        let result = try #require(reply["result"] as? [String: Any])
+        let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
+        return (text, result["isError"] as? Bool ?? false)
+    }
+
+    @Test func membersUseTheBoardThroughTheirOwnAddress() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let leadURL = try #require(fixture.swarms.launch(for: lead.id)?.url)
+        let workerURL = try #require(fixture.swarms.launch(for: worker.id)?.url)
+        #expect(leadURL != workerURL)
+        #expect(leadURL.hasPrefix("http://127.0.0.1:"))
+
+        let hello = try await call(workerURL, ["jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                               "params": ["protocolVersion": "2025-06-18"]])
+        let info = (hello["result"] as? [String: Any])?["serverInfo"] as? [String: Any]
+        #expect(info?["name"] as? String == SwarmBoardServer.serverName)
+
+        func names(_ url: String) async throws -> Set<String> {
+            let listed = try await call(url, ["jsonrpc": "2.0", "id": 2, "method": "tools/list"])
+            let tools = (listed["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+            return Set(tools.compactMap { $0["name"] as? String })
+        }
+        #expect(try await names(workerURL) == ["board_post", "board_read", "swarm_members"])
+        #expect(try await names(leadURL) == Set(SwarmToolCall.Action.allCases.map(\.rawValue)))
+
+        // The coordinator is mid-turn, so the post waits for it to read rather than
+        // waking it. The address says who is posting; nobody can post as another member.
+        fixture.busy = [lead.id]
+        fixture.delivered = []
+        let (posted, failed) = try await toolCall(workerURL, "board_post", ["text": "done, see abc123", "to": ["coordinator"]])
+        #expect(!failed, "\(posted)")
+        let post = try #require(fixture.swarms.swarm(lead.id)?.posts.last)
+        #expect(post.from == "parser" && post.to == ["coordinator"])
+
+        let (read, _) = try await toolCall(leadURL, "board_read", [:])
+        #expect(read.contains("@parser → @coordinator") && read.contains("done, see abc123"))
+        let (again, _) = try await toolCall(leadURL, "board_read", [:])
+        #expect(again == "No new posts for you.")
+        // What it read mid-turn is not delivered to it again when the turn ends.
+        fixture.busy = []
+        fixture.swarms.turnEnded(lead.id)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(fixture.delivered.isEmpty)
+
+        let (wrong, isError) = try await toolCall(workerURL, "board_post", ["text": "@nobody hi"])
+        #expect(isError && wrong.contains("@nobody"))
+
+        let stranger = leadURL.replacingOccurrences(of: "/swarm/", with: "/swarm/x")
+        let refused = try await call(stranger, ["jsonrpc": "2.0", "id": 4, "method": "tools/list"])
+        #expect(refused["error"] != nil)
+    }
+}

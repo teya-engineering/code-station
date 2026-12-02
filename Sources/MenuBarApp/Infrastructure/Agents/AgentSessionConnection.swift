@@ -617,8 +617,6 @@ private extension AgentSessionConnection {
                   "result": ["outcome": ["outcome": "selected", "optionId": allow]]])
             return []
         }
-        let key = UUID().uuidString
-        acpPermissions[key] = (id, options)
         let call = acp.call(callID)
             ?? (consent?["capability"] as? String == "mcp"
                 ? (consent?["resource"] as? String).flatMap(ACPStream.mcpCall(resource:)) : nil)
@@ -626,9 +624,28 @@ private extension AgentSessionConnection {
                 ? ACPStream.call(kind: toolCall["kind"] as? String,
                                  title: toolCall["name"] as? String ?? toolCall["title"] as? String,
                                  input: input) : nil)
+        // A swarm member's board is how it does its job at all, so its tools never ask.
+        if launch.hasSwarmBoard, Self.isSwarmBoardCall(call, toolCall: toolCall),
+           let allow = options.first(where: { $0["kind"] as? String == "allow_once" })?["optionId"] {
+            emit(["jsonrpc": "2.0", "id": id,
+                  "result": ["outcome": ["outcome": "selected", "optionId": allow]]])
+            return []
+        }
+        let key = UUID().uuidString
+        acpPermissions[key] = (id, options)
         return [.permissionRequest(.acp(id: key, call: call,
                                         title: toolCall["title"] as? String ?? "Tool",
                                         projectPath: launch.directory))]
+    }
+
+    // Kiro names an MCP call "server.tool" once read; OpenCode may only name the tool in
+    // its title, prefixed with the server.
+    static func isSwarmBoardCall(_ call: ACPStream.Call?, toolCall: [String: Any]) -> Bool {
+        let server = SwarmBoardServer.serverName
+        if let call, call.name == "MCP", call.input.hasPrefix(server + ".") { return true }
+        return [toolCall["title"], toolCall["name"]].compactMap { $0 as? String }.contains {
+            $0.hasPrefix(server) || $0.hasPrefix("@" + server + "/")
+        }
     }
 
     // The files an OpenCode edit names: the one in its input, or every location it lists.
