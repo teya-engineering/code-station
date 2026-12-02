@@ -69,6 +69,11 @@ struct SessionView: View {
     // Where the header's second opinion control sits and how big the ask card drew, so
     // the card can be hung under whatever opened it.
     @State var headerOpinionFrame = CGRect.zero
+    // What is being picked in the Swarm seat's launch panel, while it is open, and where
+    // the seat sits, so the panel can be hung under it.
+    @State var swarmLaunch: SwarmLaunchDraft?
+    @State var swarmSeatFrame = CGRect.zero
+    @State var swarmPanelSize = CGSize.zero
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
     @State var shortcutEditor: ShortcutEditorRequest?
@@ -304,6 +309,7 @@ struct SessionView: View {
             }
             .background(Theme.background)
             .overlay(alignment: .topLeading) { opinionLayer(session) }
+            .overlay(alignment: .topLeading) { swarmLaunchLayer(session) }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })
             .environment(\.secondOpinionLineup, SecondOpinionLineup.reviewers(
@@ -311,6 +317,7 @@ struct SessionView: View {
             .onChange(of: tab) {
                 if tab != .explorer { fileReferenceReturn = false }
                 secondOpinion.close()
+                swarmLaunch = nil
                 // Choosing a tab asks to see it, so a maximized terminal gives the room back.
                 terminals.setMaximized(false, for: terminalScope)
             }
@@ -377,6 +384,7 @@ struct SessionView: View {
             }
             .background(recapShortcut)
             .background(stopShortcut)
+            .background(swarmShortcut)
             .background(WindowAnchor(monitor: findMonitor))
             .background(WindowAnchor(monitor: commandFindMonitor)
                 .keyMonitor(commandFindMonitor, follows: .findInConversation))
@@ -679,7 +687,17 @@ struct SessionView: View {
     // for themselves.
     private var escapeIsUnclaimed: Bool {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
-            && !findFocused && !previewAddressFocused
+            && !findFocused && !previewAddressFocused && swarmLaunch == nil
+    }
+
+    // The Swarm seat's key works wherever the seat is on the rail.
+    @ViewBuilder private var swarmShortcut: some View {
+        if tab == .conversation, swarms != nil, showsSwarmSeat {
+            Button("") { toggleSwarm() }
+                .appShortcut(.swarm)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 
     // Escape calls off the running turn, so a run can be stopped without reaching for

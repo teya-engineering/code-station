@@ -219,9 +219,18 @@ struct HeaderDockSeat: View {
     var isDimmed = false
     // Which tool this is. It gives the seat its colour and act while pointed at.
     var tool: RailTool? = nil
+    // Work the panel stands for is under way, which the tool's glyph shows on its own.
+    var isWorking = false
+    // Something behind the panel is waiting for the person.
+    var needsAttention = false
+    // The work behind the panel is finished: a tick stands where the count was.
+    var isDone = false
+    // What a screen reader hears after the word, when open or closed says too little.
+    var status: String? = nil
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(RailWash.self) private var wash: RailWash?
     @State private var hovering = false
     @State private var caretHovering = false
@@ -242,7 +251,7 @@ struct HeaderDockSeat: View {
                 .focused($focused)
                 .appTooltip(delay: .zero, isFocused: focused) { tooltip }
                 .accessibilityLabel(word)
-                .accessibilityValue(isOpen ? "open" : "closed")
+                .accessibilityValue([isOpen ? "open" : "closed", status].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(isOpen ? [.isSelected] : [])
             if let options {
                 caret(options)
@@ -264,6 +273,20 @@ struct HeaderDockSeat: View {
                     .accessibilityHidden(true)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            ZStack {
+                if needsAttention {
+                    Circle()
+                        .fill(Theme.attention)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+                }
+            }
+            .frame(width: Space.sm, height: Space.sm)
+            .padding(Space.xs)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .motion(Motion.pop, value: needsAttention)
+        }
         .overlay {
             if focused {
                 RoundedRectangle(cornerRadius: Self.radius + 2)
@@ -277,6 +300,8 @@ struct HeaderDockSeat: View {
         .motion(Motion.hover, value: hovering)
         .motion(Motion.hover, value: caretHovering)
         .motion(Motion.control, value: isOpen)
+        .motion(Motion.control, value: count)
+        .motion(Motion.pop, value: isDone)
         .motion(HeaderMotion.slide, value: showsWord)
     }
 
@@ -294,7 +319,8 @@ struct HeaderDockSeat: View {
     private var face: some View {
         HStack(spacing: Space.sm) {
             if let tool, tool.draws(icon) {
-                RailGlyph(tool: tool, colour: tint, lit: pointed && !isOpen, playing: hovering)
+                RailGlyph(tool: tool, colour: tint, lit: pointed && !isOpen, playing: hovering,
+                          working: isWorking)
             } else {
                 Image(systemName: icon)
                     .font(Typography.body.weight(.semibold))
@@ -307,9 +333,17 @@ struct HeaderDockSeat: View {
                     .fixedSize()
                     .transition(.opacity)
             }
-            if let count {
+            if isDone {
+                Image(systemName: "checkmark")
+                    .font(Typography.caption.weight(.bold))
+                    .foregroundStyle(Theme.addition)
+                    .padding(.leading, -Space.xxs)
+                    .transition(.opacity)
+            } else if let count {
                 Text("\(count)")
                     .font(Typography.data.weight(.semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(count)))
                     .foregroundStyle(isOpen ? Theme.accent.opacity(0.75) : Color(nsColor: .tertiaryLabelColor))
                     .padding(.leading, -2)
             }

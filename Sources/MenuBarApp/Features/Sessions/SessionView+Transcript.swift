@@ -269,7 +269,8 @@ extension SessionView {
                             arriving: message.isArriving(sentAt: promptSentAt),
                             bubble: bubble,
                             timestamps: appSettings.transcriptTimestamps,
-                            secondOpinion: SessionSecondOpinion.canJudge(message, in: session, state: state) ? { @MainActor in
+                            secondOpinion: appSettings.secondOpinionPlacement.showsInMessages
+                                && SessionSecondOpinion.canJudge(message, in: session, state: state) ? { @MainActor in
                                 askForSecondOpinion(session,
                                                     on: SessionSecondOpinion.answerSubject(message, in: session),
                                                     anchor: message.id)
@@ -562,10 +563,11 @@ extension SessionView {
             PermissionCard(request: request,
                            workingDirectories: session.map(store.workingDirectories(for:)) ?? [],
                            projectPath: projectPath,
-                           secondOpinion: session.map { session in
-                               { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: session),
-                                                     anchor: session.messages.last(where: { !$0.isEmpty })?.id) }
-                           }) { answer in
+                           secondOpinion: appSettings.secondOpinionPlacement.showsInMessages
+                               ? session.map { session in
+                                   { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: session),
+                                                         anchor: session.messages.last(where: { !$0.isEmpty })?.id) }
+                               } : nil) { answer in
                 runner.answer(request, with: answer, sessionID: sessionID)
             }
             .subjectRail(secondOpinion.ask?.stop == .answer

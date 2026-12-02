@@ -749,15 +749,28 @@ struct SettingsView: View {
     private var headerButtons: some View {
         ChoiceBlock("HEADER BUTTONS") {
             SettingsCard {
-                ForEach(Array(HeaderButton.allCases.enumerated()), id: \.element) { index, button in
-                    if index > 0 { SettingsRowDivider() }
+                HStack(alignment: .top, spacing: Space.lg) {
+                    headerButtonMark("bubble.left.and.bubble.right")
+                    settingCopy(
+                        title: "Second opinion",
+                        detail: "Where other agents can be asked to review: on the header, under the agent's answers and plans, both, or neither. The Changes tab keeps its own.")
+                    Spacer(minLength: 0)
+                    OptionMenu(value: settings.secondOpinionPlacement.title) {
+                        SecondOpinionPlacement.allCases.map { placement in
+                            .item(placement.title, checked: settings.secondOpinionPlacement == placement) {
+                                settings.secondOpinionPlacement = placement
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel("Second opinion: \(settings.secondOpinionPlacement.title)")
+                }
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.lg)
+                ForEach(HeaderButton.allCases, id: \.self) { button in
+                    SettingsRowDivider()
                     HStack(spacing: Space.lg) {
-                        Image(systemName: button.icon)
-                            .font(Typography.body.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .surface(Theme.sunken, cornerRadius: Radius.control, border: Theme.settingsHairline)
-                            .accessibilityHidden(true)
+                        headerButtonMark(button.icon)
                         SettingsToggleRow(
                             button.title,
                             detail: button.detail,
@@ -769,6 +782,15 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func headerButtonMark(_ icon: String) -> some View {
+        Image(systemName: icon)
+            .font(Typography.body.weight(.medium))
+            .foregroundStyle(.secondary)
+            .frame(width: ControlHeight.md, height: ControlHeight.md)
+            .surface(Theme.sunken, cornerRadius: Radius.control, border: Theme.settingsHairline)
+            .accessibilityHidden(true)
     }
 
     private var sidebarIcons: some View {

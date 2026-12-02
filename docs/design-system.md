@@ -58,6 +58,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | `showcase`, `snooze...` | A Design session going all out, and a snoozed item. |
 | `projectTint(for:)` | A project's own colour. The same one wherever the project shows up. |
 | `agentClaudeCode`, `agentCodex`, `agentCopilot`, `agentKiro`, `agentOpenCode` | An agent's own colour, as the tile behind its symbol wherever it speaks (`ReviewAvatar`, `LineupTiles`). The rest of a lineup sits on the second opinion's plum. On the header rail the lineup stays grey until pointed at. |
+| `RailTint.swarm` | A swarm: its seat, its mark and the task that started it. The olive a workspace wears, since both are a group. |
 | `RailTint` | Which tool this is, while it is pointed at. Each header rail shortcut has one, set by its `RailTool`, and it shows only under the pointer or keyboard focus, as a wash behind the seat, the glyph's ink and a square dot in the tooltip. The colour follows the tool into the panel it opens: the glyph at the head of that panel takes `RailTool.mark`. An open seat keeps the accent, since green means chosen. |
 | `chartSeries` | Chart lines, in a fixed order. A series is never red: on a chart, `deletion` means a reading past its limit or a failed span. |
 
@@ -152,7 +153,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `SkillsMetrics` sets the width of each agent's column in the skills list.
 
-`SwarmMetrics` sets the width of the Swarm pane beside a session's chat, the narrowest it gives way to in a small window, and the size of a member's state dot.
+`SwarmMetrics` sets the width of the Swarm pane beside a session's chat and the narrowest it gives way to in a small window. It also sets the sizes of a member's tile and its dots, the formation strip and the gap between its tiles, and the panel a swarm is started from.
 
 `LoadingMetrics` supplies the sizes of a `GhostBar`: a line of words and the quieter line under it, the usual lengths (a figure, a word, a label, a name, a sentence), a diff's line number, and the thickness of the rule a comet runs along.
 
@@ -206,7 +207,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.ghostStep` | How far each `GhostBar`'s breath trails the one above it. |
 | `Motion.ring` | A ring spreading out from a mark that has just landed. |
 | `Motion.wash`, `Motion.washDuration`, `Motion.drawCurve` | A wash fading off words just put into a field, or off a reading that has just changed. `wash` is the SwiftUI curve. `drawCurve` is `Motion.draw`'s curve for Core Animation. |
-| `Motion.rail...`, `Motion.flood` | The header rail's signatures: each shortcut's act and loop lengths, the hand-off between seats, and the wash flooding in from where the pointer came. |
+| `Motion.rail...`, `Motion.flood` | The header rail's signatures: each shortcut's act and loop lengths, the hand-off between seats, and the wash flooding in from where the pointer came. `Motion.railFanCurve` is `Motion.railFan`'s curve for Core Animation. |
 | `Motion.popCurve`, `Motion.controlCurve` | `Motion.pop` and `Motion.control` for Core Animation. |
 | `Motion.brandOrbitDuration`, `Motion.brandGleamDuration`, `Motion.wordmarkPeriod` | The brand's finite dot orbit, one entry gleam and repeating hover colour flow. Core Animation plays them without a frame clock. `BrandLayerView` cancels playback when the window loses focus or becomes hidden; another pointer entry is needed to start again. Exit returns to rest on `Motion.leaveDuration`. |
 
@@ -223,6 +224,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 - A loop that runs while something works is played by `LayerLoop`, not by a SwiftUI clock.
 - Something on its way along a line, such as a request sent and not yet answered, is a `CometLine` (`Motion/CometLine.swift`): a streak that runs the length of the line it is given. Under Reduce Motion the line is lit and holds still. When the thing lands, a `LandedLine` in the comet's place draws the line full and lets go. `CometPath` runs the same streak along a bent path over a dotted ghost of it, for something that will be a line once it arrives, such as a chart still being written. Under Reduce Motion only the ghost is drawn.
 - A wait that is close to its end is a `TurningHourglass` (`Motion/LayerLoops.swift`): it turns over every few seconds while `turning` is on. With it off, or under Reduce Motion, it stands still.
+- A `CometLine` runs from the leading end to the trailing one. Pass `reversed: true` for something sent back the other way.
 - A header rail shortcut gives its seat a `tool:` (`Motion/RailSignature.swift`). Its glyph is drawn as layers by `RailGlyph` and plays a short act while pointed at, never at rest. One wash per rail (`.railWash()` on the row, `.railSeat` on each seat) floods in from where the pointer came, slides from seat to seat and leaves on `Motion.leave`. The seat's hint slides with it: a `Tooltip` with `glides: true` waits `Motion.railHandoff` for the next source and moves there on `Motion.control` instead of fading out and in. Keyboard focus shows the colour without the act. Under Reduce Motion the colour and wash stay as a plain fade, with no act, slide or flood.
 - Motion confirms what the person did and never makes them wait. The brand wordmark's colour flow is decorative and runs only while hovered; other motion answers an action or shows work in progress.
 
@@ -319,7 +321,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | A group of settings | `ChoiceBlock` holding a `SettingsCard`, with `SettingsRowDivider` between rows |
 | A row that opens and closes | `DisclosureHeader` |
 | Tabs in a header | `HeaderTabDeck`, `HeaderTabToggle` |
-| Buttons in a header | `HeaderRailButton`, `HeaderRailMenuButton`, `HeaderDockSeat`, `HeaderSplitButton`. Give each shortcut its `tool:` so it takes its colour and act. |
+| Buttons in a header | `HeaderRailButton`, `HeaderRailMenuButton`, `HeaderDockSeat`, `HeaderSplitButton`. Give each shortcut its `tool:` so it takes its colour and act. A `HeaderDockSeat` whose panel stands for work says so on the seat: `isWorking` plays the tool's working loop, `needsAttention` lands an amber dot on its corner, and `isDone` puts a tick where the count was. Pass `status` so a screen reader hears the same. |
 | The bottom of a sheet | `SheetFooter`. A reader with its close action in the header sets `showsDismiss` to false. |
 | Give a page's room to another pane without losing drafts or scroll position | `RetainedPane(hidden:)` keeps the page mounted at its last visible size, clips it out of the layout and disables its controls while hidden. |
 
@@ -358,6 +360,9 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | The projects of one session, in the room of a few letters | `ProjectLineup`: small tiles tucked under one another, lead first. Pass the `surface` it sits on. A tile that joins lands with `Motion.pop`, and `landing` sends rings out from the newest one. |
 | A tile that keeps time, such as a workspace that removes itself | `TileRing` in the tile's `.background`: a dashed ghost of the tile's edge, and a solid arc over it for the `share` of the wait that is left. The arc starts at the top and drains back toward it. With no `share` only the ghost is drawn. Pass `ghost: false` and a `landing` when it closes for good. A stacked tile under it takes `ProjectTileBack.ringedShift`, so the pile stays inside the ring. Say the time in words too, since the ring is a drawing. |
 | Something running | `RunningDot` |
+| One member of a team of agents | `MemberTile` (`Layout/Formation.swift`): a tile in the agent's colour with a dot on its corner for what the member is doing. The shape carries the role: the lead is the large tile with the swarm mark, a worker is a square with its letters, and the one that checks the others is round with a tick. A member that is gone is drawn faint, and keeps a tick if its work was merged. Sizes come from `SwarmMetrics`. |
+| A team at a glance | `FormationStrip` (`Layout/Formation.swift`): the lead's tile, a rail, and a tile for each `FormationMember`. A member that joins flies out from the lead's tile and lands with rings. Pass a `FormationPulse` for a post and a comet runs along the rail from its sender to each member it reached. `finished` sweeps the rail once. Picking a tile calls `select`, which is how the list beside the strip is narrowed to one member. Under Reduce Motion nothing flies, runs or sweeps. |
+| The swarm's mark, standing still | `SwarmMark`: plain SwiftUI, so it can sit on a tile that is scaled or flown. `RailGlyph(tool: .swarm)` draws the same mark where it has to move. |
 | A pull request and its state | `PullRequestMark` (`Layout/PullRequestMarks.swift`): GitHub's pull, draft, merged and closed marks, in the state's ink. `PullRequestLight` is the state as one dot, the size of a session's light, and an empty ring while the state is not known. Take the colours and the mark from `PullRequestTone`. |
 | A keyboard key | `Keycap` |
 | A key the person may have changed | `KeyCombo.label`, `.compactLabel` or `.parts`, read from `keyBindings` |

@@ -9,11 +9,12 @@ import SwiftUI
 // for the eye until a hand reaches for it. An open seat keeps the accent, since green
 // means chosen and the tool colour only says which tool.
 enum RailTool: Equatable {
-    case opinion, preview, terminal, find, export, recap, ask, more
+    case opinion, swarm, preview, terminal, find, export, recap, ask, more
 
     var tint: Theme.RailTint {
         switch self {
         case .opinion: .opinion
+        case .swarm: .swarm
         case .preview: .preview
         case .terminal: .terminal
         case .find: .find
@@ -29,6 +30,7 @@ enum RailTool: Equatable {
     var symbol: String? {
         switch self {
         case .opinion: nil
+        case .swarm: "point.3.connected.trianglepath.dotted"
         case .preview: "globe"
         case .terminal: "terminal"
         case .find: "magnifyingglass"
@@ -67,11 +69,14 @@ struct RailGlyph: View {
     // The bulb's glow, while the recap is pointed at or open.
     var lit = false
     var playing = false
+    // The swarm's dots lighting in turn, while its members work.
+    var working = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        RailGlyphLayer(tool: tool, colour: colour, lit: lit, playing: playing && !reduceMotion)
+        RailGlyphLayer(tool: tool, colour: colour, lit: lit, playing: playing && !reduceMotion,
+                       working: working && !reduceMotion)
             .frame(width: Self.side, height: Self.side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -83,6 +88,7 @@ private struct RailGlyphLayer: NSViewRepresentable {
     let colour: Color
     let lit: Bool
     let playing: Bool
+    let working: Bool
 
     func makeNSView(context: Context) -> RailGlyphView { RailGlyphView(tool: tool) }
 
@@ -91,7 +97,7 @@ private struct RailGlyphLayer: NSViewRepresentable {
         view.update(colour: colour.resolve(in: environment).cgColor,
                     caret: tool.caret.map { $0.resolve(in: environment).cgColor },
                     glow: Theme.brand.resolve(in: environment).cgColor,
-                    lit: lit, playing: playing)
+                    lit: lit, playing: playing, working: working)
     }
 }
 
@@ -109,6 +115,10 @@ final class RailGlyphView: LoopLayerView {
     private var glowLayer: CAShapeLayer?
     // The parts an act moves, each as a layer turning about its own centre.
     private var parts: [String: CALayer] = [:]
+    // The marks that light in turn while the tool's work is under way. They are kept
+    // apart from `parts`, so an act settling does not stop them.
+    private var beats: [CAShapeLayer] = []
+    private(set) var working = false
     private(set) var playing = false
     private var drawn = false
 
@@ -127,7 +137,8 @@ final class RailGlyphView: LoopLayerView {
     var acts: [String] { parts.values.flatMap { $0.animationKeys() ?? [] } }
 
     // `lit` is the tool's own light: the bulb's glow, the terminal's lime caret.
-    func update(colour: CGColor, caret: CGColor?, glow: CGColor, lit: Bool, playing: Bool) {
+    func update(colour: CGColor, caret: CGColor?, glow: CGColor, lit: Bool, playing: Bool,
+                working: Bool = false) {
         CATransaction.begin()
         // The first drawing is how the glyph starts, so it does not fade in from nothing.
         CATransaction.setDisableActions(!drawn)
@@ -145,6 +156,10 @@ final class RailGlyphView: LoopLayerView {
         CATransaction.commit()
         drawn = true
 
+        if working != self.working {
+            self.working = working
+            beat()
+        }
         guard playing != self.playing else { return }
         self.playing = playing
         if playing { play() } else { settle() }
@@ -159,14 +174,35 @@ final class RailGlyphView: LoopLayerView {
     // A loop lost while the window was away comes back on the beat. The act itself is not
     // played again, since the pointer did not arrive anew.
     override func restartLoops() {
+        beat()
         guard playing, acts.isEmpty else { return }
         play()
+    }
+
+    var isBeating: Bool { beats.contains { $0.animation(forKey: "beat") != nil } }
+
+    private func beat() {
+        beats.forEach { $0.removeAnimation(forKey: "beat") }
+        guard working else { return }
+        let step = Motion.railBeatPeriod / Double(max(beats.count, 1))
+        for (index, mark) in beats.enumerated() {
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0.35, 1, 0.35]
+            fade.keyTimes = [0, 0.35, 1]
+            fade.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 2)
+            fade.duration = Motion.railBeatPeriod
+            let loop = LayerLoop.repeating(fade, period: Motion.railBeatPeriod)
+            // Each mark trails the one before it, so the light runs round the ring.
+            loop.timeOffset += Motion.railBeatPeriod - step * Double(index)
+            mark.add(loop, forKey: "beat")
+        }
     }
 
     // MARK: Drawing
 
     private func build() {
         switch tool {
+        case .swarm: buildSwarm()
         case .preview: buildGlobe()
         case .terminal: buildTerminal()
         case .find: buildFind()
@@ -223,6 +259,20 @@ final class RailGlyphView: LoopLayerView {
         let path = CGMutablePath()
         path.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) })
         return path
+    }
+
+    // One core dot and three around it, each tied to the core by a faint spoke.
+    private func buildSwarm() {
+        let centre = CGPoint(x: 10, y: 10)
+        let orbit = group("orbit", centre: centre)
+        let places: [(CGFloat, CGFloat)] = [(10, 3.4), (15.7, 13.3), (4.3, 13.3)]
+        for place in places {
+            ink(line([(centre.x, centre.y), place]), in: orbit, width: 1.3).opacity = 0.5
+        }
+        for place in places {
+            beats.append(fill(circle(place.0, place.1, 2.05), in: orbit))
+        }
+        fill(circle(centre.x, centre.y, 2.9), in: art)
     }
 
     private func buildGlobe() {
@@ -369,6 +419,20 @@ final class RailGlyphView: LoopLayerView {
 
     private func play() {
         switch tool {
+        case .swarm:
+            // The dots hop a third of a turn, then go round for as long as the pointer stays.
+            let third = 2 * CGFloat.pi / 3
+            run("orbit", "transform.rotation.z", [0, third], duration: Motion.railFanDuration,
+                curve: Motion.railFanCurve)
+            run("orbit", "transform.scale", [1.22, 1], duration: Motion.railFanDuration,
+                curve: Motion.railFanCurve)
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = third
+            spin.toValue = third + 2 * CGFloat.pi
+            spin.duration = Motion.railOrbitPeriod
+            spin.repeatCount = .infinity
+            spin.beginTime = now(in: "orbit") + Motion.railFanDuration
+            parts["orbit"]?.add(spin, forKey: "act.spin")
         case .preview:
             run("globe", "transform.rotation.z", [0, -14 * CGFloat.pi / 180],
                 duration: Motion.railHopDuration, curve: Motion.popCurve)

@@ -31,6 +31,8 @@ final class SwarmStore {
         // The app's default settings for an agent, which a member follows where neither
         // it nor its coordinator has chosen.
         var defaults: @MainActor (AgentKind) -> SessionSettings
+        // Calls off the turn a session is running, if it has one.
+        var stop: @MainActor (UUID) -> Void = { _ in }
     }
 
     struct NewMember: Equatable, Sendable {
@@ -45,6 +47,9 @@ final class SwarmStore {
     // Sessions whose Swarm pane the person closed. The pane is open by default, so the
     // board is in view from the moment a swarm starts.
     private(set) var hiddenPanes: Set<UUID> = []
+    // The newest post on the board when a session's pane was last closed, which is where
+    // the New line goes the next time it opens.
+    private(set) var seenPosts: [UUID: Int] = [:]
 
     @ObservationIgnored let store: ProjectStore
     @ObservationIgnored var hands: Hands
@@ -85,7 +90,55 @@ final class SwarmStore {
     }
 
     func setPaneOpen(_ open: Bool, for sessionID: UUID) {
-        if open { hiddenPanes.remove(sessionID) } else { hiddenPanes.insert(sessionID) }
+        if open {
+            hiddenPanes.remove(sessionID)
+        } else {
+            hiddenPanes.insert(sessionID)
+            seenPosts[sessionID] = membership(of: sessionID)?.swarm.posts.last?.number ?? 0
+        }
+    }
+
+    // The swarm a session leads, whether or not its team is still there.
+    func led(by sessionID: UUID) -> Swarm? {
+        swarms.first { $0.id == sessionID && $0.coordinator?.removed == false }
+    }
+
+    // The live members of the swarm a session leads, as sessions, for a list that shows
+    // them under their coordinator.
+    func crew(of sessionID: UUID) -> [Swarm.Member] {
+        led(by: sessionID)?.team.filter { !$0.removed && store.session($0.sessionID) != nil } ?? []
+    }
+
+    // The coordinator's session, for a session that is a worker or a verifier.
+    func coordinator(of sessionID: UUID) -> UUID? {
+        guard let (swarm, member) = membership(of: sessionID), member.role != .coordinator else { return nil }
+        return swarm.coordinator?.sessionID
+    }
+
+    // Why this session cannot start a swarm now, or nil when it can. The launch panel
+    // says it before the person types a task.
+    func startBlocker(for sessionID: UUID) -> Swarm.Failure? {
+        guard let session = store.session(sessionID) else {
+            return Swarm.Failure("This session is no longer in the app.")
+        }
+        if let (_, member) = membership(of: sessionID) {
+            return Swarm.Failure(member.role == .coordinator
+                ? "This session already leads a swarm. Tell it what to change, or end the swarm first."
+                : "This session is @\(member.name) in a swarm, so it cannot start one of its own.")
+        }
+        return nonGitProject(in: session)
+    }
+
+    // The project that keeps this session from leading a swarm because it is not a Git
+    // repository, if there is one.
+    func nonGitProjectName(for sessionID: UUID) -> String? {
+        store.session(sessionID).flatMap { nonGitProjectName(in: $0) }
+    }
+
+    // The branch each worker's worktree is forked from: the coordinator's own.
+    func baseBranch(of sessionID: UUID) -> String? {
+        guard let session = store.session(sessionID) else { return nil }
+        return store.checkoutProjects(for: session).compactMap(\.worktreeBranch).first
     }
 
     // What the runner adds to a member's launch. Nil for a session outside any swarm, and
@@ -100,20 +153,21 @@ final class SwarmStore {
 
     // Makes the session the coordinator of a new swarm and returns the prompt its first
     // turn runs with.
-    func start(task: String, coordinator sessionID: UUID) -> Result<String, Swarm.Failure> {
+    func start(task: String, coordinator sessionID: UUID,
+               hints: Swarm.TeamHints? = nil) -> Result<String, Swarm.Failure> {
         let task = task.trimmed
         guard !task.isEmpty else {
-            return .failure(Swarm.Failure("Type the task after /swarm, such as \"/swarm add tests for the parser and the API\"."))
+            return .failure(Swarm.Failure("Say what the team should do."))
         }
+        if let problem = startBlocker(for: sessionID) { return .failure(problem) }
         guard let session = store.session(sessionID) else {
             return .failure(Swarm.Failure("This session is no longer in the app."))
         }
-        if let (_, member) = membership(of: sessionID) {
-            return .failure(Swarm.Failure(member.role == .coordinator
-                ? "This session already leads a swarm. Tell it what to change, or start /swarm in a new session."
-                : "This session is @\(member.name) in a swarm, so it cannot start one of its own."))
+        let installed = hands.availableAgents()
+        if let hints, let missing = [hints.workerAgent, hints.verifierAgent].compactMap({ $0 })
+            .first(where: { !installed.contains($0) }) {
+            return .failure(Swarm.Failure("\(missing.title) is not installed here. Pick another agent."))
         }
-        if let problem = nonGitProject(in: session) { return .failure(problem) }
         do {
             _ = try boardServer()
         } catch {
@@ -124,19 +178,110 @@ final class SwarmStore {
         swarms.removeAll { $0.id == sessionID }
         swarms.append(Swarm(id: sessionID, task: task, coordinator: coordinator))
         hiddenPanes.remove(sessionID)
+        seenPosts[sessionID] = nil
         save()
-        return .success(SwarmInstructions.coordinatorBrief(task: task, agents: hands.availableAgents()))
+        return .success(SwarmInstructions.coordinatorBrief(task: task, agents: installed, hints: hints))
     }
+
+    // MARK: - Ending
+
+    // Calls off every turn the swarm is running, the coordinator's among them. Returns
+    // how many it stopped.
+    @discardableResult
+    func stopAll(_ swarmID: UUID) -> Int {
+        guard let swarm = swarm(swarmID) else { return 0 }
+        let running = swarm.live.filter { store.session($0.sessionID) != nil && hands.isBusy($0.sessionID) }
+        running.forEach { hands.stop($0.sessionID) }
+        return running.count
+    }
+
+    // The members whose work would be lost if the swarm ended now: uncommitted changes,
+    // or commits the coordinator never merged.
+    func unmerged(in swarmID: UUID) async -> [String] {
+        guard let swarm = swarm(swarmID),
+              let coordinator = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return [] }
+        var names: [String] = []
+        for member in swarm.team where !member.removed {
+            guard let session = store.session(member.sessionID) else { continue }
+            for pair in pairs(worker: session, coordinator: coordinator) {
+                guard await SwarmGit.unlanded(pair) != nil else { continue }
+                names.append(member.name)
+                break
+            }
+        }
+        return names
+    }
+
+    // How far each live worker's branch is ahead of the coordinator's checkout, for the
+    // Team page.
+    func progress(in swarmID: UUID) async -> [String: SwarmGit.Progress] {
+        guard let swarm = swarm(swarmID),
+              let coordinator = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return [:] }
+        var found: [String: SwarmGit.Progress] = [:]
+        for member in swarm.team where !member.removed && member.role == .worker {
+            guard let session = store.session(member.sessionID) else { continue }
+            var total: SwarmGit.Progress?
+            for pair in pairs(worker: session, coordinator: coordinator) {
+                guard let progress = await SwarmGit.progress(pair) else { continue }
+                total = (total ?? SwarmGit.Progress()) + progress
+            }
+            found[member.name] = total
+        }
+        return found
+    }
+
+    // The branch a member works on, for the Team page.
+    func branch(of member: Swarm.Member) -> String? {
+        store.session(member.sessionID).flatMap { session in
+            store.checkoutProjects(for: session).compactMap(\.worktreeBranch).first
+        }
+    }
+
+    // Ends the swarm: every member's session and worktrees go, and so does the board.
+    // The coordinator's session stays and goes back to being an ordinary session. A
+    // member that cannot be removed keeps the swarm, so nothing is left without a board.
+    func end(_ swarmID: UUID) async -> Result<Void, Swarm.Failure> {
+        guard let swarm = swarm(swarmID) else { return .success(()) }
+        let team = swarm.team.filter { !$0.removed }
+        team.forEach { hands.stop($0.sessionID) }
+        var problems: [String] = []
+        for member in team {
+            if let session = store.session(member.sessionID) {
+                // A session is not deleted mid-turn, and a turn takes a moment to stop.
+                for _ in 0..<Self.stopChecks where hands.isBusy(session.id) {
+                    try? await Task.sleep(for: Self.stopCheckGap)
+                }
+                if case .failure(let failure) = await hands.removeSession(session) {
+                    problems.append("@\(member.name): \(failure.message)")
+                    continue
+                }
+            }
+            update(swarmID) { $0.remove(member.name) }
+        }
+        guard problems.isEmpty else {
+            save()
+            return .failure(Swarm.Failure(problems.joined(separator: "\n")))
+        }
+        swarms.removeAll { $0.id == swarmID }
+        hiddenPanes.remove(swarmID)
+        seenPosts[swarmID] = nil
+        save()
+        return .success(())
+    }
+
+    private static let stopChecks = 50
+    private static let stopCheckGap = Duration.milliseconds(100)
 
     // MARK: - The board
 
     @discardableResult
-    func post(from name: String, in swarmID: UUID, text: String, to names: [String] = []) -> Result<Swarm.Post, Swarm.Failure> {
+    func post(from name: String, in swarmID: UUID, text: String, to names: [String] = [],
+              kind: Swarm.Post.Kind? = nil) -> Result<Swarm.Post, Swarm.Failure> {
         forgetDeletedSessions()
         guard let index = swarms.firstIndex(where: { $0.id == swarmID }) else {
             return .failure(Swarm.Failure("That swarm is no longer in the app."))
         }
-        let result = swarms[index].post(from: name, text: text, to: names)
+        let result = swarms[index].post(from: name, text: text, to: names, kind: kind)
         if case .success(let post) = result {
             save()
             for recipient in post.to { deliverUnread(to: recipient, in: swarmID) }
@@ -220,7 +365,7 @@ final class SwarmStore {
         update(swarmID) { $0.add(member) }
         save()
 
-        let briefed = post(from: Swarm.coordinatorName, in: swarmID, text: new.brief, to: [new.name])
+        let briefed = post(from: Swarm.coordinatorName, in: swarmID, text: new.brief, to: [new.name], kind: .brief)
         let places = store.checkoutProjects(for: session).compactMap { checkout -> String? in
             guard let root = store.root(of: checkout) else { return nil }
             return checkout.worktreeBranch.map { "\(root) (branch \($0))" } ?? root
@@ -279,13 +424,24 @@ final class SwarmStore {
         }
         var lines: [String] = []
         var failed = false
+        var brought = SwarmGit.Progress()
         for pair in pairs {
+            // Measured before the merge, since afterwards the branch is no longer ahead.
+            let ahead = await SwarmGit.progress(pair)
             switch await SwarmGit.merge(pair) {
-            case .success(let line): lines.append(line)
+            case .success(let line):
+                lines.append(line)
+                brought = brought + (ahead ?? SwarmGit.Progress())
             case .failure(let failure):
                 lines.append(failure.message)
                 failed = true
             }
+        }
+        if brought.commits > 0 {
+            update(swarmID) {
+                $0.recordMerge(of: name, commits: brought.commits, added: brought.added, removed: brought.removed)
+            }
+            save()
         }
         let report = lines.joined(separator: "\n")
         return failed ? .failure(Swarm.Failure(report)) : .success(report)
@@ -362,11 +518,16 @@ final class SwarmStore {
 
     // Members each work in a worktree, which only a Git repository can have.
     private func nonGitProject(in session: ChatSession) -> Swarm.Failure? {
+        nonGitProjectName(in: session).map {
+            Swarm.Failure("Swarm members each work in a Git worktree, so every project in the session must be a Git repository, and \($0) is not.")
+        }
+    }
+
+    private func nonGitProjectName(in session: ChatSession) -> String? {
         for checkout in store.checkoutProjects(for: session) {
             guard let root = store.root(of: checkout),
                   !FileManager.default.fileExists(atPath: root + "/.git") else { continue }
-            let name = store.project(checkout.projectID)?.name ?? root
-            return Swarm.Failure("Swarm members each work in a Git worktree, so every project in the session must be a Git repository, and \(name) is not.")
+            return store.project(checkout.projectID)?.name ?? root
         }
         return nil
     }
@@ -429,7 +590,9 @@ final class SwarmStore {
         switch action {
         case .post:
             let to = (input["to"] as? [String]) ?? (input["to"] as? String).map { [$0] } ?? []
-            return post(from: name, in: swarmID, text: input["text"] as? String ?? "", to: to)
+            let kind = (input["kind"] as? String).flatMap(Swarm.Post.Kind.init(rawValue:))
+            return post(from: name, in: swarmID, text: input["text"] as? String ?? "", to: to,
+                        kind: kind == .brief ? nil : kind)
                 .map { "Posted #\($0.number) to \($0.to.map { "@" + $0 }.joined(separator: ", "))." }
         case .read:
             guard let swarm = swarm(swarmID) else { return .failure(Swarm.Failure("The swarm is gone.")) }
@@ -549,8 +712,11 @@ enum SwarmTools {
         let string: [String: Any] = ["type": "string"]
         var tools = [
             tool(.post, "Post to the swarm's shared board. Address members with @name in the text or in to; @all reaches everyone and @group reaches a numbered group such as fix-1, fix-2.",
-                 ["text": string, "to": ["type": "array", "items": string,
-                                         "description": "Member names to address, without the @."]],
+                 ["text": string,
+                  "to": ["type": "array", "items": string,
+                         "description": "Member names to address, without the @."],
+                  "kind": ["type": "string", "enum": [Swarm.Post.Kind.problem.rawValue, Swarm.Post.Kind.signOff.rawValue],
+                           "description": "Set it when the post reports a problem with someone's work, or signs work off. Leave it out for anything else."]],
                  required: ["text"]),
             tool(.read, "Read the posts addressed to you that you have not seen, or the whole board with all set to true.",
                  ["all": ["type": "boolean"]]),

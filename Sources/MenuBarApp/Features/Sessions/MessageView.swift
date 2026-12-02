@@ -100,6 +100,7 @@ struct MessageView: View, Equatable {
             Spacer(minLength: userBubbleLeadingSpace)
             VStack(alignment: .trailing, spacing: Space.sm) {
                 VStack(alignment: .leading, spacing: Space.md) {
+                    if message.swarmTask == true { SwarmTaskTag() }
                     if let paths = message.attachments, !paths.isEmpty {
                         // An image that is still on disk shows itself; anything else - other
                         // files, or an image gone since - keeps the chip and its name.
@@ -181,6 +182,20 @@ struct MessageView: View, Equatable {
             .foregroundStyle(Theme.accent)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Steered into this turn")
+        }
+    }
+
+    // Says the prompt is the task a swarm was started with, so the reply under it reads
+    // as a team being put together rather than an answer.
+    private struct SwarmTaskTag: View {
+        var body: some View {
+            HStack(spacing: Space.sm) {
+                SwarmMark(colour: RailTool.swarm.mark, side: Typography.Size.detail)
+                Text("SWARM TASK").capsText()
+            }
+            .foregroundStyle(RailTool.swarm.mark)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Swarm task")
         }
     }
 

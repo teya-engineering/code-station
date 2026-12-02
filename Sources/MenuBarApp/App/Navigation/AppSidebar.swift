@@ -23,6 +23,8 @@ struct AppSidebar: View {
     @Environment(CleanupCoordinator.self) private var cleanup
     @Environment(MobileAccessController.self) private var mobileAccess
     @Environment(GlobalCommandPaletteController.self) private var commandPalette
+    // Optional so a sidebar built without the app around it, as tests make, still draws.
+    @Environment(SwarmStore.self) private var swarms: SwarmStore?
 
     // Explicit expansion choices persist. Session navigation opens its parent again;
     // changes to the conversation itself leave those choices alone.
@@ -578,7 +580,8 @@ struct AppSidebar: View {
     private func workspaceSection(_ workspace: ProjectWorkspace,
                                   sessions: [ChatSession]) -> some View {
         let expanded = isExpanded(workspace)
-        let visible = visibleSessions(sessions, in: workspace.id)
+        let cards = withoutCrews(sessions)
+        let visible = visibleSessions(cards, in: workspace.id)
         let running = sessions.count { runner.isBusy($0.id) }
         let projects = workspace.projectIDs.compactMap(store.project)
         let removal = cleanup.workspaceRemoval
@@ -649,7 +652,7 @@ struct AppSidebar: View {
         .id(workspace.id)
 
         if expanded, !visible.isEmpty {
-            sessionRail(sessions, visible: visible, in: workspace.id,
+            sessionRail(cards, visible: visible, in: workspace.id,
                         tint: sidebarRailTint(for: workspace.sidebarAvatar,
                                               name: workspace.name,
                                               monogramTint: Theme.workspaceTint),
@@ -677,7 +680,8 @@ struct AppSidebar: View {
     @ViewBuilder
     private func projectSection(_ project: Project, sessions: [ChatSession]) -> some View {
         let expanded = isExpanded(project)
-        let visible = visibleSessions(sessions, in: project.id)
+        let cards = withoutCrews(sessions)
+        let visible = visibleSessions(cards, in: project.id)
         let running = sessions.count { runner.isBusy($0.id) }
 
         ProjectHeaderRow(
@@ -732,7 +736,7 @@ struct AppSidebar: View {
         // An expanded project with nothing under it draws no cards at all: an empty rail
         // still carries its padding, which reads as the row shifting on every click.
         if expanded, !visible.isEmpty {
-            sessionRail(sessions, visible: visible, in: project.id,
+            sessionRail(cards, visible: visible, in: project.id,
                         tint: sidebarRailTint(for: project.sidebarAvatar,
                                               name: project.name,
                                               monogramTint: Theme.projectTint(for: project.name)),
@@ -769,6 +773,7 @@ struct AppSidebar: View {
                                                failed: state.isFailed,
                                                finished: finished),
                            threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
                 SessionCard(session: session,
                             worktrees: store.worktreeCoverage(for: session),
                             selected: selected,
@@ -808,6 +813,14 @@ struct AppSidebar: View {
                             onCancelRename: { renamingID = nil })
                     .sidebarRevealGlow(store.navigation.sidebarHighlight == session.id)
                     .sidebarCleanupMark(cleanupMark(session.id))
+                    let crew = crew(of: session, among: sessions)
+                    if !crew.isEmpty {
+                        SidebarCrew(rows: crew) { id in
+                            store.selectSession(id, revealingInSidebar: false)
+                        }
+                        .transition(.fold)
+                    }
+                }
             }
             .sidebarDrag(session.id,
                          reorders: canReorder,
@@ -963,6 +976,28 @@ struct AppSidebar: View {
             ?? store.workspace(id).map(SidebarItem.workspace)
         guard let group = item?.group, collapsedGroups.remove(group) != nil else { return }
         Preferences.setCollapsedSidebarGroups(collapsedGroups)
+    }
+
+    // A swarm's members are listed under their coordinator's card, so they leave the
+    // list of cards. A member whose coordinator is not in this list keeps its card, and
+    // so does every member while a filter is on, since a filter looks for one session.
+    private func withoutCrews(_ sessions: [ChatSession]) -> [ChatSession] {
+        guard let swarms, !swarms.swarms.isEmpty, !isFiltering else { return sessions }
+        let listed = Set(sessions.map(\.id))
+        return sessions.filter { session in
+            swarms.coordinator(of: session.id).map { !listed.contains($0) } ?? true
+        }
+    }
+
+    private func crew(of session: ChatSession, among sessions: [ChatSession]) -> [SidebarCrew.Row] {
+        guard let swarms, !isFiltering else { return [] }
+        let listed = Set(sessions.map(\.id))
+        return swarms.crew(of: session.id).filter { !listed.contains($0.sessionID) }.map { member in
+            SidebarCrew.Row(id: member.sessionID, name: member.name, agent: member.agent,
+                            standing: Swarm.Standing(state: swarms.state(of: member),
+                                                     asking: runner.question(member.sessionID) != nil),
+                            selected: store.selection == .session(member.sessionID))
+        }
     }
 
     // A list stays capped at its chosen number of sessions unless the user unfolded it with

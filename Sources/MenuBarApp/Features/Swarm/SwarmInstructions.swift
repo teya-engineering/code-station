@@ -2,7 +2,7 @@ import Foundation
 
 // What each member of a swarm is told. The system prompt says how the board works and
 // what the member's role is; it goes with every launch, so a member that is woken many
-// turns later still knows. The coordinator's brief is the /swarm prompt itself.
+// turns later still knows. The coordinator's brief is the prompt its first turn runs with.
 enum SwarmInstructions {
     static func systemPrompt(for member: Swarm.Member, in swarm: Swarm) -> String {
         let tools = "The board's tools come from the MCP server \"\(SwarmBoardServer.serverName)\"."
@@ -38,33 +38,56 @@ enum SwarmInstructions {
             return common + "\n\n" + """
             As a verifier you check other members' work; you do not write it. Read their diffs with git in their \
             worktrees (swarm_members lists where each one is), run the checks your brief names, and post every \
-            problem back to the member who wrote the code, with the file, the line and what is wrong. When the work \
-            passes, post your sign-off to @\(Swarm.coordinatorName) with the commands you ran and their results.
+            problem back to the member who wrote the code, with the file, the line and what is wrong, and set the \
+            post's kind to problem. When the work passes, post your sign-off to @\(Swarm.coordinatorName) with the \
+            commands you ran and their results, and set its kind to sign_off.
             """
         }
     }
 
-    // The coordinator's first turn: the task, and how to run the swarm on it.
-    static func coordinatorBrief(task: String, agents: [AgentKind]) -> String {
+    // The coordinator's first turn: the task, and how to run the swarm on it. The team
+    // the person asked for is passed on as a wish: the coordinator still decides, since
+    // only it has read the code.
+    static func coordinatorBrief(task: String, agents: [AgentKind], hints: Swarm.TeamHints? = nil) -> String {
         let installed = agents.map { "\($0.rawValue) (\($0.title))" }.joined(separator: ", ")
+        let size = hints?.workers.map { " The person asked for \($0) workers, so split it that way unless the task plainly does not divide like that, and say so if it does not." } ?? ""
+        let verifier: String
+        let wake: String
+        let agentsLine: String
+        if let hints {
+            if let checker = hints.verifierAgent {
+                verifier = "Add one verifier on \(checker.rawValue), with the checks to run, and tell workers to report to it."
+                wake = "When the verifier signs off, merge"
+            } else {
+                verifier = "The person asked for no verifier, so tell each worker to report to you and judge the reports yourself."
+                wake = "When every worker has reported and its work holds up, merge"
+            }
+            agentsLine = "Agents you can put a member on: \(installed). The person asked for workers on \(hints.workerAgent.rawValue)"
+                + (hints.verifierAgent.map { " and the verifier on \($0.rawValue)" } ?? "")
+                + ". Keep to that unless an agent turns out not to be installed."
+        } else {
+            verifier = "Add a verifier for every two to four workers, with the checks to run, and tell workers to report to it."
+            wake = "When the verifier signs off, merge"
+            agentsLine = "Agents you can put a member on: \(installed). Use the same agent as yourself unless the person asked for "
+                + "another one, and put the verifier on a different agent when more than one is installed and the person "
+                + "asked for an independent check."
+        }
         return """
         Run this task as a swarm, as its coordinator.
 
         Task: \(task)
 
         1. Read enough of the code to split the task into pieces that do not touch the same files, usually one \
-        piece per file, package, repository or question.
+        piece per file, package, repository or question.\(size)
         2. Add a worker for each piece with swarm_add_member. Give it a short lower-case name such as parser or \
         api-tests, or a numbered group such as fix-1, fix-2 for similar pieces. Its brief is posted on the board, \
         so make it say what the worker owns, what it must not touch, what done means, and who to report to.
-        3. Add a verifier for every two to four workers, with the checks to run, and tell workers to report to it.
+        3. \(verifier)
         4. End your turn once everyone is briefed. You will be woken when someone posts to you.
-        5. When the verifier signs off, merge each worker with swarm_merge, run the checks once more in your own \
+        5. \(wake) each worker with swarm_merge, run the checks once more in your own \
         checkout, remove the members who are done with swarm_remove_member, and report the result to the person.
 
-        Agents you can put a member on: \(installed). Use the same agent as yourself unless the person asked for \
-        another one, and put the verifier on a different agent when more than one is installed and the person \
-        asked for an independent check.
+        \(agentsLine)
         """
     }
 

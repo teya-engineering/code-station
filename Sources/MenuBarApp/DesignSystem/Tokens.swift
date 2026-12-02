@@ -274,14 +274,29 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
-// The Swarm pane beside a session's chat: wide enough for a post's header line, narrow
-// enough that the chat keeps most of the window. In a small window it gives way down to
-// its narrowest before the chat does.
+// The Swarm pane beside a session's chat: wide enough for the team to stand in one row
+// and a post's header to fit on one line, narrow enough that the chat keeps most of the
+// window. In a small window it gives way down to its narrowest before the chat does.
 enum SwarmMetrics {
-    static let paneWidth: CGFloat = 340
+    static let paneWidth: CGFloat = 436
     static let paneMinWidth: CGFloat = 240
     // A member's state, the size of a session's light.
     static let stateDot: CGFloat = 6
+    // A member's tile, and the coordinator's, which leads the team.
+    static let tile: CGFloat = ControlHeight.md
+    static let leadTile: CGFloat = 34
+    // The small tile beside a post's author.
+    static let postTile: CGFloat = ControlHeight.xs
+    // The state dot on a tile's corner, and the larger one that carries a tick.
+    static let tileDot: CGFloat = 10
+    static let tileTick: CGFloat = 13
+    // The strip the team stands in, and how far apart its tiles sit when there is room.
+    static let formationHeight: CGFloat = 140
+    static let tileStep: CGFloat = 76
+    // The panel a swarm is started from, and the team preview at its head.
+    static let launchWidth: CGFloat = 448
+    static let launchStageHeight: CGFloat = 74
+    static let launchTaskHeight: CGFloat = 66
 }
 
 // The bars that stand in for content still being read, and the rule that runs while it is.

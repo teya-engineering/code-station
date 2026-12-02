@@ -263,34 +263,33 @@ struct SwarmCommandTests {
     cat > /dev/null
     """
 
-    @Test func parsesOnlyTheCommandItself() {
-        #expect(SessionRunner.swarmCommandTask("/swarm fix it") == "fix it")
-        #expect(SessionRunner.swarmCommandTask("  /SWARM  ") == "")
-        #expect(SessionRunner.swarmCommandTask("/swarmy") == nil)
-        #expect(SessionRunner.swarmCommandTask("please /swarm") == nil)
-    }
+    private static let hints = Swarm.TeamHints(workers: 3, workerAgent: .claudeCode, verifierAgent: .codex)
 
     @Test func swarmStartsACoordinatorTurnWithItsBoard() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
         defer { harness.tearDown() }
         let id = harness.session.id
-        var started: [(String, UUID)] = []
-        harness.runner.startSwarm = { task, sessionID in
-            started.append((task, sessionID))
+        var started: [(String, Swarm.TeamHints, UUID)] = []
+        harness.runner.beginSwarm = { task, hints, sessionID in
+            started.append((task, hints, sessionID))
             return .success("Run this task as a swarm, as its coordinator.\n\nTask: \(task)")
         }
         harness.runner.swarmLaunch = { sessionID in
             sessionID == id ? SwarmLaunch(url: "http://127.0.0.1:9/swarm/tok", systemPrompt: "You are @coordinator") : nil
         }
 
-        harness.runner.send("/swarm split the parser work", sessionID: id)
+        #expect(harness.runner.startSwarm(task: " split the parser work ", hints: Self.hints, sessionID: id) == nil)
         #expect(await waitUntil { harness.runner.state(id) == .idle
                 && FileManager.default.fileExists(atPath: harness.scratch.path("prompt").path) })
 
-        #expect(started.map(\.0) == ["split the parser work"])
-        #expect(harness.store.transcript(of: id).first { $0.role == .user }?.text == "/swarm split the parser work")
+        #expect(started.map(\.0) == [" split the parser work "])
+        #expect(started.first?.1 == Self.hints)
+        // The transcript keeps the person's words and marks them as the swarm's task.
+        let sent = try #require(harness.store.transcript(of: id).first { $0.role == .user })
+        #expect(sent.text == "split the parser work")
+        #expect(sent.swarmTask == true)
         let prompt = try String(contentsOf: harness.scratch.path("prompt"), encoding: .utf8)
-        #expect(prompt.contains("Run this task as a swarm") && prompt.contains("Task: split the parser work"))
+        #expect(prompt.contains("Run this task as a swarm") && prompt.contains("Task:  split the parser work"))
         let arguments = try String(contentsOf: harness.scratch.path("arguments"), encoding: .utf8)
         #expect(arguments.contains("http://127.0.0.1:9/swarm/tok"))
         #expect(arguments.contains("You are @coordinator"))
@@ -300,10 +299,28 @@ struct SwarmCommandTests {
         let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
         defer { harness.tearDown() }
         let id = harness.session.id
-        harness.runner.startSwarm = { _, _ in .failure(Swarm.Failure("Type the task after /swarm.")) }
-        harness.runner.send("/swarm", sessionID: id)
-        #expect(harness.store.transcript(of: id).last?.text == "Type the task after /swarm.")
+        harness.runner.beginSwarm = { _, _, _ in .failure(Swarm.Failure("Say what the team should do.")) }
+        #expect(harness.runner.startSwarm(task: "", hints: Self.hints, sessionID: id)
+                == Swarm.Failure("Say what the team should do."))
+        // The panel says why, so nothing is written into the conversation.
+        #expect(harness.store.transcript(of: id).isEmpty)
         try await Task.sleep(for: .milliseconds(200))
         #expect(!FileManager.default.fileExists(atPath: harness.scratch.path("arguments").path))
+    }
+
+    // Swarm is started from its seat, so a typed /swarm is a prompt like any other.
+    @Test func slashSwarmIsNoLongerACommand() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        var began = false
+        harness.runner.beginSwarm = { _, _, _ in
+            began = true
+            return .failure(Swarm.Failure("unused"))
+        }
+        harness.runner.send("/swarm split the parser work", sessionID: id)
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: harness.scratch.path("prompt").path) })
+        #expect(!began)
+        #expect(!AgentCommands.appCommands(for: .claudeCode).contains { $0.name == "swarm" })
     }
 }

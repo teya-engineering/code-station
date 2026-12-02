@@ -24,6 +24,7 @@ final class SwarmFixture {
     // Stands in for a session that cannot take a prompt, such as one being deleted.
     var dropsDeliveries = false
     var defaults: [AgentKind: SessionSettings] = [:]
+    var stopped: [UUID] = []
     private(set) var swarms: SwarmStore!
 
     init(url: URL? = nil) {
@@ -46,7 +47,12 @@ final class SwarmFixture {
                     .mapError { Swarm.Failure($0.message) }
             },
             availableAgents: { [.claudeCode, .codex, .copilot, .kiro, .opencode] },
-            defaults: { [unowned self] in defaults[$0] ?? SessionSettings() })
+            defaults: { [unowned self] in defaults[$0] ?? SessionSettings() },
+            // A stopped turn ends, which is what lets its session be deleted.
+            stop: { [unowned self] in
+                stopped.append($0)
+                busy.remove($0)
+            })
     }
 
     // Git's own worktrees, under a scratch folder rather than the person's home.
@@ -141,6 +147,175 @@ struct SwarmStoreTests {
         let other = try fixture.store.insertSession(in: repo.id).get()
         #expect(throws: Swarm.Failure.self) { try fixture.swarms.start(task: "   ", coordinator: other.id).get() }
         #expect(fixture.swarms.swarms.isEmpty)
+    }
+
+    @Test func theTeamThePersonAskedForIsWrittenIntoTheBrief() throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let session = try fixture.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
+        let brief = try fixture.swarms.start(
+            task: "Split the parser work", coordinator: session.id,
+            hints: Swarm.TeamHints(workers: 4, workerAgent: .claudeCode, verifierAgent: .codex)).get()
+        #expect(brief.contains("asked for 4 workers"))
+        #expect(brief.contains("workers on claude and the verifier on codex"))
+        #expect(brief.contains("Add one verifier on codex"))
+    }
+
+    @Test func aTeamWithNoVerifierReportsToTheCoordinator() throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let session = try fixture.store.insertSession(in: project.id).get()
+        let brief = try fixture.swarms.start(
+            task: "Split the parser work", coordinator: session.id,
+            hints: Swarm.TeamHints(workers: nil, workerAgent: .copilot, verifierAgent: nil)).get()
+        #expect(brief.contains("asked for no verifier"))
+        #expect(!brief.contains("When the verifier signs off"))
+        #expect(!brief.contains("so split it that way"))
+        #expect(brief.contains("workers on copilot."))
+    }
+
+    @Test func thePanelIsToldWhyASessionCannotLead() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let plain = try TestStore.project(in: fixture.store)
+        fixture.store.renameProject(plain.id, to: "Harbor Notes")
+        let session = try fixture.store.insertSession(in: plain.id).get()
+        #expect(fixture.swarms.nonGitProjectName(for: session.id) == "Harbor Notes")
+        #expect(fixture.swarms.startBlocker(for: session.id)?.message.contains("Harbor Notes") == true)
+
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        #expect(fixture.swarms.nonGitProjectName(for: lead.id) == nil)
+        #expect(fixture.swarms.startBlocker(for: lead.id)?.message.contains("already leads") == true)
+        #expect(fixture.swarms.startBlocker(for: worker.id)?.message.contains("@parser") == true)
+    }
+
+    @Test func aPostSaysWhatItIsFor() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("parser", to: lead.id)
+        _ = try await fixture.add("verifier", role: .verifier, agent: .codex, to: lead.id)
+
+        _ = try await fixture.swarms.call("board_post", arguments: SwarmJSON(["text": "@parser Parser.swift:88 reads the old table", "kind": "problem"]),
+                                          from: "verifier", in: lead.id).get()
+        _ = try await fixture.swarms.call("board_post", arguments: SwarmJSON(["text": "@coordinator all of it passes", "kind": "sign_off"]),
+                                          from: "verifier", in: lead.id).get()
+        // Only adding a member makes a brief, so a member cannot post one.
+        _ = try await fixture.swarms.call("board_post", arguments: SwarmJSON(["text": "@coordinator done", "kind": "brief"]),
+                                          from: "parser", in: lead.id).get()
+        let posts = try #require(fixture.swarms.swarm(lead.id)).posts
+        #expect(posts.map(\.kind) == [.brief, .brief, .problem, .signOff, nil])
+        let tool = try #require(SwarmTools.definitions(for: .worker).first { $0["name"] as? String == "board_post" })
+        let schema = try #require(tool["inputSchema"] as? [String: Any])
+        #expect((schema["properties"] as? [String: Any])?["kind"] != nil)
+    }
+
+    @Test func theBoardReadsInTheOrderThingsHappened() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        try GitRepo.run(["commit", "--allow-empty", "-m", "Parse empty input"],
+                        in: URL(fileURLWithPath: try #require(worker.worktreePath)))
+        _ = try await fixture.swarms.merge("parser", in: lead.id).get()
+        _ = try await fixture.swarms.removeMember("parser", from: lead.id).get()
+
+        let swarm = try #require(fixture.swarms.swarm(lead.id))
+        #expect(swarm.feed.map(\.id) == ["joined-parser", "post-1", "merged-parser", "removed-parser"])
+        #expect(swarm.feed.allSatisfy { $0.involves("parser") })
+        #expect(swarm.feed.filter { $0.involves("coordinator") }.map(\.id) == ["post-1"])
+    }
+
+    @Test func aMergeIsRecordedWithItsSize() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let worktree = URL(fileURLWithPath: try #require(worker.worktreePath))
+        try "one\ntwo\nthree\n".write(to: worktree.appendingPathComponent("Parser.txt"), atomically: true, encoding: .utf8)
+        try GitRepo.run(["add", "."], in: worktree)
+        try GitRepo.run(["commit", "-m", "Add the parser"], in: worktree)
+
+        #expect(await fixture.swarms.progress(in: lead.id)["parser"]
+                == SwarmGit.Progress(commits: 1, added: 3, removed: 0))
+        #expect(await fixture.swarms.unmerged(in: lead.id) == ["parser"])
+        _ = try await fixture.swarms.merge("parser", in: lead.id).get()
+
+        var swarm = try #require(fixture.swarms.swarm(lead.id))
+        let merge = try #require(swarm.member(named: "parser")?.merged)
+        #expect(merge.commits == 1 && merge.added == 3 && merge.removed == 0)
+        #expect(await fixture.swarms.unmerged(in: lead.id).isEmpty)
+        // The team is finished once its merged members have stood down.
+        #expect(!swarm.isFinished)
+        _ = try await fixture.swarms.removeMember("parser", from: lead.id).get()
+        swarm = try #require(fixture.swarms.swarm(lead.id))
+        #expect(swarm.isFinished && swarm.finishedAt != nil)
+        #expect(swarm.mergedTotal?.added == 3)
+    }
+
+    @Test func shortstatReadsWhatGitLeavesOut() {
+        #expect(SwarmGit.shortstat(" 3 files changed, 64 insertions(+), 2 deletions(-)") == (64, 2))
+        #expect(SwarmGit.shortstat(" 1 file changed, 1 insertion(+)") == (1, 0))
+        #expect(SwarmGit.shortstat(" 1 file changed, 9 deletions(-)") == (0, 9))
+        #expect(SwarmGit.shortstat("") == (0, 0))
+    }
+
+    @Test func endingASwarmTakesItsMembersAndBoardAndKeepsTheCoordinator() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let parser = try await fixture.add("parser", to: lead.id)
+        let verifier = try await fixture.add("verifier", role: .verifier, agent: .codex, to: lead.id)
+        let worktree = try #require(parser.worktreePath)
+        fixture.busy = [parser.id]
+
+        #expect(fixture.swarms.stopAll(lead.id) == 1)
+        #expect(fixture.stopped == [parser.id])
+        fixture.busy = [verifier.id]
+        try await fixture.swarms.end(lead.id).get()
+
+        #expect(fixture.swarms.swarm(lead.id) == nil)
+        #expect(fixture.swarms.membership(of: lead.id) == nil)
+        #expect(fixture.store.session(parser.id) == nil && fixture.store.session(verifier.id) == nil)
+        #expect(fixture.removedWorktrees.all.contains(worktree))
+        #expect(fixture.store.session(lead.id) != nil)
+        // It is an ordinary session again, so it launches without a board and can lead anew.
+        #expect(fixture.swarms.launch(for: lead.id) == nil)
+        #expect(fixture.swarms.startBlocker(for: lead.id) == nil)
+    }
+
+    @Test func theNewLineStartsWhereThePaneWasClosed() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("parser", to: lead.id)
+        #expect(fixture.swarms.seenPosts[lead.id] == nil)
+        fixture.swarms.setPaneOpen(false, for: lead.id)
+        #expect(fixture.swarms.seenPosts[lead.id] == 1)
+        #expect(!fixture.swarms.isPaneOpen(lead.id))
+    }
+
+    @Test func membersAreListedUnderTheirCoordinator() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let parser = try await fixture.add("parser", to: lead.id)
+        #expect(fixture.swarms.crew(of: lead.id).map(\.name) == ["parser"])
+        #expect(fixture.swarms.coordinator(of: parser.id) == lead.id)
+        #expect(fixture.swarms.coordinator(of: lead.id) == nil)
+        #expect(fixture.swarms.crew(of: parser.id).isEmpty)
+        _ = try await fixture.swarms.removeMember("parser", from: lead.id, force: true).get()
+        #expect(fixture.swarms.crew(of: lead.id).isEmpty)
+    }
+
+    @Test func aMemberThatAsksNeedsThePersonBeforeAnythingElse() {
+        #expect(Swarm.Standing(state: .active, asking: true) == .needsYou)
+        #expect(Swarm.Standing(state: .active, asking: false) == .working)
+        #expect(Swarm.Standing(state: .waiting, asking: false) == .standingBy)
+        #expect(Swarm.Standing(state: .killed, asking: true) == .stoodDown)
     }
 
     @Test func aMemberGetsItsOwnWorktreeOfEveryProjectAndIsBriefedOnTheBoard() async throws {

@@ -81,9 +81,6 @@ enum AgentCommands {
                                      scope: .app),
                     AgentCommand(name: "btw",
                                  summary: "Ask a quick side question without adding it to the conversation",
-                                 scope: .app),
-                    AgentCommand(name: "swarm",
-                                 summary: "Split the task across a team of agents that talk on one shared board",
                                  scope: .app)]
         if agent == .claudeCode {
             commands.append(AgentCommand(name: "compact",

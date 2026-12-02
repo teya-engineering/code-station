@@ -539,6 +539,8 @@ enum Preferences {
     }
 
     static let sidebarIconSet = Preference("sidebarIconSet", fallback: SidebarIconSet.diceBear)
+    static let secondOpinionPlacement = Preference("secondOpinionPlacement",
+                                                   fallback: SecondOpinionPlacement.everywhere)
 
     static let diceBearAvatarStyle = Preference(
         "diceBearAvatarStyle", fallback: DiceBearAvatarStyle.waves)

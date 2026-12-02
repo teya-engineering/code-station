@@ -180,6 +180,10 @@ final class AppSettings {
         didSet { Preferences.setHiddenHeaderButtons(hiddenHeaderButtons, in: preferences) }
     }
 
+    var secondOpinionPlacement: SecondOpinionPlacement {
+        didSet { Preferences.secondOpinionPlacement.write(secondOpinionPlacement, in: preferences) }
+    }
+
     func shows(_ button: HeaderButton) -> Bool { !hiddenHeaderButtons.contains(button) }
 
     func setShows(_ shown: Bool, _ button: HeaderButton) {
@@ -300,6 +304,7 @@ final class AppSettings {
         cursorEffects = Preferences.cursorEffects(in: preferences)
         sidebarIconSet = Preferences.sidebarIconSet.read(in: preferences)
         hiddenHeaderButtons = Preferences.hiddenHeaderButtons(in: preferences)
+        secondOpinionPlacement = Preferences.secondOpinionPlacement.read(in: preferences)
         diceBearAvatarStyle = Preferences.diceBearAvatarStyle.read(in: preferences)
         textSize = Preferences.textSize.read(in: preferences)
         keyBindings = Preferences.keyBindings(in: preferences)

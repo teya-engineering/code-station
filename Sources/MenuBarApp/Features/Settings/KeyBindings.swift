@@ -11,7 +11,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
     case runLastCommand, savedCommands, stopCommand
     case previewAddress, previewBack, previewForward
     case stopTurn, editSuggestion, sendSuggestion, cancelSuggestion
-    case switchAgent, changeModel, changeEffort
+    case switchAgent, changeModel, changeEffort, swarm
     case dictate, stopDictating, throwAwayTake
     case branches, commitSelected, askWholeChange, stepFindings, triageFinding, toggleViewed, nextNotViewed
     case saveFile, findInFile, findInFiles, findFileNames, closeFile, renameFile, trashFile
@@ -151,6 +151,9 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         case .changeEffort:
             Info(title: "Change effort", detail: "Open the effort levels for the next turn.",
                  keys: KeyCombo("e", [.command, .control]), scope: .pane(.session), canChange: true)
+        case .swarm:
+            Info(title: "Swarm", detail: "Start a swarm in this session, or show and hide the board of the one it is in.",
+                 keys: KeyCombo("s", [.command, .control]), scope: .pane(.conversation), canChange: true)
         case .editSuggestion:
             Info(title: "Edit the suggestion", detail: "Put the suggested next prompt in the composer to change it.",
                  keys: KeyCombo(KeyCombo.tab, []), scope: .pane(.conversation))
@@ -269,7 +272,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
     static let groups: [(title: String, commands: [AppCommand])] = [
         ("Moving around", [.goBack, .goForward, .commandPalette, .filterSidebar, .nextWaiting]),
         ("Sessions", [.newSession, .switchTab, .terminal, .maximizeTerminal, .findInConversation,
-                      .runLastCommand, .savedCommands, .stopCommand, .stopTurn, .switchAgent, .changeModel, .changeEffort, .editSuggestion,
+                      .runLastCommand, .savedCommands, .stopCommand, .stopTurn, .switchAgent, .changeModel, .changeEffort, .swarm, .editSuggestion,
                       .sendSuggestion, .cancelSuggestion, .dictate, .stopDictating, .throwAwayTake]),
         ("Preview", [.previewAddress, .previewBack, .previewForward]),
         ("Changes", [.branches, .commitSelected, .askWholeChange, .stepFindings, .triageFinding,

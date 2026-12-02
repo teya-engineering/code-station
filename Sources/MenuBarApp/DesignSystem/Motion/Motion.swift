@@ -80,6 +80,13 @@ enum Motion {
     static let railCaretPeriod: TimeInterval = 1.0
     static let railBulbPeriod: TimeInterval = 3.6
     static let railTypingPeriod: TimeInterval = 1.1
+    static let railOrbitPeriod: TimeInterval = 3.2
+    // The swarm's dots lighting in turn while its members work.
+    static let railBeatPeriod: TimeInterval = 1.2
+    // `railFan`'s curve for Core Animation.
+    static var railFanCurve: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.12)
+    }
     // How long the wash waits for the pointer to land on the next shortcut before it
     // leaves. Short enough that leaving the rail still feels immediate, long enough to
     // carry the wash across the gap between two groups.

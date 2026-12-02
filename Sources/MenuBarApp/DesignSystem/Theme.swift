@@ -349,6 +349,9 @@ enum Theme {
         static let find = wheel(0x12A0A8, ink: 0x0B6B70, dark: 0x2BB8BF, darkInk: 0x45C6CC)
         static let export = wheel(0x5661D9, ink: 0x363F99, dark: 0x6B7AF5, darkInk: 0x8E99F8)
         static let ask = wheel(0xD93D77, ink: 0x99254F, dark: 0xEC5C8F, darkInk: 0xF07FA6)
+        // A swarm is a group, so it takes the olive a workspace wears. The ink is a step
+        // darker than the wheel's own, which falls just short of readable on its wash.
+        static let swarm = wheel(0x8CA613, ink: 0x566808, dark: 0xA9C43A, darkInk: 0xC3DB5C)
 
         // The terminal borrows the shell's own surface rather than a new hue: the seat
         // goes dark like the drawer it opens.

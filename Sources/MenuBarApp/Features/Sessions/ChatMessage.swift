@@ -124,6 +124,9 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     // transcript can draw it as a marker rather than a plain note. The text still says
     // the same thing in words, for copying and find.
     var marker: SettingsMarker?
+    // The prompt that started a swarm with this session as its coordinator. Optional so
+    // older conversations still decode.
+    var swarmTask: Bool?
 
     mutating func recordAgentTask(_ record: AgentTaskRecord) {
         var record = record

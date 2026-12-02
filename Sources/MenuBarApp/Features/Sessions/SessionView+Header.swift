@@ -258,7 +258,10 @@ extension SessionView {
     // opens under any tab, so it stays where files are being looked at.
     private func dock(session: ChatSession, project: Project, showsWords: Bool) -> some View {
         HeaderRailDock {
-            secondOpinionButton(session)
+            if appSettings.secondOpinionPlacement.showsInTopBar {
+                secondOpinionButton(session)
+                    .transition(.opacity)
+            }
             switch tab {
             case .conversation:
                 swarmSeat(showsWord: showsWords)
@@ -275,22 +278,131 @@ extension SessionView {
         }
     }
 
-    // Only a session in a swarm has a board to show, so only it has the seat.
+    // The seat is always on the chat's dock, so a swarm can be found without knowing a
+    // command. With no swarm it opens the panel one is started from. In a swarm it shows
+    // and hides the board, counts the members with a turn running, and carries a dot when
+    // one of them waits on the person behind a closed pane.
     @ViewBuilder
     private func swarmSeat(showsWord: Bool) -> some View {
-        if let swarms, let (swarm, _) = swarms.membership(of: sessionID) {
-            let isOpen = swarms.isPaneOpen(sessionID)
-            HeaderDockSeat(icon: "person.3",
-                           word: "Swarm",
-                           isOpen: isOpen,
-                           count: swarm.posts.count,
-                           showsWord: showsWord,
-                           detail: "The board this session's swarm talks on, and its members") {
-                swarms.setPaneOpen(!isOpen, for: sessionID)
+        if let swarms, showsSwarmSeat {
+            let keys = keyBindings.keys(for: .swarm)?.parts ?? []
+            if let (swarm, _) = swarms.membership(of: sessionID) {
+                let isOpen = swarms.isPaneOpen(sessionID)
+                let working = swarm.live.count { swarms.state(of: $0) == .active }
+                let asking = swarm.live.first { runner.question($0.sessionID) != nil }
+                let finished = swarm.isFinished
+                let detail = asking.map { "@\($0.name) is waiting for you" }
+                    ?? (finished ? "Finished. The board is kept."
+                        : "\(working) working, \(counted(swarm.posts.count, "post")) on the board")
+                HeaderDockSeat(icon: RailTool.swarm.symbol ?? "",
+                               word: "Swarm",
+                               isOpen: isOpen,
+                               count: finished ? nil : working,
+                               showsWord: showsWord,
+                               keys: keys,
+                               detail: detail,
+                               tool: .swarm,
+                               isWorking: working > 0 && !finished,
+                               needsAttention: asking != nil && !isOpen,
+                               isDone: finished,
+                               status: detail,
+                               action: toggleSwarm)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(SecondOpinionAskCard.space))
+                    } action: { swarmSeatFrame = $0 }
+                    .accessibilityIdentifier("swarm-seat")
+            } else {
+                HeaderDockSeat(icon: RailTool.swarm.symbol ?? "",
+                               word: "Swarm",
+                               isOpen: swarmLaunch != nil,
+                               showsWord: showsWord,
+                               keys: keys,
+                               detail: "Split a task across a team of agents on one shared board",
+                               tool: .swarm,
+                               action: toggleSwarm)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(SecondOpinionAskCard.space))
+                    } action: { swarmSeatFrame = $0 }
+                    .accessibilityIdentifier("swarm-seat")
             }
-            .transition(.opacity)
-            .accessibilityIdentifier("swarm-seat")
         }
+    }
+
+    // A session in a swarm keeps the seat even when the person has hidden it, since the
+    // seat is the only way back to a board that was closed.
+    var showsSwarmSeat: Bool {
+        appSettings.shows(.swarm) || swarms?.membership(of: sessionID) != nil
+    }
+
+    // One click or key for the seat: it shows and hides the board of the swarm this
+    // session is in, and with no swarm it opens and closes the launch panel.
+    func toggleSwarm() {
+        guard let swarms, let session = store.session(sessionID) else { return }
+        if swarms.membership(of: sessionID) != nil {
+            swarmLaunch = nil
+            swarms.setPaneOpen(!swarms.isPaneOpen(sessionID), for: sessionID)
+        } else if swarmLaunch != nil {
+            closeSwarmLaunch()
+        } else {
+            tab = .conversation
+            secondOpinion.close()
+            swarmLaunch = SwarmLaunchDraft(lead: session.agent,
+                                           installed: runner.catalog.availableAgents,
+                                           composer: runner.composer.draft(sessionID).text)
+            // Return should start the swarm, not send what is in the composer.
+            composerFocused = false
+        }
+    }
+
+    func closeSwarmLaunch() {
+        swarmLaunch = nil
+        composerFocused = true
+    }
+
+    // The task goes to the coordinator as its next prompt. A draft the panel took from
+    // the composer leaves the composer with it, so it is not sent twice.
+    private func startSwarm() {
+        guard let draft = swarmLaunch else { return }
+        if let failure = runner.startSwarm(task: draft.task, hints: draft.hints, sessionID: sessionID) {
+            swarmLaunch?.refusal = failure.message
+            return
+        }
+        if runner.composer.draft(sessionID).text.trimmed == draft.task.trimmed {
+            runner.composer.editDraft(sessionID) { $0.text = "" }
+        }
+        closeSwarmLaunch()
+    }
+
+    // The launch panel, hung under the Swarm seat. A click anywhere else puts it away,
+    // the way a menu goes.
+    @ViewBuilder
+    func swarmLaunchLayer(_ session: ChatSession) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                if swarmLaunch != nil {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { closeSwarmLaunch() }
+                        .accessibilityHidden(true)
+                    SwarmLaunchPanel(
+                        draft: Binding(get: { swarmLaunch ?? SwarmLaunchDraft(lead: session.agent, installed: [],
+                                                                               composer: "") },
+                                       set: { if swarmLaunch != nil { swarmLaunch = $0 } }),
+                        lead: session.agent,
+                        installed: runner.catalog.availableAgents,
+                        baseBranch: swarms?.baseBranch(of: sessionID),
+                        nonGitProject: swarms?.nonGitProjectName(for: sessionID),
+                        queued: runner.state(sessionID).isBusy,
+                        start: startSwarm,
+                        close: closeSwarmLaunch)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { swarmPanelSize = $0 }
+                        .offset(Self.place(swarmPanelSize, under: swarmSeatFrame, in: proxy.size, trailing: true))
+                        .transition(.popover(reduceMotion: reduceMotion))
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
+        .motion(swarmLaunch == nil ? Motion.leave : Motion.reveal, value: swarmLaunch != nil)
     }
 
     // The glyph toggles the drawer; the other ways to reach a shell sit behind the

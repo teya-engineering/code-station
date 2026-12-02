@@ -155,9 +155,9 @@ final class SessionRunner {
     // What a swarm member's launch adds: its board's address and the swarm instructions.
     // Nil for every session outside a swarm, which then launches exactly as before.
     @ObservationIgnored var swarmLaunch: (UUID) -> SwarmLaunch? = { _ in nil }
-    // Turns the session into a swarm's coordinator for /swarm, returning the prompt its
-    // first turn runs with. Nil when the app has no swarms to start.
-    @ObservationIgnored var startSwarm: ((String, UUID) -> Result<String, Swarm.Failure>)?
+    // Turns the session into a swarm's coordinator, returning the prompt its first turn
+    // runs with. Nil when the app has no swarms to start.
+    @ObservationIgnored var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
 
     private let persistentAgentSessions: Bool
 
@@ -657,16 +657,6 @@ final class SessionRunner {
         return String(rest).trimmed
     }
 
-    // The task typed after /swarm, which may be empty, or nil when the text is not the
-    // command.
-    nonisolated static func swarmCommandTask(_ text: String) -> String? {
-        let line = text.trimmed
-        guard line.lowercased().hasPrefix("/swarm") else { return nil }
-        let rest = line.dropFirst("/swarm".count)
-        guard rest.isEmpty || rest.first?.isWhitespace == true else { return nil }
-        return String(rest).trimmed
-    }
-
     // The words behind a typed slash command, for an agent that would not recognise one.
     // Nil for everything else, which is nearly every prompt: only a line starting with a
     // slash is ever looked up, so the folders are read on the rare turn that needs them.
@@ -947,21 +937,6 @@ final class SessionRunner {
             askAside(question, sessionID: sessionID)
             return
         }
-        // The person's words stay in the transcript as they typed them; the agent is
-        // given the coordinator's brief built around them.
-        if let task = Self.swarmCommandTask(text), let startSwarm {
-            switch startSwarm(task, sessionID) {
-            case .success(let brief):
-                let queued = QueuedPrompt(text: text, attachments: attachments,
-                                          customInstructions: instructions?.isEmpty == false ? instructions : nil,
-                                          expansion: brief, dictated: dictated)
-                recordAddingIfMissing(sessionID).queue.append(queued)
-                runQueue(sessionID)
-            case .failure(let failure):
-                note(failure.message, sessionID: sessionID)
-            }
-            return
-        }
         // The CLI refuses /plan in a headless run, so the app turns it into the setting it
         // stands for. The words after it, if any, are the prompt the plan is about.
         if store.session(sessionID)?.agent == .claudeCode,
@@ -981,6 +956,29 @@ final class SessionRunner {
            steer(queued, sessionID: sessionID) { return }
         recordAddingIfMissing(sessionID).queue.append(queued)
         runQueue(sessionID)
+    }
+
+    // Makes the session a swarm's coordinator and sends the task as its next prompt. The
+    // person's words go into the transcript as they wrote them; the agent is given the
+    // coordinator's brief built around them. It waits its turn behind a turn that is
+    // running, since the brief is the start of a piece of work and not a nudge to the
+    // one under way. Returns why the swarm could not start, or nil when it did.
+    func startSwarm(task: String, hints: Swarm.TeamHints, sessionID: UUID) -> Swarm.Failure? {
+        guard let beginSwarm, !isBeingRemoved(sessionID), store.session(sessionID) != nil else {
+            return Swarm.Failure("This session cannot start a swarm.")
+        }
+        switch beginSwarm(task, hints, sessionID) {
+        case .failure(let failure):
+            return failure
+        case .success(let brief):
+            store.markSessionSeen(sessionID)
+            store.setMarkedUnread(false, for: sessionID)
+            recordAddingIfMissing(sessionID).queue.append(
+                QueuedPrompt(text: task.trimmed, attachments: [], customInstructions: nil,
+                             expansion: brief, swarmTask: true))
+            runQueue(sessionID)
+            return nil
+        }
     }
 
     // Whether a prompt sent now would reach the agent inside the turn that is running.

@@ -196,7 +196,7 @@ struct WarningContrastTests {
     // A rail shortcut's glyph takes its tool's ink while pointed at. It sits on the band the
     // rail is drawn on, and on the tool's own wash over that band.
     @Test func everyRailToolIsReadableInBothAppearances() throws {
-        let tools: [RailTool] = [.opinion, .preview, .terminal, .find, .export, .recap, .ask, .more]
+        let tools: [RailTool] = [.opinion, .swarm, .preview, .terminal, .find, .export, .recap, .ask, .more]
         for appearance in try appearances() {
             let band = try swatch(Theme.statusBand, in: appearance)
             for tool in tools {

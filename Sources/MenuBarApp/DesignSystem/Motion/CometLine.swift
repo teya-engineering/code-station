@@ -8,11 +8,13 @@ import SwiftUI
 // as "under way".
 struct CometLine: View {
     let colour: Color
+    // Runs from the trailing end to the leading one, for something sent back that way.
+    var reversed = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        CometLineLayer(colour: colour, moving: !reduceMotion)
+        CometLineLayer(colour: colour, moving: !reduceMotion, reversed: reversed)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -21,11 +23,13 @@ struct CometLine: View {
 private struct CometLineLayer: NSViewRepresentable {
     let colour: Color
     let moving: Bool
+    let reversed: Bool
 
     func makeNSView(context: Context) -> CometLineView { CometLineView() }
 
     func updateNSView(_ view: CometLineView, context: Context) {
-        view.update(colour: colour.resolve(in: context.environment).cgColor, moving: moving)
+        view.update(colour: colour.resolve(in: context.environment).cgColor, moving: moving,
+                    reversed: reversed)
     }
 }
 
@@ -37,6 +41,7 @@ final class CometLineView: LoopLayerView {
 
     private let streak = CAGradientLayer()
     private(set) var moving = false
+    private(set) var reversed = false
     private var laidOutWidth: CGFloat = 0
 
     override init(frame: NSRect) {
@@ -49,15 +54,17 @@ final class CometLineView: LoopLayerView {
 
     var loops: [String] { streak.animationKeys() ?? [] }
 
-    func update(colour: CGColor, moving: Bool) {
+    func update(colour: CGColor, moving: Bool, reversed: Bool = false) {
         let clear = colour.copy(alpha: 0) ?? colour
         LayerLoop.still {
             streak.colors = moving ? [clear, colour, colour, clear] : [colour, colour]
-            streak.locations = moving ? [0, 0.45, 0.7, 1] : [0, 1]
+            // The bright end leads, whichever way the streak runs.
+            streak.locations = moving ? (reversed ? [0, 0.3, 0.55, 1] : [0, 0.45, 0.7, 1]) : [0, 1]
             streak.opacity = moving ? 1 : Self.stillOpacity
         }
-        guard moving != self.moving else { return }
+        guard moving != self.moving || reversed != self.reversed else { return }
         self.moving = moving
+        self.reversed = reversed
         LayerLoop.still { layoutLayers() }
         restartLoops()
     }
@@ -77,8 +84,8 @@ final class CometLineView: LoopLayerView {
         guard moving, bounds.width > 0 else { return }
         let width = bounds.width * Self.share
         let run = CABasicAnimation(keyPath: "position.x")
-        run.fromValue = -width / 2
-        run.toValue = bounds.width + width / 2
+        run.fromValue = reversed ? bounds.width + width / 2 : -width / 2
+        run.toValue = reversed ? -width / 2 : bounds.width + width / 2
         run.duration = Self.period
         run.timingFunction = LayerLoop.swingCurve
         streak.add(LayerLoop.repeating(run, period: Self.period), forKey: "run")

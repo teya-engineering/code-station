@@ -14,6 +14,46 @@ enum SwarmGit {
         var into: String
     }
 
+    // How far a worker's branch is ahead of the coordinator's checkout.
+    struct Progress: Sendable, Equatable {
+        var commits = 0
+        var added = 0
+        var removed = 0
+
+        static func + (one: Progress, other: Progress) -> Progress {
+            Progress(commits: one.commits + other.commits, added: one.added + other.added,
+                     removed: one.removed + other.removed)
+        }
+    }
+
+    // The commits on the worker's branch that the coordinator's checkout does not have,
+    // and the lines they change. Nil when git could not say.
+    static func progress(_ pair: Pair) async -> Progress? {
+        guard let tool = Git.tool() else { return nil }
+        return await Git.offMain {
+            let ahead = Git.run(tool, ["-C", pair.into, "rev-list", "--count", "HEAD..\(pair.branch)"])
+            guard ahead.ok, let commits = Int(ahead.trimmedText) else { return nil }
+            guard commits > 0 else { return Progress() }
+            let stat = Git.run(tool, ["-C", pair.into, "diff", "--shortstat", "HEAD...\(pair.branch)"])
+            guard stat.ok else { return Progress(commits: commits) }
+            let size = Self.shortstat(stat.trimmedText)
+            return Progress(commits: commits, added: size.added, removed: size.removed)
+        }
+    }
+
+    // Reads "3 files changed, 64 insertions(+), 2 deletions(-)". Git leaves out a part
+    // that is zero.
+    static func shortstat(_ text: String) -> (added: Int, removed: Int) {
+        var added = 0
+        var removed = 0
+        for part in text.split(separator: ",") {
+            guard let count = part.split(separator: " ").first.flatMap({ Int($0) }) else { continue }
+            if part.contains("insertion") { added = count }
+            if part.contains("deletion") { removed = count }
+        }
+        return (added, removed)
+    }
+
     // What would be lost if the worker's worktree went now: changes it never committed,
     // and commits on its branch the coordinator's checkout does not have. Nil when there
     // is nothing.

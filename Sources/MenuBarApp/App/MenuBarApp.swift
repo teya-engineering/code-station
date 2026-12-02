@@ -191,9 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .mapError { Swarm.Failure("\($0.title): \($0.message)") }
             },
             availableAgents: { [runner] in runner.catalog.availableAgents },
-            defaults: { [runner] agent in runner.catalog.defaults(for: agent) })
+            defaults: { [runner] agent in runner.catalog.defaults(for: agent) },
+            stop: { [runner] id in runner.stop(id) })
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
-        runner.startSwarm = { [swarms] task, id in swarms.start(task: task, coordinator: id) }
+        runner.beginSwarm = { [swarms] task, hints, id in
+            swarms.start(task: task, coordinator: id, hints: hints)
+        }
         let afterTurn = runner.onTurnEnded
         runner.onTurnEnded = { [swarms] sessionID in
             afterTurn(sessionID)

@@ -384,6 +384,37 @@ struct AppPathsTests {
         #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults).shows(.preview))
     }
 
+    @Test @MainActor func theSwarmButtonCanBeHidden() throws {
+        let defaults = scratchDefaults()
+        let avatar = root.appendingPathComponent("avatar.png")
+        let settings = AppSettings(agentAvatarURL: avatar, preferences: defaults)
+        #expect(settings.shows(.swarm))
+
+        settings.setShows(false, .swarm)
+
+        #expect(!AppSettings(agentAvatarURL: avatar, preferences: defaults).shows(.swarm))
+        #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults).shows(.preview))
+    }
+
+    @Test @MainActor func whereTheSecondOpinionShowsIsKept() throws {
+        let defaults = scratchDefaults()
+        let avatar = root.appendingPathComponent("avatar.png")
+        let settings = AppSettings(agentAvatarURL: avatar, preferences: defaults)
+        #expect(settings.secondOpinionPlacement == .everywhere)
+
+        settings.secondOpinionPlacement = .messages
+
+        #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults).secondOpinionPlacement == .messages)
+        // A value the app no longer knows falls back to showing it.
+        defaults.set("retired", forKey: "secondOpinionPlacement")
+        #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults).secondOpinionPlacement == .everywhere)
+    }
+
+    @Test func eachPlacementSaysWhereTheSecondOpinionShows() {
+        #expect(SecondOpinionPlacement.allCases.map(\.showsInTopBar) == [true, true, false, false])
+        #expect(SecondOpinionPlacement.allCases.map(\.showsInMessages) == [true, false, true, false])
+    }
+
     @Test func unknownHiddenHeaderButtonsAreIgnored() throws {
         let defaults = scratchDefaults()
         defaults.set(["preview", "retired"], forKey: "hiddenHeaderButtons")

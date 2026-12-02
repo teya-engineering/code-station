@@ -104,7 +104,7 @@ enum SettingsSearchIndex {
         result("Timestamps", .appearance, .appearanceTimestamps,
                "appearance time timestamp stamp clock date when sent seconds smart message step tool hover"),
         result("Header buttons", .appearance, .appearanceHeaderButtons,
-               "appearance session toolbar rail dock show hide preview globe running app browser"),
+               "appearance session toolbar rail dock top bar show hide preview globe running app browser swarm team second opinion review messages"),
         result("Sidebar icons", .appearance, .appearanceSidebarIcons,
                "appearance style monogram dicebear avatar motion breathing"),
         result("Your bots", .appearance, .appearanceDefaultBot,

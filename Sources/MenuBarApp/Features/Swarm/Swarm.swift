@@ -12,7 +12,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         case coordinator, worker, verifier
     }
 
-    // What a member is doing, as the Members tab groups it. Waiting costs nothing: the
+    // What a member is doing, as the board knows it. Waiting costs nothing: the
     // member has no turn running and only a post that names it starts one.
     enum MemberState: String, Codable, Sendable {
         case active, waiting, killed
@@ -32,6 +32,11 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         var readThrough = 0
         var removed = false
         var joinedAt = Date()
+        // When the member was taken off the board. Optional so a board saved before
+        // this was kept still loads.
+        var removedAt: Date?
+        // What the coordinator took from the member's branch, once it has merged it.
+        var merged: Merge?
 
         var id: String { name }
 
@@ -46,15 +51,121 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
+    // How much of a member's work the coordinator merged, added up over every project.
+    struct Merge: Codable, Equatable, Sendable {
+        var date: Date
+        var commits = 0
+        var added = 0
+        var removed = 0
+    }
+
     struct Post: Identifiable, Codable, Equatable, Sendable {
+        // What a post is for, where that is known. A brief is the post that adds a
+        // member. A problem and a sign-off are what the sender says they are.
+        enum Kind: String, Codable, Sendable, CaseIterable {
+            case brief, problem
+            case signOff = "sign_off"
+
+            var title: String {
+                switch self {
+                case .brief: "Brief"
+                case .problem: "Problem"
+                case .signOff: "Sign-off"
+                }
+            }
+        }
+
         var number: Int
         var from: String
         // Every member the post reached, after groups and @all were opened up.
         var to: [String]
         var text: String
         var date: Date
+        var kind: Kind?
 
         var id: Int { number }
+    }
+
+    // The team the person asked for when they started the swarm. The coordinator is told
+    // of it in its brief. It is a wish, not a limit the board holds the coordinator to.
+    struct TeamHints: Equatable, Sendable {
+        static let workerChoices = 2...6
+
+        // Nil leaves the number of workers to the coordinator.
+        var workers: Int?
+        var workerAgent: AgentKind
+        // Nil for a team with no verifier, whose workers report to the coordinator.
+        var verifierAgent: AgentKind?
+
+        // How many sessions run side by side, the coordinator among them. Nil while the
+        // coordinator decides how many workers there are.
+        var sessions: Int? {
+            workers.map { $0 + 1 + (verifierAgent == nil ? 0 : 1) }
+        }
+    }
+
+    // Something that happened to the team, shown between the posts it happened among.
+    struct Event: Identifiable, Equatable, Sendable {
+        enum Kind: String, Sendable { case joined, merged, removed }
+
+        var kind: Kind
+        var member: String
+        var agent: AgentKind
+        var date: Date
+        var merge: Merge?
+
+        var id: String { "\(kind.rawValue)-\(member)" }
+    }
+
+    // One line of the board as the person reads it: a post, or something that happened
+    // to the team.
+    enum FeedItem: Identifiable, Equatable, Sendable {
+        case post(Post)
+        case event(Event)
+
+        var id: String {
+            switch self {
+            case .post(let post): "post-\(post.number)"
+            case .event(let event): event.id
+            }
+        }
+
+        var date: Date {
+            switch self {
+            case .post(let post): post.date
+            case .event(let event): event.date
+            }
+        }
+
+        func involves(_ name: String) -> Bool {
+            switch self {
+            case .post(let post): post.from == name || post.to.contains(name)
+            case .event(let event): event.member == name
+            }
+        }
+    }
+
+    // Where a member stands, as the Team page groups it. Needing the person comes first:
+    // a member that waits on an answer has a turn running, but it is not working.
+    enum Standing: String, Sendable, CaseIterable {
+        case needsYou, working, standingBy, stoodDown
+
+        init(state: MemberState, asking: Bool) {
+            switch state {
+            case .killed: self = .stoodDown
+            case .active: self = asking ? .needsYou : .working
+            case .waiting: self = asking ? .needsYou : .standingBy
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .needsYou: "Needs you"
+            case .working: "Working"
+            case .standingBy: "Standing by"
+            case .stoodDown: "Stood down"
+            }
+        }
     }
 
     struct Failure: Error, Equatable, Sendable {
@@ -101,6 +212,51 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     }
 
     var live: [Member] { members.filter { !$0.removed } }
+
+    // Everyone but the coordinator, in the order they joined.
+    var team: [Member] { members.filter { $0.role != .coordinator } }
+
+    // The team has done its work and gone: every member was removed, and at least one
+    // of them had its work merged first.
+    var isFinished: Bool {
+        !team.isEmpty && team.allSatisfy(\.removed) && team.contains { $0.merged != nil }
+    }
+
+    var finishedAt: Date? {
+        isFinished ? team.compactMap(\.removedAt).max() : nil
+    }
+
+    // Everything merged so far, added up.
+    var mergedTotal: Merge? {
+        let merges = team.compactMap(\.merged)
+        guard let last = merges.map(\.date).max() else { return nil }
+        return merges.reduce(into: Merge(date: last)) { total, merge in
+            total.commits += merge.commits
+            total.added += merge.added
+            total.removed += merge.removed
+        }
+    }
+
+    // The board in the order things happened: every post, with the joins, merges and
+    // removals between them. A member joins before its brief is posted, so at the same
+    // moment an event comes first.
+    var feed: [FeedItem] {
+        var events: [Event] = []
+        for member in team {
+            events.append(Event(kind: .joined, member: member.name, agent: member.agent, date: member.joinedAt))
+            if let merge = member.merged {
+                events.append(Event(kind: .merged, member: member.name, agent: member.agent,
+                                    date: merge.date, merge: merge))
+            }
+            if member.removed, let date = member.removedAt {
+                events.append(Event(kind: .removed, member: member.name, agent: member.agent, date: date))
+            }
+        }
+        let items = events.map(FeedItem.event) + posts.map(FeedItem.post)
+        return items.enumerated()
+            .sorted { $0.element.date == $1.element.date ? $0.offset < $1.offset : $0.element.date < $1.element.date }
+            .map(\.element)
+    }
 
     // MARK: - Names
 
@@ -203,7 +359,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // @mention in its text, so a post that says who it is for always reaches them.
     @discardableResult
     mutating func post(from sender: String, text: String, to names: [String] = [],
-                       at date: Date = Date()) -> Result<Post, Failure> {
+                       kind: Post.Kind? = nil, at date: Date = Date()) -> Result<Post, Failure> {
         guard let author = member(named: sender), !author.removed else {
             return .failure(Failure("@\(sender) is not on this board."))
         }
@@ -232,7 +388,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
                 return .failure(Failure("That post only reaches you. Address another member."))
             }
             let post = Post(number: (posts.last?.number ?? 0) + 1, from: sender, to: reached,
-                            text: body, date: date)
+                            text: body, date: date, kind: kind)
             // The sender's cursor stays put: a member that posts mid-turn has not been
             // given what was posted to it since the turn began.
             posts.append(post)
@@ -250,7 +406,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         members[index].readThrough = max(members[index].readThrough, number)
     }
 
-    // The newest post a member wrote, for the Members tab.
+    // The newest post a member wrote, for the Team page.
     func latestPost(by name: String) -> Post? {
         posts.last { $0.from == name }
     }
@@ -259,9 +415,21 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         members.append(member)
     }
 
-    mutating func remove(_ name: String) {
-        guard let index = members.firstIndex(where: { $0.name == name }) else { return }
+    mutating func remove(_ name: String, at date: Date = Date()) {
+        guard let index = members.firstIndex(where: { $0.name == name }), !members[index].removed else { return }
         members[index].removed = true
+        members[index].removedAt = date
+    }
+
+    // Records what a merge brought in. A member merged twice keeps the sum.
+    mutating func recordMerge(of name: String, commits: Int, added: Int, removed: Int, at date: Date = Date()) {
+        guard let index = members.firstIndex(where: { $0.name == name }) else { return }
+        var merge = members[index].merged ?? Merge(date: date)
+        merge.date = date
+        merge.commits += commits
+        merge.added += added
+        merge.removed += removed
+        members[index].merged = merge
     }
 
     // How a run of posts is read out to an agent: number, sender, who it reached, then the

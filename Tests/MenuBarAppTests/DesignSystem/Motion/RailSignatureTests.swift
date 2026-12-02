@@ -7,7 +7,7 @@ import Testing
 // leaves. These hold the glyph's acts and the wash's hand-off between seats to that.
 @MainActor
 struct RailSignatureTests {
-    private static let drawnTools: [RailTool] = [.preview, .terminal, .find, .export, .recap, .ask, .more]
+    private static let drawnTools: [RailTool] = [.swarm, .preview, .terminal, .find, .export, .recap, .ask, .more]
 
     @Test func aGlyphActsOnlyWhilePointedAt() {
         for tool in Self.drawnTools {
@@ -24,6 +24,26 @@ struct RailSignatureTests {
             #expect(!glyph.acts.contains { $0.hasPrefix("act.") }, "\(tool) kept acting")
             #expect(glyph.acts.allSatisfy { $0 == "settle" }, "\(tool) left \(glyph.acts)")
         }
+    }
+
+    // The swarm's dots light in turn for as long as its members work, pointed at or not,
+    // and an act settling does not stop them.
+    @Test func theSwarmBeatsWhileItsMembersWork() {
+        let glyph = RailGlyphView(tool: .swarm)
+        glyph.frame = NSRect(x: 0, y: 0, width: RailGlyph.side, height: RailGlyph.side)
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false)
+        #expect(!glyph.isBeating)
+
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false, working: true)
+        #expect(glyph.isBeating)
+        #expect(glyph.acts.isEmpty, "working alone played the hover act")
+
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: true, playing: true, working: true)
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false, working: true)
+        #expect(glyph.isBeating)
+
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false, working: false)
+        #expect(!glyph.isBeating)
     }
 
     // A colour change alone, such as keyboard focus, never starts an act.
@@ -46,7 +66,7 @@ struct RailSignatureTests {
     // Open-in and the overflow have no colour of their own, so their hints carry no dot.
     @Test func onlyAToolWithAColourMarksItsHint() {
         #expect(RailTool.more.tint.colour == nil)
-        for tool in [RailTool.opinion, .preview, .terminal, .find, .export, .recap, .ask] {
+        for tool in [RailTool.opinion, .swarm, .preview, .terminal, .find, .export, .recap, .ask] {
             #expect(tool.tint.colour != nil, "\(tool)")
         }
     }
