@@ -77,7 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var swarms = SwarmStore(
         store: projects,
         hands: .init(isBusy: { _ in false }, deliver: { _, _ in },
-                     removeSession: { _ in .success(()) }, availableAgents: { [] }),
+                     removeSession: { _ in .success(()) }, availableAgents: { [] },
+                     defaults: { _ in SessionSettings() }),
         url: AppPaths.supportFile("swarms.json"))
     private let gitStats = GitStatsCache()
     private let terminals = TerminalStore()
@@ -189,7 +190,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 await SessionLifecycle.remove(session, from: projects, runner: runner)
                     .mapError { Swarm.Failure("\($0.title): \($0.message)") }
             },
-            availableAgents: { [runner] in runner.catalog.availableAgents })
+            availableAgents: { [runner] in runner.catalog.availableAgents },
+            defaults: { [runner] agent in runner.catalog.defaults(for: agent) })
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
         runner.startSwarm = { [swarms] task, id in swarms.start(task: task, coordinator: id) }
         let afterTurn = runner.onTurnEnded

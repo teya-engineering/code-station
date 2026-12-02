@@ -27,6 +27,9 @@ final class SwarmStore {
         var deliver: @MainActor (UUID, String) -> Void
         var removeSession: @MainActor (ChatSession) async -> Result<Void, Swarm.Failure>
         var availableAgents: @MainActor () -> [AgentKind]
+        // The app's default settings for an agent, which a member follows where neither
+        // it nor its coordinator has chosen.
+        var defaults: @MainActor (AgentKind) -> SessionSettings
     }
 
     struct NewMember: Equatable, Sendable {
@@ -199,9 +202,8 @@ final class SwarmStore {
         }
 
         store.renameSession(session.id, to: "@\(new.name) · \(swarm.title)")
-        // A member works with the coordinator's access, so it never stops to ask for
-        // what the coordinator would not have asked for either.
-        var settings = coordinator.settings ?? SessionSettings()
+        var settings = Self.memberSettings(copying: coordinator.settings ?? SessionSettings(),
+                                           defaults: hands.defaults(new.agent), agent: new.agent)
         settings.model = store.session(session.id)?.settings?.model
         if new.agent != coordinator.agent { settings.effort = nil }
         store.setSettings(settings, for: session.id)
@@ -294,6 +296,25 @@ final class SwarmStore {
             return SwarmGit.Pair(projectName: store.project(checkout.projectID)?.name ?? "project",
                                  worktree: worktree, branch: branch, into: into)
         }
+    }
+
+    // A member works with the coordinator's access, except where that access would stop
+    // it at every command. Nobody watches a member's session, and a worker cannot finish
+    // without running commands, if only to commit. So an agent that can judge risk itself
+    // does, in place of asking about every command: Claude Code asks only about risky
+    // steps and Codex has its reviewer approve inside the sandbox. A stricter choice, such
+    // as asking about every step, is kept as it is.
+    static func memberSettings(copying coordinator: SessionSettings, defaults: SessionSettings,
+                               agent: AgentKind) -> SessionSettings {
+        var settings = coordinator
+        if (settings.permissionMode ?? defaults.permissionMode ?? .fallback) == .acceptEdits,
+           PermissionMode.choices(for: agent).contains(.auto) {
+            settings.permissionMode = .auto
+        }
+        if (settings.codexSandboxMode ?? defaults.codexSandboxMode ?? .workspaceWrite) == .workspaceWrite {
+            settings.codexSandboxMode = .approveForMe
+        }
+        return settings
     }
 
     // One worktree of every repository the coordinator works in, forked from the

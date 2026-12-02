@@ -21,6 +21,7 @@ final class SwarmFixture {
     var repos: [GitRepo] = []
     var delivered: [(sessionID: UUID, prompt: String)] = []
     var busy: Set<UUID> = []
+    var defaults: [AgentKind: SessionSettings] = [:]
     private(set) var swarms: SwarmStore!
 
     init(url: URL? = nil) {
@@ -38,7 +39,8 @@ final class SwarmFixture {
                 await SessionLifecycle.remove(session, from: store, runner: runner, worktrees: worktrees())
                     .mapError { Swarm.Failure($0.message) }
             },
-            availableAgents: { [.claudeCode, .codex, .copilot, .kiro, .opencode] })
+            availableAgents: { [.claudeCode, .codex, .copilot, .kiro, .opencode] },
+            defaults: { [unowned self] in defaults[$0] ?? SessionSettings() })
     }
 
     // Git's own worktrees, under a scratch folder rather than the person's home.
@@ -167,6 +169,42 @@ struct SwarmStoreTests {
         #expect(swarm.posts.map(\.to) == [["web-fix"]])
         #expect(fixture.delivered.map(\.sessionID) == [worker.id])
         #expect(fixture.delivered.first?.prompt.contains("You own web-fix") == true)
+    }
+
+    // What each member's agent would be launched with, given the app's defaults.
+    private func access(of member: ChatSession, in fixture: SwarmFixture) -> (mode: String, codex: CodexSandboxMode) {
+        let launch = AgentLaunchConfiguration(agent: member.agent, settings: member.settings ?? SessionSettings(),
+                                              defaults: fixture.defaults[member.agent] ?? SessionSettings())
+        return (launch.permissionMode, launch.codexSandbox)
+    }
+
+    @Test func membersJudgeRiskThemselvesInsteadOfAskingAboutEveryCommand() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, coordinator) = try fixture.coordinator()
+
+        let claude = try await fixture.add("claude-fix", to: coordinator.id)
+        let codex = try await fixture.add("codex-fix", agent: .codex, to: coordinator.id)
+        let kiro = try await fixture.add("kiro-fix", agent: .kiro, to: coordinator.id)
+
+        #expect(access(of: claude, in: fixture).mode == PermissionMode.auto.rawValue)
+        #expect(access(of: codex, in: fixture).codex == .approveForMe)
+        // Kiro has no judge of its own, so it keeps the coordinator's access.
+        #expect(access(of: kiro, in: fixture).mode == PermissionMode.acceptEdits.rawValue)
+    }
+
+    @Test func anAccessThePersonChoseIsKept() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        fixture.defaults[.codex] = SessionSettings(codexSandboxMode: .fullAccess)
+        let (_, coordinator) = try fixture.coordinator()
+        fixture.store.setSettings(SessionSettings(permissionMode: .manual), for: coordinator.id)
+
+        let claude = try await fixture.add("claude-fix", to: coordinator.id)
+        let codex = try await fixture.add("codex-fix", agent: .codex, to: coordinator.id)
+
+        #expect(access(of: claude, in: fixture).mode == PermissionMode.manual.rawValue)
+        #expect(access(of: codex, in: fixture).codex == .fullAccess)
     }
 
     @Test func aPostWakesOnlyTheMembersItNames() async throws {
