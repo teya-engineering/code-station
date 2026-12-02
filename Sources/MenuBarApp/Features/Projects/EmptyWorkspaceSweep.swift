@@ -9,6 +9,7 @@ import Foundation
 @MainActor
 enum EmptyWorkspaceSweep {
     static let monitorInterval: Duration = .seconds(1)
+    static let defaultDays = 7
 
     // What the sidebar counts down to, and which workspaces go when it ends.
     struct Removal: Equatable {

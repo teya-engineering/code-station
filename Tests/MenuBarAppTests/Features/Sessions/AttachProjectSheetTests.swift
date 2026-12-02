@@ -59,8 +59,7 @@ struct AttachProjectSheetTests {
         #expect(store.checkoutProjects(for: try #require(store.session(session.id))).count == 1)
     }
 
-    // The workspace an attach makes is a by-product, so by default it removes itself
-    // after as many days as an old session.
+    // The workspace an attach makes is a by-product, so by default it removes itself.
     @Test func theNewWorkspaceRemovesItselfByDefault() async throws {
         let (store, scratch) = TestStore.make()
         let lead = try TestStore.project(in: store, named: "lead")
@@ -103,7 +102,7 @@ struct AttachProjectSheetTests {
 
         let workspace = try #require(store.session(session.id)?.workspaceID.flatMap(store.workspace))
         #expect(attached == [workspace.name])
-        #expect(workspace.removeWhenEmptyAfterDays == 4)
+        #expect(workspace.removeWhenEmptyAfterDays == EmptyWorkspaceSweep.defaultDays)
     }
 
     @Test func aSearchWithNoMatchSaysSo() async throws {

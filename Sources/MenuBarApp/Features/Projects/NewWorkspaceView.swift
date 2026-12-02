@@ -93,7 +93,7 @@ struct NewWorkspaceView: View {
             RemoveWhenEmptyBand(title: "Remove it when it sits empty",
                                 offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
                                 isOn: $removesWhenEmpty,
-                                days: Binding(get: { removalDays ?? settings.oldSessionDays },
+                                days: Binding(get: { removalDays ?? EmptyWorkspaceSweep.defaultDays },
                                               set: { removalDays = $0 }),
                                 oldSessionDays: settings.oldSessionDays)
 
@@ -276,7 +276,7 @@ struct NewWorkspaceView: View {
               let workspace = store.addWorkspace(
                   name: name, projectIDs: selected, leadProjectID: leadProjectID,
                   removeWhenEmptyAfterDays: removesWhenEmpty
-                      ? removalDays ?? settings.oldSessionDays : nil) else { return }
+                      ? removalDays ?? EmptyWorkspaceSweep.defaultDays : nil) else { return }
         onCreate(workspace)
         dismiss()
     }

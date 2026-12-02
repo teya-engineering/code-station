@@ -551,7 +551,7 @@ struct AttachProjectSheet: View {
     // Shown once the picked tile has landed, since that is when the new workspace is named.
     private var showsRemovalChoice: Bool { landed && newWorkspaceName != nil }
 
-    private var chosenRemovalDays: Int { removalDays ?? settings.oldSessionDays }
+    private var chosenRemovalDays: Int { removalDays ?? EmptyWorkspaceSweep.defaultDays }
 
     private var newWorkspaceRemovalDays: Int? { removesWhenEmpty ? chosenRemovalDays : nil }
 
