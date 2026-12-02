@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // through is made lazily and reaches back for the swarms.
     private lazy var swarms = SwarmStore(
         store: projects,
-        hands: .init(isBusy: { _ in false }, deliver: { _, _ in },
+        hands: .init(isBusy: { _ in false }, deliver: { _, _ in false },
                      removeSession: { _ in .success(()) }, availableAgents: { [] },
                      defaults: { _ in SessionSettings() }),
         url: AppPaths.supportFile("swarms.json"))

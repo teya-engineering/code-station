@@ -106,6 +106,12 @@ struct SwarmBoardTests {
         #expect(swarm.validate(newName: "fix-1") != nil, "old posts still name it")
     }
 
+    @Test func aNumberedNameCannotJoinAGroupAMemberAlreadyAnswersTo() {
+        let swarm = board(["fix"])
+        #expect(swarm.validate(newName: "fix-1") != nil, "@fix would reach the member, never the group")
+        #expect(swarm.validate(newName: "parser-1") == nil)
+    }
+
     @Test func aMembersStateFollowsItsTurnUntilItIsRemoved() {
         var member = Self.member("parser")
         #expect(member.state(busy: true) == .active)

@@ -130,6 +130,10 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         guard !live.contains(where: { $0.group == name }) else {
             return Failure("@\(name) already names the group \(name)-1, \(name)-2…. Pick another name.")
         }
+        // A mention finds a member before a group, so the group would never be reached.
+        if let group = Self.group(of: name), member(named: group) != nil {
+            return Failure("@\(group) is already a member, so @\(group) could never reach the group \(name) would join. Pick another name.")
+        }
         return nil
     }
 

@@ -222,6 +222,22 @@ struct SwarmACPPermissionTests {
         }
     }
 
+    @Test func onlyAnExactBoardToolSkipsAsking() {
+        let server = SwarmBoardServer.serverName
+        func isBoard(_ call: ACPStream.Call?, _ toolCall: [String: Any] = [:]) -> Bool {
+            AgentSessionConnection.isSwarmBoardCall(call, toolCall: toolCall)
+        }
+        #expect(isBoard(nil, ["title": "\(server)_board_post"]))
+        #expect(isBoard(nil, ["title": "@\(server)/swarm_merge"]))
+        #expect(isBoard(ACPStream.mcpCall(server: server, tool: "board_read")))
+        // The agent writes the title, so a call that only borrows the server's name asks.
+        #expect(!isBoard(nil, ["title": "\(server)-cleanup.sh --delete", "kind": "execute"]))
+        #expect(!isBoard(nil, ["title": "\(server)_board_post && rm -rf build"]))
+        #expect(!isBoard(nil, ["title": "\(server)_not_a_tool"]))
+        #expect(!isBoard(ACPStream.mcpCall(server: server + "-other", tool: "board_post")))
+        #expect(!isBoard(ACPStream.mcpCall(server: server, tool: "board_post_everything")))
+    }
+
     @Test func outsideASwarmTheSameCallStillAsks() throws {
         for agent in [AgentKind.kiro, .opencode] {
             let (connection, output) = try opened(agent, board: false)

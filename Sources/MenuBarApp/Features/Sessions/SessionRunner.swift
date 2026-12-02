@@ -1046,9 +1046,11 @@ final class SessionRunner {
         records[sessionID]?.queue.insert(steer.prompt, at: 0)
     }
 
+    // False when the session is gone or going, so the prompt was dropped.
+    @discardableResult
     func sendAppCommand(_ prompt: String, attachments: [Attachment] = [],
-                        sessionID: UUID) {
-        guard !isBeingRemoved(sessionID), store.session(sessionID) != nil else { return }
+                        sessionID: UUID) -> Bool {
+        guard !isBeingRemoved(sessionID), store.session(sessionID) != nil else { return false }
         store.markSessionSeen(sessionID)
         store.setMarkedUnread(false, for: sessionID)
         recordAddingIfMissing(sessionID).queue.append(QueuedPrompt(
@@ -1057,6 +1059,7 @@ final class SessionRunner {
             customInstructions: nil,
             isAppCommand: true))
         runQueue(sessionID)
+        return true
     }
 
     // Starts the oldest waiting prompt, if the session is free to take it. A prompt that

@@ -23,8 +23,9 @@ final class SwarmStore {
     // running agents.
     struct Hands {
         var isBusy: @MainActor (UUID) -> Bool
-        // Starts a turn in the session with this prompt.
-        var deliver: @MainActor (UUID, String) -> Void
+        // Starts a turn in the session with this prompt. False when the session could
+        // not take it, such as one being deleted.
+        var deliver: @MainActor (UUID, String) -> Bool
         var removeSession: @MainActor (ChatSession) async -> Result<Void, Swarm.Failure>
         var availableAgents: @MainActor () -> [AgentKind]
         // The app's default settings for an agent, which a member follows where neither
@@ -131,6 +132,7 @@ final class SwarmStore {
 
     @discardableResult
     func post(from name: String, in swarmID: UUID, text: String, to names: [String] = []) -> Result<Swarm.Post, Swarm.Failure> {
+        forgetDeletedSessions()
         guard let index = swarms.firstIndex(where: { $0.id == swarmID }) else {
             return .failure(Swarm.Failure("That swarm is no longer in the app."))
         }
@@ -156,12 +158,14 @@ final class SwarmStore {
               store.session(member.sessionID) != nil, !hands.isBusy(member.sessionID) else { return }
         let posts = swarm.unread(for: name)
         guard let last = posts.last else { return }
-        update(swarmID) { $0.markRead(name, through: last.number) }
-        save()
         // The prompt itself goes to the agent unseen, so the transcript says what woke it.
         store.append(ChatMessage(role: .system, text: "Swarm board\n\n" + Swarm.transcript(of: posts)),
                      to: member.sessionID)
-        hands.deliver(member.sessionID, SwarmInstructions.wake(member, posts: posts))
+        // Posts count as read only once they are on their way, so a dropped delivery
+        // leaves them for the member's next wake.
+        guard hands.deliver(member.sessionID, SwarmInstructions.wake(member, posts: posts)) else { return }
+        update(swarmID) { $0.markRead(name, through: last.number) }
+        save()
     }
 
     // MARK: - Members
@@ -189,16 +193,20 @@ final class SwarmStore {
         }
         defer { adding.remove(key) }
 
-        // Creating a session opens it, and the person is watching the coordinator.
+        // Creating a session opens it, but the person is watching something else. Cutting
+        // the worktrees takes a while, so where they were is only put back if the new
+        // session is what they now see; if they moved meanwhile, they stay where they went.
         let selection = store.selection
         let selectedProject = store.selectedProjectID
         let created = await createSession(for: new, coordinator: coordinator, swarmID: swarmID)
-        store.selection = selection
-        store.selectedProjectID = selectedProject
         let session: ChatSession
         switch created {
         case .failure(let failure): return .failure(failure)
         case .success(let made): session = made
+        }
+        if store.selection == .session(session.id) {
+            store.selection = selection
+            store.selectedProjectID = selectedProject
         }
 
         store.renameSession(session.id, to: "@\(new.name) · \(swarm.title)")
@@ -303,10 +311,15 @@ final class SwarmStore {
     // without running commands, if only to commit. So an agent that can judge risk itself
     // does, in place of asking about every command: Claude Code asks only about risky
     // steps and Codex has its reviewer approve inside the sandbox. A stricter choice, such
-    // as asking about every step, is kept as it is.
+    // as asking about every step, is kept as it is. Plan mode is never handed on: it is
+    // for the coordinator's own piece of work, and a worker that cannot change anything
+    // can never finish its brief.
     static func memberSettings(copying coordinator: SessionSettings, defaults: SessionSettings,
                                agent: AgentKind) -> SessionSettings {
         var settings = coordinator
+        if settings.permissionMode == .plan {
+            settings.permissionMode = PermissionMode.afterPlan(defaults.permissionMode)
+        }
         if (settings.permissionMode ?? defaults.permissionMode ?? .fallback) == .acceptEdits,
            PermissionMode.choices(for: agent).contains(.auto) {
             settings.permissionMode = .auto
@@ -402,6 +415,7 @@ final class SwarmStore {
     }
 
     func call(_ tool: String, arguments: SwarmJSON, from name: String, in swarmID: UUID) async -> Result<String, Swarm.Failure> {
+        forgetDeletedSessions()
         let input = arguments.value
         guard let action = SwarmToolCall.Action(rawValue: tool) else {
             return .failure(Swarm.Failure("The board has no tool called \(tool)."))
@@ -430,7 +444,16 @@ final class SwarmStore {
         case .members:
             return .success(membersText(swarmID))
         case .add:
-            let agent = (input["agent"] as? String).flatMap(AgentKind.init(rawValue:)) ?? member.agent
+            let agent: AgentKind
+            if let named = input["agent"] as? String, !named.isBlank {
+                guard let kind = AgentKind(rawValue: named) else {
+                    let names = hands.availableAgents().map(\.rawValue).joined(separator: ", ")
+                    return .failure(Swarm.Failure("There is no agent called \"\(named)\". The installed agents are \(names)."))
+                }
+                agent = kind
+            } else {
+                agent = member.agent
+            }
             guard let role = (input["role"] as? String).flatMap(Swarm.Role.init(rawValue:)) else {
                 return .failure(Swarm.Failure("Say whether the member is a worker or a verifier."))
             }
@@ -464,6 +487,20 @@ final class SwarmStore {
     }
 
     // MARK: - Keeping
+
+    // A member's session can be deleted from the sidebar, or with its project, without
+    // the board hearing of it. Such a member is removed, so a post to it fails instead of
+    // waiting for a session that will never take it.
+    private func forgetDeletedSessions() {
+        var changed = false
+        for swarm in swarms {
+            for member in swarm.live where store.session(member.sessionID) == nil {
+                update(swarm.id) { $0.remove(member.name) }
+                changed = true
+            }
+        }
+        if changed { save() }
+    }
 
     private func update(_ swarmID: UUID, _ change: (inout Swarm) -> Void) {
         guard let index = swarms.firstIndex(where: { $0.id == swarmID }) else { return }

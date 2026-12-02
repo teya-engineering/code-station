@@ -268,7 +268,7 @@ struct SwarmMemberRow: View {
                 if state == .active {
                     PulsingDot()
                 } else {
-                    Circle().fill(state == .waiting ? Theme.dotOff : Theme.dotOff.opacity(0.4))
+                    Circle().fill(state == .waiting ? Theme.dotOff : Theme.dotGone)
                         .frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
                 }
             }
@@ -284,7 +284,7 @@ struct SwarmMemberRow: View {
                         MonoChip(text: "YOU", bordered: true)
                     }
                     Spacer(minLength: Space.sm)
-                    Text(stateWord).font(Typography.caps).kerning(1.3).foregroundStyle(.tertiary)
+                    Text(stateWord).capsText().foregroundStyle(.tertiary)
                         .fixedSize()
                 }
                 Text([member.agent.title, member.model].compactMap { $0 }.joined(separator: " · "))

@@ -21,6 +21,8 @@ final class SwarmFixture {
     var repos: [GitRepo] = []
     var delivered: [(sessionID: UUID, prompt: String)] = []
     var busy: Set<UUID> = []
+    // Stands in for a session that cannot take a prompt, such as one being deleted.
+    var dropsDeliveries = false
     var defaults: [AgentKind: SessionSettings] = [:]
     private(set) var swarms: SwarmStore!
 
@@ -34,7 +36,11 @@ final class SwarmFixture {
     func hands() -> SwarmStore.Hands {
         SwarmStore.Hands(
             isBusy: { [unowned self] in busy.contains($0) },
-            deliver: { [unowned self] in delivered.append(($0, $1)) },
+            deliver: { [unowned self] in
+                guard !dropsDeliveries else { return false }
+                delivered.append(($0, $1))
+                return true
+            },
             removeSession: { [unowned self] session in
                 await SessionLifecycle.remove(session, from: store, runner: runner, worktrees: worktrees())
                     .mapError { Swarm.Failure($0.message) }
@@ -207,6 +213,65 @@ struct SwarmStoreTests {
         #expect(access(of: codex, in: fixture).codex == .fullAccess)
     }
 
+    @Test func aCoordinatorPlanningDoesNotLeaveItsMembersReadOnly() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, coordinator) = try fixture.coordinator()
+        fixture.store.setSettings(SessionSettings(permissionMode: .plan), for: coordinator.id)
+
+        let claude = try await fixture.add("claude-fix", to: coordinator.id)
+        let kiro = try await fixture.add("kiro-fix", agent: .kiro, to: coordinator.id)
+
+        #expect(access(of: claude, in: fixture).mode == PermissionMode.auto.rawValue)
+        #expect(access(of: kiro, in: fixture).mode == PermissionMode.acceptEdits.rawValue)
+    }
+
+    @Test func anAgentNameTheAppDoesNotKnowIsRefused() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let result = await fixture.swarms.call(
+            "swarm_add_member",
+            arguments: SwarmJSON(["name": "verifier", "role": "verifier", "agent": "claude-code", "brief": "Check it."]),
+            from: Swarm.coordinatorName, in: lead.id)
+        #expect(throws: Swarm.Failure.self) { try result.get() }
+        if case .failure(let failure) = result { #expect(failure.message.contains("\"claude-code\"")) }
+        #expect(fixture.swarms.swarm(lead.id)?.member(named: "verifier") == nil)
+    }
+
+    @Test func aMemberWhoseSessionWasDeletedCannotBeReached() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        _ = try await fixture.add("api", to: lead.id)
+        _ = try fixture.store.removeSession(worker.id).get()
+        fixture.delivered = []
+
+        let result = fixture.swarms.post(from: "coordinator", in: lead.id, text: "@parser are you there?")
+        #expect(throws: Swarm.Failure.self) { try result.get() }
+        let everyone = try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@all status please").get()
+        #expect(everyone.to == ["api"])
+        #expect(fixture.swarms.swarm(lead.id)?.member(named: "parser")?.removed == true)
+    }
+
+    @Test func postsADroppedDeliveryMissedWaitForTheNextWake() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        fixture.delivered = []
+        fixture.dropsDeliveries = true
+
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@parser also cover empty input").get()
+        #expect(fixture.swarms.swarm(lead.id)?.unread(for: "parser").count == 1)
+
+        fixture.dropsDeliveries = false
+        fixture.swarms.turnEnded(worker.id)
+        #expect(await waitUntil { fixture.delivered.contains { $0.prompt.contains("empty input") } })
+        #expect(fixture.swarms.swarm(lead.id)?.unread(for: "parser").isEmpty == true)
+    }
+
     @Test func aPostWakesOnlyTheMembersItNames() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
@@ -296,6 +361,34 @@ struct SwarmStoreTests {
         #expect(repo.head == before)
         #expect(try repo.git("status", "--porcelain").isEmpty)
         #expect(repo.read("README.md") == "ours\n")
+    }
+
+    @Test func aMergeIntoACheckoutWithUncommittedChangesIsRefused() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let worktree = try #require(worker.worktreePath)
+        try "theirs\n".write(toFile: worktree + "/README.md", atomically: true, encoding: .utf8)
+        try GitRepo.run(["commit", "-qam", "Theirs"], in: URL(fileURLWithPath: worktree))
+        try repo.write("README.md", "my unsaved edit\n")
+        let before = repo.head
+
+        let result = await fixture.swarms.merge("parser", in: lead.id)
+        #expect(throws: Swarm.Failure.self) { try result.get() }
+        if case .failure(let failure) = result { #expect(failure.message.contains("uncommitted")) }
+        #expect(repo.head == before)
+        #expect(repo.read("README.md") == "my unsaved edit\n")
+    }
+
+    @Test func aCheckThatFailsCountsAsWorkThatMayBeLost() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, _) = try fixture.coordinator()
+        let pair = SwarmGit.Pair(projectName: "app", worktree: repo.url.path,
+                                 branch: "code-station/no-such-branch", into: repo.url.path)
+        let problem = await SwarmGit.unlanded(pair)
+        #expect(problem?.contains("could not be checked") == true)
     }
 
     @Test func removingAMemberKeepsUnmergedWorkUnlessForced() async throws {

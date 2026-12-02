@@ -47,6 +47,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | --- | --- |
 | `accent`, `accentFill`, `dotOn` | Ours, chosen, running fine. `accentFill` is for filled buttons. |
 | `onFill` | Words and marks on any filled control or filled dot. |
+| `dotOff`, `dotGone` | Off but able to come back, and gone for good, such as a removed swarm member. |
 | `attention`, `attentionText`, `secret` | Stopped and waiting for a look. |
 | `warningText` on `warningBackground` | Something went wrong. |
 | `addition`, `deletion` | Lines added and removed. `deletion` is also the colour of a delete action. Each has an `...NSColor` twin for AppKit text, and a line's band is the same colour, faint. `deletionText` is the red read as words on a red wash. |

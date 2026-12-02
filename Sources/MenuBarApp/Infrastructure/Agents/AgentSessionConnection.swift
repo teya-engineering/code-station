@@ -638,16 +638,6 @@ private extension AgentSessionConnection {
                                         projectPath: launch.directory))]
     }
 
-    // Kiro names an MCP call "server.tool" once read; OpenCode may only name the tool in
-    // its title, prefixed with the server.
-    static func isSwarmBoardCall(_ call: ACPStream.Call?, toolCall: [String: Any]) -> Bool {
-        let server = SwarmBoardServer.serverName
-        if let call, call.name == "MCP", call.input.hasPrefix(server + ".") { return true }
-        return [toolCall["title"], toolCall["name"]].compactMap { $0 as? String }.contains {
-            $0.hasPrefix(server) || $0.hasPrefix("@" + server + "/")
-        }
-    }
-
     // The files an OpenCode edit names: the one in its input, or every location it lists.
     private static func editedPaths(input: [String: Any], locations: Any?) -> [String] {
         if let path = (input["path"] ?? input["filePath"] ?? input["file_path"]) as? String {
@@ -727,6 +717,19 @@ private extension AgentSessionConnection {
 }
 
 extension AgentSessionConnection {
+    // Kiro names an MCP call "server.tool" once read; OpenCode may only name the tool in
+    // its title, prefixed with the server. The agent writes the title, so only an exact
+    // board tool name counts: a shell call titled after the server must still ask.
+    static func isSwarmBoardCall(_ call: ACPStream.Call?, toolCall: [String: Any]) -> Bool {
+        let server = SwarmBoardServer.serverName
+        let tools = SwarmToolCall.Action.allCases.map(\.rawValue)
+        if let call, call.name == "MCP" {
+            return tools.contains { call.input == "\(server).\($0)" }
+        }
+        let names = tools.flatMap { ["\(server)_\($0)", "@\(server)/\($0)"] }
+        return [toolCall["title"], toolCall["name"]].compactMap { $0 as? String }.contains(where: names.contains)
+    }
+
     func answer(_ request: PermissionRequest, with answer: PermissionAnswer) -> Bool {
         lock.withLock {
             if let pending = acpPermissions.removeValue(forKey: request.id) {
