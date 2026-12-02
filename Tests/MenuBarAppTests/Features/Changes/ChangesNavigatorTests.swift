@@ -5,7 +5,7 @@ import Testing
 
 struct ChangesNavigatorTests {
     @Test func onlyReadyEmptyRepositoriesAreClean() {
-        #expect(ChangesRepository.statusLabel(for: nil) == "Checking")
+        #expect(ChangesRepository.statusLabel(for: nil) == "Reading")
         for state: GitRepoState in [.notARepo, .missingFolder, .gitMissing, .failed("Cannot read status")] {
             #expect(ChangesRepository.statusLabel(for: GitSnapshot(state: state)) == "Unavailable")
         }

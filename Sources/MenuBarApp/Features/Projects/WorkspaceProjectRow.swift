@@ -10,12 +10,16 @@ import SwiftUI
 struct WorkspaceProjectRow: View {
     let name: String
     var detail: String?
+    // The screen is still reading what the trailing slot will say.
+    var working = false
     let selected: Bool
     let showsCursor: Bool
     let hasChildren: Bool
     let collapsed: Bool
     let toggle: () -> Void
     let select: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: Space.sm) {
@@ -38,13 +42,28 @@ struct WorkspaceProjectRow: View {
                     ProjectDot(tint: Theme.projectTint(for: name), size: 8)
                     Text(name).font(Typography.label).lineLimit(1)
                     Spacer(minLength: 0)
+                    if working {
+                        Group {
+                            if reduceMotion {
+                                Image(systemName: "hourglass").font(Font.system(size: Typography.Size.micro))
+                                    .accessibilityHidden(true)
+                            } else {
+                                LoopSpinner(colour: selected ? Theme.accent : Theme.secondaryText,
+                                            size: Typography.Size.micro)
+                            }
+                        }
+                        .transition(.opacity)
+                    }
                     if let detail {
                         Text(detail)
                             .font(Font.system(size: Typography.Size.micro))
                             .foregroundStyle(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
                             .fixedSize()
+                            .contentTransition(.opacity)
                     }
                 }
+                .motion(Motion.reveal, value: working)
+                .motion(Motion.reveal, value: detail)
                 .foregroundStyle(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
                 .padding(.vertical, Space.md).padding(.trailing, Space.md)
                 .contentShape(Rectangle())

@@ -815,25 +815,3 @@ private struct WashMark: View {
     }
 }
 
-// The line under the address drawing itself full in the answer's colour, then letting go.
-private struct LandedLine: View {
-    let colour: Color
-    @State private var drawn = false
-    @State private var gone = false
-
-    var body: some View {
-        GeometryReader { geometry in
-            Capsule()
-                .fill(colour)
-                .frame(width: drawn ? geometry.size.width : 0)
-        }
-        .opacity(gone ? 0 : 1)
-        .onAppear {
-            withAnimation(Motion.draw) {
-                drawn = true
-            } completion: {
-                withAnimation(Motion.reveal) { gone = true }
-            }
-        }
-    }
-}

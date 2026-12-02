@@ -59,18 +59,22 @@ extension ChangesView {
 
     var modeChoices: some View {
         HStack(spacing: Space.xs) {
-            ChoicePill(title: "Changes \(navigatorFileCount)", selected: mode == .changes) { mode = .changes }
+            ChoicePill(title: "Changes", selected: mode == .changes, count: knownFileCount) { mode = .changes }
+                .accessibilityLabel(knownFileCount.map { "Changes, \(counted($0, "file"))" } ?? "Changes, reading")
             ChoicePill(title: "History", selected: mode == .history) { mode = .history }
             Spacer(minLength: 0)
             if mode == .changes, let tally = viewedTally { viewedProgress(tally).transition(.fadeIn) }
-        }.padding(Space.lg)
+        }
+        .motion(Motion.control, value: knownFileCount == nil)
+        .motion(Motion.reveal, value: viewedTally == nil)
+        .padding(Space.lg)
     }
 
     var workspaceNavigator: some View {
         VStack(spacing: 0) {
             modeChoices
             if mode == .history { historyFilterField }
-            if mode == .changes && navigatorFileCount > 0 { changesFilterRow }
+            if mode == .changes && (navigatorFileCount > 0 || awaitingFirstRead) { changesFilterRow }
             filesNavigator
             if mode == .changes, let review { unsentStrip(review) }
             if mode == .changes && !localFiles.isEmpty { commitBar }
@@ -83,10 +87,19 @@ extension ChangesView {
         repositories.reduce(0) { total, repository in total + changes(in: repository.root).count }
     }
 
+    // Nil until every project listed has been read, so the pill never shows a count,
+    // or a zero, that no read has given.
+    private var knownFileCount: Int? {
+        guard repositories.allSatisfy({ !isUnread($0.root) }) else { return nil }
+        return navigatorFileCount
+    }
+
+    private func isUnread(_ repositoryRoot: String) -> Bool {
+        repositoryRoot == root ? awaitingFirstRead : repositorySnapshot(repositoryRoot) == nil
+    }
+
     private func repositoryStatus(_ repository: ChangesRepository) -> String {
-        if repository.root == root, model.loading { return "Checking" }
-        let status = repositorySnapshot(repository.root)
-        return ChangesRepository.statusLabel(for: status)
+        ChangesRepository.statusLabel(for: isUnread(repository.root) ? nil : repositorySnapshot(repository.root))
     }
 
     // MARK: - Comments under their files
@@ -228,6 +241,10 @@ extension ChangesView {
         .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.field))
         .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Theme.border))
         .padding(.horizontal, Space.lg).padding(.bottom, Space.xxs)
+        // There is nothing to filter until the files are read.
+        .disabled(awaitingFirstRead)
+        .opacity(awaitingFirstRead ? 0.5 : 1)
+        .motion(Motion.reveal, value: awaitingFirstRead)
     }
 
     @ViewBuilder private func fileNotes(_ file: GitChange, in repositoryRoot: String) -> some View {
@@ -489,12 +506,15 @@ extension ChangesView {
     @ViewBuilder private func changesProject(_ repository: ChangesRepository) -> some View {
         let changes = shownChanges(repository.root)
         let item = ChangesNavigatorItem(root: repository.root, path: nil)
+        let unread = isUnread(repository.root)
         if !isFilteringFiles || !changes.isEmpty {
+            // The project stays open while it is read, so its rows land where the ghosts were.
             WorkspaceProjectRow(name: repository.name,
                                 detail: repositoryStatus(repository),
+                                working: unread,
                                 selected: repository.root == root,
                                 showsCursor: showsCursor(item),
-                                hasChildren: !changes.isEmpty,
+                                hasChildren: !changes.isEmpty || (unread && repository.root == root),
                                 collapsed: navigation.collapsed.contains(repository.root)) {
                 if !navigation.collapsed.insert(repository.root).inserted {
                     navigation.collapsed.remove(repository.root)
@@ -510,19 +530,43 @@ extension ChangesView {
         // Each file is a row of the lazy stack itself, not part of one block per project,
         // so only the rows on screen are built. Its comments follow as a row of their own.
         if !navigation.collapsed.contains(repository.root) {
+            if unread && repository.root == root {
+                ghostRows { ChangesNavigatorGhost() }
+            }
             let sections = changeSections(repository.root)
-            ForEach(sections) { section in
-                if sections.count > 1 { roleHeader(section, in: repository.root) }
+            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                // Each section starts its turn where the one above stopped.
+                let first = sections.prefix(index).reduce(0) { $0 + $1.files.count + 1 }
+                if sections.count > 1 {
+                    roleHeader(section, in: repository.root)
+                        .arrivesInTurn(first, active: arrives(in: repository.root))
+                }
                 if listsRows(section, sectionCount: sections.count, in: repository.root) {
-                    sectionRows(section.files, in: repository.root)
+                    sectionRows(section.files, startingAt: first + 1, in: repository.root)
                 }
             }
             hiddenViewedNote(repository.root)
         }
     }
 
-    @ViewBuilder private func sectionRows(_ files: [GitChange], in repositoryRoot: String) -> some View {
-        ForEach(files) { file in
+    // Ghosts wait until the read has been noticed, then fade in under the project's rule.
+    private func ghostRows<Ghost: View>(@ViewBuilder _ ghost: () -> Ghost) -> some View {
+        ZStack(alignment: .topLeading) {
+            if waitedForRead { ghost().transition(.fadeIn) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .motion(Motion.reveal, value: waitedForRead)
+        .modifier(ProjectRule())
+    }
+
+    // Only the open project's rows take turns, and only as its first read lands.
+    private func arrives(in repositoryRoot: String) -> Bool {
+        rowsArrive && repositoryRoot == root
+    }
+
+    @ViewBuilder private func sectionRows(_ files: [GitChange], startingAt first: Int,
+                                          in repositoryRoot: String) -> some View {
+        ForEach(Array(files.enumerated()), id: \.element.id) { index, file in
             Group {
                 if repositoryRoot == root {
                     row(file)
@@ -539,6 +583,7 @@ extension ChangesView {
                     .motion(Motion.hover, value: cited)
                     .allowsHitTesting(false)
             }
+            .arrivesInTurn(first + index, active: arrives(in: repositoryRoot))
             .modifier(ProjectRule())
             .id(ChangesNavigatorItem(root: repositoryRoot, path: file.id))
             .transition(.fold)
@@ -625,6 +670,7 @@ extension ChangesView {
             .padding(.vertical, Space.sm)
             .surface(isSelected ? Theme.accent.opacity(0.06) : .clear, cornerRadius: Radius.control,
                      border: isSelected ? Theme.accent.opacity(0.25) : .clear)
+            .washes(on: rowWashes[file.id] ?? 0, cornerRadius: Radius.control, outset: 0)
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.control)
                     .stroke(showsCursor(ChangesNavigatorItem(root: root, path: file.id)) ? Theme.accent : .clear, lineWidth: 2)
@@ -712,7 +758,7 @@ extension ChangesView {
 
     private func historyDetail(_ repositoryRoot: String) -> String {
         if repositoryRoot == root, model.historyNote != nil { return "Unavailable" }
-        guard let all = projectCommits(repositoryRoot) else { return "Loading" }
+        guard let all = projectCommits(repositoryRoot) else { return "Reading" }
         if navigation.historyFilter.trimmingCharacters(in: .whitespaces).isEmpty { return counted(all.count, "commit") }
         return "\(shownCommits(repositoryRoot).count) of \(all.count)"
     }
@@ -724,11 +770,14 @@ extension ChangesView {
         let shown = shownCommits(repository.root)
         let item = ChangesNavigatorItem(root: repository.root, path: nil)
         let isCollapsed = navigation.collapsedHistories.contains(repository.root)
+        let unread = projectCommits(repository.root) == nil
+            && !(repository.root == root && model.historyNote != nil)
         WorkspaceProjectRow(name: repository.name,
                             detail: historyDetail(repository.root),
+                            working: unread,
                             selected: repository.root == root,
                             showsCursor: showsCursor(item),
-                            hasChildren: !all.isEmpty,
+                            hasChildren: !all.isEmpty || (unread && repository.root == root),
                             collapsed: isCollapsed) {
             if !navigation.collapsedHistories.insert(repository.root).inserted {
                 navigation.collapsedHistories.remove(repository.root)
@@ -740,6 +789,9 @@ extension ChangesView {
             openProjectHistory(repository.root)
         }
         .id(item)
+        if unread && repository.root == root && !isCollapsed {
+            ghostRows { ChangesHistoryGhost() }
+        }
         if !all.isEmpty && !isCollapsed {
             VStack(alignment: .leading, spacing: 1) {
                 if shown.isEmpty {

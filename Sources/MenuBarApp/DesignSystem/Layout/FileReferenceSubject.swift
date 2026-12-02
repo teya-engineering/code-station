@@ -55,12 +55,10 @@ struct DocumentLoading: View {
                 LoopSpinner(size: ControlHeight.xs)
                 Text("Loading file").font(Typography.detail).foregroundStyle(.secondary)
             }
-            RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field)
-                .frame(height: ControlHeight.lg)
+            GhostBar(height: ControlHeight.lg, soft: true)
                 .padding(.trailing, FileReferenceMetrics.outlineWidth)
             ForEach(0..<6) { index in
-                RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field)
-                    .frame(height: Typography.Size.detail)
+                GhostBar(height: Typography.Size.detail, soft: true, step: index + 1)
                     .padding(.trailing, index.isMultiple(of: 3) ? Space.xxxl : 0)
             }
             Spacer(minLength: 0)

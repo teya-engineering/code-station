@@ -146,30 +146,51 @@ struct EmptyWorkspaceSweepTests {
         #expect(workspace.removeWhenEmptyAfterDays == OldSessions.dayRange.upperBound)
     }
 
-    @Test func theSidebarLineSaysWhenItGoes() {
-        var workspace = ProjectWorkspace(name: "Fix", projectIDs: [], leadProjectID: UUID(),
+    @Test func theSidebarLineSaysWhenItGoes() throws {
+        var workspace = ProjectWorkspace(name: "Fix", projectIDs: [UUID(), UUID()], leadProjectID: UUID(),
                                          removeWhenEmptyAfterDays: 3, emptySince: start)
+        func line(holdsSessions: Bool = false, removalAt: Date? = nil,
+                  at now: Date) -> EmptyWorkspaceSweep.LifeLine? {
+            EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: holdsSessions,
+                                         removalAt: removalAt, now: now)
+        }
 
-        #expect(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: false,
-                                             removalAt: nil, now: start)
-            == .init(text: "Goes in 3 days if no session starts", isFinalHour: false))
-        #expect(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: false, removalAt: nil,
-                                             now: start.addingTimeInterval(2 * day))
-            == .init(text: "Goes in 1 day · no session for 2 days", isFinalHour: false))
-        #expect(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: false, removalAt: nil,
-                                             now: start.addingTimeInterval(3 * day - 5 * 3_600))
-            == .init(text: "Goes in 5 hours · no session for 2 days", isFinalHour: false))
-        #expect(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: true,
-                                             removalAt: nil, now: start)
-            == .init(text: "Kept while it has sessions", isFinalHour: false))
+        let justEmptied = try #require(line(at: start))
+        #expect(justEmptied.text == "Goes in 3 days if no session starts")
+        #expect(justEmptied.timeLeft == "3 days")
+        #expect(justEmptied.hint == "Goes in 3 days if no session starts. Its 2 projects stay.")
+        #expect(justEmptied.share == 1)
+        #expect(!justEmptied.isFinalHour)
+
+        let lastDay = try #require(line(at: start.addingTimeInterval(2 * day)))
+        #expect(lastDay.text == "Goes in 1 day · no session for 2 days")
+        #expect(lastDay.timeLeft == "1 day")
+        #expect(abs(lastDay.share - 1.0 / 3) < 0.001)
+
+        let lastHours = try #require(line(at: start.addingTimeInterval(3 * day - 5 * 3_600)))
+        #expect(lastHours.text == "Goes in 5 hours · no session for 2 days")
+        #expect(lastHours.timeLeft == "5 hours")
+
+        let overdue = try #require(line(at: start.addingTimeInterval(3 * day + 60)))
+        #expect(overdue.timeLeft == "within the hour")
+        #expect(overdue.share > 0)
+
+        let kept = try #require(line(holdsSessions: true, at: start))
+        #expect(kept.text == "Kept while it has sessions")
+        #expect(kept.timeLeft == nil)
+        #expect(kept.hint == "Removes itself after 3 days with no session. Kept while it has sessions.")
+
+        // The final hour is counted on its own, so the ring starts a fresh lap.
         let now = start.addingTimeInterval(3 * day)
-        #expect(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: false,
-                                             removalAt: now.addingTimeInterval(52 * 60), now: now)
-            == .init(text: "Goes in 52 min", isFinalHour: true))
+        let finalHour = try #require(line(removalAt: now.addingTimeInterval(45 * 60), at: now))
+        #expect(finalHour.text == "Goes in 45 min")
+        #expect(finalHour.timeLeft == "45 min")
+        #expect(finalHour.hint == "Goes in 45 min. Its 2 projects stay.")
+        #expect(abs(finalHour.share - 0.75) < 0.001)
+        #expect(finalHour.isFinalHour)
 
         workspace.removeWhenEmptyAfterDays = nil
-        #expect(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: false,
-                                             removalAt: nil, now: start) == nil)
+        #expect(line(at: start) == nil)
     }
 
     @Test func theRemovalNoteSaysTheProjectsStay() {

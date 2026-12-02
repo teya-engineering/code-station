@@ -154,6 +154,7 @@ struct SidebarIdentityTile: View {
     // at whatever size the preview has room for.
     var side: CGFloat = 26
     var pinned = false
+    var stackShift = ProjectTileBack.shift
 
     // The pin sits on the tile rather than after the name, so a long name keeps its full
     // width. It is decoration: the row says "Pinned" to VoiceOver itself.
@@ -186,7 +187,8 @@ struct SidebarIdentityTile: View {
     }
 
     private var fallback: some View {
-        ProjectTileView(name: name, tint: tint, side: side, dashed: dashed, stacked: stacked)
+        ProjectTileView(name: name, tint: tint, side: side, dashed: dashed, stacked: stacked,
+                        stackShift: stackShift)
     }
 }
 

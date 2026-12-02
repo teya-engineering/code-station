@@ -323,6 +323,7 @@ struct AppSidebar: View {
                         .motion(Motion.reveal, value: picks.isActive)
                     }
                     .scrollPosition($scrollPosition)
+                    .sidebarAutoscroll(carry.drag, position: $scrollPosition)
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, offset in
                         scrollOffset = offset
                     }

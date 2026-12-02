@@ -25,6 +25,8 @@ struct ProjectTileView: View {
     var side: CGFloat = 26
     var dashed = false
     var stacked = false
+    // How far the tile behind peeks out. A tile that wears a `TileRing` pulls it in.
+    var stackShift = ProjectTileBack.shift
 
     private var radius: CGFloat { side * 0.27 }
 
@@ -32,7 +34,10 @@ struct ProjectTileView: View {
         face
             // The stack rides behind without taking room, so the front tile keeps the
             // place a plain project tile would have and a column of them stays aligned.
-            .background(alignment: .center) { if stacked { ProjectTileBack(tint: tint, side: side) } }
+            .background(alignment: .center) {
+                if stacked { ProjectTileBack(tint: tint, side: side, reach: stackShift) }
+            }
+            .motion(Motion.control, value: stackShift)
     }
 
     private var face: some View {
@@ -68,6 +73,10 @@ struct ProjectTileBack: View {
 
     // How far the back tile peeks out, as a share of the side.
     static let shift: CGFloat = 0.15
+    // The shorter peek that stays inside a `TileRing`.
+    static let ringedShift: CGFloat = 0.075
+
+    var reach = ProjectTileBack.shift
 
     private var radius: CGFloat { side * 0.27 }
 
@@ -76,12 +85,69 @@ struct ProjectTileBack: View {
             RoundedRectangle(cornerRadius: radius)
                 .fill(tint.fill)
                 .overlay(RoundedRectangle(cornerRadius: radius).stroke(tint.ring))
-                .offset(x: side * Self.shift, y: -side * Self.shift)
+                .offset(x: side * reach, y: -side * reach)
             RoundedRectangle(cornerRadius: radius)
                 .blendMode(.destinationOut)
         }
         .compositingGroup()
         .frame(width: side, height: side)
+    }
+}
+
+// A ring round a tile that keeps time: a solid arc over a dashed ghost of the same edge.
+// The arc starts at the top of the tile and runs clockwise for `share` of the way round,
+// so a share that falls drains back toward the top. With no share only the ghost is
+// drawn, which marks the tile as one that has a clock without one running. Put it in a
+// tile's `.background`: it stands `gap` outside the tile and takes no room. It is its own
+// shape, so the tile is never scaled or turned to draw it.
+struct TileRing: View {
+    static let gap: CGFloat = 3
+
+    var share: Double?
+    let colour: Color
+    var side: CGFloat = 26
+    // Off for a ring that has closed for good, which has nothing left to count.
+    var ghost = true
+    // Each new value sends two rings out from the edge, for the moment it closes.
+    var landing: Int?
+
+    private var edge: TileRingEdge { TileRingEdge(cornerRadius: side * 0.27 + Self.gap) }
+
+    var body: some View {
+        ZStack {
+            edge.stroke(colour, style: StrokeStyle(lineWidth: 1.25, dash: [2.2, 2.6]))
+                .opacity(!ghost ? 0 : share == nil ? 0.85 : 0.34)
+            edge.trim(from: 0, to: share ?? 0)
+                .stroke(colour, style: StrokeStyle(lineWidth: 1.75, lineCap: .butt))
+                .opacity(share == nil ? 0 : 1)
+        }
+        .frame(width: side + Self.gap * 2, height: side + Self.gap * 2)
+        .landingRings(landing, colour: colour, cornerRadius: edge.cornerRadius, reach: 1.7)
+        .motion(Motion.draw, value: share)
+        .motion(Motion.control, value: colour)
+        .motion(Motion.control, value: ghost)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// A rounded square drawn from the middle of its top edge, clockwise, so a trim of it
+// starts and ends at twelve o'clock.
+private struct TileRingEdge: Shape {
+    let cornerRadius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        let corners = [CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY),
+                       CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.minY)]
+        for (index, corner) in corners.enumerated() {
+            let next = index + 1 < corners.count ? corners[index + 1]
+                                                 : CGPoint(x: rect.midX, y: rect.minY)
+            path.addArc(tangent1End: corner, tangent2End: next, radius: cornerRadius)
+        }
+        path.closeSubpath()
+        return path
     }
 }
 

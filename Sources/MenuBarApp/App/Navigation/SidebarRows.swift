@@ -28,6 +28,12 @@ struct WorkspaceHeaderRow: View {
     @Environment(ProjectStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    // Moved on twice a minute while the workspace is temporary, which is as fine as the
+    // countdown speaks.
+    @State private var tick = Date()
+    // Set while the tile wears its ring, so the ring can close when the workspace is
+    // kept for good rather than vanish with the rule.
+    @State private var ringed = false
     @FocusState private var rowFocused: Bool
     @FocusState private var actionFocused: Bool
 
@@ -35,7 +41,16 @@ struct WorkspaceHeaderRow: View {
         checked == nil && !isRenaming && (hovering || rowFocused || actionFocused)
     }
 
+    private var temporary: Bool { workspace.removeWhenEmptyAfterDays != nil }
+    private var justKept: Bool { ringed && !temporary && !reduceMotion }
+
     var body: some View {
+        // The store can change between ticks, so the line is never read at a time
+        // before the change it reports.
+        let line = temporary ? lifeLine(max(tick, Date())) : nil
+        let finalHour = line?.isFinalHour == true
+        let countdown = line?.timeLeft ?? (justKept && sessionCount == 0 ? "kept" : nil)
+
         TreeRow(selected: selected, isExpanded: isExpanded, hovering: hovering) {
             if sessionCount > 0 {
                 SidebarDisclosure(name: workspace.name, expanded: isExpanded, action: onToggle)
@@ -44,24 +59,13 @@ struct WorkspaceHeaderRow: View {
             }
         } content: {
             if isRenaming {
-                SidebarIdentityTile(
-                    avatar: workspace.sidebarAvatar,
-                    name: workspace.name,
-                    tint: Theme.workspaceTint,
-                    stacked: true,
-                    pinned: workspace.isPinned)
+                tile(line)
                 SidebarRenameField(name: workspace.name, onCommit: onRename, onCancel: onCancelRename)
             } else {
                 Button(action: onOpen) {
                     HStack(spacing: Space.md) {
                         if let checked { SidebarCheckbox(isOn: checked) }
-                        SidebarIdentityTile(
-                            avatar: workspace.sidebarAvatar,
-                            name: workspace.name,
-                            tint: Theme.workspaceTint,
-                            stacked: true,
-                            pinned: workspace.isPinned)
-                            .threadNod(running: runningCount)
+                        tile(line, running: runningCount)
                         Text(workspace.name)
                             .font(Typography.body.weight(.semibold))
                             .lineLimit(1)
@@ -76,14 +80,16 @@ struct WorkspaceHeaderRow: View {
                 .accessibilityValue(SidebarRowValue.text(
                     current: selected ? "Current workspace" : nil,
                     viewing: !isExpanded ? activeSessionTitle : nil,
-                    pinned: workspace.isPinned))
+                    pinned: workspace.isPinned,
+                    life: line?.text))
                 .accessibilityAddTraits(selected && activeSessionTitle == nil || checked == true
                                         ? [.isSelected] : [])
 
                 // The count belongs to the row whether or not it is the current one:
                 // the sidebar is read at a glance, and a row that drops its number
                 // reads as a row with nothing in it. While a project is carried the
-                // roster takes its place, at the same height.
+                // roster takes its place, at the same height. A countdown only runs
+                // while there is no session to count, so it takes the same place.
                 if let roster {
                     SidebarRosterView(roster: roster, anchorsActive: carryAnchors)
                         .transition(reduceMotion
@@ -100,6 +106,13 @@ struct WorkspaceHeaderRow: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                } else if let countdown {
+                    WorkspaceCountdown(
+                        text: countdown,
+                        colour: justKept ? Theme.dotOnText
+                            : finalHour ? Theme.attentionText : Theme.workspaceTint.ink,
+                        turning: finalHour)
+                        .transition(.fold)
                 }
             }
         } trailing: { fill in
@@ -110,9 +123,11 @@ struct WorkspaceHeaderRow: View {
                 tooltip: "New multi-project session",
                 focus: $actionFocused, action: onNewSession)
         } footer: {
-            if workspace.removeWhenEmptyAfterDays != nil {
-                WorkspaceLifeLineRow(lifeLine: lifeLine, onKeepForGood: onKeepForGood,
-                                     name: workspace.name)
+            // The one time the row takes a second line: there is a decision to make.
+            if finalHour {
+                WorkspaceFinalHourRow(stays: EmptyWorkspaceSweep.projectsStay(workspace.projectIDs.count),
+                                      name: workspace.name, onKeepForGood: onKeepForGood)
+                    .transition(.fold)
             }
         }
         // A workspace that already holds the project in hand steps back, so the ones
@@ -120,10 +135,16 @@ struct WorkspaceHeaderRow: View {
         .opacity(roster?.holdsCarried == true ? 0.55 : 1)
         .motion(Motion.reveal, value: roster == nil)
         .motion(Motion.hover, value: roster?.holdsCarried == true)
+        .motion(finalHour ? Motion.reveal : Motion.leave, value: finalHour)
+        .motion(Motion.leave, value: countdown == nil)
         .appTooltip {
             Tooltip(
                 title: workspace.name,
                 subtitle: projects.map(\.name).joined(separator: " + "),
+                footnote: line.map {
+                    Tooltip.Footnote(icon: "hourglass", text: $0.hint,
+                                     colour: $0.isFinalHour ? Theme.attentionText : nil)
+                },
                 rows: [Tooltip.Row(label: "Sessions", value: "\(sessionCount)"),
                        Tooltip.Row(label: "Projects", value: "\(projects.count)")])
         }
@@ -131,48 +152,100 @@ struct WorkspaceHeaderRow: View {
             hovering = $0
             store.pointSidebarItem(workspace.id, $0)
         }
+        .onChange(of: temporary, initial: true) { _, temporary in
+            // With no motion there is no closing to wait for.
+            if temporary { ringed = true } else if reduceMotion { ringed = false }
+        }
+        .task(id: temporary) {
+            guard temporary else { return }
+            while !Task.isCancelled {
+                tick = Date()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        // Long enough for the ring to close and its rings to spread before it goes.
+        .task(id: justKept) {
+            guard ringed, !temporary else { return }
+            if justKept {
+                try? await Task.sleep(for: .seconds(Motion.ringDuration + Motion.ringGap + Motion.controlDuration))
+            }
+            ringed = false
+        }
+    }
+
+    // The tile, with a ring round it while the workspace is temporary. At rest the ring
+    // is only a dashed edge. Once the workspace sits empty it shows the time left, and it
+    // closes in green when the workspace is kept for good.
+    private func tile(_ line: EmptyWorkspaceSweep.LifeLine?, running: Int = 0) -> some View {
+        SidebarIdentityTile(
+            avatar: workspace.sidebarAvatar,
+            name: workspace.name,
+            tint: Theme.workspaceTint,
+            stacked: true,
+            pinned: workspace.isPinned,
+            stackShift: temporary || justKept ? ProjectTileBack.ringedShift : ProjectTileBack.shift)
+            .threadNod(running: running)
+            .background {
+                if temporary || justKept {
+                    TileRing(share: justKept ? 1 : line?.timeLeft == nil ? nil : line?.share,
+                             colour: justKept ? Theme.dotOnText
+                                 : line?.isFinalHour == true ? Theme.attention : Theme.workspaceTint.ink,
+                             ghost: !justKept,
+                             landing: justKept ? 1 : nil)
+                        .transition(.fold)
+                }
+            }
+            .motion(Motion.leave, value: temporary || justKept)
     }
 }
 
-// The second line of a workspace that removes itself when it sits empty. It turns amber
-// in the final hour and offers to keep the workspace for good. The clock only moves the
-// words once a minute, which is as fine as the line speaks.
-private struct WorkspaceLifeLineRow: View {
-    let lifeLine: (Date) -> EmptyWorkspaceSweep.LifeLine?
-    let onKeepForGood: () -> Void
+// The time a temporary workspace has left, in the place of its session count. The
+// hourglass turns in the final hour.
+private struct WorkspaceCountdown: View {
+    let text: String
+    let colour: Color
+    let turning: Bool
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            TurningHourglass(colour: colour, size: Typography.Size.micro, turning: turning)
+            Text(text)
+                .font(Font.mono(Typography.Size.micro, .semibold))
+                .foregroundStyle(colour)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+        }
+        .motion(Motion.control, value: text)
+        .motion(Motion.control, value: colour)
+        // The row's value already says this in words.
+        .accessibilityHidden(true)
+    }
+}
+
+// The second line a temporary workspace opens in its final hour: what stays, and the way
+// to keep the workspace.
+private struct WorkspaceFinalHourRow: View {
+    let stays: String
     let name: String
+    let onKeepForGood: () -> Void
 
     // Lines the words up under the workspace name: the row's inset, the disclosure, and
     // the tile with the gaps around it.
     private static let indent: CGFloat = Space.md + SidebarDisclosure.width + Space.xs + 26 + Space.md
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            if let line = lifeLine(context.date) {
-                HStack(spacing: Space.sm) {
-                    Image(systemName: "hourglass")
-                        .font(Typography.micro)
-                        .foregroundStyle(line.isFinalHour ? Theme.attentionText : Theme.workspaceTint.ink)
-                        .accessibilityHidden(true)
-                    Text(line.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .contentTransition(.numericText())
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if line.isFinalHour {
-                        KeepForGoodButton(name: name, action: onKeepForGood)
-                            .transition(.fadeIn)
-                    }
-                }
+        HStack(spacing: Space.sm) {
+            Text(stays)
                 .font(Typography.caption)
-                .foregroundStyle(line.isFinalHour ? Theme.attentionText : Color.secondary)
-                .padding(.leading, Self.indent)
-                .padding(.trailing, Space.md)
-                .padding(.bottom, Space.sm)
-                .motion(Motion.control, value: line)
-                .accessibilityElement(children: .contain)
-            }
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            KeepForGoodButton(name: name, action: onKeepForGood)
         }
+        .padding(.leading, Self.indent)
+        .padding(.trailing, Space.md)
+        .padding(.bottom, Space.sm)
     }
 }
 
@@ -620,14 +693,15 @@ private struct SidebarDisclosure: View {
 }
 
 // What VoiceOver hears after a row's name. The pin on the tile is decoration, so the row
-// says it is pinned here.
+// says it is pinned here. The same goes for the ring that times a temporary workspace.
 enum SidebarRowValue {
-    static func text(current: String?, viewing: String?, pinned: Bool) -> String {
+    static func text(current: String?, viewing: String?, pinned: Bool, life: String? = nil) -> String {
         var parts: [String] = []
         if let current {
             parts.append(current + (viewing.map { ". Viewing \($0)" } ?? ""))
         }
         if pinned { parts.append("Pinned") }
+        if let life { parts.append(life) }
         return parts.joined(separator: ", ")
     }
 }

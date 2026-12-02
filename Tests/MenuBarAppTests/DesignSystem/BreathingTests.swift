@@ -18,6 +18,21 @@ struct BreathingTests {
         #expect(!first.isRemovedOnCompletion)
     }
 
+    @Test func aGhostBarBreathesOnlyWhileItMovesAndTrailsTheBarAbove() throws {
+        let first = GhostBarView(frame: NSRect(x: 0, y: 0, width: 80, height: 10))
+        let second = GhostBarView(frame: NSRect(x: 0, y: 0, width: 80, height: 10))
+        first.update(colour: .black, cornerRadius: 4, moving: true, step: 0)
+        second.update(colour: .black, cornerRadius: 4, moving: true, step: 1)
+        #expect(first.loops == ["breath"])
+        let lead = try #require(first.breathOffset)
+        let trail = try #require(second.breathOffset)
+        let behind = (lead - trail + Breath.period).truncatingRemainder(dividingBy: Breath.period)
+        #expect(abs(behind - Motion.ghostStep) < 0.05)
+
+        first.update(colour: .black, cornerRadius: 4, moving: false, step: 0)
+        #expect(first.loops.isEmpty)
+    }
+
     @Test func aBreathingCircleLoopsOnlyWhileItMoves() {
         let circle = BreathingCircleView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
         let moving = BreathingCircleView.Look(moving: true, scale: [0.45, 1], opacity: [0.5, 0])
