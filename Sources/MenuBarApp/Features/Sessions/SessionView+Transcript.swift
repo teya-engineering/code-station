@@ -36,6 +36,21 @@ extension SessionView {
     }
 
     private func conversationContent(session: ChatSession, project: Project) -> some View {
+        let swarmOpen = swarms?.isPaneOpen(sessionID) == true
+        return SwarmSplit {
+            chatColumn(session: session, project: project)
+            if swarmOpen {
+                HStack(spacing: 0) {
+                    Rectangle().fill(Theme.hairline).frame(width: 1)
+                    SwarmPane(sessionID: sessionID) { swarms?.setPaneOpen(false, for: sessionID) }
+                }
+                .transition(.drawer(from: .trailing, reduceMotion: reduceMotion))
+            }
+        }
+        .motion(Motion.reveal, value: swarmOpen)
+    }
+
+    private func chatColumn(session: ChatSession, project: Project) -> some View {
         let blocked = !missingDirectories.isEmpty || !runner.catalog.isAvailable(session.agent)
         return VStack(spacing: 0) {
             if transcriptFind.isPresented {
@@ -653,4 +668,26 @@ struct SwitchAgentBack {
 
 extension EnvironmentValues {
     @Entry var switchAgentBack: SwitchAgentBack? = nil
+}
+
+// The chat with the Swarm pane on its right. The pane takes its full width while the chat
+// still fits beside it and gives way down to its narrowest in a small window, so the two
+// never run wider than the window and clip the sidebar.
+private struct SwarmSplit: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let chat = subviews.first else { return }
+        var paneWidth: CGFloat = 0
+        if subviews.count > 1 {
+            let chatNeeds = chat.sizeThatFits(ProposedViewSize(width: 0, height: bounds.height)).width
+            paneWidth = min(max(bounds.width - chatNeeds, SwarmMetrics.paneMinWidth), SwarmMetrics.paneWidth)
+            subviews[1].place(at: CGPoint(x: bounds.maxX - paneWidth, y: bounds.minY),
+                              proposal: ProposedViewSize(width: paneWidth, height: bounds.height))
+        }
+        chat.place(at: bounds.origin,
+                   proposal: ProposedViewSize(width: bounds.width - paneWidth, height: bounds.height))
+    }
 }

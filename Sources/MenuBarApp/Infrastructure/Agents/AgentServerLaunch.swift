@@ -21,6 +21,8 @@ struct AgentServerLaunch: Sendable {
     // What OpenCode's running cost total stood at for this conversation before this
     // process, so only what grows after it is counted.
     let costBaseline: Double
+    // Whether the session is a swarm member, whose board tools run without asking.
+    let hasSwarmBoard: Bool
 
     init(configuration: AgentLaunchConfiguration, directory: String) throws {
         agent = configuration.agent
@@ -30,6 +32,7 @@ struct AgentServerLaunch: Sendable {
         permissionMode = PermissionMode(stored: configuration.permissionMode)
         model = configuration.model
         costBaseline = configuration.costBaseline
+        hasSwarmBoard = configuration.swarmBoardURL != nil
         var environment: [String: String] = [:]
         var parameters: [String: Any] = [:]
         if let model = configuration.model { parameters["model"] = model }
@@ -48,7 +51,7 @@ struct AgentServerLaunch: Sendable {
         case .copilot:
             fullAccess = configuration.copilotAccess == .fullAccess
             arguments = ["--headless", "--stdio", "--no-auto-update", "--log-level", "none"]
-                + configuration.copilotPermissions
+                + configuration.copilotPermissions + configuration.copilotSwarmArguments
             parameters["workingDirectory"] = directory
             parameters["streaming"] = false
             parameters["requestPermission"] = true

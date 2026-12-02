@@ -274,6 +274,16 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
+// The Swarm pane beside a session's chat: wide enough for a post's header line, narrow
+// enough that the chat keeps most of the window. In a small window it gives way down to
+// its narrowest before the chat does.
+enum SwarmMetrics {
+    static let paneWidth: CGFloat = 340
+    static let paneMinWidth: CGFloat = 240
+    // A member's state, the size of a session's light.
+    static let stateDot: CGFloat = 6
+}
+
 // The bars that stand in for content still being read, and the rule that runs while it is.
 enum LoadingMetrics {
     // A line of words, and the quieter line under it.

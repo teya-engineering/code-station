@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+@testable import MenuBarApp
+
+// The board's own rules: who a post reaches, how posts are numbered, and what each
+// member has still to read.
+struct SwarmBoardTests {
+    private static func member(_ name: String, _ role: Swarm.Role = .worker) -> Swarm.Member {
+        Swarm.Member(name: name, role: role, sessionID: UUID(), agent: .claudeCode, token: name + "-token")
+    }
+
+    private func board(_ names: [String]) -> Swarm {
+        var swarm = Swarm(id: UUID(), task: "Fix the parser and the API",
+                          coordinator: Self.member(Swarm.coordinatorName, .coordinator))
+        for name in names { swarm.add(Self.member(name)) }
+        return swarm
+    }
+
+    @Test func postsAreNumberedInTheOrderTheyArrive() throws {
+        var swarm = board(["parser", "api"])
+        let first = try swarm.post(from: "coordinator", text: "@parser start", at: Date(timeIntervalSince1970: 20)).get()
+        let second = try swarm.post(from: "parser", text: "@api the type changed").get()
+        let third = try swarm.post(from: "api", text: "@coordinator done").get()
+        #expect([first.number, second.number, third.number] == [Int](1...3))
+        #expect(swarm.posts.map(\.from) == ["coordinator", "parser", "api"])
+    }
+
+    @Test func aMentionReachesOnlyThatMember() throws {
+        var swarm = board(["parser", "api", "verifier"])
+        let post = try swarm.post(from: "coordinator", text: "Over to you @api, then tell @verifier.").get()
+        #expect(post.to == ["api", "verifier"])
+        #expect(swarm.unread(for: "parser").isEmpty)
+        #expect(swarm.unread(for: "api").map(\.number) == [post.number])
+    }
+
+    @Test func aGroupReachesEveryNumberedMemberAndNoOneElse() throws {
+        var swarm = board(["fix-1", "fix-2", "fix-10", "fixer", "verifier"])
+        let post = try swarm.post(from: "coordinator", text: "@fix pick up your package").get()
+        #expect(post.to == ["fix-1", "fix-2", "fix-10"])
+    }
+
+    @Test func allReachesEveryoneButTheSender() throws {
+        var swarm = board(["parser", "api"])
+        let post = try swarm.post(from: "parser", text: "@all I renamed Token to Lexeme").get()
+        #expect(post.to == ["coordinator", "api"])
+    }
+
+    @Test func namesGivenOutsideTheTextAreAddressedToo() throws {
+        var swarm = board(["parser", "api"])
+        let post = try swarm.post(from: "coordinator", text: "Your brief follows.", to: ["@parser"]).get()
+        #expect(post.to == ["parser"])
+    }
+
+    // The coordinator briefs each worker as it adds it, so a brief names members that do
+    // not exist yet, and posts quote code full of attributes.
+    @Test func aNameNobodyAnswersToInTheTextIsJustText() throws {
+        var swarm = board(["parser", "api"])
+        let brief = try swarm.post(from: "coordinator", text: "Mark it @MainActor, then report to @verifier.",
+                                   to: ["parser"]).get()
+        #expect(brief.to == ["parser"])
+        let note = try swarm.post(from: "parser", text: "@api the @Observable store moved").get()
+        #expect(note.to == ["api"])
+    }
+
+    @Test func anAddressInsideAWordIsNotAMention() {
+        #expect(Swarm.mentions(in: "mail me at dev@parser.io or see /tmp/@api") == [])
+        #expect(Swarm.mentions(in: "@Parser, then @api-tests. Ask @fix-") == ["parser", "api-tests", "fix"])
+    }
+
+    @Test func aPostToNobodyIsRefusedRatherThanLost() {
+        var swarm = board(["parser"])
+        #expect(throws: Swarm.Failure.self) { try swarm.post(from: "coordinator", text: "@pasrer go").get() }
+        #expect(throws: Swarm.Failure.self) { try swarm.post(from: "coordinator", text: "no one named").get() }
+        #expect(throws: Swarm.Failure.self) { try swarm.post(from: "parser", text: "@parser note to self").get() }
+        #expect(swarm.posts.isEmpty)
+    }
+
+    @Test func aRemovedMemberCanNoLongerBeReachedOrPost() throws {
+        var swarm = board(["fix-1", "fix-2"])
+        swarm.remove("fix-1")
+        #expect(throws: Swarm.Failure.self) { try swarm.post(from: "coordinator", text: "@fix-1 again").get() }
+        #expect(try swarm.post(from: "coordinator", text: "@fix next").get().to == ["fix-2"])
+        #expect(throws: Swarm.Failure.self) { try swarm.post(from: "fix-1", text: "@coordinator hi").get() }
+    }
+
+    @Test func readingMovesOnlyThatMembersCursor() throws {
+        var swarm = board(["parser", "api"])
+        try swarm.post(from: "coordinator", text: "@all kickoff").get()
+        let second = try swarm.post(from: "coordinator", text: "@parser just you").get()
+        swarm.markRead("parser", through: second.number)
+        #expect(swarm.unread(for: "parser").isEmpty)
+        #expect(swarm.unread(for: "api").map(\.number) == [1])
+        // Posting mid-turn is not reading: what was posted to it still waits for it.
+        try swarm.post(from: "api", text: "@coordinator on it").get()
+        #expect(swarm.unread(for: "api").map(\.number) == [1])
+    }
+
+    @Test func namesMustReadAsMentionsAndNeverBeReused() {
+        var swarm = board(["fix-1"])
+        #expect(swarm.validate(newName: "api-tests") == nil)
+        #expect(swarm.validate(newName: "API") != nil)
+        #expect(swarm.validate(newName: "all") != nil)
+        #expect(swarm.validate(newName: "fix") != nil, "would shadow the fix group")
+        #expect(swarm.validate(newName: "fix-1") != nil)
+        swarm.remove("fix-1")
+        #expect(swarm.validate(newName: "fix-1") != nil, "old posts still name it")
+    }
+
+    @Test func aNumberedNameCannotJoinAGroupAMemberAlreadyAnswersTo() {
+        let swarm = board(["fix"])
+        #expect(swarm.validate(newName: "fix-1") != nil, "@fix would reach the member, never the group")
+        #expect(swarm.validate(newName: "parser-1") == nil)
+    }
+
+    @Test func aMembersStateFollowsItsTurnUntilItIsRemoved() {
+        var member = Self.member("parser")
+        #expect(member.state(busy: true) == .active)
+        #expect(member.state(busy: false) == .waiting)
+        member.removed = true
+        #expect(member.state(busy: true) == .killed)
+    }
+}

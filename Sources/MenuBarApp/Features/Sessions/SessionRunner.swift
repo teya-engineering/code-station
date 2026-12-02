@@ -152,6 +152,12 @@ final class SessionRunner {
     // are only ever a time and a name; what was asked and said stays in the transcript.
     @ObservationIgnored var onTurnRecorded: (UUID, TurnEnding) -> Void = { _, _ in }
     @ObservationIgnored var onQuestionAnswered: (PermissionRequest, Bool, UUID) -> Void = { _, _, _ in }
+    // What a swarm member's launch adds: its board's address and the swarm instructions.
+    // Nil for every session outside a swarm, which then launches exactly as before.
+    @ObservationIgnored var swarmLaunch: (UUID) -> SwarmLaunch? = { _ in nil }
+    // Turns the session into a swarm's coordinator for /swarm, returning the prompt its
+    // first turn runs with. Nil when the app has no swarms to start.
+    @ObservationIgnored var startSwarm: ((String, UUID) -> Result<String, Swarm.Failure>)?
 
     private let persistentAgentSessions: Bool
 
@@ -651,6 +657,16 @@ final class SessionRunner {
         return String(rest).trimmed
     }
 
+    // The task typed after /swarm, which may be empty, or nil when the text is not the
+    // command.
+    nonisolated static func swarmCommandTask(_ text: String) -> String? {
+        let line = text.trimmed
+        guard line.lowercased().hasPrefix("/swarm") else { return nil }
+        let rest = line.dropFirst("/swarm".count)
+        guard rest.isEmpty || rest.first?.isWhitespace == true else { return nil }
+        return String(rest).trimmed
+    }
+
     // The words behind a typed slash command, for an agent that would not recognise one.
     // Nil for everything else, which is nearly every prompt: only a line starting with a
     // slash is ever looked up, so the folders are read on the rare turn that needs them.
@@ -931,6 +947,21 @@ final class SessionRunner {
             askAside(question, sessionID: sessionID)
             return
         }
+        // The person's words stay in the transcript as they typed them; the agent is
+        // given the coordinator's brief built around them.
+        if let task = Self.swarmCommandTask(text), let startSwarm {
+            switch startSwarm(task, sessionID) {
+            case .success(let brief):
+                let queued = QueuedPrompt(text: text, attachments: attachments,
+                                          customInstructions: instructions?.isEmpty == false ? instructions : nil,
+                                          expansion: brief, dictated: dictated)
+                recordAddingIfMissing(sessionID).queue.append(queued)
+                runQueue(sessionID)
+            case .failure(let failure):
+                note(failure.message, sessionID: sessionID)
+            }
+            return
+        }
         // The CLI refuses /plan in a headless run, so the app turns it into the setting it
         // stands for. The words after it, if any, are the prompt the plan is about.
         if store.session(sessionID)?.agent == .claudeCode,
@@ -1015,9 +1046,11 @@ final class SessionRunner {
         records[sessionID]?.queue.insert(steer.prompt, at: 0)
     }
 
+    // False when the session is gone or going, so the prompt was dropped.
+    @discardableResult
     func sendAppCommand(_ prompt: String, attachments: [Attachment] = [],
-                        sessionID: UUID) {
-        guard !isBeingRemoved(sessionID), store.session(sessionID) != nil else { return }
+                        sessionID: UUID) -> Bool {
+        guard !isBeingRemoved(sessionID), store.session(sessionID) != nil else { return false }
         store.markSessionSeen(sessionID)
         store.setMarkedUnread(false, for: sessionID)
         recordAddingIfMissing(sessionID).queue.append(QueuedPrompt(
@@ -1026,6 +1059,7 @@ final class SessionRunner {
             customInstructions: nil,
             isAppCommand: true))
         runQueue(sessionID)
+        return true
     }
 
     // Starts the oldest waiting prompt, if the session is free to take it. A prompt that
@@ -1411,6 +1445,21 @@ final class SessionRunner {
             projectDirectories + attachmentDirectories + designDirectories
                 + referenceDirectories + session.grantedDirectories)
         let writableRoots = unique(additionalDirectories + store.gitMetadataDirectories(for: session))
+        let swarm = swarmLaunch(session.id)
+        var acpServers = agent.speaksACP
+            ? ACPMCPServer.handedTo(session.settings ?? SessionSettings(),
+                                    from: configs?.servers ?? [], agent: agent,
+                                    resolve: { ProcessManager.resolve($0) })
+            : []
+        if agent.speaksACP, let swarm {
+            acpServers.append(ACPMCPServer(name: SwarmBoardServer.serverName, url: swarm.url, transport: "http"))
+        }
+        let roleSystemPrompt = designArtifact.map {
+            AgentInstructions.designSystemPrompt(artifactURL: $0,
+                                    canvasWidth: canvasWidths[session.id],
+                                    ambition: (session.settings?.designAmbition ?? catalog.designAmbition))
+        } ?? implementationReference.map(AgentInstructions.implementationSystemPrompt)
+        let systemPrompt = [roleSystemPrompt, swarm?.systemPrompt].compactMap { $0 }
         let configuration = AgentLaunchConfiguration(
             agent: agent,
             settings: session.settings ?? SessionSettings(),
@@ -1423,19 +1472,12 @@ final class SessionRunner {
             newSessionID: presetSessionID,
             prompt: promptForAgent,
             mcpConfigPath: mcpConfigURL?.path,
-            additionalSystemPrompt: designArtifact.map {
-                AgentInstructions.designSystemPrompt(artifactURL: $0,
-                                        canvasWidth: canvasWidths[session.id],
-                                        ambition: (session.settings?.designAmbition ?? catalog.designAmbition))
-            } ?? implementationReference.map(AgentInstructions.implementationSystemPrompt),
+            additionalSystemPrompt: systemPrompt.isEmpty ? nil : systemPrompt.joined(separator: "\n\n"),
             suggestsPrompts: suggestsPrompts,
             discovered: catalog.discoveredModels[agent],
-            acpMCPServers: agent.speaksACP
-                ? ACPMCPServer.handedTo(session.settings ?? SessionSettings(),
-                                        from: configs?.servers ?? [], agent: agent,
-                                        resolve: { ProcessManager.resolve($0) })
-                : [],
-            costBaseline: resume.flatMap { session.usage?.reportedCostTotals?[$0] } ?? 0)
+            acpMCPServers: acpServers,
+            costBaseline: resume.flatMap { session.usage?.reportedCostTotals?[$0] } ?? 0,
+            swarmBoardURL: swarm?.url)
         // Kiro and OpenCode have no one-shot streaming mode, so they always run as a
         // session server.
         let serverLaunch = (persistentAgentSessions || agent.speaksACP) && agent != .claudeCode

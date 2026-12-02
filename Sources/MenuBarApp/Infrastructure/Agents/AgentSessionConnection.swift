@@ -617,8 +617,6 @@ private extension AgentSessionConnection {
                   "result": ["outcome": ["outcome": "selected", "optionId": allow]]])
             return []
         }
-        let key = UUID().uuidString
-        acpPermissions[key] = (id, options)
         let call = acp.call(callID)
             ?? (consent?["capability"] as? String == "mcp"
                 ? (consent?["resource"] as? String).flatMap(ACPStream.mcpCall(resource:)) : nil)
@@ -626,6 +624,15 @@ private extension AgentSessionConnection {
                 ? ACPStream.call(kind: toolCall["kind"] as? String,
                                  title: toolCall["name"] as? String ?? toolCall["title"] as? String,
                                  input: input) : nil)
+        // A swarm member's board is how it does its job at all, so its tools never ask.
+        if launch.hasSwarmBoard, Self.isSwarmBoardCall(call, toolCall: toolCall),
+           let allow = options.first(where: { $0["kind"] as? String == "allow_once" })?["optionId"] {
+            emit(["jsonrpc": "2.0", "id": id,
+                  "result": ["outcome": ["outcome": "selected", "optionId": allow]]])
+            return []
+        }
+        let key = UUID().uuidString
+        acpPermissions[key] = (id, options)
         return [.permissionRequest(.acp(id: key, call: call,
                                         title: toolCall["title"] as? String ?? "Tool",
                                         projectPath: launch.directory))]
@@ -710,6 +717,19 @@ private extension AgentSessionConnection {
 }
 
 extension AgentSessionConnection {
+    // Kiro names an MCP call "server.tool" once read; OpenCode may only name the tool in
+    // its title, prefixed with the server. The agent writes the title, so only an exact
+    // board tool name counts: a shell call titled after the server must still ask.
+    static func isSwarmBoardCall(_ call: ACPStream.Call?, toolCall: [String: Any]) -> Bool {
+        let server = SwarmBoardServer.serverName
+        let tools = SwarmToolCall.Action.allCases.map(\.rawValue)
+        if let call, call.name == "MCP" {
+            return tools.contains { call.input == "\(server).\($0)" }
+        }
+        let names = tools.flatMap { ["\(server)_\($0)", "@\(server)/\($0)"] }
+        return [toolCall["title"], toolCall["name"]].compactMap { $0 as? String }.contains(where: names.contains)
+    }
+
     func answer(_ request: PermissionRequest, with answer: PermissionAnswer) -> Bool {
         lock.withLock {
             if let pending = acpPermissions.removeValue(forKey: request.id) {

@@ -72,6 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var cleanup = CleanupCoordinator(
         store: projects, runner: runner, settings: appSettings, orphanedWorktrees: orphanedWorktrees)
     private let pullRequestReviews = PullRequestReviewStore()
+    // Built with no way to act until connectSwarms gives it one, since the runner it acts
+    // through is made lazily and reaches back for the swarms.
+    private lazy var swarms = SwarmStore(
+        store: projects,
+        hands: .init(isBusy: { _ in false }, deliver: { _, _ in false },
+                     removeSession: { _ in .success(()) }, availableAgents: { [] },
+                     defaults: { _ in SessionSettings() }),
+        url: AppPaths.supportFile("swarms.json"))
     private let gitStats = GitStatsCache()
     private let terminals = TerminalStore()
     private let explorerMemory = ExplorerMemory()
@@ -116,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let scope = ShortcutScope(owner) { self?.shortcuts.discard(scope) }
         }
         connectStats()
+        connectSwarms()
         Attachments.pruneOldPastes()
         AppNotifier.shared.activate()
         AppNotifier.shared.openSession = { [weak self] sessionID in
@@ -167,6 +176,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         projects.onSessionLeaving = { [stats, projects] session in
             stats.sessionLeaving(session, store: projects)
+        }
+    }
+
+    // A swarm's members are sessions, so the board acts through the runner: it starts a
+    // waiting member's turn when a post names it, hands each launch its board, and hears
+    // when a member's turn ends.
+    private func connectSwarms() {
+        swarms.hands = SwarmStore.Hands(
+            isBusy: { [runner] id in runner.state(id).isBusy || !runner.queued(id).isEmpty },
+            deliver: { [runner] id, prompt in runner.sendAppCommand(prompt, sessionID: id) },
+            removeSession: { [projects, runner] session in
+                await SessionLifecycle.remove(session, from: projects, runner: runner)
+                    .mapError { Swarm.Failure("\($0.title): \($0.message)") }
+            },
+            availableAgents: { [runner] in runner.catalog.availableAgents },
+            defaults: { [runner] agent in runner.catalog.defaults(for: agent) })
+        runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
+        runner.startSwarm = { [swarms] task, id in swarms.start(task: task, coordinator: id) }
+        let afterTurn = runner.onTurnEnded
+        runner.onTurnEnded = { [swarms] sessionID in
+            afterTurn(sessionID)
+            swarms.turnEnded(sessionID)
         }
     }
 
@@ -281,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .environment(copilot)
                     .environment(projects)
                     .environment(runner)
+                    .environment(swarms)
                     .environment(scheduledTasks)
                     .environment(dictation)
                     .environment(workingTrees)

@@ -23,7 +23,7 @@ Adapters turn each protocol into one shared stream of events, so the transcript,
 
 `SessionRunner` owns the connection, the prompt queue and cancellation. A prompt sent during a turn joins that turn when the agent supports it (Claude Code and Codex). Otherwise it waits for the turn to end (Copilot, Kiro and OpenCode). Titles, recaps and suggestions run as normal turns through the same queue.
 
-Settings such as model, access level, workspace roots and MCP servers are resolved before each launch and passed as arguments or server parameters. Prompt text is only ever data, so it can never change what the agent is allowed to do. The connection never approves a request outside the session's chosen access level.
+Settings such as model, access level, workspace roots and MCP servers are resolved before each launch and passed as arguments or server parameters. A session in a swarm is also handed the swarm's board as one more MCP server for that launch (see [the swarm ADR](0012-swarm.md)). Prompt text is only ever data, so it can never change what the agent is allowed to do. The connection never approves a request outside the session's chosen access level, except a swarm member's calls to its own board, which it cannot work without.
 
 ## Consequences
 

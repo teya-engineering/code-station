@@ -47,6 +47,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | --- | --- |
 | `accent`, `accentFill`, `dotOn` | Ours, chosen, running fine. `accentFill` is for filled buttons. |
 | `onFill` | Words and marks on any filled control or filled dot. |
+| `dotOff`, `dotGone` | Off but able to come back, and gone for good, such as a removed swarm member. |
 | `attention`, `attentionText`, `secret` | Stopped and waiting for a look. |
 | `warningText` on `warningBackground` | Something went wrong. |
 | `addition`, `deletion` | Lines added and removed. `deletion` is also the colour of a delete action. Each has an `...NSColor` twin for AppKit text, and a line's band is the same colour, faint. `deletionText` is the red read as words on a red wash. |
@@ -150,6 +151,8 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 `DispatchMetrics` supplies the sizes of the Dispatch sheet: the request list, the address card, a parameter row and its columns, and the response header.
 
 `SkillsMetrics` sets the width of each agent's column in the skills list.
+
+`SwarmMetrics` sets the width of the Swarm pane beside a session's chat, the narrowest it gives way to in a small window, and the size of a member's state dot.
 
 `LoadingMetrics` supplies the sizes of a `GhostBar`: a line of words and the quieter line under it, the usual lengths (a figure, a word, a label, a name, a sentence), a diff's line number, and the thickness of the rule a comet runs along.
 

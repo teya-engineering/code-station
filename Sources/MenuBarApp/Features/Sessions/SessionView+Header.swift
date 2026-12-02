@@ -261,6 +261,7 @@ extension SessionView {
             secondOpinionButton(session)
             switch tab {
             case .conversation:
+                swarmSeat(showsWord: showsWords)
                 previewSeat(session, showsWord: showsWords)
                     .transition(.opacity)
                 terminalSeat(session: session, project: project, showsWord: showsWords)
@@ -271,6 +272,24 @@ extension SessionView {
             case .reviews:
                 EmptyView()
             }
+        }
+    }
+
+    // Only a session in a swarm has a board to show, so only it has the seat.
+    @ViewBuilder
+    private func swarmSeat(showsWord: Bool) -> some View {
+        if let swarms, let (swarm, _) = swarms.membership(of: sessionID) {
+            let isOpen = swarms.isPaneOpen(sessionID)
+            HeaderDockSeat(icon: "person.3",
+                           word: "Swarm",
+                           isOpen: isOpen,
+                           count: swarm.posts.count,
+                           showsWord: showsWord,
+                           detail: "The board this session's swarm talks on, and its members") {
+                swarms.setPaneOpen(!isOpen, for: sessionID)
+            }
+            .transition(.opacity)
+            .accessibilityIdentifier("swarm-seat")
         }
     }
 
