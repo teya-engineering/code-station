@@ -315,6 +315,27 @@ struct SwarmCommandTests {
         #expect(prompt.contains("Run this task as a swarm") && prompt.contains("Attached files") && prompt.contains("screen.png"))
     }
 
+    // A worker runs in a worktree of its own, so the folder pasted files are kept in is
+    // named to it up front, or it could not open a screenshot the coordinator passes on.
+    @Test func aMemberMayReadTheFoldersItsSwarmNames() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        let pasted = harness.scratch.path("pasted").path
+        harness.runner.swarmLaunch = { sessionID in
+            sessionID == id ? SwarmLaunch(url: "http://127.0.0.1:9/swarm/tok", systemPrompt: "You are @fix-1",
+                                          readableDirectories: [pasted]) : nil
+        }
+
+        harness.runner.send("look at the screenshot", sessionID: id)
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: harness.scratch.path("prompt").path) })
+
+        let arguments = try String(contentsOf: harness.scratch.path("arguments"), encoding: .utf8)
+            .split(separator: "\n").map(String.init)
+        let flag = try #require(arguments.firstIndex(of: "--add-dir"))
+        #expect(arguments[(flag + 1)...].contains(pasted))
+    }
+
     @Test func aRefusedSwarmSaysWhyAndRunsNothing() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
         defer { harness.tearDown() }

@@ -81,7 +81,9 @@ enum SwarmInstructions {
         piece per file, package, repository or question.\(size)
         2. Add a worker for each piece with swarm_add_member. Give it a short lower-case name such as parser or \
         api-tests, or a numbered group such as fix-1, fix-2 for similar pieces. Its brief is posted on the board, \
-        so make it say what the worker owns, what it must not touch, what done means, and who to report to.
+        so make it say what the worker owns, what it must not touch, what done means, and who to report to. \
+        If files are attached to the task, give each worker the full paths of the ones it needs; every member \
+        can read them.
         3. \(verifier)
         4. End your turn once everyone is briefed. You will be woken when someone posts to you.
         5. \(wake) each worker with swarm_merge, run the checks once more in your own \

@@ -2,10 +2,12 @@ import Foundation
 import Observation
 
 // What a member's launch is handed on top of its session's own settings: the address of
-// its board tools and the instructions that say how the swarm works.
+// its board tools, the instructions that say how the swarm works, and the folders outside
+// its worktree it may read.
 struct SwarmLaunch: Equatable, Sendable {
     var url: String
     var systemPrompt: String
+    var readableDirectories: [String] = []
 }
 
 // Every swarm the app runs, and what makes them work: each member's session, the board
@@ -146,7 +148,10 @@ final class SwarmStore {
     func launch(for sessionID: UUID) -> SwarmLaunch? {
         guard let (swarm, member) = membership(of: sessionID),
               let url = try? boardServer().url(for: member.token) else { return nil }
-        return SwarmLaunch(url: url, systemPrompt: SwarmInstructions.systemPrompt(for: member, in: swarm))
+        // A screenshot pasted for the coordinator is passed on to workers by its path, so
+        // every member can read the folder pasted files are kept in.
+        return SwarmLaunch(url: url, systemPrompt: SwarmInstructions.systemPrompt(for: member, in: swarm),
+                           readableDirectories: [Attachments.folder.path])
     }
 
     // MARK: - Starting

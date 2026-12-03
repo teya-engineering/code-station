@@ -1440,11 +1440,11 @@ final class SessionRunner {
         }
         let designDirectories = designArtifact.map { [$0.deletingLastPathComponent().path] } ?? []
         let referenceDirectories = implementationReference.map { [$0.path] } ?? []
+        let swarm = swarmLaunch(session.id)
         let additionalDirectories = unique(
             projectDirectories + attachmentDirectories + designDirectories
-                + referenceDirectories + session.grantedDirectories)
+                + referenceDirectories + (swarm?.readableDirectories ?? []) + session.grantedDirectories)
         let writableRoots = unique(additionalDirectories + store.gitMetadataDirectories(for: session))
-        let swarm = swarmLaunch(session.id)
         var acpServers = agent.speaksACP
             ? ACPMCPServer.handedTo(session.settings ?? SessionSettings(),
                                     from: configs?.servers ?? [], agent: agent,

@@ -666,6 +666,7 @@ struct SwarmBoardServerTests {
         let workerURL = try #require(fixture.swarms.launch(for: worker.id)?.url)
         #expect(leadURL != workerURL)
         #expect(leadURL.hasPrefix("http://127.0.0.1:"))
+        #expect(fixture.swarms.launch(for: worker.id)?.readableDirectories == [Attachments.folder.path])
 
         let hello = try await call(workerURL, ["jsonrpc": "2.0", "id": 1, "method": "initialize",
                                                "params": ["protocolVersion": "2025-06-18"]])
