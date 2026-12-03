@@ -67,6 +67,43 @@ struct MonoChip: View {
     }
 }
 
+// A MonoChip the person can take off, such as the LEAD mark on a picked project. The cross
+// sits inside the chip so the mark and the way to drop it read as one thing.
+struct RemovableChip: View {
+    let text: String
+    var size: CGFloat = Typography.Size.micro
+    var tint: Color? = nil
+    let removeLabel: String
+    let onRemove: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: onRemove) {
+            HStack(spacing: size * 0.4) {
+                Text(text)
+                    .font(.mono(size, .semibold))
+                    .kerning(0.6)
+                Image(systemName: "xmark")
+                    .font(.system(size: size * 0.8, weight: .bold))
+                    .opacity(hovering ? 1 : 0.6)
+            }
+            .foregroundStyle(tint ?? Color.secondary)
+            .padding(.horizontal, size * 0.6)
+            .padding(.vertical, size * 0.3)
+            .surface((tint ?? Color.secondary).opacity(hovering ? 0.26 : 0.16), cornerRadius: size * 0.5,
+                     border: .clear)
+            .contentShape(RoundedRectangle(cornerRadius: size * 0.5))
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .onPointerHover { hovering = $0 }
+        .motion(Motion.hover, value: hovering)
+        .accessibilityLabel(removeLabel)
+        .appTooltip(removeLabel)
+    }
+}
+
 // Marks something the app offers before it is supported in full, such as an agent in
 // beta. The same tint as a ChoiceBlock badge, so a BETA heading and a BETA chip match.
 struct BetaChip: View {

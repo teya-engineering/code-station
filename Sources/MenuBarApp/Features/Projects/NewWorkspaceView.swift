@@ -2,8 +2,8 @@ import SwiftUI
 
 // Creates a reusable group of projects and plain folders, which may be empty. The order
 // matters because the first one picked is the lead and supplies the working directory for
-// every session. With nothing picked, or when asked to, sessions work in a folder of the
-// workspace's own.
+// every session. With nothing picked, or once the lead is taken off, sessions work in a
+// folder of the workspace's own.
 struct NewWorkspaceView: View {
     let onCreate: (ProjectWorkspace) -> Void
 
@@ -14,9 +14,9 @@ struct NewWorkspaceView: View {
     @State private var name = ""
     @State private var projectFilter = ""
     @State private var selected: [UUID] = []
+    // Nil while nothing leads: sessions then work in the workspace's own folder, with
+    // every pick attached.
     @State private var leadProjectID: UUID?
-    // No project leads: sessions work in the workspace's own folder with every pick attached.
-    @State private var worksInOwnFolder = false
     @State private var listHeight: CGFloat?
     // Off by default: a workspace stays until it is deleted unless asked otherwise.
     @State private var removesWhenEmpty = false
@@ -95,8 +95,6 @@ struct NewWorkspaceView: View {
             // list as it was does not start an animation.
             .motion(Motion.reveal, value: filteredProjects.map(\.id))
 
-            WorkspaceOwnFolderBand(isOn: $worksInOwnFolder, hasMembers: !selected.isEmpty)
-
             RemoveWhenEmptyBand(title: "Remove it when it sits empty",
                                 offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
                                 isOn: $removesWhenEmpty,
@@ -110,7 +108,7 @@ struct NewWorkspaceView: View {
                                              onBlockedClick: { blockedClicks += 1 },
                                              action: create),
                         dismiss: closeOrDismiss) {
-                CreateHint(gap: gap, picked: selected.count, ownFolder: worksInOwnFolder,
+                CreateHint(gap: gap, picked: selected.count, ownFolder: leadProjectID == nil,
                            replay: blockedClicks)
             }
         }
@@ -152,7 +150,7 @@ struct NewWorkspaceView: View {
     // How many projects and folders are picked, and which one leads. With none picked it
     // says where sessions will work instead.
     private var readings: some View {
-        let lead = shownLeadID.flatMap(store.project)?.name
+        let lead = leadProjectID.flatMap(store.project)?.name
         return HStack(spacing: Space.md) {
             StatusCaps(text: tally)
                 .contentTransition(.numericText())
@@ -169,7 +167,7 @@ struct NewWorkspaceView: View {
             Spacer(minLength: 0)
         }
         .motion(Motion.control, value: selected.count)
-        .motion(Motion.control, value: shownLeadID)
+        .motion(Motion.control, value: leadProjectID)
         .accessibilityElement(children: .combine)
         .statusBand(padding: Space.pane)
     }
@@ -224,7 +222,7 @@ struct NewWorkspaceView: View {
 
     private func projectRow(_ project: Project) -> some View {
         let isSelected = selected.contains(project.id)
-        let isLead = shownLeadID == project.id
+        let isLead = leadProjectID == project.id
         return HStack(spacing: Space.lg) {
             Toggle(isOn: Binding(get: { selected.contains(project.id) },
                                  set: { _ in toggle(project.id) })) {
@@ -244,8 +242,11 @@ struct NewWorkspaceView: View {
                                  tint: Theme.secondaryText)
                     }
                     if isLead {
-                        MonoChip(text: "LEAD", size: Typography.Size.micro, tint: Theme.accent)
-                            .transition(.fadeIn)
+                        RemovableChip(text: "LEAD", tint: Theme.accent,
+                                      removeLabel: "No lead: work in the workspace's own folder") {
+                            leadProjectID = nil
+                        }
+                        .transition(.fadeIn)
                     }
                 }
                 Text(project.collapsedPath)
@@ -257,7 +258,7 @@ struct NewWorkspaceView: View {
 
             Spacer(minLength: 10)
 
-            if isSelected && !isLead && !worksInOwnFolder {
+            if isSelected && !isLead {
                 ActionButton(title: "Make lead", tone: .outlined, height: ControlHeight.sm, size: Typography.Size.caption) {
                     leadProjectID = project.id
                 }
@@ -279,17 +280,20 @@ struct NewWorkspaceView: View {
 
     private var canCreate: Bool { gap == nil }
 
-    // The pick that leads, which is none while the workspace is to work in its own folder.
-    private var shownLeadID: UUID? { worksInOwnFolder ? nil : leadProjectID }
-
+    // The first pick leads. Once the lead has been taken off on purpose, later picks keep
+    // the workspace in its own folder rather than quietly bringing a lead back.
     private func toggle(_ id: UUID) {
         if let index = selected.firstIndex(of: id) {
             selected.remove(at: index)
             if leadProjectID == id { leadProjectID = selected.first }
         } else {
-            selected.append(id)
-            if leadProjectID == nil { leadProjectID = id }
+            add(id)
         }
+    }
+
+    private func add(_ id: UUID) {
+        if selected.isEmpty { leadProjectID = id }
+        selected.append(id)
     }
 
     private func addFolder() {
@@ -298,14 +302,13 @@ struct NewWorkspaceView: View {
         else { return }
         // A folder that is already a project is ticked as that project.
         guard let id = store.addFolder(at: url)?.id else { return }
-        if !selected.contains(id) { selected.append(id) }
-        if leadProjectID == nil { leadProjectID = id }
+        if !selected.contains(id) { add(id) }
     }
 
     private func create() {
         guard let workspace = store.addWorkspace(
-                  name: name, projectIDs: selected, leadProjectID: shownLeadID,
-                  worksInOwnFolder: worksInOwnFolder && !selected.isEmpty,
+                  name: name, projectIDs: selected, leadProjectID: leadProjectID,
+                  worksInOwnFolder: leadProjectID == nil && !selected.isEmpty,
                   removeWhenEmptyAfterDays: removesWhenEmpty
                       ? removalDays ?? EmptyWorkspaceSweep.defaultDays : nil) else { return }
         onCreate(workspace)

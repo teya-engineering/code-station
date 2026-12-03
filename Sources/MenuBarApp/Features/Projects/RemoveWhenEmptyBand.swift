@@ -82,51 +82,6 @@ struct RemoveWhenEmptyBand: View {
     }
 }
 
-// Where a new workspace's sessions work when it has members. Off, the lead's folder; on,
-// a folder of the workspace's own, with every member attached for context. With nothing
-// picked there is no choice to make, so the switch rests and the note says why.
-struct WorkspaceOwnFolderBand: View {
-    @Binding var isOn: Bool
-    let hasMembers: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Toggle(isOn: Binding(get: { isOn && hasMembers }, set: { on in
-            if reduceMotion { isOn = on } else { withAnimation(Motion.control) { isOn = on } }
-        })) {
-            HStack(spacing: Space.lg) {
-                WorkspaceLifeGlyph(isOn: isOn && hasMembers, icon: "tray")
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(Self.title)
-                        .font(Typography.body.weight(.semibold))
-                    Text(note)
-                        .font(Typography.detail)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.opacity)
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .toggleStyle(.appSwitch)
-        .disabled(!hasMembers)
-        .accessibilityLabel(Self.title)
-        .accessibilityHint(note)
-        .motion(Motion.control, value: hasMembers)
-        .workspaceLifeBand()
-    }
-
-    static let title = "Work in its own folder"
-
-    private var note: String {
-        guard hasMembers else { return "Nothing is picked, so sessions already work in a folder of their own." }
-        return isOn
-            ? "On: no project leads. Sessions work in a folder of the workspace's own, with these attached for context."
-            : "Off: sessions work in the lead project, with the others attached."
-    }
-}
-
 // A workspace's own removal rule, reported where it cannot be edited. The one thing to
 // do from here is keep the workspace for good, which ends the rule.
 struct WorkspaceRemovalNotice: View {
@@ -159,12 +114,11 @@ struct WorkspaceRemovalNotice: View {
 // The glyph that heads each band, filled with the workspace colour while its setting is on.
 private struct WorkspaceLifeGlyph: View {
     let isOn: Bool
-    var icon = "hourglass"
 
     static let side = ControlHeight.md
 
     var body: some View {
-        Image(systemName: icon)
+        Image(systemName: "hourglass")
             .font(Typography.body.weight(.semibold))
             .foregroundStyle(isOn ? Theme.workspaceTint.ink : Color.secondary)
             .frame(width: Self.side, height: Self.side)
