@@ -661,7 +661,7 @@ final class RailWash {
     // Where the pointer last was over the rail, in the rail's own space. It is only read
     // when the wash arrives, so it is not watched.
     @ObservationIgnored var pointer: CGPoint?
-    @ObservationIgnored private var clearing: Task<Void, Never>?
+    @ObservationIgnored private(set) var clearing: Task<Void, Never>?
 
     func point(at seat: Seat, _ inside: Bool) {
         if inside {

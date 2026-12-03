@@ -91,13 +91,14 @@ struct RailSignatureTests {
         #expect(wash.seat == preview)
     }
 
-    @Test func theWashLeavesWithThePointer() async throws {
+    @Test func theWashLeavesWithThePointer() async {
         let wash = RailWash()
         let ask = RailWash.Seat(id: "ask", tool: .ask, radius: 8)
         wash.point(at: ask, true)
         wash.point(at: ask, false)
         #expect(wash.seat == ask, "the wash should wait a moment for the next seat")
-        try await Task.sleep(for: .seconds(Motion.railHandoff * 3))
+        // Wait on the clear itself, since a busy runner can take far longer than the hand-off.
+        await wash.clearing?.value
         #expect(wash.seat == nil)
     }
 }
