@@ -165,6 +165,8 @@ struct SwarmFloorTests {
                       folded: $stage.folded) { stage.selection = $0 }
                 .frame(width: SwarmMetrics.paneWidth)
                 .environment(TooltipPresenter())
+                // CI runners may have Reduce Motion on, and this floor has to move.
+                .environment(\._accessibilityReduceMotion, false)
         }
     }
 
