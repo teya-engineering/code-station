@@ -16,11 +16,6 @@ final class ConfigStore {
     let configURL: URL
     private let files: PersistentFileClient
     private var hasUnsavedChanges = false
-    // Typing in a key or value field is one write per keystroke, so those are coalesced
-    // into one file write the way the request store does it.
-    @ObservationIgnored private lazy var saver = DebouncedSaver { [weak self] in
-        _ = self?.save()
-    }
 
     init(configURL: URL? = nil, files: PersistentFileClient = .live) {
         self.configURL = configURL ?? FileManager.default.homeDirectoryForCurrentUser
@@ -34,8 +29,8 @@ final class ConfigStore {
     // MARK: - Loading
 
     func load() {
-        // Edits still waiting to be written go out first, so typing and then reloading
-        // does not read a stale file and lose them.
+        // An edit whose write failed goes out first, so reloading does not read a stale
+        // file and lose it.
         guard loadError != nil || flushPendingSave() else { return }
 
         let data: Data?
@@ -48,7 +43,6 @@ final class ConfigStore {
 
         // No file yet is a normal empty state; a present-but-unreadable file is not.
         guard let data else {
-            saver.cancel()
             servers = []
             selectedID = nil
             lastModified = nil
@@ -70,7 +64,6 @@ final class ConfigStore {
         loadError = nil
         saveError = nil
         hasUnsavedChanges = false
-        saver.cancel()
         servers = file.mcpServers
             .map { name, entry in server(named: name, from: entry) }
             .sorted { $0.name < $1.name }
@@ -111,23 +104,16 @@ final class ConfigStore {
 
     // MARK: - Saving
 
-    private func scheduleSave() {
-        hasUnsavedChanges = true
-        saver.schedule()
-    }
-
-    // Writes out an edit that is still waiting on its debounce, so readers of the file
-    // and the app's last moments see what is on screen. A write that failed is still
-    // unsaved, so this is also the retry.
+    // Writes out an edit whose write failed, so readers of the file and the app's last
+    // moments see what is on screen.
     @discardableResult
     func flushPendingSave() -> Bool {
-        guard saver.isPending || hasUnsavedChanges else { return true }
+        guard hasUnsavedChanges else { return true }
         return save()
     }
 
     @discardableResult
     func save() -> Bool {
-        saver.cancel()
         hasUnsavedChanges = true
         // Never overwrite a file we could not read in the first place.
         guard loadError == nil else {
@@ -273,42 +259,52 @@ final class ConfigStore {
         save()
     }
 
-    func addBlankVar(to id: Server.ID) {
+    // A connection edit lands in one write once it is finished, so a half-typed address
+    // or header never reaches the file or an agent's copy of it. A nil address keeps the
+    // one already there. A write that fails is rolled back and thrown, so the edit stays
+    // open rather than closing on a change the file never got.
+    func setConnection(url text: String?, variables: [EnvVar], for id: Server.ID) throws {
         guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
-        servers[i].env.append(EnvVar(key: "", value: ""))
-        save()
+        let before = servers[i]
+        var server = before
+        if server.isRemote, let text {
+            server.url = try Self.remoteURL(from: text)
+        }
+        server[keyPath: Self.variables(of: server)] = variables.filter { !$0.key.isEmpty }
+        guard server != before else { return }
+        let otherEditsUnsaved = hasUnsavedChanges
+        servers[i] = server
+        guard save() else {
+            let message = saveError ?? "The MCP config could not be saved."
+            servers[i] = before
+            // The edit's own field shows why, so the banner stays only for an earlier
+            // edit that still needs writing.
+            hasUnsavedChanges = otherEditsUnsaved
+            if !otherEditsUnsaved { saveError = nil }
+            throw ImportError(message)
+        }
+    }
+
+    nonisolated static func remoteURL(from text: String) throws -> String {
+        let url = text.trimmed
+        guard !url.contains(where: \.isWhitespace),
+              let parts = URLComponents(string: url),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host, !host.isEmpty else {
+            throw ImportError("Enter an http or https address, like https://example.com/mcp.")
+        }
+        return url
+    }
+
+    // A remote server's variables are the headers it sends, and a local one's are the
+    // environment it starts with.
+    private static func variables(of server: Server) -> WritableKeyPath<Server, [EnvVar]> {
+        server.isRemote ? \.headers : \.env
     }
 
     func removeVar(_ envID: EnvVar.ID, from id: Server.ID) {
         guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
-        servers[i].env.removeAll { $0.id == envID }
+        servers[i][keyPath: Self.variables(of: servers[i])].removeAll { $0.id == envID }
         save()
-    }
-
-    // MARK: - Bindings that persist on every edit
-
-    func keyBinding(_ envID: EnvVar.ID, in id: Server.ID) -> Binding<String> {
-        field(envID, in: id, get: { $0.key }, set: { $0.key = $1 })
-    }
-
-    func valueBinding(_ envID: EnvVar.ID, in id: Server.ID) -> Binding<String> {
-        field(envID, in: id, get: { $0.value }, set: { $0.value = $1 })
-    }
-
-    private func field(_ envID: EnvVar.ID, in id: Server.ID,
-                       get: @escaping (EnvVar) -> String,
-                       set: @escaping (inout EnvVar, String) -> Void) -> Binding<String> {
-        Binding(
-            get: {
-                guard let s = self.servers.first(where: { $0.id == id }),
-                      let v = s.env.first(where: { $0.id == envID }) else { return "" }
-                return get(v)
-            },
-            set: { newValue in
-                guard let si = self.servers.firstIndex(where: { $0.id == id }),
-                      let ei = self.servers[si].env.firstIndex(where: { $0.id == envID }) else { return }
-                set(&self.servers[si].env[ei], newValue)
-                self.scheduleSave()
-            })
     }
 }

@@ -54,7 +54,13 @@ struct ConfigManagerView: View {
         .headerNote(note, top: Theme.headerHeight + 8, trailing: Space.xxl)
         .sheet(item: $addingPresetGroup) { AddServerView(group: $0).appOverlays() }
         .sheet(isPresented: $showingAddJSON) { AddJSONServerView() }
-        .onAppear { refreshIntegrations() }
+        // The file is read again each time this view appears, as a sheet or as the
+        // Servers tab, so a change made outside the app shows here and an edit made here
+        // is not saved over it from a stale copy.
+        .onAppear {
+            store.load()
+            refreshIntegrations()
+        }
         .onChange(of: filter) {
             if !filter.isBlank {
                 grafanaExpanded = true
