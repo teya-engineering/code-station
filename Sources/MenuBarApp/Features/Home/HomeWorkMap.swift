@@ -8,6 +8,8 @@ struct HomeLive: Identifiable {
     let containerName: String
     let tint: Theme.ProjectTint
     let avatar: SidebarAvatar
+    // The session's workspace holds no member, so its tile wears a ghost back.
+    var emptyWorkspace = false
     let tone: SessionTone
     let activity: String
     let location: String
@@ -361,7 +363,8 @@ private struct HomeBoard: View {
             HStack(spacing: Space.md) {
                 SidebarIdentityTile(avatar: identity.avatar, name: identity.containerName,
                                     tint: identity.tint,
-                                    stacked: identity.session.workspaceID != nil, side: 22)
+                                    stacked: identity.session.workspaceID != nil,
+                                    ghostBack: identity.emptyWorkspace, side: 22)
                     .accessibilityHidden(true)
                 Text(identity.containerName)
                     .font(Typography.label)
@@ -513,7 +516,8 @@ struct HomeMapActionRow: View {
             // The board lists sessions from every project in one place, so each row names its own.
             HStack(spacing: Space.sm) {
                 SidebarIdentityTile(avatar: live.avatar, name: live.containerName, tint: live.tint,
-                                    stacked: live.session.workspaceID != nil, side: ControlHeight.xs)
+                                    stacked: live.session.workspaceID != nil,
+                                    ghostBack: live.emptyWorkspace, side: ControlHeight.xs)
                     .accessibilityHidden(true)
                 Text(live.containerName)
                     .font(Typography.label)

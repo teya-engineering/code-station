@@ -365,7 +365,8 @@ private struct NeedsYouStackCard: View {
     @ViewBuilder private var tile: some View {
         if let workspace = noticed.session.workspaceID.flatMap(store.workspace) {
             SidebarIdentityTile(avatar: workspace.sidebarAvatar, name: workspace.name,
-                                tint: Theme.workspaceTint, stacked: true, side: 22)
+                                tint: Theme.workspaceTint, stacked: true,
+                                ghostBack: workspace.projectIDs.isEmpty, side: 22)
         } else {
             SidebarIdentityTile(avatar: noticed.project.sidebarAvatar,
                                 name: noticed.project.name,

@@ -127,6 +127,7 @@ struct AppSidebar: View {
             showNote(EmptyWorkspaceSweep.removedNote(removed), icon: "hourglass")
         }
         .task(id: store.navigation.sidebarHighlight) { await endHighlight() }
+        .task(id: store.navigation.workspaceLanding) { await endWorkspaceLanding() }
         .task(id: oldSessions.rule(store: store, runner: runner, cleanupRule: appSettings.cleanupRule)) {
             await oldSessions.watch(store: store, runner: runner, cleanupRule: appSettings.cleanupRule)
         }
@@ -159,10 +160,16 @@ struct AppSidebar: View {
         // Closing the sheet either way takes the pile apart: a new workspace now stands
         // for the pair, and a cancel leaves both projects as they were.
         .sheet(item: $newWorkspace, onDismiss: carry.endPairing) { request in
-            NewWorkspaceView(initialProjectIDs: request.projectIDs, initialName: request.name) { workspace in
+            NewWorkspaceView(kind: request.kind, initialProjectIDs: request.projectIDs,
+                             initialName: request.name) { workspace in
                 setExpanded(true, for: workspace.id)
-                store.navigation.sidebarHighlight = workspace.id
-                sheet = .workspaceSession(workspace)
+                store.selectWorkspace(workspace.id)
+                store.navigation.workspaceLanding = workspace.id
+                // With no project there is nothing to choose first, so typing starts
+                // the first session.
+                if workspace.projectIDs.isEmpty {
+                    store.navigation.workspaceStartFocus = workspace.id
+                }
             }
             .appOverlays()
         }
@@ -1084,6 +1091,14 @@ struct AppSidebar: View {
         store.navigation.sidebarHighlight = nil
     }
 
+    // The rings play once. Left set, they would play again each time the row is drawn.
+    private func endWorkspaceLanding() async {
+        guard store.navigation.workspaceLanding != nil else { return }
+        try? await Task.sleep(for: .seconds(Motion.ringDuration + Motion.ringGap))
+        guard !Task.isCancelled else { return }
+        store.navigation.workspaceLanding = nil
+    }
+
     // Brings a project opened away from the rail into view. The row has to be drawn
     // before it can be scrolled to, so a filter narrow enough to hide it is dropped and
     // a folded section is unfolded first.
@@ -1427,15 +1442,24 @@ struct AppSidebar: View {
                   subtitle: "Copy one from a Git URL.") {
                 sheet = .cloneProject
             },
+            .item("New scratch workspace", icon: "square.dashed",
+                  subtitle: "No project. Just you and the agent.") {
+                newWorkspace = NewWorkspaceRequest(projectIDs: [], name: suggestedWorkspaceName,
+                                                   kind: .scratch)
+            },
             .item("Create workspace", icon: "square.stack.3d.up.fill",
-                  subtitle: "Projects and folders, or none.") {
-                newWorkspace = NewWorkspaceRequest(projectIDs: [])
+                  subtitle: "Projects and folders worked on together.") {
+                newWorkspace = NewWorkspaceRequest(projectIDs: [], name: suggestedWorkspaceName)
             },
             .item("New task", icon: "bolt.fill",
                   subtitle: "A saved prompt you can run any time.") {
                 sheet = .newTask
             }
         ]
+    }
+
+    private var suggestedWorkspaceName: String {
+        NewWorkspaceKind.suggestedName(on: Date(), taken: store.workspaces.map(\.name))
     }
 
     // The shortcuts the whole window answers. They live on the sidebar because everything
@@ -1819,6 +1843,7 @@ private struct NewWorkspaceRequest: Identifiable {
     let id = UUID()
     let projectIDs: [UUID]
     var name = ""
+    var kind = NewWorkspaceKind.projects
 }
 
 // What decides a row's or a card's place in the rail that the person set themselves.

@@ -317,6 +317,21 @@ enum LoadingMetrics {
     static let rule: CGFloat = 2
 }
 
+// A workspace with no project: the frame that holds the person and the agent on its
+// page, the two seats and the wire between them, the first message's field, and how wide
+// the empty session's greeting reads.
+enum ScratchMetrics {
+    static let pairWidth: CGFloat = 236
+    static let pairHeight: CGFloat = 104
+    static let seat: CGFloat = 76
+    static let wire: CGFloat = 72
+    static let askHeight: CGFloat = 56
+    static let greetingWidth: CGFloat = 560
+    // The name row of the New workspace sheet and a row of its project list.
+    static let nameRow: CGFloat = 44
+    static let memberRow: CGFloat = 62
+}
+
 enum SkillsMetrics {
     // One column per agent, narrow enough that four leave the package names room.
     static let hostColumnWidth: CGFloat = 160

@@ -150,6 +150,8 @@ struct SidebarIdentityTile: View {
     let tint: Theme.ProjectTint
     var dashed = false
     var stacked = false
+    // A workspace with no member: the tile behind is a dashed outline.
+    var ghostBack = false
     // The rail draws these at one size; a preview of the icon style borrows the same tile
     // at whatever size the preview has room for.
     var side: CGFloat = 26
@@ -188,7 +190,7 @@ struct SidebarIdentityTile: View {
 
     private var fallback: some View {
         ProjectTileView(name: name, tint: tint, side: side, dashed: dashed, stacked: stacked,
-                        stackShift: stackShift)
+                        ghostBack: ghostBack, stackShift: stackShift)
     }
 }
 

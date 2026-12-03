@@ -32,6 +32,11 @@ final class ProjectNavigation {
     // the landing in the workspace's row and shows the receipt, so taking the add back
     // flies the tile home the same way wherever it was added.
     var workspaceAddition: WorkspaceAddition.Added?
+    // A workspace that has just been made. Its row in the sidebar lands with rings.
+    var workspaceLanding: UUID?
+    // A workspace with no project that has just been made. Its page puts the cursor in
+    // the field that starts the first session.
+    var workspaceStartFocus: UUID?
     var pointedSidebarItem: UUID?
     @ObservationIgnored var lastSessionTabs: [UUID: SessionDestination] = [:]
     @ObservationIgnored var isWalkingHistory = false

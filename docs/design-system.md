@@ -157,6 +157,8 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `LoadingMetrics` supplies the sizes of a `GhostBar`: a line of words and the quieter line under it, the usual lengths (a figure, a word, a label, a name, a sentence), a diff's line number, and the thickness of the rule a comet runs along.
 
+`ScratchMetrics` supplies the sizes of a workspace with no project: the frame of its `AgentPair`, a seat and the wire, the first message's field, the greeting's reading width, and the name and member rows of the New workspace sheet.
+
 `SettingsRuleMetrics` aligns the age, auto-delete and force delete columns in a settings card, and sizes the lifeline under them. Below its stacking width, put the description above the controls and repeat their labels.
 
 ### Chart sizes
@@ -358,6 +360,8 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | Work the person is waiting on, with how far it has got | `ProgressCard`: a `LoopSpinner`, a title, a sentence and a `Meter` with "120 of 412 sessions". On its own in an empty pane for a first load; `compact: true` for a tinted strip over content already on screen while more arrives. |
 | Run model, effort and permissions | `ModelPill`, `EffortMeter`, `EffortPill`, `ShieldPill` and `TrustTone` in `Controls/RunSettingsPills.swift`. Pass `form: true` to the pills for a full-width, 36-point form control; their default stays compact for composer bars. A control held while a turn runs passes `locked: true` and shows `LockChevron`, which swaps the chevron for a clock in place. When the hold ends, `.unlockWave(_:index:)` lifts each control in turn and crosses it once with a brand sweep. |
 | A project's mark | `ProjectDot`, `ProjectTileView` |
+| A workspace's mark | `ProjectTileView(stacked: true)`: a second tile peeks out behind. Pass `ghostBack: true` while the workspace holds no member, and the tile behind is a dashed outline in the workspace colour. It fills on `Motion.pop` when the first member lands. `SidebarIdentityTile` and `Dialog.Impact.Subject(empty:)` pass it on. |
+| The person and one agent, for work with no project | `AgentPair` (`Layout/AgentPair.swift`): a `PersonTile` in the leaf `userMessage` fill, a dashed wire, and the agent's `MemberTile`. A comet runs along the wire once on arrival and again while the pointer rests on the pair. Pass `menu:` to make the agent's seat open an `.appMenu`, and `framed: false` to leave out the dashed slot round it. Under Reduce Motion the wire holds still. |
 | The projects of one session, in the room of a few letters | `ProjectLineup`: small tiles tucked under one another, lead first. Pass the `surface` it sits on. A tile that joins lands with `Motion.pop`, and `landing` sends rings out from the newest one. |
 | A tile that keeps time, such as a workspace that removes itself | `TileRing` in the tile's `.background`: a dashed ghost of the tile's edge, and a solid arc over it for the `share` of the wait that is left. The arc starts at the top and drains back toward it. With no `share` only the ghost is drawn. Pass `ghost: false` and a `landing` when it closes for good. A stacked tile under it takes `ProjectTileBack.ringedShift`, so the pile stays inside the ring. Say the time in words too, since the ring is a drawing. |
 | Something running | `RunningDot` |
@@ -377,7 +381,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | --- | --- |
 | Tell or ask the person something | `Dialog.notice`, `Dialog.confirm`, shown through `DialogPresenter` |
 | Confirm a deletion | `Dialog.impact`: a row for each thing that goes, a row for each thing that stays, and a warning for anything that cannot be restored |
-| The same goes-and-stays rows inside a dialog that draws itself | `ImpactRowView` (`Controls/Dialog.swift`), one per row, with `start:` to stagger their arrival |
+| The same goes-and-stays rows inside a dialog that draws itself | `ImpactRowView` (`Controls/Dialog.swift`), one per row, with `start:` to stagger their arrival. A row with `plain: true` neither goes nor stays: it wears a quiet dash, for a fact about what is not there. |
 | Say what an action already did, with a way back | `Dialog.receipt` (`Controls/ReceiptDialog.swift`): the impact card with a deck on top showing the group and the new member landing in it, a plus row for what came in, tick rows for what stays, an optional choice, and Undo in the footer. Return, Escape and a click outside all close it, since the action is already done. Use it for a cheap action that is fully undone, instead of asking first. |
 | A right-click menu | `.appContextMenu` |
 | A hint on hover | `.appTooltip`. A `Tooltip` with rows can end with a `footnote`: a glyph and one sentence about the thing's state. |

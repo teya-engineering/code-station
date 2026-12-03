@@ -16,6 +16,9 @@ final class SessionComposerStore {
     struct PromptInsertion {
         let name: String
         let previous: Draft
+        // The words are washed where they land, for a pick that has no flight to show
+        // where they came from.
+        var washes = false
     }
 
     // A prompt on its way from the shortcut list or the button to the message box. Its
@@ -50,7 +53,7 @@ final class SessionComposerStore {
     }
 
     @discardableResult
-    func insert(_ shortcut: Shortcut, in sessionID: UUID) -> Bool {
+    func insert(_ shortcut: Shortcut, in sessionID: UUID, washes: Bool = false) -> Bool {
         guard shortcut.kind == .prompt, !shortcut.text.isBlank else { return false }
         let previous = draft(sessionID)
         var next = previous
@@ -59,7 +62,8 @@ final class SessionComposerStore {
         next.text += separator + shortcut.text
         drafts[sessionID] = next
         walks[sessionID] = nil
-        insertions[sessionID] = PromptInsertion(name: shortcut.name, previous: previous)
+        insertions[sessionID] = PromptInsertion(name: shortcut.name, previous: previous,
+                                                washes: washes)
         focusRequests[sessionID] = UUID()
         landings[sessionID, default: 0] += 1
         return true

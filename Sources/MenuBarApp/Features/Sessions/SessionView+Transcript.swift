@@ -218,6 +218,12 @@ extension SessionView {
         }
     }
 
+    // In a workspace's own folder with nothing attached: just the person and the agent.
+    private func worksWithNoProject(_ session: ChatSession) -> Bool {
+        store.project(session.projectID)?.kind == .workspaceHome
+            && (session.sessionProjects?.count ?? 0) <= 1
+    }
+
     private func emptyTranscriptHint(for session: ChatSession) -> String {
         guard store.project(session.projectID)?.kind == .workspaceHome else {
             return "Ask for a change. \(session.agent.title) runs in the project folder, so what it edits is your working tree."
@@ -248,11 +254,19 @@ extension SessionView {
             // Only for a session that has nothing to say yet, never for one whose
             // conversation is still being read in.
             if session.messages.isEmpty, !store.isTranscriptLoading(sessionID) {
-                // A session in the workspace's own folder has no working tree to warn about.
-                Text(emptyTranscriptHint(for: session))
-                    .font(Typography.body)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, Space.md)
+                if worksWithNoProject(session) {
+                    ScratchGreeting(agent: session.agent) { starter in
+                        runner.composer.insert(Shortcut(name: "Starter prompt", text: starter,
+                                                        kind: .prompt),
+                                               in: sessionID, washes: true)
+                    }
+                } else {
+                    // A session in the workspace's own folder has no working tree to warn about.
+                    Text(emptyTranscriptHint(for: session))
+                        .font(Typography.body)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, Space.md)
+                }
             }
 
             let hiddenCount = transcriptWindow.hiddenCount(totalCount: session.messages.count)

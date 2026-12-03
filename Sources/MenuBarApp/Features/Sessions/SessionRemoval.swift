@@ -70,7 +70,7 @@ enum SessionRemoval {
         }
 
         let subject: Dialog.Impact.Subject? = if let workspace = session.workspaceID.flatMap(store.workspace) {
-            .init(name: workspace.name, kind: .workspace)
+            .init(name: workspace.name, kind: .workspace, empty: workspace.projectIDs.isEmpty)
         } else if let project {
             .init(name: project.name, kind: isTaskRun ? .task : .project)
         } else {

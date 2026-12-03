@@ -290,6 +290,7 @@ struct HomeView: View {
         let name: String
         let tint: Theme.ProjectTint
         let avatar: SidebarAvatar
+        let emptyWorkspace: Bool
     }
 
     private func identity(of session: ChatSession) -> Identity {
@@ -314,7 +315,8 @@ struct HomeView: View {
                                       style: appSettings.diceBearAvatarStyle,
                                       name: name,
                                       monogramTint: fallbackTint),
-            avatar: avatar)
+            avatar: avatar,
+            emptyWorkspace: workspace?.projectIDs.isEmpty == true)
     }
 
     private func describe(_ session: ChatSession, identity: Identity, live: ChatSession,
@@ -328,6 +330,7 @@ struct HomeView: View {
             containerName: identity.name,
             tint: identity.tint,
             avatar: identity.avatar,
+            emptyWorkspace: identity.emptyWorkspace,
             tone: SessionTone(busy: busy, needsInput: permission != nil, finished: finished,
                               waiting: waiting, waitIsStale: runner.waitIsStale(live.id)),
             activity: SessionActivity.line(

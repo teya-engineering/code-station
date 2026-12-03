@@ -17,7 +17,8 @@ struct OrbitSessionCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.md) {
                 SidebarIdentityTile(avatar: live.avatar, name: live.containerName, tint: live.tint,
-                                    stacked: live.session.workspaceID != nil, side: 18)
+                                    stacked: live.session.workspaceID != nil,
+                                    ghostBack: live.emptyWorkspace, side: 18)
                     .accessibilityHidden(true)
                 Text(live.containerName)
                     .foregroundStyle(.secondary)

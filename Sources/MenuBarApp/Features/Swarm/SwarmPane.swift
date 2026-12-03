@@ -148,7 +148,7 @@ struct SwarmPane: View {
     private func confirmEnd(_ swarm: Swarm, swarms: SwarmStore) {
         let session = store.session(sessionID)
         let workspace = session?.workspaceID.flatMap { store.workspace($0) }
-        let subject = workspace.map { Dialog.Impact.Subject(name: $0.name, kind: .workspace) }
+        let subject = workspace.map { Dialog.Impact.Subject(name: $0.name, kind: .workspace, empty: $0.projectIDs.isEmpty) }
             ?? session.flatMap { store.project($0.projectID) }.map { Dialog.Impact.Subject(name: $0.name) }
         let members = swarm.team.filter { !$0.removed }
         let base = swarms.baseBranch(of: swarm.id)

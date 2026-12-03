@@ -310,6 +310,11 @@ struct Composer<Above: View, Accessory: View>: View {
                 fieldLink.focus()
                 if let insertion = runner.composer.insertion(sessionID) {
                     announce("\(insertion.name) inserted into your message. Nothing sent.")
+                    let before = (insertion.previous.text as NSString).length
+                    if insertion.washes, !reduceMotion, end > before {
+                        let range = NSRange(location: before, length: end - before)
+                        fieldLink.wash(range, holding: (text as NSString).substring(with: range))
+                    }
                 }
             }
     }

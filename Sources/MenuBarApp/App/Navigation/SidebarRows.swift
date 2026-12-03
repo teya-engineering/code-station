@@ -182,9 +182,13 @@ struct WorkspaceHeaderRow: View {
             name: workspace.name,
             tint: Theme.workspaceTint,
             stacked: true,
+            ghostBack: workspace.projectIDs.isEmpty,
             pinned: workspace.isPinned,
             stackShift: temporary || justKept ? ProjectTileBack.ringedShift : ProjectTileBack.shift)
             .threadNod(running: running)
+            .landingRings(store.navigation.workspaceLanding == workspace.id ? 1 : nil,
+                          colour: Theme.workspaceTint.colour,
+                          cornerRadius: Radius.control, reach: 2)
             .background {
                 if temporary || justKept {
                     TileRing(share: justKept ? 1 : line?.timeLeft == nil ? nil : line?.share,

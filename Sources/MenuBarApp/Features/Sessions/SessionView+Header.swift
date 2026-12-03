@@ -62,7 +62,8 @@ extension SessionView {
                             avatar: workspace.sidebarAvatar,
                             name: workspace.name,
                             tint: Theme.workspaceTint,
-                            stacked: true)
+                            stacked: true,
+                            ghostBack: workspace.projectIDs.isEmpty)
                     } else {
                         SidebarIdentityTile(
                             avatar: project.sidebarAvatar,

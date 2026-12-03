@@ -185,7 +185,7 @@ enum SidebarBulkAction {
         guard targets.sessions.allSatisfy({ $0.containerID == container })
         else { return nil }
         if let workspace = store.workspace(container) {
-            return .init(name: workspace.name, kind: .workspace)
+            return .init(name: workspace.name, kind: .workspace, empty: workspace.projectIDs.isEmpty)
         }
         guard let project = store.project(container) else { return nil }
         return .init(name: project.name, kind: project.kind == .adHoc ? .task : .project)

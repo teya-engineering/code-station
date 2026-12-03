@@ -5,6 +5,8 @@ import SwiftUI
 struct RemoveWhenEmptyBand: View {
     let title: String
     let offNote: String
+    // What goes with the workspace differs: its projects stay, a folder of its own does not.
+    var onNote = "On: it goes once it has had no session for a while. Its projects stay."
     @Binding var isOn: Bool
     @Binding var days: Int
     let oldSessionDays: Int
@@ -51,7 +53,7 @@ struct RemoveWhenEmptyBand: View {
     }
 
     private var note: String {
-        isOn ? "On: it goes once it has had no session for a while. Its projects stay." : offNote
+        isOn ? onNote : offNote
     }
 
     private var detail: some View {

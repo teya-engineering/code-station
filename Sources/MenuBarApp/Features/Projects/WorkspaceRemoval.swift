@@ -67,7 +67,7 @@ enum WorkspaceRemoval {
 
         return .impact("Delete \(workspace.name)?",
                        message: "This workspace and its sessions will leave Code Station.",
-                       subject: .init(name: workspace.name, kind: .workspace),
+                       subject: .init(name: workspace.name, kind: .workspace, empty: workspace.projectIDs.isEmpty),
                        rows: rows, warning: warning,
                        action: "Delete workspace", handler: onConfirm)
     }

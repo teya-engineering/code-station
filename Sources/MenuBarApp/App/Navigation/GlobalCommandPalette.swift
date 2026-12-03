@@ -453,6 +453,7 @@ struct GlobalCommandPalette: View {
                                     name: workspace.name,
                                     tint: Theme.workspaceTint,
                                     stacked: true,
+                                    ghostBack: workspace.projectIDs.isEmpty,
                                     side: 32)
             }
         case .session(let id):
@@ -462,6 +463,7 @@ struct GlobalCommandPalette: View {
                                     name: workspace.name,
                                     tint: Theme.workspaceTint,
                                     stacked: true,
+                                    ghostBack: workspace.projectIDs.isEmpty,
                                     side: 32)
             } else if let session = store.sidebarSession(id) ?? store.session(id),
                       let project = store.project(session.projectID) {

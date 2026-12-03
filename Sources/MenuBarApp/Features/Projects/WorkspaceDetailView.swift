@@ -81,7 +81,8 @@ struct WorkspaceDetailView: View {
                     avatar: workspace.sidebarAvatar,
                     name: workspace.name,
                     tint: Theme.workspaceTint,
-                    stacked: true)
+                    stacked: true,
+                    ghostBack: workspace.projectIDs.isEmpty)
                     .contentShape(RoundedRectangle(cornerRadius: Radius.control))
             }
             .buttonStyle(.plain)
@@ -157,6 +158,10 @@ struct WorkspaceDetailView: View {
                     .appTooltip(workspace.projectIDs.isEmpty
                                 ? "With no project, each session works in a folder made for this workspace."
                                 : "No project leads. Each session works in a folder made for this workspace, with its projects attached for context.")
+                if verdicts, let home = ownFolder(workspace) {
+                    StatusRule()
+                    StatusValue(text: home.collapsedPath, truncation: .middle)
+                }
             }
             if verdicts {
                 freshnessVerdict(workspace)
@@ -169,8 +174,22 @@ struct WorkspaceDetailView: View {
                 InlineLink(title: "Reveal lead in Finder", size: Typography.Size.detail) { reveal(lead) }
                     .fixedSize()
                     .layoutPriority(1)
+            } else if revealLink, let home = ownFolder(workspace) {
+                InlineLink(title: "Reveal in Finder", size: Typography.Size.detail) {
+                    NSWorkspace.shared.activateFileViewerSelecting([home.url])
+                    showNote("Showed the workspace's folder in Finder")
+                }
+                .fixedSize()
+                .layoutPriority(1)
             }
         }
+    }
+
+    // The folder made for a workspace with no member. It exists only once a session has
+    // needed it, so until then there is no path to show.
+    private func ownFolder(_ workspace: ProjectWorkspace) -> Project? {
+        guard workspace.projectIDs.isEmpty else { return nil }
+        return workspace.homeProjectID.flatMap(store.project)
     }
 
     // How many projects and plain folders the workspace holds, in the strip's capitals.
@@ -249,11 +268,58 @@ struct WorkspaceDetailView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 if hasMissingProjects(workspace) { missingFolders(workspace) }
-                projects(workspace)
+                // The old layout goes at once and only the new one moves in.
+                if workspace.projectIDs.isEmpty {
+                    WorkspaceStartCard(workspace: workspace)
+                        .transition(.asymmetric(insertion: .fadeIn, removal: .identity))
+                    emptyProjects(workspace)
+                        .transition(.asymmetric(insertion: .fadeIn, removal: .identity))
+                } else {
+                    projects(workspace)
+                        .transition(.asymmetric(insertion: .fadeIn, removal: .identity))
+                }
                 sessionList(workspace, sessions: sessions)
                 removal(workspace, sessions: sessions)
             }
             .padding(Space.xxxl)
+            .motion(Motion.reveal, value: workspace.projectIDs.isEmpty)
+        }
+    }
+
+    // The place a first project will take: a dashed slot that opens the same menu the
+    // add row of a workspace with members does.
+    private func emptyProjects(_ workspace: ProjectWorkspace) -> some View {
+        VStack(alignment: .leading, spacing: Space.lg) {
+            SectionRule(title: "PROJECTS") {
+                Text("None yet. Add one when the scratch work turns into real work.")
+                    .font(Typography.detail)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: Space.lg) {
+                Image(systemName: "plus")
+                    .font(Typography.body.weight(.semibold))
+                    .foregroundStyle(Theme.workspaceTint.ink)
+                    .frame(width: ControlHeight.xl, height: ControlHeight.xl)
+                    .dashedSlot(Theme.workspaceTint.colour, cornerRadius: Radius.card)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text("Add a project or folder")
+                        .font(Typography.body.weight(.semibold))
+                    Text("New sessions will work in it. Nothing here has to change until then.")
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.lg)
+            .frame(height: ScratchMetrics.memberRow)
+            .dashedSlot(Theme.workspaceTint.colour, cornerRadius: Radius.floating)
+            .contentShape(RoundedRectangle(cornerRadius: Radius.floating))
+            .hoverFill(cornerRadius: Radius.floating)
+            .appMenu { addMenu(workspace) }
+            .accessibilityLabel("Add a project or folder")
         }
     }
 
@@ -693,7 +759,9 @@ struct WorkspaceDetailView: View {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     Text("No sessions yet")
                         .font(Typography.body.weight(.semibold))
-                    Text("The checkout choices above are what the first session will start with.")
+                    Text(workspace.projectIDs.isEmpty
+                         ? "Start one above."
+                         : "The checkout choices above are what the first session will start with.")
                         .font(Typography.body)
                         .foregroundStyle(.secondary)
                 }

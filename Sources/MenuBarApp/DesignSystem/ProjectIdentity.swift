@@ -18,13 +18,15 @@ struct ProjectDot: View {
 
 // The initial on its tinted tile. Everything about it scales from the side, so the same
 // tile serves the 26pt sidebar row and the 36pt workspace lead. Stacked draws a second
-// tile peeking out behind, which is what a workspace is: a pile of projects.
+// tile peeking out behind, which is what a workspace is: a pile of projects. A ghost back
+// draws that second tile as a dashed outline, for a pile that holds nothing yet.
 struct ProjectTileView: View {
     let name: String
     let tint: Theme.ProjectTint
     var side: CGFloat = 26
     var dashed = false
     var stacked = false
+    var ghostBack = false
     // How far the tile behind peeks out. A tile that wears a `TileRing` pulls it in.
     var stackShift = ProjectTileBack.shift
 
@@ -35,9 +37,12 @@ struct ProjectTileView: View {
             // The stack rides behind without taking room, so the front tile keeps the
             // place a plain project tile would have and a column of them stays aligned.
             .background(alignment: .center) {
-                if stacked { ProjectTileBack(tint: tint, side: side, reach: stackShift) }
+                if stacked {
+                    ProjectTileBack(tint: tint, side: side, reach: stackShift, ghost: ghostBack)
+                }
             }
             .motion(Motion.control, value: stackShift)
+            .motion(Motion.pop, value: ghostBack)
     }
 
     private var face: some View {
@@ -66,7 +71,8 @@ struct ProjectTileView: View {
 // front tile of the same side to make a pile, such as a project tucked behind another
 // before the two become a workspace. The part it would share with the front tile is cut
 // away: both fills are translucent, so left whole it would darken the face instead of
-// sitting behind it.
+// sitting behind it. A ghost is the same tile as a dashed outline with no fill: the place
+// a first member will take.
 struct ProjectTileBack: View {
     let tint: Theme.ProjectTint
     var side: CGFloat = 26
@@ -77,14 +83,18 @@ struct ProjectTileBack: View {
     static let ringedShift: CGFloat = 0.075
 
     var reach = ProjectTileBack.shift
+    var ghost = false
 
     private var radius: CGFloat { side * 0.27 }
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: radius)
-                .fill(tint.fill)
-                .overlay(RoundedRectangle(cornerRadius: radius).stroke(tint.ring))
+                .fill(tint.fill.opacity(ghost ? 0 : 1))
+                .overlay(RoundedRectangle(cornerRadius: radius).stroke(tint.ring.opacity(ghost ? 0 : 1)))
+                .overlay(RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(tint.colour.opacity(ghost ? 0.7 : 0),
+                                  style: StrokeStyle(lineWidth: 1.2, dash: [3, 2])))
                 .offset(x: side * reach, y: -side * reach)
             RoundedRectangle(cornerRadius: radius)
                 .blendMode(.destinationOut)

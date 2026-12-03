@@ -28,12 +28,17 @@ struct Dialog: Identifiable {
 
             let name: String
             var kind: Kind = .project
+            // A workspace with no member, whose tile wears a ghost back.
+            var empty = false
         }
 
         struct Row {
             let title: String
             let detail: String
             var kept = false
+            // Neither goes nor stays: a fact about what is not there, marked with a quiet
+            // dash.
+            var plain = false
         }
 
         // The project, task or workspace the deletion happens in, drawn as its tile.
@@ -347,7 +352,8 @@ private struct ImpactDialogCard: View {
                                                     : Theme.projectTint(for: subject.name),
                                                 side: compact ? 22 : 29,
                                                 dashed: subject.kind == .task,
-                                                stacked: subject.kind == .workspace)
+                                                stacked: subject.kind == .workspace,
+                                                ghostBack: subject.empty)
                                     .accessibilityHidden(true)
                                 Text(subject.name)
                                     .font(Typography.detail)
@@ -444,9 +450,10 @@ struct ImpactRowView: View {
         HStack(alignment: compact ? .top : .center, spacing: compact ? 10 : 14) {
             Image(systemName: row.kept ? "checkmark" : "minus")
                 .font(.system(size: compact ? 13 : 19, weight: .medium))
-                .foregroundStyle(row.kept ? Theme.accent : Theme.deletion)
+                .foregroundStyle(row.plain ? Theme.secondaryText : row.kept ? Theme.accent : Theme.deletion)
                 .frame(width: compact ? 22 : 34, height: compact ? 22 : 34)
-                .background(row.kept ? Theme.accent.opacity(0.10) : Theme.warningBackground,
+                .background(row.plain ? Theme.field
+                                : row.kept ? Theme.accent.opacity(0.10) : Theme.warningBackground,
                             in: Circle())
                 .accessibilityHidden(true)
                 .arrives(after: start + 0.04, growing: 0.5, animation: Motion.pop)
@@ -462,7 +469,8 @@ struct ImpactRowView: View {
         }
         .padding(.vertical, compact ? 12 : 17)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.kept ? "Stays" : "Goes"): \(row.title). \(row.detail)")
+        .accessibilityLabel(row.plain ? "\(row.title). \(row.detail)"
+                                : "\(row.kept ? "Stays" : "Goes"): \(row.title). \(row.detail)")
     }
 }
 

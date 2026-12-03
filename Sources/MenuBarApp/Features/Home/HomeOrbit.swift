@@ -359,7 +359,8 @@ private struct OrbitTileFace: View {
         let identity = group.identity
         let halo = RoundedRectangle(cornerRadius: 19)
         SidebarIdentityTile(avatar: identity.avatar, name: identity.containerName, tint: identity.tint,
-                            stacked: identity.session.workspaceID != nil, side: OrbitLayout.tileSide)
+                            stacked: identity.session.workspaceID != nil,
+                            ghostBack: identity.emptyWorkspace, side: OrbitLayout.tileSide)
             .background {
                 halo
                     .fill(Theme.card)
