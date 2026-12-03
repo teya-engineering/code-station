@@ -66,9 +66,11 @@ struct SettingsSearchTests {
         #expect(result.target == .appearanceHeaderButtons)
     }
 
-    @Test func findsWhereToAskForASecondOpinion() throws {
-        let result = try #require(SettingsSearchIndex.results(for: "second opinion header").first)
+    @Test(arguments: ["ask buttons", "second opinion buttons", "second opinion header", "where to ask"])
+    func findsWhereToAskForASecondOpinion(query: String) throws {
+        let result = try #require(SettingsSearchIndex.results(for: query).first)
 
+        #expect(result.title == "Ask buttons")
         #expect(result.tab == .secondOpinion)
         #expect(result.target == .secondOpinionPlacement)
     }
