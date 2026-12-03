@@ -42,6 +42,25 @@ struct SwarmFloorTests {
         #expect(swarm.coordinator?.bot == nil)
     }
 
+    @Test func aBoardSavedBeforeBotsWereDealtIsDealtThemLater() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, coordinator) = try fixture.coordinator()
+        fixture.swarms.hands.bots = { [] }
+        let first = try await fixture.add("parser", to: coordinator.id)
+        let second = try await fixture.add("verify", role: .verifier, to: coordinator.id)
+        #expect(try #require(fixture.swarms.swarm(coordinator.id)).team.map(\.bot) == [nil, nil])
+
+        fixture.store.setAgentAvatarName("lead.png", for: coordinator.id)
+        fixture.swarms.hands.bots = { ["lead.png", "one.png", "two.png"] }
+        fixture.swarms.dealMissingBots()
+
+        let swarm = try #require(fixture.swarms.swarm(coordinator.id))
+        #expect(swarm.team.map(\.bot) == ["one.png", "two.png"])
+        #expect(swarm.coordinator?.bot == nil)
+        #expect([first, second].map { fixture.store.session($0.id)?.agentAvatarName } == ["one.png", "two.png"])
+    }
+
     // MARK: Places
 
     @Test(arguments: [SwarmMetrics.paneMinWidth, SwarmMetrics.paneWidth, 520], [false, true])

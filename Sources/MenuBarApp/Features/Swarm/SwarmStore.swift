@@ -693,6 +693,29 @@ final class SwarmStore {
         if changed { save() }
     }
 
+    // A board saved before bots were dealt has every member wearing the coordinator's
+    // bot. Deal them now, in the order they joined, and dress each member's session to
+    // match, so the team can be told apart by face like a newer board.
+    func dealMissingBots() {
+        let bots = hands.bots()
+        guard !bots.isEmpty else { return }
+        var changed = false
+        for index in swarms.indices {
+            let lead = swarms[index].coordinator.flatMap { store.session($0.sessionID)?.agentAvatarName }
+            var position = 0
+            for slot in swarms[index].members.indices where swarms[index].members[slot].role != .coordinator {
+                defer { position += 1 }
+                guard swarms[index].members[slot].bot == nil,
+                      let bot = SwarmBots.deal(to: position, coordinator: lead, bots: bots) else { continue }
+                swarms[index].members[slot].bot = bot
+                let sessionID = swarms[index].members[slot].sessionID
+                if store.session(sessionID) != nil { store.setAgentAvatarName(bot, for: sessionID) }
+                changed = true
+            }
+        }
+        if changed { save() }
+    }
+
     private func update(_ swarmID: UUID, _ change: (inout Swarm) -> Void) {
         guard let index = swarms.firstIndex(where: { $0.id == swarmID }) else { return }
         change(&swarms[index])
