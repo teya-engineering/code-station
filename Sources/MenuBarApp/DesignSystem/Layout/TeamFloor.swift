@@ -317,6 +317,11 @@ struct TeamFloor: View {
     private func bubble(_ spoken: Spoken, member: FloorMember, place: Place, width: CGFloat) -> some View {
         let beside = member.id == lead.id
         let margin = Space.md
+        // Beside the coordinator, the bubble narrows to the room left of it, so on a
+        // narrow floor it truncates instead of covering the head.
+        let widest = beside
+            ? min(SwarmMetrics.bubbleWidth, max(SwarmMetrics.bubbleNarrowest, place.frame.minX - margin * 2))
+            : SwarmMetrics.bubbleWidth
         let leading: @Sendable (CGFloat) -> CGFloat = { own in
             beside ? max(margin, place.frame.minX - margin - own)
                 : min(max(margin, place.centre - own / 2), max(margin, width - margin - own))
@@ -335,7 +340,7 @@ struct TeamFloor: View {
         }
         .padding(.horizontal, Space.md + Space.xxs)
         .padding(.vertical, Space.sm + 1)
-        .frame(maxWidth: SwarmMetrics.bubbleWidth, alignment: .leading)
+        .frame(maxWidth: widest, alignment: .leading)
         .fixedSize()
         .floatingCard()
         .overlay {

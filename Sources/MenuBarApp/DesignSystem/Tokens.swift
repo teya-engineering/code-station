@@ -310,9 +310,11 @@ enum SwarmMetrics {
     static let postHead: CGFloat = ControlHeight.sm
     static let eventHead: CGFloat = 16
     static let receiptHead: CGFloat = ControlHeight.md
-    // The envelope a post flies in, and the most a speech bubble spreads.
+    // The envelope a post flies in, the most a speech bubble spreads, and the least it
+    // narrows to fit beside the coordinator.
     static let envelope = CGSize(width: 18, height: 13)
     static let bubbleWidth: CGFloat = 220
+    static let bubbleNarrowest: CGFloat = 120
     // The crew strip in the foot of a coordinator's card in the sidebar: its height, the
     // swarm mark it starts with, and how far apart its tiles sit when there is room.
     static let crewStrip: CGFloat = ControlHeight.lg
