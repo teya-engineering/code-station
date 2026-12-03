@@ -348,7 +348,7 @@ extension SessionView {
             secondOpinion.close()
             swarmLaunch = SwarmLaunchDraft(lead: session.agent,
                                            installed: runner.catalog.availableAgents,
-                                           composer: runner.composer.draft(sessionID).text)
+                                           composer: runner.composer.draft(sessionID))
             // Return should start the swarm, not send what is in the composer.
             composerFocused = false
         }
@@ -363,12 +363,14 @@ extension SessionView {
     // the composer leaves the composer with it, so it is not sent twice.
     private func startSwarm() {
         guard let draft = swarmLaunch else { return }
-        if let failure = runner.startSwarm(task: draft.task, hints: draft.hints, sessionID: sessionID) {
+        if let failure = runner.startSwarm(task: draft.task, attachments: draft.attachments,
+                                           hints: draft.hints, sessionID: sessionID) {
             swarmLaunch?.refusal = failure.message
             return
         }
-        if runner.composer.draft(sessionID).text.trimmed == draft.task.trimmed {
-            runner.composer.editDraft(sessionID) { $0.text = "" }
+        runner.composer.editDraft(sessionID) { composer in
+            if composer.text.trimmed == draft.task.trimmed { composer.text = "" }
+            composer.attachments.removeAll { item in draft.attachments.contains { $0.url == item.url } }
         }
         closeSwarmLaunch()
     }
@@ -386,7 +388,7 @@ extension SessionView {
                         .accessibilityHidden(true)
                     SwarmLaunchPanel(
                         draft: Binding(get: { swarmLaunch ?? SwarmLaunchDraft(lead: session.agent, installed: [],
-                                                                               composer: "") },
+                                                                               composer: .init()) },
                                        set: { if swarmLaunch != nil { swarmLaunch = $0 } }),
                         lead: session.agent,
                         installed: runner.catalog.availableAgents,

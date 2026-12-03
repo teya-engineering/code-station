@@ -963,7 +963,8 @@ final class SessionRunner {
     // coordinator's brief built around them. It waits its turn behind a turn that is
     // running, since the brief is the start of a piece of work and not a nudge to the
     // one under way. Returns why the swarm could not start, or nil when it did.
-    func startSwarm(task: String, hints: Swarm.TeamHints, sessionID: UUID) -> Swarm.Failure? {
+    func startSwarm(task: String, attachments: [Attachment] = [], hints: Swarm.TeamHints,
+                    sessionID: UUID) -> Swarm.Failure? {
         guard let beginSwarm, !isBeingRemoved(sessionID), store.session(sessionID) != nil else {
             return Swarm.Failure("This session cannot start a swarm.")
         }
@@ -974,7 +975,7 @@ final class SessionRunner {
             store.markSessionSeen(sessionID)
             store.setMarkedUnread(false, for: sessionID)
             recordAddingIfMissing(sessionID).queue.append(
-                QueuedPrompt(text: task.trimmed, attachments: [], customInstructions: nil,
+                QueuedPrompt(text: task.trimmed, attachments: attachments, customInstructions: nil,
                              expansion: brief, swarmTask: true))
             runQueue(sessionID)
             return nil

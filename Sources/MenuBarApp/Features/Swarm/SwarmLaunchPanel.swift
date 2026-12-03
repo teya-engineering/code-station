@@ -3,6 +3,8 @@ import SwiftUI
 // What the person has picked in the launch panel so far.
 struct SwarmLaunchDraft: Equatable {
     var task = ""
+    // Screenshots and files that go to the coordinator with the task.
+    var attachments: [Attachment] = []
     // Nil leaves the number of workers to the coordinator.
     var workers: Int?
     var agent: AgentKind
@@ -16,10 +18,11 @@ struct SwarmLaunchDraft: Equatable {
     // Opens on the composer's draft when there is one, since a task half typed there is
     // most likely the task meant. The verifier starts on another agent where one is
     // installed, which is what makes its check an independent one.
-    init(lead: AgentKind, installed: [AgentKind], composer: String) {
-        let text = composer.trimmed
+    init(lead: AgentKind, installed: [AgentKind], composer: SessionComposerStore.Draft) {
+        let text = composer.text.trimmed
         task = text
-        carried = !text.isEmpty
+        attachments = composer.attachments
+        carried = !text.isEmpty || !composer.attachments.isEmpty
         agent = lead
         verifierAgent = installed.first { $0 != lead && !$0.isBeta } ?? installed.first { $0 != lead } ?? lead
     }
@@ -57,7 +60,8 @@ struct SwarmLaunchPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
-    @FocusState private var taskFocused: Bool
+    @State private var taskFocused = false
+    @State private var dropTargeted = false
     @Namespace private var track
     @State private var washes = 0
     @State private var replays = 0
@@ -223,13 +227,7 @@ struct SwarmLaunchPanel: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: Space.md + Space.xxs) {
-            AppTextEditor(text: $draft.task, placeholder: "What should the team do?",
-                          minHeight: SwarmMetrics.launchTaskHeight)
-                .frame(height: SwarmMetrics.launchTaskHeight)
-                .focused($taskFocused)
-                .washes(on: washes, cornerRadius: Radius.card, outset: 0)
-                .accessibilityLabel("Task")
-                .onChange(of: draft.task) { draft.refusal = nil }
+            taskField
 
             FormRow {
                 rowLabel("Workers")
@@ -294,6 +292,77 @@ struct SwarmLaunchPanel: View {
         .padding(.horizontal, Space.xl)
         .padding(.top, Space.lg)
         .padding(.bottom, Space.xs)
+    }
+
+    // A text area rather than a plain editor, so a screenshot or file pasted or dropped
+    // here joins the task the way it would in the composer.
+    private var taskField: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                TextArea(text: $draft.task,
+                         isFocused: $taskFocused,
+                         isEnabled: true,
+                         font: .systemFont(ofSize: Typography.Size.body),
+                         onSubmit: {},
+                         onOversizedPaste: { text in
+                             if let attachment = Attachments.fromPastedText(text) { attach([attachment]) }
+                         },
+                         onRecallUp: nil, onRecallDown: nil,
+                         highlightsKeyword: false,
+                         onSuggestionKey: nil, onCommandKey: nil,
+                         onDropFiles: { attach(Attachments.fromDrop($0)) },
+                         onFileDragTargeted: { dropTargeted = $0 },
+                         onPasteAttachments: { attach($0) },
+                         submitsOnReturn: false,
+                         accessibilityLabel: "Task",
+                         animatesKeyword: false,
+                         onHeightChange: { _ in })
+                    .padding(Space.md)
+                if draft.task.isEmpty {
+                    Text("What should the team do? Paste or drop screenshots and files too.")
+                        .font(Typography.body)
+                        .foregroundStyle(.tertiary)
+                        .padding(Space.md)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            if !draft.attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Space.sm) {
+                        ForEach(draft.attachments) { attachment in
+                            AttachmentChip(url: attachment.url) {
+                                draft.attachments.removeAll { $0.id == attachment.id }
+                            }
+                            .transition(.fold)
+                        }
+                    }
+                    .padding(.horizontal, Space.md)
+                    .padding(.bottom, Space.md)
+                }
+                .transition(.fadeIn)
+            }
+        }
+        .frame(height: SwarmMetrics.launchTaskHeight)
+        .fieldSurface(cornerRadius: Radius.card)
+        .overlay(RoundedRectangle(cornerRadius: Radius.card)
+            .strokeBorder(Theme.accent, lineWidth: dropTargeted ? 2 : 0))
+        .washes(on: washes, cornerRadius: Radius.card, outset: 0)
+        .motion(Motion.reveal, value: draft.attachments.map(\.id))
+        .motion(Motion.hover, value: dropTargeted)
+        .dropDestination(for: URL.self) { urls, _ in
+            attach(Attachments.fromDrop(urls))
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .pasteAttachments(enabled: taskFocused) { attach($0) }
+        .onChange(of: draft.task) { draft.refusal = nil }
+    }
+
+    private func attach(_ found: [Attachment]) {
+        for item in found where !draft.attachments.contains(where: { $0.url == item.url }) {
+            draft.attachments.append(item)
+        }
+        taskFocused = true
     }
 
     private func rowLabel(_ text: String) -> some View {

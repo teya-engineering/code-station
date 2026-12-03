@@ -295,6 +295,26 @@ struct SwarmCommandTests {
         #expect(arguments.contains("You are @coordinator"))
     }
 
+    // A screenshot given with the task reaches the coordinator by path, the way it would
+    // from the composer, and the transcript shows it with the task.
+    @Test func swarmTaskCarriesItsAttachments() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        harness.runner.beginSwarm = { task, _, _ in .success("Run this task as a swarm.\n\nTask: \(task)") }
+        let shot = Attachment(url: harness.scratch.path("screen.png"))
+
+        #expect(harness.runner.startSwarm(task: "fix this layout", attachments: [shot],
+                                          hints: Self.hints, sessionID: id) == nil)
+        #expect(await waitUntil { harness.runner.state(id) == .idle
+                && FileManager.default.fileExists(atPath: harness.scratch.path("prompt").path) })
+
+        let sent = try #require(harness.store.transcript(of: id).first { $0.role == .user })
+        #expect(sent.attachments == [shot.url.path])
+        let prompt = try String(contentsOf: harness.scratch.path("prompt"), encoding: .utf8)
+        #expect(prompt.contains("Run this task as a swarm") && prompt.contains("Attached files") && prompt.contains("screen.png"))
+    }
+
     @Test func aRefusedSwarmSaysWhyAndRunsNothing() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
         defer { harness.tearDown() }
