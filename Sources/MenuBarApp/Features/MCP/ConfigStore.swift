@@ -273,15 +273,42 @@ final class ConfigStore {
         save()
     }
 
+    // A remote server's address is written only once it is one an agent could reach, so
+    // a half-typed address never lands in the file or in an agent's copy of it.
+    func setURL(_ text: String, for id: Server.ID) throws {
+        guard let i = servers.firstIndex(where: { $0.id == id }), servers[i].isRemote else { return }
+        let url = try Self.remoteURL(from: text)
+        guard servers[i].url != url else { return }
+        servers[i].url = url
+        save()
+    }
+
+    nonisolated static func remoteURL(from text: String) throws -> String {
+        let url = text.trimmed
+        guard !url.contains(where: \.isWhitespace),
+              let parts = URLComponents(string: url),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host, !host.isEmpty else {
+            throw ImportError("Enter an http or https address, like https://example.com/mcp.")
+        }
+        return url
+    }
+
+    // A remote server's variables are the headers it sends, and a local one's are the
+    // environment it starts with.
+    private static func variables(of server: Server) -> WritableKeyPath<Server, [EnvVar]> {
+        server.isRemote ? \.headers : \.env
+    }
+
     func addBlankVar(to id: Server.ID) {
         guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
-        servers[i].env.append(EnvVar(key: "", value: ""))
+        servers[i][keyPath: Self.variables(of: servers[i])].append(EnvVar(key: "", value: ""))
         save()
     }
 
     func removeVar(_ envID: EnvVar.ID, from id: Server.ID) {
         guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
-        servers[i].env.removeAll { $0.id == envID }
+        servers[i][keyPath: Self.variables(of: servers[i])].removeAll { $0.id == envID }
         save()
     }
 
@@ -301,13 +328,16 @@ final class ConfigStore {
         Binding(
             get: {
                 guard let s = self.servers.first(where: { $0.id == id }),
-                      let v = s.env.first(where: { $0.id == envID }) else { return "" }
+                      let v = s[keyPath: Self.variables(of: s)].first(where: { $0.id == envID })
+                else { return "" }
                 return get(v)
             },
             set: { newValue in
-                guard let si = self.servers.firstIndex(where: { $0.id == id }),
-                      let ei = self.servers[si].env.firstIndex(where: { $0.id == envID }) else { return }
-                set(&self.servers[si].env[ei], newValue)
+                guard let si = self.servers.firstIndex(where: { $0.id == id }) else { return }
+                let path = Self.variables(of: self.servers[si])
+                guard let ei = self.servers[si][keyPath: path].firstIndex(where: { $0.id == envID })
+                else { return }
+                set(&self.servers[si][keyPath: path][ei], newValue)
                 self.scheduleSave()
             })
     }

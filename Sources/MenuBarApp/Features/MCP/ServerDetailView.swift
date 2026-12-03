@@ -14,6 +14,10 @@ struct ServerDetailView: View {
 
     @State private var showingRawJSON = false
     @State private var editingConnection = false
+    // The address being typed, written to the file only when the edit is finished and
+    // it holds up as an address.
+    @State private var urlDraft = ""
+    @State private var urlError: String?
 
     private var server: Server? { store.servers.first { $0.id == serverID } }
 
@@ -135,19 +139,10 @@ struct ServerDetailView: View {
             VStack(alignment: .leading, spacing: Space.lg) {
                 SectionLabel(secrets.count == 1 ? "CREDENTIAL" : "CREDENTIALS")
                 ForEach(secrets) { secret in
-                    // Headers on a remote server are read-only here, like the rest of
-                    // its connection details.
-                    if server.isRemote {
-                        CredentialCard(key: .constant(secret.key),
-                                       value: .constant(secret.value),
-                                       editable: false,
-                                       onDelete: nil)
-                    } else {
-                        CredentialCard(key: store.keyBinding(secret.id, in: serverID),
-                                       value: store.valueBinding(secret.id, in: serverID),
-                                       editable: true,
-                                       onDelete: { store.removeVar(secret.id, from: serverID) })
-                    }
+                    CredentialCard(key: store.keyBinding(secret.id, in: serverID),
+                                   value: store.valueBinding(secret.id, in: serverID),
+                                   editable: true,
+                                   onDelete: { store.removeVar(secret.id, from: serverID) })
                 }
             }
         }
@@ -282,15 +277,16 @@ struct ServerDetailView: View {
             HStack {
                 SectionLabel("CONNECTION")
                 Spacer()
-                if !server.isRemote {
-                    InlineLink(title: editingConnection ? "Done" : "Edit", size: Typography.Size.body) {
-                        editingConnection.toggle()
-                    }
+                InlineLink(title: editingConnection ? "Done" : "Edit", size: Typography.Size.body) {
+                    toggleEditing(server)
                 }
+                .contentTransition(.interpolate)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 connectionRow(server.isRemote ? "URL" : "COMMAND") {
-                    if let command = server.command {
+                    if editingConnection && server.isRemote {
+                        urlField(server)
+                    } else if let command = server.command {
                         HStack(spacing: Space.sm) {
                             MonoChip(text: command, size: Typography.Size.body, bordered: true)
                             ForEach(server.args, id: \.self) { MonoChip(text: $0, size: Typography.Size.body, bordered: true) }
@@ -304,7 +300,7 @@ struct ServerDetailView: View {
                     }
                 }
                 ForEach(plain) { variable in
-                    if editingConnection && !server.isRemote {
+                    if editingConnection {
                         editableVarRow(variable)
                     } else {
                         connectionRow(variable.key.isEmpty ? "KEY" : variable.key) {
@@ -325,18 +321,55 @@ struct ServerDetailView: View {
                             .textSelection(.enabled)
                     }
                 }
-                if editingConnection && !server.isRemote {
-                    InlineLink(title: "+ Add variable", size: Typography.Size.body) {
+                if editingConnection {
+                    InlineLink(title: server.isRemote ? "+ Add header" : "+ Add variable",
+                               size: Typography.Size.body) {
                         store.addBlankVar(to: serverID)
                     }
                     .padding(.horizontal, Space.xl)
                     .padding(.vertical, Space.md)
+                    .transition(.fadeIn)
                 }
             }
             .padding(.vertical, Space.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardSurface(cornerRadius: Radius.floating)
+            .motion(Motion.control, value: editingConnection)
         }
+    }
+
+    // Finishing an edit writes the address. One that does not hold up keeps the edit
+    // open with the reason under the field, rather than saving it or throwing it away.
+    private func toggleEditing(_ server: Server) {
+        if editingConnection, server.isRemote {
+            do {
+                try store.setURL(urlDraft, for: serverID)
+            } catch {
+                urlError = error.localizedDescription
+                return
+            }
+        }
+        urlError = nil
+        urlDraft = server.url ?? ""
+        editingConnection.toggle()
+    }
+
+    private func urlField(_ server: Server) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            TextField("https://example.com/mcp", text: $urlDraft)
+                .font(Font.mono(Typography.Size.body))
+                .appTextField()
+                .onSubmit { toggleEditing(server) }
+                .onChange(of: urlDraft) { urlError = nil }
+            if let urlError {
+                Text(urlError)
+                    .font(Typography.detail)
+                    .foregroundStyle(Theme.deletion)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.fadeIn)
+            }
+        }
+        .motion(Motion.reveal, value: urlError)
     }
 
     private func connectionRow(_ label: String,
