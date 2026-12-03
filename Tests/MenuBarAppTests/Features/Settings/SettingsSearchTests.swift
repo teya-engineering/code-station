@@ -39,8 +39,8 @@ struct SettingsSearchTests {
         let result = try #require(SettingsSearchIndex.results(for: "auto prune").first)
 
         #expect(result.title == "Orphaned worktrees")
-        #expect(result.tab == .general)
-        #expect(result.target == .generalOrphanedWorktrees)
+        #expect(result.tab == .sessions)
+        #expect(result.target == .sessionsOrphanedWorktrees)
     }
 
     @Test func findsAutomaticSessionRecaps() throws {
@@ -66,6 +66,13 @@ struct SettingsSearchTests {
         #expect(result.target == .appearanceHeaderButtons)
     }
 
+    @Test func findsWhereToAskForASecondOpinion() throws {
+        let result = try #require(SettingsSearchIndex.results(for: "second opinion header").first)
+
+        #expect(result.tab == .secondOpinion)
+        #expect(result.target == .secondOpinionPlacement)
+    }
+
     @Test func findsEnvironmentCredentials() throws {
         let result = try #require(SettingsSearchIndex.results(for: "environment credentials").first)
 
@@ -78,7 +85,8 @@ struct SettingsSearchTests {
         let titles = SettingsSearchIndex.entries.filter { $0.tab == .sessions }.map(\.title)
         #expect(titles == ["Prompts sent during a turn", "Automatic session recaps",
                            "Automatic session titles", "Suggest the next prompt",
-                           "Session finished sound", "Session memory"])
+                           "Session finished sound", "Session memory",
+                           "Old sessions", "Orphaned worktrees"])
     }
 
     @Test func findsTheSessionLogInAdvanced() throws {

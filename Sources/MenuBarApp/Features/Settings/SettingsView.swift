@@ -312,8 +312,6 @@ struct SettingsView: View {
                 system.id(SettingsSearchTarget.generalSystem.id)
                 sidebar.id(SettingsSearchTarget.generalSidebar.id)
                 skillRefresh.id(SettingsSearchTarget.generalSkills.id)
-                oldSessions.id(SettingsSearchTarget.generalOldSessions.id)
-                orphanedWorktrees.id(SettingsSearchTarget.generalOrphanedWorktrees.id)
                 statsRetention.id(SettingsSearchTarget.generalStats.id)
             }
         case .sessions:
@@ -322,6 +320,8 @@ struct SettingsView: View {
                 recaps.id(SettingsSearchTarget.sessionsRecaps.id)
                 finishedSound.id(SettingsSearchTarget.sessionsSound.id)
                 sessionMemory.id(SettingsSearchTarget.sessionsMemory.id)
+                oldSessions.id(SettingsSearchTarget.sessionsOldSessions.id)
+                orphanedWorktrees.id(SettingsSearchTarget.sessionsOrphanedWorktrees.id)
             }
         case .appearance:
             VStack(alignment: .leading, spacing: Space.xxl) {
@@ -338,7 +338,10 @@ struct SettingsView: View {
             AgentSettingsView(selectedAgent: runner.catalog.agent,
                               requestedAgent: searchedAgent)
         case .secondOpinion:
-            SecondOpinionSettingsView(defaults: $secondOpinion)
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                secondOpinionPlacement.id(SettingsSearchTarget.secondOpinionPlacement.id)
+                SecondOpinionSettingsView(defaults: $secondOpinion)
+            }
         case .mobile:
             mobileAccess
         case .advanced:
@@ -749,26 +752,8 @@ struct SettingsView: View {
     private var headerButtons: some View {
         ChoiceBlock("HEADER BUTTONS") {
             SettingsCard {
-                HStack(alignment: .top, spacing: Space.lg) {
-                    headerButtonMark("bubble.left.and.bubble.right")
-                    settingCopy(
-                        title: "Second opinion",
-                        detail: "Where other agents can be asked to review: on the header, under the agent's answers and plans, both, or neither. The Changes tab keeps its own.")
-                    Spacer(minLength: 0)
-                    OptionMenu(value: settings.secondOpinionPlacement.title) {
-                        SecondOpinionPlacement.allCases.map { placement in
-                            .item(placement.title, checked: settings.secondOpinionPlacement == placement) {
-                                settings.secondOpinionPlacement = placement
-                            }
-                        }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .accessibilityLabel("Second opinion: \(settings.secondOpinionPlacement.title)")
-                }
-                .padding(.horizontal, Space.lg)
-                .padding(.vertical, Space.lg)
-                ForEach(HeaderButton.allCases, id: \.self) { button in
-                    SettingsRowDivider()
+                ForEach(Array(HeaderButton.allCases.enumerated()), id: \.element) { index, button in
+                    if index > 0 { SettingsRowDivider() }
                     HStack(spacing: Space.lg) {
                         headerButtonMark(button.icon)
                         SettingsToggleRow(
@@ -780,6 +765,30 @@ struct SettingsView: View {
                     .padding(.horizontal, Space.lg)
                     .padding(.vertical, Space.lg)
                 }
+            }
+        }
+    }
+
+    private var secondOpinionPlacement: some View {
+        ChoiceBlock("WHERE TO ASK") {
+            SettingsCard {
+                HStack(alignment: .top, spacing: Space.lg) {
+                    settingCopy(
+                        title: "Ask buttons",
+                        detail: "Where other agents can be asked to review: on the header, under the agent's answers and plans, both, or neither. The Changes tab keeps its own.")
+                    Spacer(minLength: 0)
+                    OptionMenu(value: settings.secondOpinionPlacement.title) {
+                        SecondOpinionPlacement.allCases.map { placement in
+                            .item(placement.title, checked: settings.secondOpinionPlacement == placement) {
+                                settings.secondOpinionPlacement = placement
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel("Second opinion ask buttons: \(settings.secondOpinionPlacement.title)")
+                }
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.lg)
             }
         }
     }
