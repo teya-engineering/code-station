@@ -295,6 +295,15 @@ enum SwarmMetrics {
     // The strip the team stands in, and how far apart its tiles sit when there is room.
     static let formationHeight: CGFloat = 140
     static let tileStep: CGFloat = 76
+    // The crew strip in the foot of a coordinator's card in the sidebar: its height, the
+    // swarm mark it starts with, and how far apart its tiles sit when there is room.
+    static let crewStrip: CGFloat = ControlHeight.lg
+    static let crewMark: CGFloat = 14
+    static let crewStep: CGFloat = 26
+    // The most places the strip has. A larger team ends in a tile that counts the others.
+    static let crewPlaces = 9
+    // The room the strip's count needs before it is shown.
+    static let crewCountRoom: CGFloat = 78
     // The panel a swarm is started from, and its task field.
     static let launchWidth: CGFloat = 552
     static let launchTaskHeight: CGFloat = 96

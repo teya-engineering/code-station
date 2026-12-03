@@ -42,5 +42,5 @@ Some tasks split cleanly: one change per file, package or repository, or several
 - The coordinator is an agent, so how well it splits the task and briefs its members depends on the agent and the prompt. The app enforces names, addressing and who may change the team, not the quality of the plan.
 - A member's risky steps still wait for the person. They are asked in the member's session and on the Team page, never in the coordinator's chat.
 - A session leads one swarm at a time. To start another, the person ends the first or uses a new session.
-- A member is listed in the sidebar under its coordinator, not as a session of its own beside it.
+- A member is a tile in a strip on its coordinator's card in the sidebar, not a session of its own beside it. The strip keeps one height whatever the size of the team.
 - Workers can still edit the same file in their own worktrees. That shows up as a conflict when the coordinator merges, not while they work.

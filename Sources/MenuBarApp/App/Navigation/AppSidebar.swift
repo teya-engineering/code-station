@@ -784,7 +784,7 @@ struct AppSidebar: View {
                                                failed: state.isFailed,
                                                finished: finished),
                            threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
+                let crew = crew(of: session, among: sessions)
                 SessionCard(session: session,
                             worktrees: store.worktreeCoverage(for: session),
                             selected: selected,
@@ -806,6 +806,16 @@ struct AppSidebar: View {
                             connected: mobileAccess.isConnected(session: session.id),
                             isRenaming: renamingID == session.id,
                             checked: checked(session.id),
+                            foot: crew.isEmpty ? nil : AnyView(
+                                SidebarCrew(rows: crew,
+                                            lifted: selected || snooze != nil,
+                                            pulse: crewPulse(of: session),
+                                            doing: { [runner, store] id in
+                                                store.session(id).flatMap {
+                                                    Self.activity($0, of: id, runner: runner, store: store)
+                                                }
+                                            },
+                                            open: { store.selectSession($0, revealingInSidebar: false) })),
                             onOpen: {
                                 if picks.isActive {
                                     picks.click(session.id)
@@ -824,14 +834,6 @@ struct AppSidebar: View {
                             onCancelRename: { renamingID = nil })
                     .sidebarRevealGlow(store.navigation.sidebarHighlight == session.id)
                     .sidebarCleanupMark(cleanupMark(session.id))
-                    let crew = crew(of: session, among: sessions)
-                    if !crew.isEmpty {
-                        SidebarCrew(rows: crew) { id in
-                            store.selectSession(id, revealingInSidebar: false)
-                        }
-                        .transition(.fold)
-                    }
-                }
             }
             .sidebarDrag(session.id,
                          reorders: canReorder,
@@ -989,7 +991,7 @@ struct AppSidebar: View {
         Preferences.setCollapsedSidebarGroups(collapsedGroups)
     }
 
-    // A swarm's members are listed under their coordinator's card, so they leave the
+    // A swarm's members stand in the foot of their coordinator's card, so they leave the
     // list of cards. A member whose coordinator is not in this list keeps its card, and
     // so does every member while a filter is on, since a filter looks for one session.
     private func withoutCrews(_ sessions: [ChatSession]) -> [ChatSession] {
@@ -1005,9 +1007,16 @@ struct AppSidebar: View {
         let listed = Set(sessions.map(\.id))
         return swarms.crew(of: session.id).filter { !listed.contains($0.sessionID) }.map { member in
             SidebarCrew.Row(id: member.sessionID, name: member.name, agent: member.agent,
+                            role: member.role,
                             standing: Swarm.Standing(state: swarms.state(of: member),
                                                      asking: runner.question(member.sessionID) != nil),
                             selected: store.selection == .session(member.sessionID))
+        }
+    }
+
+    private func crewPulse(of session: ChatSession) -> FormationPulse? {
+        swarms?.led(by: session.id)?.posts.last.map {
+            FormationPulse(id: $0.number, from: $0.from, to: $0.to)
         }
     }
 
