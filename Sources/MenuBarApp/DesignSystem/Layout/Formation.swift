@@ -113,16 +113,20 @@ struct MemberTile: View {
         }
     }
 
+    // A working tile breathes, so the team can be read at a glance from any page. The
+    // dot sits outside the breath and stays solid, so the state never fades out of sight.
     var body: some View {
-        Self.shape(for: role, side: edge)
-            .fill(colour)
-            .frame(width: edge, height: edge)
-            .overlay { face }
-            .saturation(gone ? 0.25 : 1)
-            .opacity(gone ? 0.5 : 1)
-            .overlay(alignment: .bottomTrailing) { dot }
-            .motion(Motion.reveal, value: standing)
-            .accessibilityHidden(true)
+        Breathing(active: standing == .working) {
+            Self.shape(for: role, side: edge)
+                .fill(colour)
+                .frame(width: edge, height: edge)
+                .overlay { face }
+        }
+        .saturation(gone ? 0.25 : 1)
+        .opacity(gone ? 0.5 : 1)
+        .overlay(alignment: .bottomTrailing) { dot }
+        .motion(Motion.reveal, value: standing)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var face: some View {
@@ -470,8 +474,9 @@ struct FormationStrip: View {
     }
 }
 
-// A tile in the strip as a button. The face lifts under the pointer rather than the
-// whole button, which carries a tooltip and cannot be scaled.
+// A tile in the strip as a button. The face rises under the pointer rather than the
+// whole button, which carries a tooltip. It moves by an offset, never a scale, since a
+// working tile breathes in a view AppKit draws.
 private struct FormationButton<Content: View>: View {
     let selected: Bool
     let dimmed: Bool
@@ -481,11 +486,12 @@ private struct FormationButton<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
 
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             content(selected)
-                .hoverLift(hovering, amount: Motion.smallLift)
+                .offset(y: hovering && !reduceMotion ? -Space.xxs : 0)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
