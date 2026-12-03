@@ -1,7 +1,8 @@
 import SwiftUI
 
-// Creates a workspace. A track at the top picks what it holds: nothing, which is a
-// scratch workspace, or projects and plain folders. With projects the order matters,
+// Creates a workspace. The kind is fixed by whoever opens the sheet: one that holds
+// nothing, which is a scratch workspace, or one of projects and plain folders. With
+// projects the order matters,
 // because the first one picked is the lead and supplies the working directory for every
 // session. With nothing picked, or once the lead is taken off, sessions work in a folder
 // of the workspace's own.
@@ -12,21 +13,15 @@ struct NewWorkspaceView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AppSettings.self) private var settings
 
-    @State private var kind: NewWorkspaceKind
+    private let kind: NewWorkspaceKind
     @State private var name = ""
     @FocusState private var nameFocused: Bool
-    @Namespace private var kindTrack
     @State private var projectFilter = ""
     @State private var selected: [UUID] = []
     // Nil while nothing leads: sessions then work in the workspace's own folder, with
     // every pick attached.
     @State private var leadProjectID: UUID?
     @State private var listHeight: CGFloat?
-    // The height of whichever body the track shows. Nil until the first one is measured,
-    // so the sheet opens at its final size.
-    @State private var bodyHeight: CGFloat?
-    // Set by a move along the track, so the sheet glides to the next body's height.
-    @State private var glides = false
     // Off by default: a workspace stays until it is deleted unless asked otherwise.
     @State private var removesWhenEmpty = false
     // Nil until the stepper is touched, so the count follows the old session setting.
@@ -44,7 +39,7 @@ struct NewWorkspaceView: View {
         var seen: Set<UUID> = []
         let projects = initialProjectIDs.filter { seen.insert($0).inserted }
         self.onCreate = onCreate
-        _kind = State(initialValue: projects.isEmpty ? kind : .projects)
+        self.kind = projects.isEmpty ? kind : .projects
         _name = State(initialValue: initialName)
         _selected = State(initialValue: projects)
         _leadProjectID = State(initialValue: projects.first)
@@ -56,34 +51,14 @@ struct NewWorkspaceView: View {
                 .zIndex(1)
             readings
 
-            VStack(spacing: Space.lg) {
-                track
-                nameRow
-            }
-            .padding([.horizontal, .top], Space.pane)
-            .padding(.bottom, Space.lg)
+            nameRow
+                .padding([.horizontal, .top], Space.pane)
+                .padding(.bottom, Space.lg)
 
-            // The body swaps at once and only the height moves, so two bodies are never
-            // drawn over each other.
-            Group {
-                switch kind {
-                case .scratch: scratchBody
-                case .projects: projectsBody
-                }
+            switch kind {
+            case .scratch: scratchBody
+            case .projects: projectsBody
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                // The project list reports its own first height a pass later.
-                if kind == .projects, listHeight == nil { return }
-                guard glides, bodyHeight != nil, !reduceMotion else {
-                    glides = false
-                    bodyHeight = height
-                    return
-                }
-                glides = false
-                withAnimation(Motion.reveal) { bodyHeight = height }
-            }
-            .modifier(GlidingHeight(height: bodyHeight))
-            .clipped()
 
             RemoveWhenEmptyBand(title: "Remove it when it sits empty",
                                 offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
@@ -120,33 +95,8 @@ struct NewWorkspaceView: View {
         }
     }
 
-    // What the workspace will hold. Scratch keeps the picks made on the other side of
-    // the track, so a look at it does not throw them away.
     private var picked: [UUID] { kind == .scratch ? [] : selected }
     private var lead: UUID? { kind == .scratch ? nil : leadProjectID }
-
-    private func setKind(_ next: NewWorkspaceKind) {
-        guard next != kind else { return }
-        glides = true
-        kind = next
-    }
-
-    private var track: some View {
-        HStack(spacing: Space.xs) {
-            ChoicePill(title: "Scratch", selected: kind == .scratch, thumb: kindTrack,
-                       detail: "No project. Just you and the agent.", fills: true,
-                       icon: "square.dashed") { setKind(.scratch) }
-            ChoicePill(title: "With projects", selected: kind == .projects, thumb: kindTrack,
-                       detail: "Repositories and folders worked on together.", fills: true,
-                       icon: "square.stack.3d.up") { setKind(.projects) }
-        }
-        .padding(Space.xs)
-        .surface(Theme.field, cornerRadius: Radius.floating)
-        .onKeyPress(.leftArrow) { setKind(.scratch); return .handled }
-        .onKeyPress(.rightArrow) { setKind(.projects); return .handled }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("What the workspace holds")
-    }
 
     // The tile is the one the sidebar will draw: its letter follows the name, and the
     // tile behind stays a ghost until something is picked.
@@ -247,7 +197,8 @@ struct NewWorkspaceView: View {
     }
 
     private var header: some View {
-        SheetTitle(name: "New workspace", icon: "square.stack.3d.up") {
+        SheetTitle(name: kind == .scratch ? "New scratch workspace" : "New workspace",
+                   icon: kind == .scratch ? "square.dashed" : "square.stack.3d.up") {
             WhyButton(label: "What a workspace is", isOpen: $showsWhy) {
                 Text("A place to work with an agent. A scratch workspace holds no project: sessions run in a folder made for it, with your MCP servers and skills. Add projects and the lead becomes where the agent works. You can add them now or any time later.")
                     .font(Typography.detail)
@@ -446,8 +397,8 @@ enum NewWorkspaceGap: Equatable {
     var sentence: String { "\(instruction) \(detail)" }
 }
 
-// What the track at the top of the sheet picks: a workspace with no project, or one that
-// groups projects and folders.
+// What the sheet makes: a workspace with no project, or one that groups projects and
+// folders.
 enum NewWorkspaceKind: Equatable {
     case scratch
     case projects
@@ -474,21 +425,6 @@ enum NewWorkspaceKind: Equatable {
         var number = 2
         while used.contains("\(base) \(number)".lowercased()) { number += 1 }
         return "\(base) \(number)"
-    }
-}
-
-// The sheet's body at whatever height it was last measured, so a change of body moves
-// the window step by step instead of jumping. With no height yet it takes its own.
-private nonisolated struct GlidingHeight: ViewModifier, Animatable {
-    var height: CGFloat?
-
-    var animatableData: CGFloat {
-        get { height ?? 0 }
-        set { if height != nil { height = newValue } }
-    }
-
-    func body(content: Content) -> some View {
-        content.frame(height: height, alignment: .top)
     }
 }
 

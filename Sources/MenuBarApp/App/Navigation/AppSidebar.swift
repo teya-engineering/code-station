@@ -1449,7 +1449,7 @@ struct AppSidebar: View {
             },
             .item("Create workspace", icon: "square.stack.3d.up.fill",
                   subtitle: "Projects and folders worked on together.") {
-                newWorkspace = NewWorkspaceRequest(projectIDs: [], name: suggestedWorkspaceName)
+                newWorkspace = NewWorkspaceRequest(projectIDs: [])
             },
             .item("New task", icon: "bolt.fill",
                   subtitle: "A saved prompt you can run any time.") {

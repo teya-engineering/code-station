@@ -13,8 +13,8 @@ struct NewWorkspaceGapTests {
         #expect(gap?.sentence == "Give the workspace a name to create it.")
     }
 
-    @Test func scratchSaysWhereSessionsWorkWhateverWasPickedBefore() {
-        #expect(NewWorkspaceKind.note(.scratch, picked: 2, hasLead: true)
+    @Test func scratchSaysWhereSessionsWork() {
+        #expect(NewWorkspaceKind.note(.scratch, picked: 0, hasLead: false)
             == "Sessions work in a folder of their own.")
     }
 
