@@ -675,6 +675,10 @@ extension EnvironmentValues {
 // The chat with the Swarm pane on its right. The pane takes its full width while the chat
 // still fits beside it and gives way down to its narrowest in a small window, so the two
 // never run wider than the window and clip the sidebar.
+//
+// The chat's room is a fixed amount rather than asked of the chat. Asking would measure
+// the whole chat, transcript included, at a width it is never placed at, on every layout
+// pass while the pane is open.
 private struct SwarmSplit: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -684,8 +688,8 @@ private struct SwarmSplit: Layout {
         guard let chat = subviews.first else { return }
         var paneWidth: CGFloat = 0
         if subviews.count > 1 {
-            let chatNeeds = chat.sizeThatFits(ProposedViewSize(width: 0, height: bounds.height)).width
-            paneWidth = min(max(bounds.width - chatNeeds, SwarmMetrics.paneMinWidth), SwarmMetrics.paneWidth)
+            paneWidth = min(max(bounds.width - SwarmMetrics.chatMinWidth, SwarmMetrics.paneMinWidth),
+                            SwarmMetrics.paneWidth)
             subviews[1].place(at: CGPoint(x: bounds.maxX - paneWidth, y: bounds.minY),
                               proposal: ProposedViewSize(width: paneWidth, height: bounds.height))
         }

@@ -809,15 +809,26 @@ private struct LinkAwareText: NSViewRepresentable {
         container.containerSize = CGSize(width: offered, height: .greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: container)
         let height = ceil(layoutManager.usedRect(for: container).height)
-        guard width == .hugs else { return CGSize(width: offered, height: height) }
+        var size = CGSize(width: offered, height: height)
+        if width == .hugs {
+            // The used rect reports the width of the container rather than of the words in
+            // it, so the glyphs are measured to find how much room the text really takes.
+            // Claiming that re-wraps at exactly the longest line, which is the same layout,
+            // so the size settles rather than shrinking away over repeated passes.
+            let glyphs = layoutManager.glyphRange(for: container)
+            let laidOut = ceil(layoutManager.boundingRect(forGlyphRange: glyphs, in: container).width)
+            if laidOut > 0 { size.width = min(offered, laidOut) }
+        }
 
-        // The used rect reports the width of the container rather than of the words in
-        // it, so the glyphs are measured to find how much room the text really takes.
-        // Claiming that re-wraps at exactly the longest line, which is the same layout,
-        // so the size settles rather than shrinking away over repeated passes.
-        let glyphs = layoutManager.glyphRange(for: container)
-        let laidOut = ceil(layoutManager.boundingRect(forGlyphRange: glyphs, in: container).width)
-        return CGSize(width: laidOut > 0 ? min(offered, laidOut) : offered, height: height)
+        // A parent may measure the text at a width it is never placed at. SwiftUI can then
+        // reuse a cached size and never resize the frame, and the container only follows
+        // the frame when its width changes, so without this the text would stay wrapped
+        // at the measured width and spill out of its frame.
+        let placed = view.frame.width
+        if placed > 0, placed != size.width {
+            container.containerSize = CGSize(width: placed, height: .greatestFiniteMagnitude)
+        }
+        return size
     }
 
     private func makeNSAttributedString() -> NSAttributedString {
