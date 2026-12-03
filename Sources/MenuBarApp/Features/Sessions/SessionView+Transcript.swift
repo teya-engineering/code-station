@@ -348,7 +348,10 @@ extension SessionView {
                            spinnerVerbs: runner.spinnerVerbs(sessionID),
                            completionActivity: runner.completionActivity(sessionID),
                            tasks: runner.backgroundTasks(sessionID),
-                           waitingSince: runner.waitingSince(sessionID))
+                           waitingSince: runner.waitingSince(sessionID),
+                           swarmFace: swarms?.membership(of: sessionID).map {
+                               SwarmFace($0.member, session: session, avatars: appSettings.agentAvatars)
+                           })
                     .transition(.fadeIn)
             }
 

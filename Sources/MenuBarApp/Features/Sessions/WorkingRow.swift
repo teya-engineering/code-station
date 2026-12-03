@@ -20,6 +20,8 @@ struct WorkingRow: View {
     var tasks: [BackgroundTask] = []
     // When the wait began, which is what the row counts while it is waiting.
     var waitingSince: Date?
+    // The session's face in its swarm, which the row wears in place of the plain picture.
+    var swarmFace: SwarmFace?
 
     private var waiting: Bool { waitingSince != nil }
 
@@ -41,9 +43,16 @@ struct WorkingRow: View {
         let personality = avatar.personality
         let word = reading.word
         HStack(spacing: Space.md) {
-            AgentAvatarView(image: avatar.displayImage(for: sessionID), size: 20)
-                .id(avatar.id)
-                .transition(.fadeIn)
+            Group {
+                if let swarmFace {
+                    BobbleHead(image: swarmFace.image, colour: swarmFace.colour, role: swarmFace.role,
+                               standing: .working, width: SwarmMetrics.postHead)
+                } else {
+                    AgentAvatarView(image: avatar.displayImage(for: sessionID), size: 20)
+                }
+            }
+            .id(avatar.id)
+            .transition(.fadeIn)
             Text("\(word)…")
                 .font(Typography.code.weight(.medium))
                 .foregroundStyle(.primary)

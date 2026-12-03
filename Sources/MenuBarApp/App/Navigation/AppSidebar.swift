@@ -1007,7 +1007,9 @@ struct AppSidebar: View {
             SidebarCrew.Row(id: member.sessionID, name: member.name, agent: member.agent,
                             standing: Swarm.Standing(state: swarms.state(of: member),
                                                      asking: runner.question(member.sessionID) != nil),
-                            selected: store.selection == .session(member.sessionID))
+                            selected: store.selection == .session(member.sessionID),
+                            face: SwarmFace(member, session: store.session(member.sessionID),
+                                            avatars: appSettings.agentAvatars))
         }
     }
 

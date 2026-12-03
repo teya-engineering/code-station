@@ -106,6 +106,17 @@ enum Theme {
     // needs a colour of its own.
     static let brand = Color(red: 0.867, green: 0.878, blue: 0.282)
 
+    // A swarm coordinator's crown and its edge. Gold in both appearances, since it is a
+    // drawing of a thing and not a state.
+    static let crown = Color(red: 0.941, green: 0.761, blue: 0.235)
+    static let crownEdge = Color(red: 0.663, green: 0.471, blue: 0.102)
+    // The dark parts of a bobblehead that are not its agent's colour: a cap's peak, a
+    // keyboard, and what shows behind a picture that does not fill its frame.
+    static let figureInk = Color(red: 0.082, green: 0.086, blue: 0.059)
+    // The paper edge round a bobblehead's picture, which stays pale on a dark floor so
+    // the head still reads as a cut-out.
+    static let figurePaper = Color(red: 1, green: 0.992, blue: 0.965)
+
     // The wordmark's green, teal and gold stay deep on paper and light on charcoal.
     static let wordmarkColours: [Color] = [
         adaptive(light: NSColor(srgbRed: 0.20, green: 0.36, blue: 0.25, alpha: 1),

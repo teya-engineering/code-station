@@ -10,6 +10,8 @@ struct SidebarCrew: View {
         var agent: AgentKind
         var standing: Swarm.Standing
         var selected: Bool
+        // The member's head, which leads its line.
+        var face: SwarmFace
     }
 
     let rows: [Row]
@@ -57,20 +59,21 @@ private struct SidebarCrewRow: View {
     let row: SidebarCrew.Row
     let open: () -> Void
 
+    // The hat light repeats the dot at the end of the line.
+    private var light: MemberTile.Standing {
+        switch row.standing {
+        case .working: .working
+        case .needsYou: .needsYou
+        case .standingBy: .waiting
+        case .stoodDown: .gone(merged: false)
+        }
+    }
+
     var body: some View {
         Button(action: open) {
             HStack(spacing: Space.sm + 1) {
-                Group {
-                    switch row.standing {
-                    case .working:
-                        PulsingDot(size: SwarmMetrics.stateDot)
-                    case .needsYou:
-                        Circle().fill(Theme.attention)
-                    case .standingBy, .stoodDown:
-                        Circle().fill(Theme.dotOff)
-                    }
-                }
-                .frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
+                BobbleHead(image: row.face.image, colour: row.face.colour, role: row.face.role,
+                           standing: light, width: SwarmMetrics.crewHead)
                 Text("@\(row.name)")
                     .font(Typography.detail.weight(row.selected ? .semibold : .regular))
                     .lineLimit(1)
@@ -82,6 +85,17 @@ private struct SidebarCrewRow: View {
                                      : Color(nsColor: .tertiaryLabelColor))
                     .lineLimit(1)
                     .fixedSize()
+                Group {
+                    switch row.standing {
+                    case .working:
+                        PulsingDot(size: SwarmMetrics.stateDot)
+                    case .needsYou:
+                        Circle().fill(Theme.attention)
+                    case .standingBy, .stoodDown:
+                        Circle().fill(Theme.dotOff)
+                    }
+                }
+                .frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
             }
             .padding(.horizontal, Space.sm)
             .frame(height: ControlHeight.sm)

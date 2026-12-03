@@ -287,14 +287,31 @@ enum SwarmMetrics {
     // A member's tile, and the coordinator's, which leads the team.
     static let tile: CGFloat = ControlHeight.md
     static let leadTile: CGFloat = 34
-    // The small tile beside a post's author.
-    static let postTile: CGFloat = ControlHeight.xs
     // The state dot on a tile's corner, and the larger one that carries a tick.
     static let tileDot: CGFloat = 10
     static let tileTick: CGFloat = 13
-    // The strip the team stands in, and how far apart its tiles sit when there is room.
-    static let formationHeight: CGFloat = 140
-    static let tileStep: CGFloat = 76
+    // The floor the team stands on, open and folded.
+    static let floorHeight: CGFloat = 284
+    static let floorFolded: CGFloat = 84
+    // How wide a bobblehead stands: the coordinator and a member on the open floor, anyone
+    // on the folded one, and a member on its row of the Team page.
+    static let leadFigure: CGFloat = 88
+    static let figure: CGFloat = 64
+    static let foldedFigure: CGFloat = 40
+    static let teamFigure: CGFloat = 46
+    // From one member to the next on the open floor and on the folded one, while there is
+    // room.
+    static let figureStep: CGFloat = 124
+    static let foldedStep: CGFloat = 88
+    // A bobblehead's head on its own: beside a post's author, on a line between posts,
+    // on a sidebar row, and in the row of heads on the receipt.
+    static let postHead: CGFloat = ControlHeight.sm
+    static let eventHead: CGFloat = 16
+    static let crewHead: CGFloat = 18
+    static let receiptHead: CGFloat = ControlHeight.md
+    // The envelope a post flies in, and the most a speech bubble spreads.
+    static let envelope = CGSize(width: 18, height: 13)
+    static let bubbleWidth: CGFloat = 220
     // The panel a swarm is started from, and its task field.
     static let launchWidth: CGFloat = 552
     static let launchTaskHeight: CGFloat = 96

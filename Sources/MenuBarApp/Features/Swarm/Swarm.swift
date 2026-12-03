@@ -37,6 +37,10 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         var removedAt: Date?
         // What the coordinator took from the member's branch, once it has merged it.
         var merged: Merge?
+        // The bot the member was dealt when it joined, by its file name. It is kept here so
+        // a member that is gone still has its face. Nil for the coordinator, which wears
+        // its session's bot, and for a member of a board saved before bots were dealt.
+        var bot: String?
 
         var id: String { name }
 

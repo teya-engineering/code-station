@@ -38,6 +38,8 @@ final class SwarmStore {
         // The coordinator is idle and the last of its team has just stopped, so the swarm
         // has come to rest and the person can be told.
         var teamSettled: @MainActor (UUID) -> Void = { _ in }
+        // The person's bots, by file name, in the order they keep them.
+        var bots: @MainActor () -> [String] = { [] }
     }
 
     struct NewMember: Equatable, Sendable {
@@ -365,7 +367,9 @@ final class SwarmStore {
         // session is what they now see; if they moved meanwhile, they stay where they went.
         let selection = store.selection
         let selectedProject = store.selectedProjectID
-        let created = await createSession(for: new, coordinator: coordinator, swarmID: swarmID)
+        let bot = SwarmBots.deal(to: swarm.team.count, coordinator: coordinator.agentAvatarName,
+                                 bots: hands.bots())
+        let created = await createSession(for: new, coordinator: coordinator, swarmID: swarmID, bot: bot)
         let session: ChatSession
         switch created {
         case .failure(let failure): return .failure(failure)
@@ -382,8 +386,9 @@ final class SwarmStore {
         settings.model = store.session(session.id)?.settings?.model
         if new.agent != coordinator.agent { settings.effort = nil }
         store.setSettings(settings, for: session.id)
-        let member = Swarm.Member(name: new.name, role: new.role, sessionID: session.id, agent: new.agent,
+        var member = Swarm.Member(name: new.name, role: new.role, sessionID: session.id, agent: new.agent,
                                   model: settings.model, token: Self.token())
+        member.bot = bot
         update(swarmID) { $0.add(member) }
         save()
 
@@ -511,7 +516,7 @@ final class SwarmStore {
     // One worktree of every repository the coordinator works in, forked from the
     // coordinator's own branch where it has one, on a branch named after the member.
     private func createSession(for new: NewMember, coordinator: ChatSession,
-                               swarmID: UUID) async -> Result<ChatSession, Swarm.Failure> {
+                               swarmID: UUID, bot: String?) async -> Result<ChatSession, Swarm.Failure> {
         if let problem = nonGitProject(in: coordinator) { return .failure(problem) }
         let checkouts = store.checkoutProjects(for: coordinator)
         let sessionID = UUID()
@@ -525,14 +530,14 @@ final class SwarmStore {
                 projects: checkouts.map {
                     WorkspaceProjectChoice(projectID: $0.projectID, useWorktree: true, base: $0.worktreeBranch)
                 },
-                agent: new.agent, model: model, agentAvatarName: coordinator.agentAvatarName, branch: branch,
+                agent: new.agent, model: model, agentAvatarName: bot, branch: branch,
                 copyingLayout: true)
             result = await SessionLifecycle.createWorkspaceSession(choice, in: workspace, store: store,
                                                                    worktrees: worktrees)
         } else if let lead = checkouts.first, let project = store.project(lead.projectID) {
             result = await SessionLifecycle.createWorktreeSession(
                 in: project, id: sessionID, base: lead.worktreeBranch, branch: branch, agent: new.agent,
-                model: model, agentAvatarName: coordinator.agentAvatarName, store: store, worktrees: worktrees)
+                model: model, agentAvatarName: bot, store: store, worktrees: worktrees)
         } else {
             return .failure(Swarm.Failure("The coordinator's project is no longer in the app."))
         }

@@ -55,13 +55,38 @@ enum Motion {
     static let wash = drawAnimation(duration: washDuration)
     // A refusal: something shaking once and settling where it was, such as a form sent
     // with nothing in it. Drive `TurnMotion.shake` with it through a counter.
-    static let shake = Animation.easeOut(duration: 0.42)
+    static let shake = Animation.easeOut(duration: shakeDuration)
 
     // A dot running the length of a wire between two tiles, and the step between wires
     // that each carry one, so a team is reached one member after another.
     static let wireRunDuration: TimeInterval = 0.3
     static let wireRun = Animation.easeInOut(duration: wireRunDuration)
     static let wireStep: TimeInterval = 0.04
+    // A bobblehead's acts and loops, played by Core Animation. A hop answers a post, a
+    // drop is how a member joins, and the head wobbles on its spring after either. The
+    // loops are what a member does while it works, waits or asks.
+    static let shakeDuration: TimeInterval = 0.42
+    static let figureHopDuration: TimeInterval = 0.46
+    static let figureDropDuration: TimeInterval = 0.6
+    static let figureWobbleDuration: TimeInterval = 1
+    static let figureLeanDuration: TimeInterval = 0.28
+    static let figureNodPeriod: TimeInterval = 1.1
+    static let figureIdlePeriod: TimeInterval = 4.2
+    static let figureBreathPeriod: TimeInterval = 3.4
+    static let figureTypePeriod: TimeInterval = 0.6
+    static let figureConductPeriod: TimeInterval = 1.4
+    static let figureSweepPeriod: TimeInterval = 3
+    static let figureWavePeriod: TimeInterval = 1
+    static let figureBlinkPeriod: TimeInterval = 0.7
+    static let figureHaloPeriod: TimeInterval = 1.2
+    static let figureDozePeriod: TimeInterval = 3.2
+    // How long a member's line stays up when nobody pointed at it, and the pause before
+    // another working member says one.
+    static let figureLineHold: TimeInterval = 2.6
+    static let figureLineGap: TimeInterval = 4.6
+    // One burst of confetti: out fast, then falling as it fades.
+    static let confettiDuration: TimeInterval = 1.3
+    static let confetti = Animation.timingCurve(0.1, 0.7, 0.3, 1, duration: confettiDuration)
     // How long a button keeps the words that say its work is done before its panel closes.
     static let doneHold: TimeInterval = 0.85
 

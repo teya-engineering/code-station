@@ -18,6 +18,7 @@ struct SwarmPane: View {
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
     @Environment(DialogPresenter.self) private var dialogs
+    @Environment(AppSettings.self) private var appSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: Page = .board
     // The newest post when the pane was last closed, which is where the New line stays
@@ -26,9 +27,12 @@ struct SwarmPane: View {
     // The posts opened to their full text. Every post starts folded to its first lines,
     // so the board reads as an overview of who said what to whom.
     @State private var unfolded: Set<Int> = []
-    // The member whose posts are the only ones shown, picked on the formation strip.
+    // The member whose posts are the only ones shown, picked on the floor.
     @State private var filter: String?
-    @State private var pulse: FormationPulse?
+    @State private var pulse: FloorPulse?
+    @State private var floorFolded = false
+    // Counts the merges carried across the floor, so each has a number no post has.
+    @State private var merges = 0
     @State private var progress: [String: SwarmGit.Progress] = [:]
     @State private var atBottom = true
     @State private var missed = 0
@@ -41,13 +45,14 @@ struct SwarmPane: View {
             VStack(spacing: 0) {
                 header(swarm, viewer: member, swarms: swarms)
                 status(swarm, asking: asking.count, swarms: swarms)
-                formation(swarm, swarms: swarms)
+                let faces = faces(of: swarm)
+                floor(swarm, swarms: swarms, faces: faces)
                 Divider().overlay(Theme.hairline)
                 pages(asking: asking.count)
                 Group {
                     switch page {
-                    case .board: board(swarm, viewer: member, asking: asking.first)
-                    case .team: team(swarm, swarms: swarms)
+                    case .board: board(swarm, viewer: member, asking: asking.first, faces: faces)
+                    case .team: team(swarm, swarms: swarms, faces: faces)
                     }
                 }
                 .transition(.headerPage(reduceMotion: reduceMotion))
@@ -61,7 +66,14 @@ struct SwarmPane: View {
             .onAppear { if seenThrough == nil { seenThrough = swarms.seenPosts[sessionID] } }
             .onChange(of: swarm.posts.count) { old, new in
                 guard new > old, let post = swarm.posts.last else { return }
-                pulse = FormationPulse(id: post.number, from: post.from, to: post.to)
+                pulse = FloorPulse(id: post.number, from: post.from, to: post.to, kind: Self.pulseKind(post.kind))
+            }
+            // A merge is carried from the worker to the coordinator, the way its work was.
+            .onChange(of: swarm.team.filter { $0.merged != nil }.map(\.name)) { old, new in
+                guard let name = new.last(where: { !old.contains($0) }),
+                      let lead = swarm.coordinator else { return }
+                merges += 1
+                pulse = FloorPulse(id: -merges, from: name, to: [lead.name], kind: .merge)
             }
             .task(id: progressKey(swarm, swarms: swarms)) {
                 progress = await swarms.progress(in: swarm.id)
@@ -242,30 +254,41 @@ struct SwarmPane: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Formation
+    // MARK: - Floor
 
-    private func formation(_ swarm: Swarm, swarms: SwarmStore) -> some View {
-        // A member removed with nothing merged leaves the strip; one whose work stayed
+    private func faces(of swarm: Swarm) -> [String: SwarmFace] {
+        Dictionary(swarm.members.map { member in
+            (member.name, SwarmFace(member, session: store.session(member.sessionID),
+                                    avatars: appSettings.agentAvatars))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func floor(_ swarm: Swarm, swarms: SwarmStore, faces: [String: SwarmFace]) -> some View {
+        // A member removed with nothing merged leaves the floor; one whose work stayed
         // keeps its place and its tick.
         let shown = swarm.team.filter { !$0.removed || $0.merged != nil }
         let lead = swarm.coordinator ?? swarm.members[0]
-        return FormationStrip(
-            lead: formationMember(lead, swarms: swarms),
+        return TeamFloor(
+            lead: floorMember(lead, swarms: swarms, faces: faces),
             leadDetail: [lead.agent.title, lead.model].compactMap { $0 }.joined(separator: " · "),
-            members: shown.map { formationMember($0, swarms: swarms) },
+            members: shown.map { floorMember($0, swarms: swarms, faces: faces) },
             selection: filter,
             pulse: pulse,
             finished: swarm.isFinished,
-            waitingNote: "Reading the code to split the task") { name in
+            waitingNote: "Reading the code to split the task",
+            folded: $floorFolded) { name in
                 filter = name
                 if name != nil { page = .board }
             }
     }
 
-    private func formationMember(_ member: Swarm.Member, swarms: SwarmStore) -> FormationMember {
-        FormationMember(id: member.name, colour: member.agent.tint, role: Self.tileRole(member.role),
-                        standing: tileStanding(member, swarms: swarms),
-                        detail: "\(member.role.rawValue.capitalized) on \(member.agent.title)")
+    private func floorMember(_ member: Swarm.Member, swarms: SwarmStore,
+                             faces: [String: SwarmFace]) -> FloorMember {
+        let face = faces[member.name] ?? SwarmFace(member, session: nil, avatars: [])
+        return FloorMember(id: member.name, image: face.image, colour: face.colour, role: face.role,
+                           standing: tileStanding(member, swarms: swarms),
+                           detail: "\(member.role.rawValue) on \(member.agent.title)",
+                           bot: face.personality.title, lines: face.personality.workingWords)
     }
 
     static func tileRole(_ role: Swarm.Role) -> MemberTile.Role {
@@ -273,6 +296,14 @@ struct SwarmPane: View {
         case .coordinator: .lead
         case .worker: .worker
         case .verifier: .checker
+        }
+    }
+
+    private static func pulseKind(_ kind: Swarm.Post.Kind?) -> FloorPulse.Kind {
+        switch kind {
+        case .problem: .problem
+        case .signOff: .signOff
+        case .brief, nil: .post
         }
     }
 
@@ -299,7 +330,8 @@ struct SwarmPane: View {
 
     // MARK: - Board
 
-    private func board(_ swarm: Swarm, viewer: Swarm.Member, asking: Swarm.Member?) -> some View {
+    private func board(_ swarm: Swarm, viewer: Swarm.Member, asking: Swarm.Member?,
+                       faces: [String: SwarmFace]) -> some View {
         let feed = swarm.feed.filter { item in filter.map(item.involves) ?? true }
         return VStack(spacing: 0) {
             if let asking {
@@ -321,19 +353,38 @@ struct SwarmPane: View {
                 .padding(.top, Space.md)
                 .transition(.fadeIn)
             }
+            if let filter {
+                HStack(spacing: Space.md) {
+                    if let face = faces[filter] {
+                        BobbleHead(image: face.image, colour: face.colour, role: face.role)
+                    }
+                    (Text(feed.isEmpty ? "No posts with " : "Only posts with ").foregroundStyle(.secondary)
+                        + Text("@\(filter)").fontWeight(.semibold))
+                        .font(Typography.detail)
+                        .lineLimit(1)
+                    Spacer(minLength: Space.sm)
+                    InlineLink(title: "Show the whole board") { self.filter = nil }
+                }
+                .padding(.horizontal, Space.lg + Space.xxs)
+                .padding(.top, Space.md + Space.xxs)
+                .transition(.fadeIn)
+                .accessibilityIdentifier("swarm-filter")
+            }
             if feed.isEmpty {
                 PaneMessage(icon: "text.bubble",
                             title: filter == nil ? "No posts yet" : "No posts with @\(filter ?? "")",
                             detail: filter == nil ? "The coordinator's briefs and every report land here."
-                                : "Pick the tile again to see the whole board.") { EmptyView() }
+                                : "Pick the figure again to see the whole board.") { EmptyView() }
             } else {
-                feedList(feed, in: swarm, viewer: viewer)
+                feedList(feed, in: swarm, viewer: viewer, faces: faces)
             }
         }
         .motion(Motion.reveal, value: asking?.name)
+        .motion(Motion.reveal, value: filter)
     }
 
-    private func feedList(_ feed: [Swarm.FeedItem], in swarm: Swarm, viewer: Swarm.Member) -> some View {
+    private func feedList(_ feed: [Swarm.FeedItem], in swarm: Swarm, viewer: Swarm.Member,
+                          faces: [String: SwarmFace]) -> some View {
         let firstNew = seenThrough.flatMap { seen in
             seen > 0 ? swarm.posts.first { $0.number > seen }?.number : nil
         }
@@ -349,18 +400,20 @@ struct SwarmPane: View {
                             }
                             SwarmPostRow(post: post, viewer: viewer.name,
                                          isUnfolded: unfoldedBinding(post.number),
-                                         author: swarm.member(named: post.from))
+                                         face: faces[post.from])
                                 .id(item.id)
                                 .transition(.fadeIn)
                         case .event(let event):
-                            SwarmEventRow(event: event, base: swarms?.baseBranch(of: swarm.id))
+                            SwarmEventRow(event: event, base: swarms?.baseBranch(of: swarm.id),
+                                          face: faces[event.member])
                                 .id(item.id)
                                 .transition(.fadeIn)
                         }
                     }
                     if swarm.isFinished, filter == nil, let total = swarm.mergedTotal {
                         SwarmReceipt(merged: swarm.team.count { $0.merged != nil }, total: total,
-                                     base: swarms?.baseBranch(of: swarm.id))
+                                     base: swarms?.baseBranch(of: swarm.id),
+                                     crew: swarm.team.filter { $0.merged != nil }.compactMap { faces[$0.name] })
                             .id(Self.receiptID)
                             .transition(.fadeIn)
                     }
@@ -430,14 +483,14 @@ struct SwarmPane: View {
 
     // MARK: - Team
 
-    private func team(_ swarm: Swarm, swarms: SwarmStore) -> some View {
+    private func team(_ swarm: Swarm, swarms: SwarmStore, faces: [String: SwarmFace]) -> some View {
         let grouped = Dictionary(grouping: swarm.team) { standing($0, swarms: swarms) }
         var index = 0
         func next() -> Int { index += 1; return index }
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.md) {
                 if let coordinator = swarm.coordinator {
-                    memberRow(coordinator, in: swarm, swarms: swarms, index: 0)
+                    memberRow(coordinator, in: swarm, swarms: swarms, face: faces[coordinator.name], index: 0)
                 }
                 ForEach(Swarm.Standing.allCases, id: \.self) { standing in
                     if let members = grouped[standing], !members.isEmpty {
@@ -451,7 +504,8 @@ struct SwarmPane: View {
                             .padding(.horizontal, Space.sm)
                             .padding(.bottom, Space.xs)
                             ForEach(members) { member in
-                                memberRow(member, in: swarm, swarms: swarms, index: next())
+                                memberRow(member, in: swarm, swarms: swarms, face: faces[member.name],
+                                          index: next())
                             }
                         }
                         .transition(.fadeIn)
@@ -472,10 +526,12 @@ struct SwarmPane: View {
 
     @ViewBuilder
     private func memberRow(_ member: Swarm.Member, in swarm: Swarm, swarms: SwarmStore,
-                           index: Int) -> some View {
+                           face: SwarmFace?, index: Int) -> some View {
         let standing = standing(member, swarms: swarms)
         let isViewer = member.sessionID == sessionID
-        SwarmMemberRow(member: member, standing: standing,
+        SwarmMemberRow(member: member, standing: standing, face: face,
+                       // The line changes when a post lands, not on a clock.
+                       turn: swarm.posts.count,
                        latest: swarm.latestPost(by: member.name),
                        isViewer: isViewer,
                        branch: swarms.branch(of: member),
@@ -507,7 +563,7 @@ struct SwarmPane: View {
             }
             .padding(.leading, Space.sm)
         }
-        .padding(.leading, SwarmMetrics.tile + Space.md + Space.sm)
+        .padding(.leading, SwarmMetrics.teamFigure + Space.md + Space.sm)
         .padding(.trailing, Space.sm)
         .padding(.bottom, Space.sm)
         .transition(.fadeIn)
@@ -526,8 +582,8 @@ struct SwarmPostRow: View {
     // The member whose pane this is, whose name is picked out where it is addressed.
     let viewer: String
     @Binding var isUnfolded: Bool
-    // Who wrote the post, for the tile that leads it. Nil draws the row without one.
-    var author: Swarm.Member? = nil
+    // Who wrote the post, for the head that leads it. Nil draws the row without one.
+    var face: SwarmFace? = nil
 
     @State private var arrived = 0
 
@@ -553,7 +609,7 @@ struct SwarmPostRow: View {
         .padding(Space.card)
         .frame(maxWidth: .infinity, alignment: .leading)
         // A post that has just landed is marked once in its author's colour.
-        .washes(on: arrived, colour: author?.agent.tint ?? Theme.brand, strength: 0.16,
+        .washes(on: arrived, colour: face?.colour ?? Theme.brand, strength: 0.16,
                 cornerRadius: Radius.card, outset: 0)
         .cardSurface()
         .onAppear {
@@ -571,9 +627,9 @@ struct SwarmPostRow: View {
     // time stay whole.
     private var headerLine: some View {
         HStack(spacing: Space.sm) {
-            if let author {
-                MemberTile(colour: author.agent.tint, role: SwarmPane.tileRole(author.role),
-                           name: author.name, side: SwarmMetrics.postTile)
+            if let face {
+                BobbleHead(image: face.image, colour: face.colour, role: face.role)
+                    .padding(.vertical, -Space.xs)
             }
             Text("@\(post.from)").font(Typography.label)
                 .lineLimit(1)
@@ -614,6 +670,7 @@ struct SwarmEventRow: View {
     let event: Swarm.Event
     // The branch a merge went into, where the coordinator has one.
     var base: String? = nil
+    var face: SwarmFace? = nil
 
     var body: some View {
         HStack(spacing: Space.sm + 1) {
@@ -621,6 +678,11 @@ struct SwarmEventRow: View {
                 .font(Typography.caption.weight(.semibold))
                 .foregroundStyle(event.kind == .merged ? Theme.addition : Color(nsColor: .tertiaryLabelColor))
                 .frame(width: Space.lg)
+            if let face {
+                BobbleHead(image: face.image, colour: face.colour, role: face.role,
+                           standing: event.kind == .removed ? .gone(merged: false) : nil,
+                           width: SwarmMetrics.eventHead)
+            }
             words
                 .font(Typography.caption)
                 .foregroundStyle(.secondary)
@@ -653,6 +715,7 @@ struct SwarmEventRow: View {
         switch event.kind {
         case .joined:
             return name + Text(" joined on \(event.agent.title)")
+                + Text(face.map { " as \($0.personality.title)" } ?? "")
         case .merged:
             let commits = event.merge.map { ", " + counted($0.commits, "commit") } ?? ""
             return Text("Merged ") + name + Text(base.map { " into \($0)" } ?? "") + Text(commits)
@@ -668,6 +731,8 @@ struct SwarmReceipt: View {
     let merged: Int
     let total: Swarm.Merge
     var base: String? = nil
+    // The members whose work was merged, as a row of heads.
+    var crew: [SwarmFace] = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn = false
@@ -676,7 +741,7 @@ struct SwarmReceipt: View {
         HStack(spacing: Space.lg) {
             Circle()
                 .fill(Theme.accentFill)
-                .frame(width: SwarmMetrics.leadTile, height: SwarmMetrics.leadTile)
+                .frame(width: ControlHeight.xl, height: ControlHeight.xl)
                 .overlay {
                     Tick()
                         .trim(from: 0, to: drawn ? 1 : 0)
@@ -688,16 +753,22 @@ struct SwarmReceipt: View {
                 Text("\(counted(merged, "branch", plural: "branches")) merged" + (base.map { " into \($0)" } ?? ""))
                     .font(Typography.label)
                     .lineLimit(2)
-                HStack(spacing: Space.sm) {
-                    DiffPair(added: total.added, removed: total.removed)
-                    StatusDot()
-                    Text(counted(total.commits, "commit")).font(Typography.data).foregroundStyle(.secondary)
-                    StatusDot()
-                    Text("team stood down").font(Typography.data).foregroundStyle(.secondary)
+                // In a narrow pane the last fact gives way before any of them is cut short.
+                ViewThatFits(in: .horizontal) {
+                    facts(stoodDown: true)
+                    facts(stoodDown: false)
                 }
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
+            HStack(spacing: -Space.sm) {
+                ForEach(Array(crew.enumerated()), id: \.offset) { index, face in
+                    BobbleHead(image: face.image, colour: face.colour, role: face.role, standing: .merged,
+                               width: SwarmMetrics.receiptHead)
+                        .arrivesInTurn(index)
+                }
+            }
+            .layoutPriority(-1)
         }
         .padding(Space.card)
         .surface(Theme.card, cornerRadius: Radius.card, border: Theme.dotOn.opacity(0.4))
@@ -707,6 +778,19 @@ struct SwarmReceipt: View {
             guard !reduceMotion else { return drawn = true }
             withAnimation(Motion.draw.delay(Motion.revealDuration)) { drawn = true }
         }
+    }
+
+    private func facts(stoodDown: Bool) -> some View {
+        HStack(spacing: Space.sm) {
+            DiffPair(added: total.added, removed: total.removed)
+            StatusDot()
+            Text(counted(total.commits, "commit")).font(Typography.data).foregroundStyle(.secondary)
+            if stoodDown {
+                StatusDot()
+                Text("team stood down").font(Typography.data).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize()
     }
 
     private struct Tick: Shape {
@@ -720,11 +804,16 @@ struct SwarmReceipt: View {
     }
 }
 
-// One member: its tile, name and role, what it is doing, the agent it runs on, where its
-// work stands and the last thing it posted. The row opens the member's session.
+// One member: its bobblehead, name and role, what it is doing, the agent it runs on, its
+// bot and a line that bot says, where its work stands and the last thing it posted. The
+// row opens the member's session.
 struct SwarmMemberRow: View {
     let member: Swarm.Member
     let standing: Swarm.Standing
+    // Nil draws the member's plain tile, for a row with no bot to show.
+    var face: SwarmFace? = nil
+    // Picks which of the bot's lines a working member says.
+    var turn = 0
     let latest: Swarm.Post?
     var isViewer = false
     var branch: String? = nil
@@ -751,8 +840,14 @@ struct SwarmMemberRow: View {
 
     private var label: some View {
         HStack(alignment: .top, spacing: Space.md + Space.xxs) {
-            MemberTile(colour: member.agent.tint, role: SwarmPane.tileRole(member.role), name: member.name,
-                       standing: tileStanding, side: SwarmMetrics.tile, surface: Theme.background)
+            if let face {
+                Bobblehead(image: face.image, colour: face.colour, role: face.role, standing: tileStanding,
+                           width: SwarmMetrics.teamFigure, surface: Theme.background)
+            } else {
+                MemberTile(colour: member.agent.tint, role: SwarmPane.tileRole(member.role), name: member.name,
+                           standing: tileStanding, side: SwarmMetrics.tile, surface: Theme.background)
+                    .frame(width: SwarmMetrics.teamFigure)
+            }
             VStack(alignment: .leading, spacing: Space.xxs + 1) {
                 // In a narrow pane the role's chip gives way before the name does. The
                 // tile's shape still says the role.
@@ -764,6 +859,9 @@ struct SwarmMemberRow: View {
                     .font(Typography.data)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if let face {
+                    persona(face.personality)
+                }
                 work
                 if let latest {
                     Text("#\(latest.number) " + (latest.text.split(separator: "\n").first.map(String.init) ?? ""))
@@ -780,7 +878,7 @@ struct SwarmMemberRow: View {
             if standing == .working {
                 CometLine(colour: Theme.dotOn)
                     .frame(height: LoadingMetrics.rule)
-                    .padding(.leading, SwarmMetrics.tile + Space.md * 2 + Space.xxs)
+                    .padding(.leading, SwarmMetrics.teamFigure + Space.md * 2 + Space.xxs)
                     .padding(.trailing, Space.md)
                     .transition(.opacity)
             }
@@ -818,6 +916,24 @@ struct SwarmMemberRow: View {
                     .transition(.opacity)
             }
         }
+    }
+
+    // The member's bot and what it has to say: a line it says while it works, or the
+    // sentence that describes it.
+    private func persona(_ personality: AgentPersonality) -> some View {
+        let words = personality.workingWords
+        let line = standing == .working && !words.isEmpty
+            ? words[(member.name.count + turn) % words.count] + "\u{2026}" : personality.detail
+        return HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+            Text(personality.title).font(Typography.caption.weight(.semibold)).fixedSize()
+            Text(line)
+                .font(.serif(Typography.Size.detail, .regular))
+                .italic()
+                .foregroundStyle(.secondary)
+                .truncationMode(.tail)
+                .contentTransition(.opacity)
+        }
+        .lineLimit(1)
     }
 
     // Where the member's work stands: a worker's branch and how far it has got, and for
