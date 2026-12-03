@@ -97,9 +97,14 @@ struct MemberTile: View {
     var side: CGFloat? = nil
     // What the tile sits on, which the dot's ring is cut from.
     var surface: Color = Theme.card
+    // How far behind the shared beat a working tile breathes, so a row of them breathes
+    // in a wave.
+    var breathDelay: TimeInterval = 0
 
     private var edge: CGFloat { side ?? (role == .lead ? SwarmMetrics.leadTile : SwarmMetrics.tile) }
     private var gone: Bool { standing?.isGone == true }
+    // A tile smaller than a member's own takes the size of a session's light for its dot.
+    private var dotSize: CGFloat { edge < SwarmMetrics.tile ? SwarmMetrics.stateDot : SwarmMetrics.tileDot }
 
     static func monogram(of name: String) -> String {
         String(name.filter(\.isLetter).prefix(2)).uppercased()
@@ -118,7 +123,7 @@ struct MemberTile: View {
     // A working tile breathes, so the team can be read at a glance from any page. The
     // dot sits outside the breath and stays solid, so the state never fades out of sight.
     var body: some View {
-        Breathing(active: standing == .working) {
+        Breathing(active: standing == .working, delay: breathDelay) {
             Self.shape(for: role, side: edge)
                 .fill(colour)
                 .frame(width: edge, height: edge)
@@ -165,18 +170,41 @@ struct MemberTile: View {
             case .gone(merged: false):
                 EmptyView()
             case .waiting, .working, .needsYou:
-                let size = SwarmMetrics.tileDot + (standing == .needsYou ? Space.xxs : 0)
+                let size = dotSize + (standing == .needsYou ? Space.xxs : 0)
                 Circle()
                     .fill(standing == .working ? Theme.dotOn : standing == .needsYou ? Theme.attention : Theme.dotOff)
                     .frame(width: size, height: size)
                     .background(Circle().fill(surface).padding(-Space.xxs))
                     .background {
                         if standing == .working {
-                            PulsingDot(size: SwarmMetrics.tileDot)
+                            PulsingDot(size: dotSize)
                         }
                     }
                     .offset(x: offset, y: offset)
             }
         }
     }
+}
+
+// The ring round a tile that is picked or open, in the accent, a gap away from the tile.
+// Lay it over the tile.
+struct MemberPick: View {
+    let role: MemberTile.Role
+    let side: CGFloat
+
+    var body: some View {
+        MemberTile.shape(for: role, side: side + Space.sm)
+            .stroke(Theme.accent, lineWidth: 2)
+            .padding(-Space.xs + 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+// A post on its way from one member to others, for a strip of tiles to show along its
+// wire.
+struct FormationPulse: Equatable {
+    let id: Int
+    let from: String
+    let to: [String]
 }

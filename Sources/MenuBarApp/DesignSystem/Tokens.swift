@@ -287,6 +287,8 @@ enum SwarmMetrics {
     // A member's tile, and the coordinator's, which leads the team.
     static let tile: CGFloat = ControlHeight.md
     static let leadTile: CGFloat = 34
+    // The small tile of a member on its coordinator's card in the sidebar.
+    static let postTile: CGFloat = ControlHeight.xs
     // The state dot on a tile's corner, and the larger one that carries a tick.
     static let tileDot: CGFloat = 10
     static let tileTick: CGFloat = 13
@@ -304,14 +306,22 @@ enum SwarmMetrics {
     static let figureStep: CGFloat = 124
     static let foldedStep: CGFloat = 88
     // A bobblehead's head on its own: beside a post's author, on a line between posts,
-    // on a sidebar row, and in the row of heads on the receipt.
+    // and in the row of heads on the receipt.
     static let postHead: CGFloat = ControlHeight.sm
     static let eventHead: CGFloat = 16
-    static let crewHead: CGFloat = 18
     static let receiptHead: CGFloat = ControlHeight.md
     // The envelope a post flies in, and the most a speech bubble spreads.
     static let envelope = CGSize(width: 18, height: 13)
     static let bubbleWidth: CGFloat = 220
+    // The crew strip in the foot of a coordinator's card in the sidebar: its height, the
+    // swarm mark it starts with, and how far apart its tiles sit when there is room.
+    static let crewStrip: CGFloat = ControlHeight.lg
+    static let crewMark: CGFloat = 14
+    static let crewStep: CGFloat = 26
+    // The most places the strip has. A larger team ends in a tile that counts the others.
+    static let crewPlaces = 9
+    // The room the strip's count needs before it is shown.
+    static let crewCountRoom: CGFloat = 78
     // The panel a swarm is started from, and its task field.
     static let launchWidth: CGFloat = 552
     static let launchTaskHeight: CGFloat = 96

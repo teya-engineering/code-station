@@ -33,6 +33,9 @@ struct SessionCard: View {
     let connected: Bool
     let isRenaming: Bool
     let checked: Bool?
+    // Drawn in the foot of the card, inside its edge, such as the crew of a swarm the
+    // session leads. A click on it that lands on nothing of its own opens the session.
+    var foot: AnyView? = nil
     let onOpen: () -> Void
     let onWake: () -> Void
     let onDelete: () -> Void
@@ -112,6 +115,13 @@ struct SessionCard: View {
                     : .asymmetric(insertion: .fadeIn.animation(Motion.reveal),
                                   removal: .fold.animation(Motion.leave)))
             }
+
+            if let foot {
+                foot
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onOpen)
+                    .transition(.fold)
+            }
         }
         .background(RoundedRectangle(cornerRadius: Radius.card).fill(cardFill))
         .clipShape(RoundedRectangle(cornerRadius: Radius.card))
@@ -119,6 +129,7 @@ struct SessionCard: View {
             .stroke(cardStroke, lineWidth: selected ? 1.4 : 1.2))
         .motion(Motion.control, value: [busy, finished, failed, selected])
         .motion(snoozed == nil ? Motion.leave : Motion.reveal, value: snoozed)
+        .motion(foot == nil ? Motion.leave : Motion.reveal, value: foot != nil)
         .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         .onPointerHover { hovering = $0 }
     }

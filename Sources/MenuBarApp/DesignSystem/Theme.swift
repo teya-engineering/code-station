@@ -16,6 +16,26 @@ enum Theme {
         Color(nsColor: adaptiveNSColor(light: light, dark: dark))
     }
 
+    // See-through colours laid one over another on a solid one, as a single solid colour.
+    // For a mark that cuts its own edge out of the surface it sits on, which a
+    // see-through colour cannot do: it would show the mark through the cut.
+    static func solid(_ layers: Color..., on base: Color) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            var result = NSColor.clear
+            appearance.performAsCurrentDrawingAppearance {
+                result = layers.reduce(NSColor(base).usingColorSpace(.sRGB) ?? .clear) { under, layer in
+                    guard let top = NSColor(layer).usingColorSpace(.sRGB) else { return under }
+                    let share = top.alphaComponent
+                    return NSColor(srgbRed: top.redComponent * share + under.redComponent * (1 - share),
+                                   green: top.greenComponent * share + under.greenComponent * (1 - share),
+                                   blue: top.blueComponent * share + under.blueComponent * (1 - share),
+                                   alpha: 1)
+                }
+            }
+            return result
+        })
+    }
+
     // Every surface has a light and a dark value. Text falls through to SwiftUI's adaptive
     // colours, so a surface that stayed light in dark mode would leave white text on a
     // white card. Values are Lemonade's neutral tokens.

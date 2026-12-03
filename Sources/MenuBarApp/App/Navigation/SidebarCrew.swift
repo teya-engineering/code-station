@@ -1,116 +1,361 @@
 import SwiftUI
 
-// The members of a swarm, listed under their coordinator's card. A member is a session
-// like any other, but it is one part of the coordinator's piece of work, so it is shown
-// as a line under that card rather than as a card of its own beside it.
+// The members of a swarm, as a strip in the foot of their coordinator's card. A member is
+// a session like any other, but it is one part of the coordinator's piece of work, so it
+// is one tile on that card rather than a card of its own beside it. The strip keeps one
+// height however large the team is, so the sessions under it stay where they are.
 struct SidebarCrew: View {
     struct Row: Identifiable, Equatable {
         let id: UUID
         var name: String
         var agent: AgentKind
+        var role: Swarm.Role
         var standing: Swarm.Standing
         var selected: Bool
-        // The member's head, which leads its line.
-        var face: SwarmFace
+
+        var detail: String { "\(role.rawValue.capitalized) on \(agent.title)" }
     }
+
+    // How the strip divides its width among a team.
+    struct Plan: Equatable {
+        // How many members stand as a tile of their own.
+        var tiles: Int
+        // How many more wait behind the last place.
+        var rest: Int
+        var step: CGFloat
+        var showsCount: Bool
+    }
+
+    // The solid colour of the strip on a card that is lifted, and on one that is at rest
+    // on the sidebar. A tile cuts the ring round its dot from it.
+    static let liftedSurface = Theme.solid(Theme.sunken, on: Theme.card)
+    static let restingSurface = Theme.solid(Theme.sunken, Theme.sunken, on: Theme.sidebar)
 
     let rows: [Row]
+    // The coordinator's card is drawn on the lifted card colour, as a selected one is.
+    var lifted = false
+    // The newest post on the swarm's board, which runs along the wire once when it lands.
+    var pulse: FormationPulse? = nil
+    // What a member is doing right now, asked for only when its hint is shown.
+    var doing: (UUID) -> String? = { _ in nil }
     let open: (UUID) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.sm) {
-                SwarmMark(colour: RailTool.swarm.mark, side: Typography.Size.detail)
-                Text("SWARM").capsText()
-            }
-            .foregroundStyle(RailTool.swarm.mark)
-            .padding(.horizontal, Space.sm)
-            .padding(.top, Space.xs)
-            .padding(.bottom, Space.xxs)
-            .accessibilityAddTraits(.isHeader)
-            ForEach(rows) { row in
-                SidebarCrewRow(row: row) { open(row.id) }
-                    .transition(.fold)
-            }
-        }
-        .padding(.leading, Space.md + Space.xxs)
-        // A dashed line ties the members to the card above them.
-        .background(alignment: .leading) {
-            Line()
-                .stroke(RailTool.swarm.tint.edge, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                .frame(width: 1)
-                .padding(.leading, Space.md)
-                .padding(.vertical, Space.xs)
-        }
-        .motion(Motion.reveal, value: rows.map(\.id))
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var wired = false
+    @State private var flights: [Landing] = []
+    @State private var flying: Set<UUID> = []
+    @State private var rings: [UUID: Int] = [:]
+    @State private var runs: [WirePulse.Run] = []
+    @State private var pulses = 0
+    @State private var arrivals: Task<Void, Never>?
+    @State private var reaching: Task<Void, Never>?
+
+    private struct Landing: Identifiable {
+        let id: UUID
+        let flight: Flight
     }
 
-    private struct Line: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-            return path
+    // Where things stand in the strip, from its top leading corner.
+    private enum Place {
+        static let edge = Space.md + Space.xxs
+        static let middle = SwarmMetrics.crewStrip / 2
+        static let mark = CGRect(x: edge, y: middle - SwarmMetrics.crewMark / 2,
+                                 width: SwarmMetrics.crewMark, height: SwarmMetrics.crewMark)
+        static let first = mark.maxX + edge
+        static let tileTop = middle - SwarmMetrics.postTile / 2
+
+        static func tile(_ index: Int, step: CGFloat) -> CGRect {
+            CGRect(x: first + CGFloat(index) * step, y: tileTop,
+                   width: SwarmMetrics.postTile, height: SwarmMetrics.postTile)
+        }
+    }
+
+    private var surface: Color { lifted ? Self.liftedSurface : Self.restingSurface }
+    private var tint: Theme.RailTint { RailTool.swarm.tint }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Theme.hairline)
+            GeometryReader { geometry in
+                strip(Self.plan(count: rows.count, width: geometry.size.width), width: geometry.size.width)
+            }
+            .frame(height: SwarmMetrics.crewStrip)
+        }
+        .background(Theme.sunken)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Swarm, \(rows.count) \(rows.count == 1 ? "member" : "members"), \(Self.count(of: rows).text.lowercased())")
+        .onAppear { wired = true }
+        .onDisappear {
+            arrivals?.cancel()
+            reaching?.cancel()
+        }
+    }
+
+    private func strip(_ plan: Plan, width: CGFloat) -> some View {
+        let places = plan.tiles + (plan.rest > 0 ? 1 : 0)
+        let last = Place.tile(max(places - 1, 0), step: plan.step)
+        return ZStack(alignment: .topLeading) {
+            WireLine(wire: Wire(from: CGPoint(x: Place.mark.maxX - Space.xxs, y: Place.middle),
+                                to: CGPoint(x: last.midX, y: Place.middle)),
+                     look: wired ? .solid : .hidden, colour: tint.edge)
+            SwarmMark(colour: RailTool.swarm.mark, side: SwarmMetrics.crewMark)
+                .offset(x: Place.mark.minX, y: Place.mark.minY)
+            ForEach(Array(rows.prefix(plan.tiles).enumerated()), id: \.element.id) { index, row in
+                CrewTile(row: row, turn: index, surface: surface, landed: rings[row.id],
+                         doing: { doing(row.id) }, open: { open(row.id) })
+                    .opacity(flying.contains(row.id) ? 0 : 1)
+                    .offset(x: Place.tile(index, step: plan.step).minX, y: Place.tileTop)
+                    .transition(.opacity)
+            }
+            if plan.rest > 0 {
+                CrewRest(rows: Array(rows.dropFirst(plan.tiles)), surface: surface, open: open)
+                    .offset(x: last.minX, y: Place.tileTop)
+                    .transition(.opacity)
+            }
+            WirePulse(trigger: pulses, runs: runs)
+            ForEach(flights) { landing in
+                FlightView(flight: landing.flight, onLanded: { land(landing.id) }) {
+                    if let row = rows.first(where: { $0.id == landing.id }) {
+                        MemberTile(colour: row.agent.tint, role: SwarmPane.tileRole(row.role), name: row.name,
+                                   side: SwarmMetrics.crewMark)
+                    }
+                }
+            }
+            if plan.showsCount {
+                count
+                    .frame(width: width - Place.edge, height: SwarmMetrics.crewStrip, alignment: .trailing)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: width, height: SwarmMetrics.crewStrip, alignment: .topLeading)
+        .motion(Motion.control, value: rows.map(\.id))
+        .onChange(of: rows.map(\.id)) { old, new in
+            fly(new.filter { !old.contains($0) }, plan: Self.plan(count: new.count, width: width))
+        }
+        .onChange(of: pulse?.id) { _, _ in send(pulse, plan: plan) }
+    }
+
+    private var count: some View {
+        let count = Self.count(of: rows)
+        return Text(count.text)
+            .font(count.needsYou ? Typography.caption.weight(.semibold) : Typography.caption)
+            .foregroundStyle(count.needsYou ? Theme.attentionText : Theme.secondaryText)
+            .lineLimit(1)
+            .contentTransition(.numericText())
+            .motion(Motion.control, value: count.text)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: Places
+
+    // Tiles keep their full gap while the strip has the room, then close up evenly so the
+    // last one still stands inside it. A team with more members than places ends in a
+    // tile that counts the others. The count gives way first when room runs short.
+    static func plan(count: Int, width: CGFloat) -> Plan {
+        let tile = SwarmMetrics.postTile
+        let rest = count > SwarmMetrics.crewPlaces ? count - (SwarmMetrics.crewPlaces - 1) : 0
+        let places = min(count, SwarmMetrics.crewPlaces)
+        let room = width - Place.first - Place.edge
+        let gaps = CGFloat(max(places - 1, 0))
+        let step = gaps > 0 ? max(0, min(SwarmMetrics.crewStep, (room - tile) / gaps)) : SwarmMetrics.crewStep
+        return Plan(tiles: count - rest, rest: rest, step: step,
+                    showsCount: room - (SwarmMetrics.crewStep * gaps + tile) >= SwarmMetrics.crewCountRoom)
+    }
+
+    // The team in a few words. A member that waits on the person outranks the ones at work.
+    static func count(of rows: [Row]) -> (text: String, needsYou: Bool) {
+        let asking = rows.count { $0.standing == .needsYou }
+        if asking > 0 { return ("\(asking) \(asking == 1 ? "needs" : "need") you", true) }
+        let working = rows.count { $0.standing == .working }
+        return (working > 0 ? "\(working) working" : "Standing by", false)
+    }
+
+    // A member's place on the wire. The coordinator is the swarm mark, and a member with
+    // no tile of its own stands behind the last place.
+    private func point(of name: String, plan: Plan) -> CGPoint {
+        guard let index = rows.firstIndex(where: { $0.name == name }) else {
+            return CGPoint(x: Place.mark.midX, y: Place.middle)
+        }
+        return CGPoint(x: Place.tile(min(index, plan.tiles), step: plan.step).midX, y: Place.middle)
+    }
+
+    // MARK: Motion
+
+    // A member that has just joined flies out from the swarm mark to its place. Members
+    // that join together take turns.
+    private func fly(_ joined: [UUID], plan: Plan) {
+        guard !reduceMotion else { return }
+        let landings = joined.compactMap { id -> Landing? in
+            guard let index = rows.firstIndex(where: { $0.id == id }), index < plan.tiles else { return nil }
+            return Landing(id: id, flight: Flight(from: Place.mark, to: Place.tile(index, step: plan.step)))
+        }
+        guard !landings.isEmpty else { return }
+        flying.formUnion(landings.map(\.id))
+        let waiting = arrivals
+        arrivals = Task {
+            await waiting?.value
+            for landing in landings {
+                flights.append(landing)
+                try? await Task.sleep(for: .seconds(Motion.wireStep))
+            }
+        }
+    }
+
+    private func land(_ id: UUID) {
+        flights.removeAll { $0.id == id }
+        flying.remove(id)
+        rings[id, default: 0] += 1
+    }
+
+    // A post runs down the wire from its sender to each member it reached, once, and
+    // each of them rings as it lands.
+    private func send(_ pulse: FormationPulse?, plan: Plan) {
+        guard let pulse, !reduceMotion else { return }
+        let from = point(of: pulse.from, plan: plan)
+        let reached = pulse.to.filter { $0 != pulse.from }
+        let colour = tint.colour ?? Theme.accent
+        runs = reached.enumerated().map { turn, name in
+            WirePulse.Run(id: turn, wire: Wire(from: from, to: point(of: name, plan: plan)), colour: colour,
+                          delay: Double(turn) * Motion.wireStep)
+        }
+        pulses += 1
+        let landed = reached.compactMap { name in rows.prefix(plan.tiles).first { $0.name == name }?.id }
+        reaching?.cancel()
+        reaching = Task {
+            try? await Task.sleep(for: .seconds(Motion.wireRunDuration))
+            for id in landed {
+                guard !Task.isCancelled else { return }
+                rings[id, default: 0] += 1
+                try? await Task.sleep(for: .seconds(Motion.wireStep))
+            }
         }
     }
 }
 
-private struct SidebarCrewRow: View {
-    let row: SidebarCrew.Row
-    let open: () -> Void
-
-    // The hat light repeats the dot at the end of the line.
-    private var light: MemberTile.Standing {
-        switch row.standing {
-        case .working: .working
+private extension Swarm.Standing {
+    var tile: MemberTile.Standing {
+        switch self {
         case .needsYou: .needsYou
+        case .working: .working
         case .standingBy: .waiting
         case .stoodDown: .gone(merged: false)
         }
     }
+}
+
+// One member as a button. The face rises under the pointer rather than the whole button,
+// which carries a tooltip. It moves by an offset, never a scale, since a working tile
+// breathes in a view AppKit draws.
+private struct CrewTile: View {
+    let row: SidebarCrew.Row
+    // The tile's place in the row, which sets how far behind the first it breathes.
+    let turn: Int
+    let surface: Color
+    let landed: Int?
+    let doing: () -> String?
+    let open: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+    @State private var asks = 0
+    @FocusState private var focused: Bool
+
+    private var raised: Bool { hovering || focused }
 
     var body: some View {
+        let role = SwarmPane.tileRole(row.role)
+        let side = SwarmMetrics.postTile
+        let corner = role == .checker ? side / 2 : Radius.inset
         Button(action: open) {
-            HStack(spacing: Space.sm + 1) {
-                BobbleHead(image: row.face.image, colour: row.face.colour, role: row.face.role,
-                           standing: light, width: SwarmMetrics.crewHead)
-                Text("@\(row.name)")
-                    .font(Typography.detail.weight(row.selected ? .semibold : .regular))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: Space.sm)
-                Text(row.standing == .needsYou ? "Needs you" : row.agent.title)
-                    .font(Typography.micro)
-                    .foregroundStyle(row.standing == .needsYou ? Theme.attentionText
-                                     : Color(nsColor: .tertiaryLabelColor))
-                    .lineLimit(1)
-                    .fixedSize()
-                Group {
-                    switch row.standing {
-                    case .working:
-                        PulsingDot(size: SwarmMetrics.stateDot)
-                    case .needsYou:
-                        Circle().fill(Theme.attention)
-                    case .standingBy, .stoodDown:
-                        Circle().fill(Theme.dotOff)
+            MemberTile(colour: row.agent.tint, role: role, name: row.name, standing: row.standing.tile,
+                       side: side, surface: surface, breathDelay: Double(turn) * Motion.ghostStep * 2)
+                // A rim of the strip's own colour keeps the wire off a faint tile and
+                // parts tiles that have closed up.
+                .background(MemberTile.shape(for: role, side: side).fill(surface).padding(-Space.xxs))
+                .landingRings(landed, colour: row.agent.tint, cornerRadius: corner, reach: 1.5)
+                .landingRings(asks > 0 ? asks : nil, colour: Theme.attention, cornerRadius: corner, reach: 1.5)
+                .overlay {
+                    if row.selected {
+                        MemberPick(role: role, side: side)
+                            .transition(.opacity)
                     }
                 }
-                .frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
-            }
-            .padding(.horizontal, Space.sm)
-            .frame(height: ControlHeight.sm)
-            .background {
-                if row.selected {
-                    RoundedRectangle(cornerRadius: Radius.inset).fill(Theme.field)
-                }
-            }
-            .contentShape(Rectangle())
+                .offset(y: raised && !reduceMotion ? -Space.xxs : 0)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverFill(cornerRadius: Radius.inset)
-        .motion(Motion.control, value: row.standing)
+        .focused($focused)
+        .focusEffectDisabled()
+        .overlay(FocusRingStroke(focused: focused, cornerRadius: corner + Space.xxs))
+        .onPointerHover { hovering = $0 }
+        .motion(Motion.hover, value: raised)
+        .motion(Motion.control, value: row.selected)
+        .onChange(of: row.standing) { _, standing in
+            if standing == .needsYou { asks += 1 }
+        }
+        .appTooltip(delay: .zero, isFocused: focused) {
+            Tooltip(title: "@\(row.name)", subtitle: row.detail, note: doing(),
+                    rows: [Tooltip.Row(label: "State", value: row.standing.title)],
+                    tint: row.agent.tint, glides: true)
+        }
         .accessibilityLabel("@\(row.name), \(row.standing.title.lowercased()), on \(row.agent.title)")
+        .accessibilityHint("Opens its session")
         .accessibilityAddTraits(row.selected ? .isSelected : [])
         .accessibilityIdentifier("sidebar-crew-\(row.name)")
+    }
+}
+
+// The last place of a team too large for the strip: a tile that counts the members behind
+// it and opens a menu of them.
+private struct CrewRest: View {
+    let rows: [SidebarCrew.Row]
+    let surface: Color
+    let open: (UUID) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    private var asking: Bool { rows.contains { $0.standing == .needsYou } }
+
+    var body: some View {
+        let side = SwarmMetrics.postTile
+        Text("+\(rows.count)")
+            .font(Typography.caps)
+            .foregroundStyle(Theme.secondaryText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: side, height: side)
+            .background(RoundedRectangle(cornerRadius: Radius.inset).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: Radius.inset).stroke(Theme.border, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Radius.inset).fill(surface).padding(-Space.xxs))
+            // The members behind this tile have no dot of their own, so one that waits on
+            // the person shows here.
+            .overlay(alignment: .bottomTrailing) {
+                if asking {
+                    Circle()
+                        .fill(Theme.attention)
+                        .frame(width: SwarmMetrics.stateDot + Space.xxs, height: SwarmMetrics.stateDot + Space.xxs)
+                        .background(Circle().fill(surface).padding(-Space.xxs))
+                        .offset(x: Space.xs - 1, y: Space.xs - 1)
+                        .transition(.opacity)
+                }
+            }
+            .offset(y: hovering && !reduceMotion ? -Space.xxs : 0)
+            .appMenu(edge: .top, showsFocusRing: true) {
+                rows.map { row in
+                    .item("@\(row.name)", iconTint: row.agent.tint, checked: row.selected,
+                          subtitle: row.detail, detail: row.standing.title,
+                          detailColour: row.standing == .needsYou ? Theme.attentionText : nil) { open(row.id) }
+                }
+            }
+            .onPointerHover { hovering = $0 }
+            .motion(Motion.hover, value: hovering)
+            .motion(Motion.control, value: asking)
+            .appTooltip(delay: .zero) {
+                Tooltip(title: "\(rows.count) more \(rows.count == 1 ? "member" : "members")",
+                        subtitle: asking ? "One of them needs you." : nil, glides: true)
+            }
+            .accessibilityLabel("\(rows.count) more \(rows.count == 1 ? "member" : "members")\(asking ? ", one needs you" : "")")
+            .accessibilityIdentifier("sidebar-crew-rest")
     }
 }
