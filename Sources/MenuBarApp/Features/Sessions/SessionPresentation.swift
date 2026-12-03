@@ -3,7 +3,7 @@ import Foundation
 // Work a running session is doing that is not the agent's own turn, named in place of
 // RUNNING so the row says what is actually happening.
 enum SessionCompletionActivity: Equatable {
-    case title, recap, finishing, secondOpinion
+    case title, recap, finishing, secondOpinion, swarm
 
     var label: String {
         switch self {
@@ -11,6 +11,7 @@ enum SessionCompletionActivity: Equatable {
         case .recap: "Writing recap"
         case .finishing: "Finishing up"
         case .secondOpinion: "Second opinion"
+        case .swarm: "Swarm working"
         }
     }
 
@@ -20,6 +21,7 @@ enum SessionCompletionActivity: Equatable {
         case .recap: "Summarising the completed turn."
         case .finishing: "The agent has reported completion. Waiting for its process to close."
         case .secondOpinion: "Another agent is reviewing the work. This session's own agent is idle."
+        case .swarm: "The swarm's members are working. The coordinator wakes when they report."
         }
     }
 }
@@ -59,7 +61,7 @@ extension SessionRunner {
     // clear away have to ask this rather than the session's own state.
     @MainActor
     func isBusy(_ sessionID: UUID) -> Bool {
-        if state(sessionID).isBusy || isAskingSecondOpinion(sessionID) { return true }
+        if state(sessionID).isBusy || isWorkingBeside(sessionID) { return true }
         guard let companion = store.designCompanions[sessionID] else { return false }
         return state(companion.id).isBusy
     }
@@ -81,12 +83,40 @@ extension SessionRunner {
             || designOpinions.opinion(sessionID)?.isRunning == true
     }
 
-    // What a running row says in place of RUNNING. The second opinion only names the
-    // work when the agent is idle, since a turn in flight is the bigger news.
+    // Work that runs beside the session's own agent and keeps the session running while
+    // the agent is idle: a second opinion, or the team of a swarm the session leads.
+    @MainActor
+    func isWorkingBeside(_ sessionID: UUID) -> Bool {
+        isAskingSecondOpinion(sessionID) || isTeamAtWork(sessionID)
+    }
+
+    // What a running row says in place of RUNNING. The work beside the agent is only
+    // named when the agent is idle, since a turn in flight is the bigger news.
     @MainActor
     func rowActivity(_ sessionID: UUID, live: UUID) -> SessionCompletionActivity? {
         if let activity = completionActivity(live) { return activity }
-        return !state(live).isBusy && isAskingSecondOpinion(sessionID) ? .secondOpinion : nil
+        guard !state(live).isBusy else { return nil }
+        if isAskingSecondOpinion(sessionID) { return .secondOpinion }
+        return isTeamAtWork(sessionID) ? .swarm : nil
+    }
+
+    // A swarm reports to the person through its coordinator, once the whole team has
+    // stopped. A member's turn ending, or the coordinator's while its team still works,
+    // is a step along the way, so it plays no sound and leaves nothing to come back to.
+    // A member that fails still says so, since nobody else will.
+    @MainActor
+    func swarmTurnEndsQuietly(_ sessionID: UUID, failed: Bool) -> Bool {
+        if isTeamMember(sessionID) { return !failed }
+        return isTeamAtWork(sessionID)
+    }
+
+    // Called when the last member of a swarm stops while its coordinator is idle. That is
+    // the end of the swarm's work for now, told the way a finished turn is.
+    @MainActor
+    func swarmSettled(_ sessionID: UUID) {
+        guard !state(sessionID).isBusy, let session = store.session(sessionID) else { return }
+        store.noteTurnEnded(for: sessionID)
+        AppNotifier.shared.turnEnded(sessionID: sessionID, sessionTitle: session.title, failure: nil)
     }
 
     // Called when the last reviewer working for a session ends. It leaves the person
@@ -158,7 +188,7 @@ extension SessionTone {
     @MainActor
     init(_ sessionID: UUID, store: ProjectStore, runner: SessionRunner) {
         let live = LiveConversation.id(of: sessionID, store: store, runner: runner)
-        self.init(busy: runner.state(live).isBusy || runner.isAskingSecondOpinion(sessionID),
+        self.init(busy: runner.state(live).isBusy || runner.isWorkingBeside(sessionID),
                   needsInput: runner.question(live) != nil,
                   finished: store.isUnread(sessionID),
                   waiting: runner.state(live) == .waiting,

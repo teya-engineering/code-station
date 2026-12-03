@@ -158,6 +158,10 @@ final class SessionRunner {
     // Turns the session into a swarm's coordinator, returning the prompt its first turn
     // runs with. Nil when the app has no swarms to start.
     @ObservationIgnored var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
+    // Whether the swarm a session leads has a member with a turn running.
+    @ObservationIgnored var isTeamAtWork: (UUID) -> Bool = { _ in false }
+    // Whether a session is a swarm's worker or verifier rather than a session of its own.
+    @ObservationIgnored var isTeamMember: (UUID) -> Bool = { _ in false }
 
     private let persistentAgentSessions: Bool
 
@@ -2610,6 +2614,10 @@ final class SessionRunner {
             // A queued prompt starting straight away means the session has not stopped
             // working, and there is nothing to come back to yet.
             if endedOnItsOwn, state(sessionID).isBusy || titleQueued { return }
+            if swarmTurnEndsQuietly(sessionID, failed: failure != nil) {
+                if endedOnItsOwn { requestPromptSuggestion(sessionID) }
+                return
+            }
             let unseen = store.noteTurnEnded(for: sessionID)
             if notifies, let session = store.session(sessionID) {
                 AppNotifier.shared.turnEnded(

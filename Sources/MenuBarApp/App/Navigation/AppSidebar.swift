@@ -777,7 +777,7 @@ struct AppSidebar: View {
             let live = LiveConversation.of(session.id, store: store, runner: runner)
                 ?? session
             let state = runner.state(live.id)
-            let busy = state.isBusy || runner.isAskingSecondOpinion(session.id)
+            let busy = state.isBusy || runner.isWorkingBeside(session.id)
             SidebarRailRow(colour: tint.colour, selectedColour: Theme.accent,
                            selected: selected, pinned: session.isPinned,
                            thread: ThreadPhase(busy: busy,
@@ -887,7 +887,7 @@ struct AppSidebar: View {
         sessions.count { session in
             let live = LiveConversation.of(session.id, store: store, runner: runner) ?? session
             let state = runner.state(live.id)
-            return SessionTone(busy: state.isBusy || runner.isAskingSecondOpinion(session.id),
+            return SessionTone(busy: state.isBusy || runner.isWorkingBeside(session.id),
                                needsInput: runner.question(live.id) != nil,
                                finished: store.isUnread(session.id) && !store.isSnoozed(session.id),
                                waiting: state == .waiting,

@@ -888,7 +888,7 @@ struct SessionView: View {
                             since: conversation.messages.isEmpty && tone != .running ? nil : since,
                             ticks: tone == .running || waitingSince != nil,
                             diagnosing: isTroubleshooting,
-                            completionActivity: runner.completionActivity(conversation.id),
+                            completionActivity: runner.rowActivity(sessionID, live: conversation.id),
                             isNew: conversation.messages.isEmpty)
     }
 

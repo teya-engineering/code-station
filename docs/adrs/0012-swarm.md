@@ -28,6 +28,8 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 **A member's question can be answered from the board.** A member's risky step still waits for the person. The seat, the sidebar and the Team page all show which member is waiting, and the Team page takes the answer, so the person does not have to open the member's session.
 
+**The swarm tells the person it is done through its coordinator, and only once the whole team has stopped.** The coordinator's turn often ends while it waits for reports, but the swarm is still at work, so the coordinator reads as running while any member has a turn running. A member's turn ending, or the coordinator's while its team still works, plays no sound and leaves nothing to come back to. A member whose turn fails still says so, since nobody else will. The finish is told once: when the coordinator's last turn ends, or when the last member stops without waking it.
+
 **The board is kept with the app's other data.** A swarm outlives a relaunch, and its posts stay after their members are removed.
 
 **Ending a swarm removes it whole.** The person ends a swarm from its pane. The members' sessions, their worktrees and the board all go, and the coordinator goes back to being an ordinary session with its conversation. The app warns first about any member whose work was never merged, since that work cannot be had back. A swarm that has only finished is not ended: its board stays to be read until the person ends it.

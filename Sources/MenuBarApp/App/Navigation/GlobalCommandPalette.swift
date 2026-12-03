@@ -593,7 +593,7 @@ struct GlobalCommandPalette: View {
             let live = LiveConversation.id(of: session.id, store: store, runner: runner)
             let question = runner.question(live)
             let finished = store.isUnread(session.id)
-            let busy = runner.state(live).isBusy || runner.isAskingSecondOpinion(session.id)
+            let busy = runner.state(live).isBusy || runner.isWorkingBeside(session.id)
             let needsAttention = question != nil || finished
             let badge: String? = if question != nil {
                 "ANSWER"

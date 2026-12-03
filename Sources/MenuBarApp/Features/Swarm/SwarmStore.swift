@@ -35,6 +35,9 @@ final class SwarmStore {
         var defaults: @MainActor (AgentKind) -> SessionSettings
         // Calls off the turn a session is running, if it has one.
         var stop: @MainActor (UUID) -> Void = { _ in }
+        // The coordinator is idle and the last of its team has just stopped, so the swarm
+        // has come to rest and the person can be told.
+        var teamSettled: @MainActor (UUID) -> Void = { _ in }
     }
 
     struct NewMember: Equatable, Sendable {
@@ -109,6 +112,13 @@ final class SwarmStore {
     // them under their coordinator.
     func crew(of sessionID: UUID) -> [Swarm.Member] {
         led(by: sessionID)?.team.filter { !$0.removed && store.session($0.sessionID) != nil } ?? []
+    }
+
+    // Whether any worker or verifier of the swarm this session leads has a turn running.
+    // The coordinator's own turn often ends while it waits for reports, but the swarm is
+    // still at work and has to read that way.
+    func isTeamAtWork(_ sessionID: UUID) -> Bool {
+        crew(of: sessionID).contains { hands.isBusy($0.sessionID) }
     }
 
     // The coordinator's session, for a session that is a worker or a verifier.
@@ -296,10 +306,17 @@ final class SwarmStore {
 
     // A member's turn has ended, so anything posted to it meanwhile can go to it now. The
     // runner reports the end before it lets the session go, so the delivery waits a beat.
+    //
+    // A member's report wakes the coordinator before the member's turn ends, so a
+    // coordinator still idle after the delivery means the whole swarm has stopped.
     func turnEnded(_ sessionID: UUID) {
         guard let (swarm, member) = membership(of: sessionID) else { return }
         Task { @MainActor [weak self] in
-            self?.deliverUnread(to: member.name, in: swarm.id)
+            guard let self else { return }
+            deliverUnread(to: member.name, in: swarm.id)
+            guard member.role != .coordinator, let lead = swarm.coordinator?.sessionID,
+                  store.session(lead) != nil, !hands.isBusy(lead), !isTeamAtWork(lead) else { return }
+            hands.teamSettled(lead)
         }
     }
 

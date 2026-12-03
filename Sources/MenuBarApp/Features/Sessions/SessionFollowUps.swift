@@ -140,7 +140,7 @@ extension SessionRunner {
         // no work is queued, the completed task can already be marked ready to review.
         let noQueuedWork = queued(sessionID).isEmpty
         var unseen = false
-        if noQueuedWork {
+        if noQueuedWork, !swarmTurnEndsQuietly(sessionID, failed: false) {
             unseen = store.noteTurnEnded(for: sessionID)
             AppNotifier.shared.turnEnded(sessionID: session.id,
                                          sessionTitle: session.title, failure: nil)

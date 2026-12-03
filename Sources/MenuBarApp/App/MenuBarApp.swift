@@ -192,7 +192,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             availableAgents: { [runner] in runner.catalog.availableAgents },
             defaults: { [runner] agent in runner.catalog.defaults(for: agent) },
-            stop: { [runner] id in runner.stop(id) })
+            stop: { [runner] id in runner.stop(id) },
+            teamSettled: { [runner] id in runner.swarmSettled(id) })
+        runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
+        runner.isTeamMember = { [swarms] id in swarms.coordinator(of: id) != nil }
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
         runner.beginSwarm = { [swarms] task, hints, id in
             swarms.start(task: task, coordinator: id, hints: hints)

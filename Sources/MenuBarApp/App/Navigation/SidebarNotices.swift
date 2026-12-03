@@ -27,7 +27,7 @@ enum SidebarNotices {
             let working = runner.state(live).isBusy && !runner.isWrappingUp(live)
             let asking = runner.isAskingSecondOpinion(session.id)
             guard let notice = SessionNotice(
-                isBusy: working || asking,
+                isBusy: working || asking || runner.isTeamAtWork(session.id),
                 needsInput: question != nil,
                 finishedUnseen: store.hasFinished(session.id)) else { return nil }
             let secondOpinion = notice == .running
