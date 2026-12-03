@@ -280,6 +280,8 @@ enum ReviewMetrics {
 enum SwarmMetrics {
     static let paneWidth: CGFloat = 436
     static let paneMinWidth: CGFloat = 240
+    // The room the chat keeps beside the pane before the pane starts to give way.
+    static let chatMinWidth: CGFloat = 460
     // A member's state, the size of a session's light.
     static let stateDot: CGFloat = 6
     // A member's tile, and the coordinator's, which leads the team.

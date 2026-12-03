@@ -1051,6 +1051,32 @@ struct TranscriptSelectionTests {
         #expect(copied.html.contains("<blockquote><p>quoted line</p></blockquote>"))
     }
 
+    // A parent that measures the text narrow and then places it wide must not leave the
+    // words wrapped at the narrow width, spilling over whatever sits below.
+    @Test func measuringAtAnotherWidthLeavesTheTextWrappedToItsFrame() throws {
+        let markdown = self.markdown
+        let page = try Page(selection: TranscriptSelection()) {
+            MeasuresNarrowAfterPlacing(narrowWidth: nil) {
+                Page.prose(markdown, separateBlocks: false)
+            }
+        }
+        defer { page.close() }
+        try #require(!page.views.isEmpty)
+
+        // A later pass keeps every frame where it was, so only the measuring touches
+        // the text views.
+        page.redraw {
+            MeasuresNarrowAfterPlacing(narrowWidth: 200) {
+                Page.prose(markdown, separateBlocks: false)
+            }
+        }
+
+        for view in page.views {
+            let container = try #require(view.textContainer)
+            #expect(container.containerSize.width == view.frame.width)
+        }
+    }
+
     private func piece(_ text: String, _ role: TranscriptTextRole) -> TranscriptClipboard.Piece {
         TranscriptClipboard.Piece(role: role, text: NSAttributedString(string: text))
     }
@@ -1265,5 +1291,23 @@ private extension NSTextView {
 private extension NSView {
     var descendants: [NSView] {
         subviews + subviews.flatMap(\.descendants)
+    }
+}
+
+// Places its content at full width and then asks how tall it would be in a narrow
+// column, so the last measurement the text sees is at a width it is never placed at.
+private struct MeasuresNarrowAfterPlacing: Layout {
+    let narrowWidth: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        content.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        if let narrowWidth {
+            _ = content.sizeThatFits(ProposedViewSize(width: narrowWidth, height: bounds.height))
+        }
     }
 }
