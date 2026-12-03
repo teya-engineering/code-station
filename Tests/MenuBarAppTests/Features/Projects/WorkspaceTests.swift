@@ -280,6 +280,56 @@ struct WorkspaceTests {
         #expect(store.workspace(workspace.id)?.worksInOwnFolder == false)
     }
 
+    // A swarm member copies its coordinator's checkouts, so it works where the
+    // coordinator works even after the workspace gave up its lead.
+    @Test func aSessionCopiedFromAnotherKeepsItsLayout() throws {
+        let api = try TestStore.project(in: store, named: "api")
+        let web = try TestStore.project(in: store, named: "web")
+        let workspace = try #require(store.addWorkspace(
+            name: "Checkout", projectIDs: [api.id, web.id], leadProjectID: api.id))
+        store.setWorksInOwnFolder(true, inWorkspace: workspace.id)
+        let checkouts = [
+            SessionProject(projectID: api.id, worktreePath: "/tmp/api-wt", worktreeBranch: "member"),
+            SessionProject(projectID: web.id, worktreePath: "/tmp/web-wt", worktreeBranch: "member"),
+        ]
+
+        let copied = try #require(store.newSession(in: workspace.id, projects: checkouts,
+                                                   copyingLayout: true))
+
+        #expect(copied.projectID == api.id)
+        #expect(copied.worktreePath == "/tmp/api-wt")
+        #expect(copied.sessionProjects == checkouts)
+    }
+
+    // The app deletes a workspace's own folder with the workspace, so it can never be
+    // added as a project or a folder the person keeps.
+    @Test func aWorkspacesOwnFolderCannotBeAdded() throws {
+        let workspace = try #require(store.addWorkspace(name: "Logs", projectIDs: [],
+                                                        leadProjectID: nil))
+        let session = try #require(store.newSession(in: workspace.id, projects: []))
+        let home = try #require(store.workingDirectory(for: session))
+        let inside = URL(fileURLWithPath: home).appendingPathComponent("notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+
+        #expect(store.addProject(at: URL(fileURLWithPath: home)) == nil)
+        #expect(store.addProject(at: inside) == nil)
+        #expect(store.addFolder(at: inside) == nil)
+        #expect(store.projects.isEmpty)
+    }
+
+    // A session in a workspace's own folder has no project page, so no project stays
+    // selected from before.
+    @Test func openingASessionInAWorkspacesOwnFolderClearsTheSelectedProject() throws {
+        let api = try TestStore.project(in: store, named: "api")
+        store.selectedProjectID = api.id
+        let workspace = try #require(store.addWorkspace(name: "Logs", projectIDs: [],
+                                                        leadProjectID: nil))
+
+        _ = try #require(store.newSession(in: workspace.id, projects: []))
+
+        #expect(store.selectedProjectID == nil)
+    }
+
     @Test func aPlainFolderJoinsAWorkspaceWithoutBecomingAProject() throws {
         let url = scratch.path("runbooks")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

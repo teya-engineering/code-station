@@ -107,8 +107,9 @@ struct AppBackup: Codable, Equatable, Sendable {
             var workspace = workspace
             workspace.projectIDs = workspace.projectIDs.filter(kept.contains)
             workspace.worktreeProjectIDs = workspace.worktreeProjectIDs.filter(kept.contains)
-            workspace.leadProjectID = workspace.leadProjectID.flatMap { kept.contains($0) ? $0 : nil }
-                ?? workspace.projectIDs.first
+            workspace.leadProjectID = workspace.worksInOwnFolder ? nil
+                : workspace.leadProjectID.flatMap { kept.contains($0) ? $0 : nil }
+                    ?? workspace.projectIDs.first
             workspace.homeProjectID = nil
             return workspace
         }
@@ -294,8 +295,8 @@ struct AppBackup: Codable, Equatable, Sendable {
         for workspace in incoming.workspaces ?? [] where !knownWorkspaces.contains(workspace.id) {
             var workspace = workspace
             workspace.projectIDs = workspace.projectIDs.compactMap { idMap[$0] }
-            workspace.leadProjectID = workspace.leadProjectID.flatMap { idMap[$0] }
-                ?? workspace.projectIDs.first
+            workspace.leadProjectID = workspace.worksInOwnFolder ? nil
+                : workspace.leadProjectID.flatMap { idMap[$0] } ?? workspace.projectIDs.first
             workspace.homeProjectID = nil
             workspace.worktreeProjectIDs = workspace.worktreeProjectIDs.compactMap { idMap[$0] }
             workspaces.append(workspace)

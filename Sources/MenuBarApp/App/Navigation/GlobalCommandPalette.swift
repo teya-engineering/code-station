@@ -330,6 +330,8 @@ struct GlobalCommandPalette: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
+                            .contentTransition(.opacity)
+                            .motion(Motion.control, value: scope?.id)
                         if scope != nil {
                             InlineLink(title: "Search everywhere") { onlyCurrentWorkspace.wrappedValue = false }
                         } else if !query.isEmpty {

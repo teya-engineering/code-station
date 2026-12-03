@@ -190,6 +190,7 @@ enum SessionLifecycle {
         }
 
         switch store.insertSession(in: workspace.id, projects: checkouts,
+                                   copyingLayout: choice.copyingLayout,
                                    seed: .init(id: choice.sessionID, agent: choice.agent,
                                                model: choice.model,
                                                agentAvatarName: choice.agentAvatarName,

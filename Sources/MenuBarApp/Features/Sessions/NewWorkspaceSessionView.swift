@@ -416,6 +416,9 @@ struct WorkspaceSessionChoice: Equatable {
     var agentAvatarName: String? = nil
     var mode: SessionMode = .chat
     var branch: String? = nil
+    // The projects are copied from an existing session, so the first one leads even if
+    // the workspace's own lead has changed since.
+    var copyingLayout = false
 }
 
 struct WorkspaceProjectChoice: Equatable {

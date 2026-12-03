@@ -175,6 +175,25 @@ struct AppBackupTests {
         #expect(runbooks.leadProjectID == index.folders?.first?.id)
     }
 
+    // A workspace whose members are attached for context only must not come back with
+    // one of them leading.
+    @Test func aWorkspaceWithNoLeadTravelsWithoutOne() throws {
+        let folder = Project(name: "runbooks", path: "/Users/me/runbooks", kind: .folder)
+        let workspace = ProjectWorkspace(name: "Investigation", projectIDs: [folder.id],
+                                         leadProjectID: nil, worksInOwnFolder: true)
+        try writeIndex(.init(projects: [], sessions: [], workspaces: [workspace],
+                             folders: [folder]),
+                       to: oldMac.path("projects.json"))
+
+        try apply(try export())
+
+        let index = try readIndex(newMac.path("projects.json"))
+        let restored = try #require(index.workspaces?.first)
+        #expect(restored.worksInOwnFolder)
+        #expect(restored.leadProjectID == nil)
+        #expect(restored.projectIDs.count == 1)
+    }
+
     @Test func duplicateWorkspacesAreImportedOnce() throws {
         let project = Project(name: "api", path: "/Users/me/api")
         let workspace = ProjectWorkspace(name: "Stack", projectIDs: [project.id], leadProjectID: project.id)

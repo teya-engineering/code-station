@@ -273,6 +273,8 @@ struct WorkspaceDetailView: View {
                     .font(Typography.detail)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
+                    .motion(Motion.control, value: workspace.leadProjectID)
             }
 
             VStack(alignment: .leading, spacing: Space.lg) {

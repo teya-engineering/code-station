@@ -226,8 +226,7 @@ final class ProjectStore {
         set {
             // A hidden folder has no page of its own, so it is never the project the
             // window falls back to when nothing else is selected.
-            guard !folders.contains(where: { $0.id == newValue }) else { return }
-            navigation.selectedProjectID = newValue
+            navigation.selectedProjectID = folders.contains { $0.id == newValue } ? nil : newValue
         }
     }
 
@@ -658,6 +657,7 @@ final class ProjectStore {
     @discardableResult
     func addProject(at url: URL) -> Project? {
         let path = url.standardizedFileURL.path
+        guard !isInsideWorkspaceHomes(path) else { return nil }
         if let existing = projects.first(where: { $0.path == path }) {
             selectedProjectID = existing.id
             return nil
@@ -681,6 +681,7 @@ final class ProjectStore {
     @discardableResult
     func addFolder(at url: URL) -> Project? {
         let path = url.standardizedFileURL.path
+        guard !isInsideWorkspaceHomes(path) else { return nil }
         if let known = (projects + folders).first(where: { $0.path == path }) {
             return known.kind.joinsWorkspaces ? known : nil
         }
@@ -688,6 +689,12 @@ final class ProjectStore {
         folders.append(folder)
         saveIndex()
         return folder
+    }
+
+    // The app deletes a workspace's own folder along with the workspace, so nothing the
+    // person adds may live in there.
+    private func isInsideWorkspaceHomes(_ path: String) -> Bool {
+        path.pathRelative(to: workspaceHomesURL.path) != nil
     }
 
     // A hidden folder is kept only while a workspace or a session points at it. A
@@ -1087,6 +1094,7 @@ final class ProjectStore {
 
     @discardableResult
     func newSession(in workspaceID: UUID, projects: [SessionProject],
+                    copyingLayout: Bool = false,
                     seed: SessionSeed = SessionSeed()) -> ChatSession? {
         guard let workspace = workspace(workspaceID),
               Set(projects.map(\.projectID)).count == projects.count,
@@ -1096,6 +1104,18 @@ final class ProjectStore {
             guard let home = homeProject(forWorkspace: workspaceID) else { return nil }
             var session = made(from: seed, in: home.id)
             session.workspaceID = workspaceID
+            return adopt(session)
+        }
+        // A session copied from another keeps that session's layout, whatever the
+        // workspace's lead has become since.
+        if copyingLayout {
+            var session = made(from: seed, in: lead.projectID)
+            session.workspaceID = workspaceID
+            session.sessionProjects = projects
+            if project(lead.projectID)?.kind != .workspaceHome {
+                session.worktreePath = lead.worktreePath
+                session.worktreeBranch = lead.worktreeBranch
+            }
             return adopt(session)
         }
         // No member leads, so the session works in the workspace's own folder and every
@@ -1186,11 +1206,13 @@ final class ProjectStore {
     }
 
     func insertSession(in workspaceID: UUID, projects: [SessionProject],
+                       copyingLayout: Bool = false,
                        seed: SessionSeed = SessionSeed())
         -> Result<ChatSession, PersistenceFailure> {
         let previousSelection = selection
         let previousProjectID = selectedProjectID
-        guard let session = newSession(in: workspaceID, projects: projects, seed: seed) else {
+        guard let session = newSession(in: workspaceID, projects: projects,
+                                       copyingLayout: copyingLayout, seed: seed) else {
             return .failure(PersistenceFailure(
                 message: "The session could not start. The workspace's projects changed, or its own folder could not be made."))
         }
