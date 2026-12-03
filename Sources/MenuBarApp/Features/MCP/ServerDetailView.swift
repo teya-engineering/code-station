@@ -13,11 +13,12 @@ struct ServerDetailView: View {
     let serverID: Server.ID
 
     @State private var showingRawJSON = false
-    @State private var editingConnection = false
-    // The address being typed, written to the file only when the edit is finished and
-    // it holds up as an address.
-    @State private var urlDraft = ""
-    @State private var urlError: String?
+    // The connection while it is edited. None of it reaches the file until the edit is
+    // finished.
+    @State private var draft: ConnectionDraft?
+    @State private var editError: String?
+
+    private var editing: Bool { draft != nil }
 
     private var server: Server? { store.servers.first { $0.id == serverID } }
 
@@ -35,12 +36,14 @@ struct ServerDetailView: View {
                         footer(server)
                     }
                     .padding(Space.xxxl)
+                    .motion(Motion.reveal, value: editing)
                     .frame(maxWidth: 820, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .sheet(isPresented: $showingRawJSON) { RawJSONView() }
             .onAppear { claude.checkHealthIfIdle(of: server.name) }
+            .onDisappear(perform: saveDraftOnLeave)
         }
     }
 
@@ -134,18 +137,40 @@ struct ServerDetailView: View {
     }
 
     @ViewBuilder private func credentialSection(_ server: Server) -> some View {
-        let secrets = secrets(server)
+        let secrets = draft.map { $0.rows.filter(\.secret).map(\.variable) } ?? secrets(server)
         if !secrets.isEmpty {
             VStack(alignment: .leading, spacing: Space.lg) {
-                SectionLabel(secrets.count == 1 ? "CREDENTIAL" : "CREDENTIALS")
+                HStack {
+                    SectionLabel(secrets.count == 1 ? "CREDENTIAL" : "CREDENTIALS")
+                    Spacer()
+                    editLink(server)
+                }
                 ForEach(secrets) { secret in
-                    CredentialCard(key: store.keyBinding(secret.id, in: serverID),
-                                   value: store.valueBinding(secret.id, in: serverID),
-                                   editable: true,
-                                   onDelete: { store.removeVar(secret.id, from: serverID) })
+                    CredentialCard(key: editing ? draftField(secret.id, \.key) : .constant(secret.key),
+                                   value: editing ? draftField(secret.id, \.value) : .constant(secret.value),
+                                   editable: editing,
+                                   onDelete: editing ? { confirmRemove(secret, from: server) } : nil)
                 }
             }
+            .transition(.fadeIn)
+            .motion(Motion.reveal, value: secrets.map(\.id))
         }
+    }
+
+    // A credential is gone for good once removed, so it is asked about and then written
+    // at once rather than waiting for the rest of the edit.
+    private func confirmRemove(_ secret: EnvVar, from server: Server) {
+        let name = secret.key.isEmpty ? "This credential" : secret.key
+        dialogs.show(.impact("Remove \(name)?",
+                             rows: [.init(title: name,
+                                          detail: "Removed from \(store.configURL.path.abbreviatedPath)."),
+                                    .init(title: server.name,
+                                          detail: "The server and its other settings stay.", kept: true)],
+                             warning: "The value is not kept anywhere else, so it cannot be restored.",
+                             action: "Remove") {
+            draft?.rows.removeAll { $0.id == secret.id }
+            store.removeVar(secret.id, from: serverID)
+        })
     }
 
     // MARK: - Registered with
@@ -272,20 +297,18 @@ struct ServerDetailView: View {
     // MARK: - Connection
 
     private func connectionSection(_ server: Server) -> some View {
-        let plain = (server.isRemote ? server.headers : server.env).filter { !$0.isSecret }
+        let plain = draft.map { $0.rows.filter { !$0.secret }.map(\.variable) }
+            ?? (server.isRemote ? server.headers : server.env).filter { !$0.isSecret }
         return VStack(alignment: .leading, spacing: Space.lg) {
             HStack {
                 SectionLabel("CONNECTION")
                 Spacer()
-                InlineLink(title: editingConnection ? "Done" : "Edit", size: Typography.Size.body) {
-                    toggleEditing(server)
-                }
-                .contentTransition(.interpolate)
+                editLink(server)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 // An address is long and the label column is sized for variable names, so
                 // while it is edited the label sits above and the field takes the whole row.
-                if editingConnection && server.isRemote {
+                if editing && server.isRemote {
                     LabeledField("URL") { urlField(server) }
                         .padding(.horizontal, Space.xl)
                         .padding(.vertical, Space.md)
@@ -305,9 +328,11 @@ struct ServerDetailView: View {
                         }
                     }
                 }
+                editErrorText
+                    .padding(.horizontal, Space.xl)
                 ForEach(plain) { variable in
-                    if editingConnection {
-                        editableVarRow(variable)
+                    if editing {
+                        editableVarRow(variable.id)
                     } else {
                         connectionRow(variable.key.isEmpty ? "KEY" : variable.key) {
                             Text(variable.value)
@@ -327,10 +352,10 @@ struct ServerDetailView: View {
                             .textSelection(.enabled)
                     }
                 }
-                if editingConnection {
+                if editing {
                     InlineLink(title: server.isRemote ? "+ Add header" : "+ Add variable",
                                size: Typography.Size.body) {
-                        store.addBlankVar(to: serverID)
+                        draft?.rows.append(.init(variable: EnvVar(key: "", value: ""), secret: false))
                     }
                     .padding(.horizontal, Space.xl)
                     .padding(.vertical, Space.md)
@@ -340,42 +365,74 @@ struct ServerDetailView: View {
             .padding(.vertical, Space.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardSurface(cornerRadius: Radius.floating)
-            .motion(Motion.control, value: editingConnection)
+            .motion(Motion.control, value: editing)
+            .motion(Motion.reveal, value: editError)
         }
     }
 
-    // Finishing an edit writes the address. One that does not hold up keeps the edit
-    // open with the reason under the field, rather than saving it or throwing it away.
-    private func toggleEditing(_ server: Server) {
-        if editingConnection, server.isRemote {
-            do {
-                try store.setURL(urlDraft, for: serverID)
-            } catch {
-                urlError = error.localizedDescription
-                return
-            }
+    private func editLink(_ server: Server) -> some View {
+        InlineLink(title: editing ? "Done" : "Edit", size: Typography.Size.body) {
+            toggleEditing(server)
         }
-        urlError = nil
-        urlDraft = server.url ?? ""
-        editingConnection.toggle()
+        .contentTransition(.interpolate)
+    }
+
+    // Finishing an edit writes it in one go. An address that does not hold up, or a write
+    // that fails, keeps the edit open with the reason shown, rather than saving it or
+    // throwing it away.
+    private func toggleEditing(_ server: Server) {
+        guard let draft else {
+            editError = nil
+            self.draft = ConnectionDraft(server)
+            return
+        }
+        do {
+            try store.setConnection(url: draft.url, variables: draft.variables, for: serverID)
+        } catch {
+            editError = error.localizedDescription
+            return
+        }
+        editError = nil
+        self.draft = nil
+    }
+
+    // Leaving the page finishes the edit, so what was typed is not lost. An address that
+    // does not hold up is left out, since there is nowhere left to show why.
+    private func saveDraftOnLeave() {
+        guard let draft else { return }
+        let url = try? ConfigStore.remoteURL(from: draft.url)
+        try? store.setConnection(url: url, variables: draft.variables, for: serverID)
     }
 
     private func urlField(_ server: Server) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            TextField("https://example.com/mcp", text: $urlDraft)
-                .font(Font.mono(Typography.Size.body))
-                .appTextField()
-                .onSubmit { toggleEditing(server) }
-                .onChange(of: urlDraft) { urlError = nil }
-            if let urlError {
-                Text(urlError)
-                    .font(Typography.detail)
-                    .foregroundStyle(Theme.deletion)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.fadeIn)
-            }
+        TextField("https://example.com/mcp", text: Binding(
+            get: { draft?.url ?? "" },
+            set: { draft?.url = $0; editError = nil }))
+            .font(Font.mono(Typography.Size.body))
+            .appTextField()
+            .onSubmit { toggleEditing(server) }
+    }
+
+    @ViewBuilder private var editErrorText: some View {
+        if let editError {
+            Text(editError)
+                .font(Typography.detail)
+                .foregroundStyle(Theme.deletion)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.fadeIn)
         }
-        .motion(Motion.reveal, value: urlError)
+    }
+
+    // Each row keeps the section it started the edit in, so typing a key such as
+    // "Authorization" does not move its field to the credentials mid-word.
+    private func draftField(_ id: EnvVar.ID, _ field: WritableKeyPath<EnvVar, String>) -> Binding<String> {
+        Binding(
+            get: { draft?.rows.first { $0.id == id }?.variable[keyPath: field] ?? "" },
+            set: { newValue in
+                guard let i = draft?.rows.firstIndex(where: { $0.id == id }) else { return }
+                draft?.rows[i].variable[keyPath: field] = newValue
+                editError = nil
+            })
     }
 
     private func connectionRow(_ label: String,
@@ -385,17 +442,17 @@ struct ServerDetailView: View {
             .padding(.vertical, Space.md)
     }
 
-    private func editableVarRow(_ variable: EnvVar) -> some View {
+    private func editableVarRow(_ id: EnvVar.ID) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xl) {
-            TextField("KEY", text: store.keyBinding(variable.id, in: serverID))
+            TextField("KEY", text: draftField(id, \.key))
                 .textFieldStyle(.plain)
                 .font(Typography.data.weight(.semibold))
                 .frame(width: 180, alignment: .leading)
-            TextField("value", text: store.valueBinding(variable.id, in: serverID))
+            TextField("value", text: draftField(id, \.value))
                 .textFieldStyle(.plain)
                 .font(Font.mono(Typography.Size.body))
             Button {
-                store.removeVar(variable.id, from: serverID)
+                draft?.rows.removeAll { $0.id == id }
             } label: {
                 Image(systemName: "trash").font(Typography.detail)
             }
@@ -454,6 +511,29 @@ struct ServerDetailView: View {
             }
         }
     }
+}
+
+// MARK: - Connection draft
+
+private struct ConnectionDraft {
+    struct Row: Identifiable {
+        var variable: EnvVar
+        // Fixed when the row joins the edit, not read from its key as it is typed.
+        let secret: Bool
+
+        var id: EnvVar.ID { variable.id }
+    }
+
+    var url: String
+    var rows: [Row]
+
+    init(_ server: Server) {
+        url = server.url ?? ""
+        rows = (server.isRemote ? server.headers : server.env)
+            .map { Row(variable: $0, secret: $0.isSecret) }
+    }
+
+    var variables: [EnvVar] { rows.map(\.variable) }
 }
 
 // MARK: - Credential card
