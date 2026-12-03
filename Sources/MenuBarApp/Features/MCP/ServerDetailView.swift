@@ -283,20 +283,26 @@ struct ServerDetailView: View {
                 .contentTransition(.interpolate)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
-                connectionRow(server.isRemote ? "URL" : "COMMAND") {
-                    if editingConnection && server.isRemote {
-                        urlField(server)
-                    } else if let command = server.command {
-                        HStack(spacing: Space.sm) {
-                            MonoChip(text: command, size: Typography.Size.body, bordered: true)
-                            ForEach(server.args, id: \.self) { MonoChip(text: $0, size: Typography.Size.body, bordered: true) }
+                // An address is long and the label column is sized for variable names, so
+                // while it is edited the label sits above and the field takes the whole row.
+                if editingConnection && server.isRemote {
+                    LabeledField("URL") { urlField(server) }
+                        .padding(.horizontal, Space.xl)
+                        .padding(.vertical, Space.md)
+                } else {
+                    connectionRow(server.isRemote ? "URL" : "COMMAND") {
+                        if let command = server.command {
+                            HStack(spacing: Space.sm) {
+                                MonoChip(text: command, size: Typography.Size.body, bordered: true)
+                                ForEach(server.args, id: \.self) { MonoChip(text: $0, size: Typography.Size.body, bordered: true) }
+                            }
+                        } else if let url = server.url {
+                            Text(url)
+                                .font(Font.mono(Typography.Size.body))
+                                .textSelection(.enabled)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                         }
-                    } else if let url = server.url {
-                        Text(url)
-                            .font(Font.mono(Typography.Size.body))
-                            .textSelection(.enabled)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
                     }
                 }
                 ForEach(plain) { variable in
