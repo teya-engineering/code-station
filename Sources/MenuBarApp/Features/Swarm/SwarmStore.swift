@@ -508,7 +508,8 @@ final class SwarmStore {
                 projects: checkouts.map {
                     WorkspaceProjectChoice(projectID: $0.projectID, useWorktree: true, base: $0.worktreeBranch)
                 },
-                agent: new.agent, model: model, agentAvatarName: coordinator.agentAvatarName, branch: branch)
+                agent: new.agent, model: model, agentAvatarName: coordinator.agentAvatarName, branch: branch,
+                copyingLayout: true)
             result = await SessionLifecycle.createWorkspaceSession(choice, in: workspace, store: store,
                                                                    worktrees: worktrees)
         } else if let lead = checkouts.first, let project = store.project(lead.projectID) {

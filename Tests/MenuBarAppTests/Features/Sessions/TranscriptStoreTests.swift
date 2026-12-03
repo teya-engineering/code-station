@@ -449,7 +449,7 @@ struct TranscriptStoreTests {
         store.removeProject(second.id)
 
         #expect(store.session(session.id) == nil)
-        #expect(store.workspace(workspace.id) == nil)
+        #expect(store.workspace(workspace.id)?.projectIDs == [first.id])
     }
 
     // MARK: - Answering mid-turn

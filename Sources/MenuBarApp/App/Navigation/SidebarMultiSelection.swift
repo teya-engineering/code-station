@@ -64,7 +64,7 @@ enum SidebarBulkAction {
         var ids = Set(targets.projects.map(\.id))
         ids.formUnion(targets.sessions.map(\.projectID))
         for workspace in targets.workspaces {
-            ids.insert(workspace.leadProjectID)
+            if let lead = workspace.leadProjectID { ids.insert(lead) }
             ids.formUnion(store.sessions(in: workspace.id).map(\.projectID))
         }
         return store.projects.filter { ids.contains($0.id) }

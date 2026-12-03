@@ -189,7 +189,7 @@ struct ReceiptDialogCard: View {
                         .font(.mono(Typography.Size.caption, .semibold))
                         .contentTransition(.numericText())
                         .motion(Motion.pop, value: counted)
-                    Text("projects")
+                    Text(receipt.members.isEmpty ? "project" : "projects")
                         .font(.mono(Typography.Size.caption))
                         .foregroundStyle(.secondary)
                 }

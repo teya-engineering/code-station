@@ -50,4 +50,20 @@ struct WorkspaceRemovalTests {
         #expect(dialog.impact?.rows.count == 2)
         #expect(dialog.impact?.warning == nil)
     }
+
+    @Test func aWorkspaceWithNoProjectNamesItsOwnFolderAmongWhatGoes() throws {
+        let created = try #require(store.addWorkspace(name: "Logs", projectIDs: [],
+                                                      leadProjectID: nil))
+        _ = try #require(store.newSession(in: created.id, projects: []))
+        let workspace = try #require(store.workspace(created.id))
+
+        let dialog = WorkspaceRemoval.confirmation(for: workspace, in: store) {}
+        let rows = try #require(dialog.impact?.rows)
+
+        #expect(rows.map(\.title) == ["1 session and 0 worktrees", "The workspace's own folder",
+                                      "Your projects stay"])
+        #expect(rows.map(\.kept) == [false, false, true])
+        #expect(dialog.impact?.warning
+            == "Session history and the workspace's own folder cannot be restored.")
+    }
 }

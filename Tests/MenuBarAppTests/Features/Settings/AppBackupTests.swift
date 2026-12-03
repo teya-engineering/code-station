@@ -148,6 +148,52 @@ struct AppBackupTests {
         #expect(index.sessions == savedSessions)
     }
 
+    // A workspace travels with whatever it holds: nothing at all, or a plain folder that
+    // is not a project. The folder made for an empty workspace stays behind with its
+    // sessions.
+    @Test func emptyWorkspacesAndPlainFoldersTravel() throws {
+        let folder = Project(name: "runbooks", path: "/Users/me/runbooks", kind: .folder)
+        let home = Project(name: "Private folder", path: "/Users/me/app/home", kind: .workspaceHome)
+        let empty = ProjectWorkspace(name: "Logs", projectIDs: [], leadProjectID: nil,
+                                     homeProjectID: home.id)
+        let withFolder = ProjectWorkspace(name: "Runbooks", projectIDs: [folder.id],
+                                          leadProjectID: folder.id)
+        try writeIndex(.init(projects: [], sessions: [], workspaces: [empty, withFolder],
+                             folders: [folder, home]),
+                       to: oldMac.path("projects.json"))
+
+        try apply(try export())
+
+        let index = try readIndex(newMac.path("projects.json"))
+        #expect(index.projects.isEmpty)
+        #expect(index.folders?.map(\.path) == [folder.path])
+        let logs = try #require(index.workspaces?.first { $0.name == "Logs" })
+        #expect(logs.projectIDs.isEmpty)
+        #expect(logs.leadProjectID == nil)
+        #expect(logs.homeProjectID == nil)
+        let runbooks = try #require(index.workspaces?.first { $0.name == "Runbooks" })
+        #expect(runbooks.leadProjectID == index.folders?.first?.id)
+    }
+
+    // A workspace whose members are attached for context only must not come back with
+    // one of them leading.
+    @Test func aWorkspaceWithNoLeadTravelsWithoutOne() throws {
+        let folder = Project(name: "runbooks", path: "/Users/me/runbooks", kind: .folder)
+        let workspace = ProjectWorkspace(name: "Investigation", projectIDs: [folder.id],
+                                         leadProjectID: nil, worksInOwnFolder: true)
+        try writeIndex(.init(projects: [], sessions: [], workspaces: [workspace],
+                             folders: [folder]),
+                       to: oldMac.path("projects.json"))
+
+        try apply(try export())
+
+        let index = try readIndex(newMac.path("projects.json"))
+        let restored = try #require(index.workspaces?.first)
+        #expect(restored.worksInOwnFolder)
+        #expect(restored.leadProjectID == nil)
+        #expect(restored.projectIDs.count == 1)
+    }
+
     @Test func duplicateWorkspacesAreImportedOnce() throws {
         let project = Project(name: "api", path: "/Users/me/api")
         let workspace = ProjectWorkspace(name: "Stack", projectIDs: [project.id], leadProjectID: project.id)

@@ -27,7 +27,8 @@ enum OrphanedWorktreeDiscovery {
                                                     excluding: protectedPaths)
                      }) async -> [OrphanedWorktree] {
         var found: [OrphanedWorktree] = []
-        for project in store.projects {
+        // A plain folder a workspace holds can be a repository with worktrees of its own.
+        for project in store.projects + store.plainFolders {
             guard !Task.isCancelled else { return [] }
             let protectedPaths = store.protectedWorktreePaths(for: project)
             let worktrees = await discover(project.path, protectedPaths)

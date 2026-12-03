@@ -41,7 +41,8 @@ struct SessionProjectCard: View {
                             .lineLimit(1)
                         if let lead {
                             if lead {
-                                MonoChip(text: "Lead project", size: Typography.Size.micro, tint: Theme.accent)
+                                MonoChip(text: project.kind == .folder ? "Lead folder" : "Lead project",
+                                         size: Typography.Size.micro, tint: Theme.accent)
                             } else {
                                 Text("Attached").font(Typography.detail).foregroundStyle(.secondary)
                             }

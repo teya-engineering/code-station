@@ -94,7 +94,9 @@ enum EmptyWorkspaceSweep {
     }
 
     nonisolated static func projectsStay(_ count: Int) -> String {
-        "Its \(counted(count, "project")) \(count == 1 ? "stays" : "stay")."
+        // A workspace can hold nothing, and then there is nothing to promise.
+        guard count > 0 else { return "It holds no projects." }
+        return "Its \(counted(count, "project")) \(count == 1 ? "stays" : "stay")."
     }
 
     // What the sidebar says about a workspace that will remove itself.

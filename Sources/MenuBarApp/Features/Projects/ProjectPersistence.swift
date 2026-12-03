@@ -12,6 +12,10 @@ struct ProjectPersistence: Sendable {
         var sessions: [ChatSession]
         // Optional so an index written before workspaces existed still decodes.
         var workspaces: [ProjectWorkspace]?
+        // Folders that workspaces hold without them being projects, and the folders made
+        // for workspaces with no project. Kept apart from `projects` so nothing that
+        // lists projects has to leave them out.
+        var folders: [Project]?
         // Written by an earlier version, which kept what was open in this file. It is a
         // preference now, so these are only read, to carry that choice over once.
         var selectedSessionID: UUID?

@@ -185,11 +185,12 @@ enum SessionLifecycle {
 
         guard store.workspace(workspace.id) != nil else {
             return await creationFailure(
-                "The workspace no longer has a valid lead project.",
+                "The workspace is no longer in the app.",
                 created: created, worktrees: worktrees)
         }
 
         switch store.insertSession(in: workspace.id, projects: checkouts,
+                                   copyingLayout: choice.copyingLayout,
                                    seed: .init(id: choice.sessionID, agent: choice.agent,
                                                model: choice.model,
                                                agentAvatarName: choice.agentAvatarName,

@@ -63,6 +63,9 @@ final class ProjectStore {
     // MARK: - Projects and sessions
 
     private(set) var projects: [Project] = []
+    // Folders that are looked up like projects but never listed as one: a plain folder a
+    // workspace holds, and the folder made for a workspace that has no project.
+    private(set) var folders: [Project] = []
     private(set) var workspaces: [ProjectWorkspace] = []
     // Session records without their transcripts. `messages` on one of these is only the
     // conversation while something holds it - see `hold(_:for:)`.
@@ -111,6 +114,8 @@ final class ProjectStore {
     // file in the repository it is previewing.
     let designsURL: URL
     let removalJournalURL: URL
+    // Where a workspace with no project gets a folder of its own to work in.
+    let workspaceHomesURL: URL
     private let files: PersistentFileClient
     private let persistence: ProjectPersistence
 
@@ -189,6 +194,9 @@ final class ProjectStore {
         removalJournalURL = self.storeURL.deletingLastPathComponent()
             .appendingPathComponent(self.storeURL.deletingPathExtension().lastPathComponent
                 + "-removals.json")
+        workspaceHomesURL = self.storeURL.deletingLastPathComponent()
+            .appendingPathComponent(self.storeURL.deletingPathExtension().lastPathComponent
+                + "-workspace-homes", isDirectory: true)
         loadRemovalJournal()
         load()
     }
@@ -215,7 +223,11 @@ final class ProjectStore {
 
     var selectedProjectID: UUID? {
         get { navigation.selectedProjectID }
-        set { navigation.selectedProjectID = newValue }
+        set {
+            // A hidden folder has no page of its own, so it is never the project the
+            // window falls back to when nothing else is selected.
+            navigation.selectedProjectID = folders.contains { $0.id == newValue } ? nil : newValue
+        }
     }
 
     var history: NavigationHistory { navigation.history }
@@ -230,8 +242,14 @@ final class ProjectStore {
 
     // MARK: - Lookups
 
-    func project(_ id: UUID) -> Project? { projects.first { $0.id == id } }
+    func project(_ id: UUID) -> Project? {
+        projects.first { $0.id == id } ?? folders.first { $0.id == id }
+    }
     func workspace(_ id: UUID) -> ProjectWorkspace? { workspaces.first { $0.id == id } }
+    // The member a workspace's sessions work in. Nil while it has none.
+    func lead(of workspace: ProjectWorkspace) -> Project? {
+        workspace.leadProjectID.flatMap(project)
+    }
     // Also finds one that is being removed right now, for whatever is told about its
     // sessions as they go.
     func owningProject(_ id: UUID) -> Project? {
@@ -289,6 +307,11 @@ final class ProjectStore {
         projects.filter { $0.kind == .project }
     }
 
+    // Folders that workspaces hold without them being projects.
+    var plainFolders: [Project] {
+        folders.filter { $0.kind == .folder }
+    }
+
     // The rail needs session metadata, but observing the main array would also make it
     // observe every transcript write because ChatSession is a value. This copy is
     // published only when card metadata changes and never carries message payloads.
@@ -309,6 +332,16 @@ final class ProjectStore {
     func sessions(in workspaceID: UUID) -> [ChatSession] {
         userSessions.filter { $0.workspaceID == workspaceID }
             .sorted(by: SessionSort.pinnedFirstByLastActivity)
+    }
+
+    // The workspace the window is in: the one whose page is open, or the one the open
+    // session belongs to.
+    var workspaceInView: ProjectWorkspace? {
+        switch selection {
+        case .workspace(let id): workspace(id)
+        case .session(let id): session(id)?.workspaceID.flatMap(workspace)
+        case .home, nil: nil
+        }
     }
 
     var sidebarDestination: SidebarDestination? {
@@ -624,16 +657,65 @@ final class ProjectStore {
     @discardableResult
     func addProject(at url: URL) -> Project? {
         let path = url.standardizedFileURL.path
+        guard !isInsideWorkspaceHomes(path) else { return nil }
         if let existing = projects.first(where: { $0.path == path }) {
             selectedProjectID = existing.id
             return nil
         }
-        let project = Project(url: url.standardizedFileURL)
+        // A folder a workspace already holds becomes a project under the id it has, so
+        // the workspaces and sessions that use it carry on unchanged.
+        var project = Project(url: url.standardizedFileURL)
+        if let i = folders.firstIndex(where: { $0.path == path && $0.kind == .folder }) {
+            project = folders.remove(at: i)
+            project.kind = .project
+        }
         projects.append(project)
         projects.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         selectedProjectID = project.id
         saveIndex()
         return project
+    }
+
+    // A folder for a workspace to hold without it becoming a project. One the app already
+    // knows, as a project or as a folder, is handed back rather than added twice.
+    @discardableResult
+    func addFolder(at url: URL) -> Project? {
+        let path = url.standardizedFileURL.path
+        guard !isInsideWorkspaceHomes(path) else { return nil }
+        if let known = (projects + folders).first(where: { $0.path == path }) {
+            return known.kind.joinsWorkspaces ? known : nil
+        }
+        let folder = Project(name: url.lastPathComponent, path: path, kind: .folder)
+        folders.append(folder)
+        saveIndex()
+        return folder
+    }
+
+    // The app deletes a workspace's own folder along with the workspace, so nothing the
+    // person adds may live in there.
+    private func isInsideWorkspaceHomes(_ path: String) -> Bool {
+        path.pathRelative(to: workspaceHomesURL.path) != nil
+    }
+
+    // A hidden folder is kept only while a workspace or a session points at it. A
+    // workspace's own folder was made by the app, so it leaves the disk too. A folder the
+    // person chose is theirs: only the record goes.
+    func forgetUnusedFolders() {
+        var used = Set(workspaces.flatMap { $0.projectIDs + [$0.homeProjectID].compactMap { $0 } })
+        for session in sessions {
+            used.insert(session.projectID)
+            used.formUnion(session.sessionProjects?.map(\.projectID) ?? [])
+        }
+        let unused = folders.filter { !used.contains($0.id) }
+        guard !unused.isEmpty else { return }
+        folders.removeAll { !used.contains($0.id) }
+        // Checked against the folder the app makes them in, so a record that was edited
+        // by hand can never point this at a folder of the person's own.
+        for folder in unused where folder.kind == .workspaceHome
+            && folder.path.pathRelative(to: workspaceHomesURL.path)?.isEmpty == false {
+            try? FileManager.default.removeItem(at: folder.url)
+        }
+        markIndexDirty()
     }
 
     @discardableResult
@@ -680,26 +762,15 @@ final class ProjectStore {
     }
 
     func removeProject(_ id: UUID) {
-        // A workspace groups at least two folders, so losing one can dissolve it, and
-        // its sessions cannot exist outside it any more than the project's own can. Only
-        // a workspace this project belongs to is counted: one that is already short of
-        // two members is not this removal's doing and must not go with it.
-        let dissolved = Set(workspaces.filter { workspace in
-            workspace.projectIDs.contains(id)
-                && workspace.projectIDs.count { $0 != id } < 2
-        }.map(\.id))
+        // A workspace can hold any number of members, none included, so losing one leaves
+        // it standing. Only the sessions that worked in the project go with it.
         let affected = Set(sessions.filter { session in
             session.projectID == id
                 || session.sessionProjects?.contains(where: { $0.projectID == id }) == true
-                || session.workspaceID.map(dissolved.contains) == true
         }.map(\.id))
         let removed = project(id)
         leavingProjects = removed.map { [$0] } ?? []
-        leavingWorkspaces = workspaces.filter { dissolved.contains($0.id) }
-        defer {
-            leavingProjects = []
-            leavingWorkspaces = []
-        }
+        defer { leavingProjects = [] }
         projects.removeAll { $0.id == id }
         onRemoved?(.project(id))
         // A task's folder was created by the app inside its own support directory, so
@@ -707,24 +778,20 @@ final class ProjectStore {
         if let removed, removed.kind == .adHoc {
             try? FileManager.default.removeItem(at: removed.url)
         }
-        workspaces = workspaces.compactMap { workspace in
-            guard !dissolved.contains(workspace.id) else { return nil }
-            var updated = workspace
-            updated.projectIDs.removeAll { $0 == id }
-            updated.worktreeProjectIDs.removeAll { $0 == id }
-            if updated.leadProjectID == id, let first = updated.projectIDs.first {
-                updated.leadProjectID = first
-            }
-            return updated
-        }
-        for workspaceID in dissolved { onRemoved?(.workspace(workspaceID)) }
+        for i in workspaces.indices { dropMember(id, fromWorkspaceAt: i) }
         if selectedProjectID == id { selectedProjectID = projects.first?.id }
         if case .session(let sessionID) = selection, affected.contains(sessionID) { selection = nil }
-        if case .workspace(let workspaceID) = selection, dissolved.contains(workspaceID) {
-            selection = nil
-        }
         saveIndex()
         removeSessions(affected)
+    }
+
+    // Takes a member out and hands the lead to the next one, or to nobody.
+    private func dropMember(_ projectID: UUID, fromWorkspaceAt i: Int) {
+        workspaces[i].projectIDs.removeAll { $0 == projectID }
+        workspaces[i].worktreeProjectIDs.removeAll { $0 == projectID }
+        if workspaces[i].leadProjectID == projectID {
+            workspaces[i].leadProjectID = workspaces[i].projectIDs.first
+        }
     }
 
     func renameProject(_ id: UUID, to name: String) {
@@ -774,11 +841,13 @@ final class ProjectStore {
     // MARK: - Workspaces
 
     @discardableResult
-    func addWorkspace(name: String, projectIDs: [UUID], leadProjectID: UUID,
+    func addWorkspace(name: String, projectIDs: [UUID], leadProjectID: UUID?,
+                      worksInOwnFolder: Bool = false,
                       removeWhenEmptyAfterDays: Int? = nil, now: Date = Date())
         -> ProjectWorkspace? {
         let workspace = insertWorkspace(name: name, projectIDs: projectIDs,
                                         leadProjectID: leadProjectID,
+                                        worksInOwnFolder: worksInOwnFolder,
                                         removeWhenEmptyAfterDays: removeWhenEmptyAfterDays,
                                         now: now)
         if workspace != nil { saveIndex() }
@@ -786,22 +855,28 @@ final class ProjectStore {
         return workspace
     }
 
-    private func insertWorkspace(name: String, projectIDs: [UUID], leadProjectID: UUID,
+    // Any number of members makes a workspace, none included. Without a lead named, the
+    // first member leads, unless the workspace is to work in its own folder.
+    private func insertWorkspace(name: String, projectIDs: [UUID], leadProjectID: UUID?,
+                                 worksInOwnFolder: Bool = false,
                                  removeWhenEmptyAfterDays: Int?, now: Date)
         -> ProjectWorkspace? {
         let trimmed = name.trimmed
         var seen: Set<UUID> = []
         let members = projectIDs.filter {
-            project($0)?.kind == .project && seen.insert($0).inserted
+            project($0)?.kind.joinsWorkspaces == true && seen.insert($0).inserted
         }
-        guard !trimmed.isEmpty, members.count >= 2, members.contains(leadProjectID) else { return nil }
+        guard !trimmed.isEmpty else { return nil }
+        if let leadProjectID, !members.contains(leadProjectID) { return nil }
 
-        let ordered = [leadProjectID] + members.filter { $0 != leadProjectID }
+        let leadProjectID = worksInOwnFolder ? nil : leadProjectID ?? members.first
+        let ordered = [leadProjectID].compactMap { $0 } + members.filter { $0 != leadProjectID }
         let worktreeProjectIDs = ordered.filter { id in
             project(id)?.isGitRepository ?? false
         }
         let workspace = ProjectWorkspace(name: trimmed, projectIDs: ordered,
                                          leadProjectID: leadProjectID,
+                                         worksInOwnFolder: worksInOwnFolder,
                                          worktreeProjectIDs: worktreeProjectIDs,
                                          removeWhenEmptyAfterDays: removeWhenEmptyAfterDays
                                              .map(OldSessions.resolvedDays),
@@ -850,7 +925,8 @@ final class ProjectStore {
     }
 
     // A workspace is only a grouping of folders the user added elsewhere, so the projects
-    // themselves stay. Its sessions cannot exist outside it and go with it.
+    // themselves stay. Its sessions cannot exist outside it and go with it, and so does
+    // the folder the app made for it.
     func removeWorkspace(_ id: UUID) {
         let affected = Set(sessions.filter { $0.workspaceID == id }.map(\.id))
         leavingWorkspaces = workspace(id).map { [$0] } ?? []
@@ -860,6 +936,8 @@ final class ProjectStore {
         if selection == .workspace(id) { selection = nil }
         saveIndex()
         removeSessions(affected)
+        forgetUnusedFolders()
+        save()
     }
 
     // Removes each session and keeps going after one refuses, so a session that cannot
@@ -879,8 +957,20 @@ final class ProjectStore {
         guard let i = workspaces.firstIndex(where: { $0.id == id }),
               workspaces[i].projectIDs.contains(projectID) else { return }
         workspaces[i].leadProjectID = projectID
+        workspaces[i].worksInOwnFolder = false
         workspaces[i].projectIDs.removeAll { $0 == projectID }
         workspaces[i].projectIDs.insert(projectID, at: 0)
+        scheduleIndexSave()
+    }
+
+    // On, no member leads: new sessions work in the workspace's own folder with every
+    // member attached. Off, the first member leads again. Sessions that already exist
+    // stay where they are either way.
+    func setWorksInOwnFolder(_ worksInOwnFolder: Bool, inWorkspace id: UUID) {
+        guard let i = workspaces.firstIndex(where: { $0.id == id }),
+              workspaces[i].worksInOwnFolder != worksInOwnFolder else { return }
+        workspaces[i].worksInOwnFolder = worksInOwnFolder
+        workspaces[i].leadProjectID = worksInOwnFolder ? nil : workspaces[i].projectIDs.first
         scheduleIndexSave()
     }
 
@@ -904,10 +994,13 @@ final class ProjectStore {
     @discardableResult
     private func insertProject(_ projectID: UUID, intoWorkspace id: UUID,
                                usesWorktree: Bool) -> Bool {
-        guard let project = project(projectID), project.kind == .project,
+        guard let project = project(projectID), project.kind.joinsWorkspaces,
               let i = workspaces.firstIndex(where: { $0.id == id }),
               !workspaces[i].projectIDs.contains(projectID) else { return false }
         workspaces[i].projectIDs.append(projectID)
+        if workspaces[i].leadProjectID == nil, !workspaces[i].worksInOwnFolder {
+            workspaces[i].leadProjectID = projectID
+        }
         if usesWorktree {
             workspaces[i].worktreeProjectIDs.append(projectID)
         }
@@ -916,8 +1009,7 @@ final class ProjectStore {
     }
 
     // Takes back an add, leaving the workspace's projects and checkout choices as they
-    // were in `before`. Unlike a removal it may leave the workspace at two projects,
-    // since that is where it stood before the add.
+    // were in `before`.
     func undoAddProject(_ projectID: UUID, toWorkspace before: ProjectWorkspace) {
         guard let i = workspaces.firstIndex(where: { $0.id == before.id }),
               workspaces[i].projectIDs.contains(projectID),
@@ -925,22 +1017,17 @@ final class ProjectStore {
         let kept = workspaces[i].projectIDs.filter { $0 != projectID }
         workspaces[i].projectIDs = kept
         workspaces[i].worktreeProjectIDs = before.worktreeProjectIDs.filter(kept.contains)
-        workspaces[i].leadProjectID = kept.contains(before.leadProjectID)
-            ? before.leadProjectID
-            : kept.first ?? before.leadProjectID
+        workspaces[i].leadProjectID = before.leadProjectID.flatMap { kept.contains($0) ? $0 : nil }
+            ?? (workspaces[i].worksInOwnFolder ? nil : kept.first)
+        forgetUnusedFolders()
         saveIndex()
     }
 
     func removeProject(_ projectID: UUID, fromWorkspace id: UUID) {
         guard let i = workspaces.firstIndex(where: { $0.id == id }),
-              workspaces[i].projectIDs.contains(projectID),
-              workspaces[i].projectIDs.count > 2 else { return }
-        workspaces[i].projectIDs.removeAll { $0 == projectID }
-        workspaces[i].worktreeProjectIDs.removeAll { $0 == projectID }
-        if workspaces[i].leadProjectID == projectID,
-           let first = workspaces[i].projectIDs.first {
-            workspaces[i].leadProjectID = first
-        }
+              workspaces[i].projectIDs.contains(projectID) else { return }
+        dropMember(projectID, fromWorkspaceAt: i)
+        forgetUnusedFolders()
         saveIndex()
     }
 
@@ -1007,19 +1094,73 @@ final class ProjectStore {
 
     @discardableResult
     func newSession(in workspaceID: UUID, projects: [SessionProject],
+                    copyingLayout: Bool = false,
                     seed: SessionSeed = SessionSeed()) -> ChatSession? {
         guard let workspace = workspace(workspaceID),
-              projects.count >= 2,
               Set(projects.map(\.projectID)).count == projects.count,
-              projects.first?.projectID == workspace.leadProjectID,
               projects.allSatisfy({ project($0.projectID) != nil }) else { return nil }
+        // With no project to lead, the session works in the workspace's own folder.
+        guard let lead = projects.first else {
+            guard let home = homeProject(forWorkspace: workspaceID) else { return nil }
+            var session = made(from: seed, in: home.id)
+            session.workspaceID = workspaceID
+            return adopt(session)
+        }
+        // A session copied from another keeps that session's layout, whatever the
+        // workspace's lead has become since.
+        if copyingLayout {
+            var session = made(from: seed, in: lead.projectID)
+            session.workspaceID = workspaceID
+            session.sessionProjects = projects
+            if project(lead.projectID)?.kind != .workspaceHome {
+                session.worktreePath = lead.worktreePath
+                session.worktreeBranch = lead.worktreeBranch
+            }
+            return adopt(session)
+        }
+        // No member leads, so the session works in the workspace's own folder and every
+        // project it was given is attached.
+        if workspace.worksInOwnFolder {
+            guard let home = homeProject(forWorkspace: workspaceID) else { return nil }
+            var session = made(from: seed, in: home.id)
+            session.workspaceID = workspaceID
+            session.sessionProjects = [SessionProject(projectID: home.id)] + projects
+            return adopt(session)
+        }
+        // A workspace with no member has no lead to hold the session to, so a project
+        // attached to this session alone leads it.
+        guard workspace.leadProjectID == nil || lead.projectID == workspace.leadProjectID else {
+            return nil
+        }
 
-        var session = made(from: seed, in: workspace.leadProjectID)
+        var session = made(from: seed, in: lead.projectID)
         session.workspaceID = workspaceID
         session.sessionProjects = projects
         session.worktreePath = projects.first?.worktreePath
         session.worktreeBranch = projects.first?.worktreeBranch
         return adopt(session)
+    }
+
+    // The folder a workspace works in while it has no project, made the first time it is
+    // needed and kept for as long as the workspace is.
+    private func homeProject(forWorkspace id: UUID) -> Project? {
+        guard let w = workspaces.firstIndex(where: { $0.id == id }) else { return nil }
+        let known = workspaces[w].homeProjectID.flatMap(project)
+        let directory = known?.url
+            ?? workspaceHomesURL.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory,
+                                                    withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        if let known { return known }
+
+        let home = Project(name: ProjectWorkspace.homeName,
+                           path: directory.standardizedFileURL.path, kind: .workspaceHome)
+        folders.append(home)
+        workspaces[w].homeProjectID = home.id
+        return home
     }
 
     private func made(from seed: SessionSeed, in projectID: UUID) -> ChatSession {
@@ -1065,13 +1206,15 @@ final class ProjectStore {
     }
 
     func insertSession(in workspaceID: UUID, projects: [SessionProject],
+                       copyingLayout: Bool = false,
                        seed: SessionSeed = SessionSeed())
         -> Result<ChatSession, PersistenceFailure> {
         let previousSelection = selection
         let previousProjectID = selectedProjectID
-        guard let session = newSession(in: workspaceID, projects: projects, seed: seed) else {
+        guard let session = newSession(in: workspaceID, projects: projects,
+                                       copyingLayout: copyingLayout, seed: seed) else {
             return .failure(PersistenceFailure(
-                message: "The workspace no longer has a valid lead project."))
+                message: "The session could not start. The workspace's projects changed, or its own folder could not be made."))
         }
         return saveOrRollBack(session, failure: "The session could not be saved.") {
             rollBackSessionInsertion(session.id, selection: previousSelection,
@@ -1661,6 +1804,7 @@ final class ProjectStore {
         }
 
         removeSessionFromMemory(sessionID)
+        forgetUnusedFolders()
         let transcriptResult = deleteTranscript(sessionID)
         let designResult = deleteDesignDirectory(pending.session)
         markIndexDirty()
@@ -2315,7 +2459,9 @@ final class ProjectStore {
             navigation.persistSelection()
             persisted = ProjectPersistence.PendingIndex(
                 revision: indexRevision,
-                value: ProjectPersistence.Index(projects: projects, sessions: sessions, workspaces: workspaces))
+                value: ProjectPersistence.Index(projects: projects, sessions: sessions,
+                                               workspaces: workspaces,
+                                               folders: folders.isEmpty ? nil : folders))
         }
         guard !transcripts.isEmpty || persisted != nil else {
             saveError = blockedFailures.isEmpty ? nil : blockedFailures.joined(separator: "\n")
@@ -2474,9 +2620,11 @@ final class ProjectStore {
         indexLoadError = nil
         refreshLoadError()
         projects = saved.projects
+        folders = saved.folders ?? []
         workspaces = saved.workspaces ?? []
         let pendingIDs = Set(pendingSessionRemovals.map(\.id))
         sessions = saved.sessions.filter { !pendingIDs.contains($0.id) }
+        forgetUnusedFolders()
         moveTranscriptsOutOfTheIndex()
         dateImportsMadeBeforeTheirDateWasKept()
         selectedProjectID = navigation.savedProjectID ?? saved.selectedProjectID ?? projects.first?.id

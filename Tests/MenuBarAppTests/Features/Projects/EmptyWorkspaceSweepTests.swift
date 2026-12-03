@@ -198,6 +198,8 @@ struct EmptyWorkspaceSweepTests {
                                          leadProjectID: UUID())
 
         #expect(EmptyWorkspaceSweep.removedNote([workspace]) == "Removed Fix. Its 3 projects stay.")
+        #expect(EmptyWorkspaceSweep.projectsStay(1) == "Its 1 project stays.")
+        #expect(EmptyWorkspaceSweep.projectsStay(0) == "It holds no projects.")
         #expect(EmptyWorkspacesStrip.title(count: 1) == "1 empty workspace will be removed")
     }
 }

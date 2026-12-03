@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Adding a project to a workspace, from a drop in the sidebar or from the workspace's
+// Adding a project or a plain folder to a workspace, from a drop in the sidebar or from the workspace's
 // own page. The add happens first and the receipt says what it changed after, with a
 // way to take it back: adding is cheap and fully undone, so asking before every drop
 // would only slow the person down.
@@ -33,6 +33,7 @@ enum WorkspaceAddition {
         let members = before.projectIDs.compactMap(store.project).map {
             Dialog.Receipt.Member(name: $0.name, tint: Theme.projectTint(for: $0.name))
         }
+        let isFolder = project.kind == .folder
         let sessions = store.sessions(in: workspace.id).count
         let kept: Dialog.Receipt.Row = sessions > 0
             ? .init(title: "Open sessions stay as they are",
@@ -69,15 +70,25 @@ enum WorkspaceAddition {
             added: .init(name: project.name, tint: Theme.projectTint(for: project.name)),
             message: message(project: project.name, workspace: workspace.name),
             rows: [
-                .init(title: "\(project.name) is attached",
-                      detail: "Every new session in this workspace can read and change it.",
-                      added: true),
+                // The first member of an empty workspace leads it, which changes where
+                // new sessions work and is worth saying.
+                before.projectIDs.isEmpty && !before.worksInOwnFolder
+                    ? .init(title: "\(project.name) leads the workspace",
+                            detail: "Every new session in this workspace works in it.",
+                            added: true)
+                    : .init(title: "\(project.name) is attached",
+                            detail: "Every new session in this workspace can read and change it.",
+                            added: true),
                 kept,
-                .init(title: "It is still a project of its own",
-                      detail: "It keeps its place in the sidebar and its own sessions.")
+                isFolder
+                    ? .init(title: "It stays a plain folder",
+                            detail: "It has no row in the sidebar. Its menu here can add it to your projects.")
+                    : .init(title: "It is still a project of its own",
+                            detail: "It keeps its place in the sidebar and its own sessions.")
             ],
             choice: choice)
-        return .receipt("Project added", receipt: receipt, actions: actions, onClose: onClose)
+        return .receipt(isFolder ? "Folder added" : "Project added", receipt: receipt,
+                        actions: actions, onClose: onClose)
     }
 
     static func message(project: String, workspace: String) -> AttributedString {

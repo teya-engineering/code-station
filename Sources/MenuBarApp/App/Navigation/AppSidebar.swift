@@ -664,14 +664,18 @@ struct AppSidebar: View {
     }
 
     private func workspaceBranch(_ session: ChatSession) -> String? {
+        // The workspace's own folder is where a session with no project works. It is not
+        // one of the projects the card counts.
         let checkouts = store.checkoutProjects(for: session)
+            .filter { store.project($0.projectID)?.kind != .workspaceHome }
+        guard !checkouts.isEmpty else { return "no project" }
         let branches = checkouts.compactMap(\.worktreeBranch)
         guard let first = branches.first else {
-            return "\(checkouts.count) projects"
+            return counted(checkouts.count, "project")
         }
         return branches.allSatisfy { $0 == first }
-            ? "\(first) · \(checkouts.count) repos"
-            : "\(checkouts.count) repos"
+            ? "\(first) · \(counted(checkouts.count, "repo"))"
+            : counted(checkouts.count, "repo")
     }
 
     // The row and its cards are separate rows of the lazy list, so a long list of cards
@@ -1424,7 +1428,7 @@ struct AppSidebar: View {
                 sheet = .cloneProject
             },
             .item("Create workspace", icon: "square.stack.3d.up.fill",
-                  subtitle: "Group two or more projects.") {
+                  subtitle: "Projects and folders, or none.") {
                 newWorkspace = NewWorkspaceRequest(projectIDs: [])
             },
             .item("New task", icon: "bolt.fill",

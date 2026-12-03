@@ -1752,13 +1752,24 @@ final class SessionRunner {
             return "- \(index == 0 ? "Lead" : "Attached") \(project.name): \(path)"
         }
         guard rows.count > 1 else { return prompt }
-        let context = """
-        This is a multi-project workspace. The lead project is your working directory.
-        The other project roots are available to the same session:
-        \(rows.joined(separator: "\n"))
+        // No project leads when the session works in the workspace's own folder. The
+        // projects are there to be read, and are only changed when the person asks.
+        let ownFolder = store.project(session.projectID)?.kind == .workspaceHome
+        let context = ownFolder
+            ? """
+            This is a multi-project workspace with no lead project. Your working directory is
+            a folder of the workspace's own. These project roots are attached for context:
+            \(rows.dropFirst().joined(separator: "\n"))
 
-        Before editing an attached project, read the AGENTS.md or CLAUDE.md files that apply inside it.
-        """
+            Read them freely. Change files in one only when asked to, and first read the AGENTS.md or CLAUDE.md files that apply inside it.
+            """
+            : """
+            This is a multi-project workspace. The lead project is your working directory.
+            The other project roots are available to the same session:
+            \(rows.joined(separator: "\n"))
+
+            Before editing an attached project, read the AGENTS.md or CLAUDE.md files that apply inside it.
+            """
         return context + "\n\n" + prompt
     }
 

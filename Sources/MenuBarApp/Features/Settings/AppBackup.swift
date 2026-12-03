@@ -94,17 +94,23 @@ struct AppBackup: Codable, Equatable, Sendable {
         return data
     }
 
-    // Only folders the person chose travel. Tasks live in the app's own data folder and
-    // their sessions do not move, so they are left behind with them.
+    // Only folders the person chose travel. Tasks and the folders made for empty
+    // workspaces live in the app's own data folder and their sessions do not move, so they
+    // are left behind with them. A workspace travels with whatever members are left, which
+    // can be none.
     private static func portableProjects(_ data: Data) throws -> Data {
         var index = try PersistentFile.makeDecoder().decode(ProjectPersistence.Index.self, from: data)
         index.projects = index.projects.filter { $0.kind == .project }
-        let kept = Set(index.projects.map(\.id))
-        index.workspaces = index.workspaces?.compactMap { workspace in
+        index.folders = index.folders?.filter { $0.kind == .folder }
+        let kept = Set((index.projects + (index.folders ?? [])).map(\.id))
+        index.workspaces = index.workspaces?.map { workspace in
             var workspace = workspace
             workspace.projectIDs = workspace.projectIDs.filter(kept.contains)
             workspace.worktreeProjectIDs = workspace.worktreeProjectIDs.filter(kept.contains)
-            guard kept.contains(workspace.leadProjectID) else { return nil }
+            workspace.leadProjectID = workspace.worksInOwnFolder ? nil
+                : workspace.leadProjectID.flatMap { kept.contains($0) ? $0 : nil }
+                    ?? workspace.projectIDs.first
+            workspace.homeProjectID = nil
             return workspace
         }
         index.sessions = []
@@ -251,14 +257,24 @@ struct AppBackup: Codable, Equatable, Sendable {
         func standardized(_ path: String) -> String {
             URL(fileURLWithPath: path).standardizedFileURL.path
         }
-        var idForPath = Dictionary(index.projects.map { (standardized($0.path), $0.id) },
+        // Projects and the plain folders workspaces hold are matched by path together, so
+        // a folder that is a project on one side is not added a second time on the other.
+        var folders = index.folders ?? []
+        var idForPath = Dictionary((index.projects + folders).map { (standardized($0.path), $0.id) },
                                    uniquingKeysWith: { first, _ in first })
-        var knownIDs = Set(index.projects.map(\.id))
+        var knownIDs = Set((index.projects + folders).map(\.id))
         var idMap: [UUID: UUID] = [:]
-        for incomingProject in incoming.projects {
+        for incomingProject in incoming.projects + (incoming.folders ?? []) {
             let path = standardized(incomingProject.path)
             if let existing = idForPath[path] {
                 idMap[incomingProject.id] = existing
+                // A project in the backup wins over a plain folder already here.
+                if incomingProject.kind == .project,
+                   let i = folders.firstIndex(where: { $0.id == existing }) {
+                    var promoted = folders.remove(at: i)
+                    promoted.kind = .project
+                    index.projects.append(promoted)
+                }
                 continue
             }
             var project = incomingProject
@@ -266,16 +282,22 @@ struct AppBackup: Codable, Equatable, Sendable {
             idMap[incomingProject.id] = project.id
             idForPath[path] = project.id
             knownIDs.insert(project.id)
-            index.projects.append(project)
+            if project.kind == .folder {
+                folders.append(project)
+            } else {
+                index.projects.append(project)
+            }
         }
+        index.folders = folders.isEmpty ? nil : folders
 
         var workspaces = index.workspaces ?? []
         var knownWorkspaces = Set(workspaces.map(\.id))
         for workspace in incoming.workspaces ?? [] where !knownWorkspaces.contains(workspace.id) {
-            guard let lead = idMap[workspace.leadProjectID] else { continue }
             var workspace = workspace
-            workspace.leadProjectID = lead
             workspace.projectIDs = workspace.projectIDs.compactMap { idMap[$0] }
+            workspace.leadProjectID = workspace.worksInOwnFolder ? nil
+                : workspace.leadProjectID.flatMap { idMap[$0] } ?? workspace.projectIDs.first
+            workspace.homeProjectID = nil
             workspace.worktreeProjectIDs = workspace.worktreeProjectIDs.compactMap { idMap[$0] }
             workspaces.append(workspace)
             knownWorkspaces.insert(workspace.id)
