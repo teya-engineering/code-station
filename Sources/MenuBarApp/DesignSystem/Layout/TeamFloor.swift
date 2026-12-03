@@ -317,7 +317,7 @@ struct TeamFloor: View {
     private func bubble(_ spoken: Spoken, member: FloorMember, place: Place, width: CGFloat) -> some View {
         let beside = member.id == lead.id
         let margin = Space.md
-        func leading(_ own: CGFloat) -> CGFloat {
+        let leading: @Sendable (CGFloat) -> CGFloat = { own in
             beside ? max(margin, place.frame.minX - margin - own)
                 : min(max(margin, place.centre - own / 2), max(margin, width - margin - own))
         }
