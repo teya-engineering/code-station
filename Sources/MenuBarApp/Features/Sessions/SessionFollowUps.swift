@@ -9,7 +9,10 @@ extension SessionRunner {
     func requestPromptSuggestion(_ sessionID: UUID) {
         // One ask per turn. The record is cleared when the next turn starts, so this is
         // also what stops a recap finishing afterwards from asking all over again.
+        // A swarm's turn that ends while its team works is a step, not a stop: the person
+        // has nothing to answer yet, and the coordinator speaks again when a member reports.
         guard promptSuggestionsEnabled(), !isBeingRemoved(sessionID),
+              !swarmTurnEndsQuietly(sessionID, failed: false),
               suggestionRequests[sessionID] == nil,
               let session = store.session(sessionID), !session.agent.predictsPrompts,
               let path = catalog.executable(for: session.agent), !state(sessionID).isBusy else { return }

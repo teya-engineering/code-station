@@ -2235,7 +2235,8 @@ final class SessionRunner {
             // anything to predict. The preference is read again here because it can be
             // turned off while the turn that asked for one is still running.
             case .promptSuggestion(let suggestion):
-                guard turn.summary == nil, promptSuggestionsEnabled() else { continue }
+                guard turn.summary == nil, promptSuggestionsEnabled(),
+                      !swarmTurnEndsQuietly(sessionID, failed: false) else { continue }
                 records[sessionID]?.suggestion = suggestion
 
             case .finished(let isError, let message):
@@ -2614,10 +2615,7 @@ final class SessionRunner {
             // A queued prompt starting straight away means the session has not stopped
             // working, and there is nothing to come back to yet.
             if endedOnItsOwn, state(sessionID).isBusy || titleQueued { return }
-            if swarmTurnEndsQuietly(sessionID, failed: failure != nil) {
-                if endedOnItsOwn { requestPromptSuggestion(sessionID) }
-                return
-            }
+            if swarmTurnEndsQuietly(sessionID, failed: failure != nil) { return }
             let unseen = store.noteTurnEnded(for: sessionID)
             if notifies, let session = store.session(sessionID) {
                 AppNotifier.shared.turnEnded(
