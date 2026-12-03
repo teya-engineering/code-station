@@ -176,6 +176,31 @@ struct InlineLink: View {
     }
 }
 
+// The same accent words as `InlineLink`, for a link that opens a menu. It is not a
+// button itself, since `appMenu` brings the button and one nested inside another
+// swallows the click.
+struct InlineMenuLink: View {
+    let title: String
+    var size: CGFloat = Typography.Size.detail
+    var tint: Color = Theme.accent
+    var icon: String? = nil
+
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            if let icon { Image(systemName: icon).font(.system(size: size - 1.5, weight: .semibold)) }
+            Text(title).font(.system(size: size, weight: .semibold))
+        }
+        .foregroundStyle(tint)
+        .opacity(hovering ? 0.75 : 1)
+        .fixedSize()
+        .contentShape(Rectangle())
+        .hoverLift(hovering)
+        .onPointerHover { hovering = $0 }
+    }
+}
+
 // A square button holding one glyph: the overflow menu at the end of a row, a close, a
 // settings cog. Destructive actions live behind the overflow rather than in the row, so
 // this is the only icon-only button the layouts use.

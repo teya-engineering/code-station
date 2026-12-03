@@ -21,6 +21,7 @@ enum HeaderMotion {
 
     static let pageLift: CGFloat = 8
     static let popoverLift: CGFloat = 4
+    static let unfoldLift: CGFloat = 10
     // The share of its size a short run of words grows from. Small enough to read as
     // growing, and never zero, since a singular scale is a NaN waiting to happen in AppKit
     // layout.
@@ -44,6 +45,16 @@ extension AnyTransition {
         let insertion: AnyTransition = reduceMotion
             ? .opacity.animation(Motion.reveal)
             : .opacity.combined(with: .offset(y: HeaderMotion.popoverLift)).animation(Motion.reveal)
+        return .asymmetric(insertion: insertion, removal: .opacity.animation(Motion.leave))
+    }
+
+    // A card unfolding in place from a button above it, such as a compact form: it
+    // fades in and settles the last few points down onto its place as the rows under it
+    // make room. It folds away quicker than it came.
+    static func unfold(reduceMotion: Bool) -> AnyTransition {
+        let insertion: AnyTransition = reduceMotion
+            ? .opacity.animation(Motion.reveal)
+            : .opacity.combined(with: .offset(y: -HeaderMotion.unfoldLift)).animation(Motion.arrive)
         return .asymmetric(insertion: insertion, removal: .opacity.animation(Motion.leave))
     }
 

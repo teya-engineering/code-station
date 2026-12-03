@@ -63,4 +63,51 @@ struct WorkspaceDetailLayoutTests {
         let pixel = 1 / window.backingScaleFactor
         #expect(hosting.sizeThatFits(in: CGSize(width: pane, height: 900)).width <= pane + pixel)
     }
+
+    // A workspace with no project shows no text box until a new session is asked for,
+    // and then the composer unfolds with the cursor in it. Both fit the narrowest pane.
+    @Test func theScratchComposerOnlyShowsOnceASessionIsAskedFor() async throws {
+        let (store, scratch) = TestStore.make()
+        let settings = AppSettings(
+            agentAvatarURL: scratch.path("avatar.png"),
+            preferences: scratchDefaults())
+        let workspace = try #require(store.addWorkspace(name: "Scratch 3 Dec", projectIDs: [],
+                                                        leadProjectID: nil))
+        _ = try #require(store.newSession(in: workspace.id, projects: []))
+
+        let view = WorkspaceDetailView(workspaceID: workspace.id)
+            .environment(store)
+            .environment(SessionRunner(store: store, preferences: testPreferences.store, paths: [:]))
+            .environment(DialogPresenter())
+            .environment(TerminalStore())
+            .environment(WorkingTreeWatch(inspect: { _ in 0 }))
+            .environment(settings)
+            .transaction { $0.disablesAnimations = true }
+            .appOverlays()
+        let hosting = NSHostingController(rootView: view)
+        hosting.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentViewController = hosting
+        window.layoutIfNeeded()
+
+        #expect(textViews(in: hosting.view).isEmpty)
+
+        store.navigation.workspaceComposerRequest = workspace.id
+        #expect(await waitUntil {
+            window.layoutIfNeeded()
+            return !textViews(in: hosting.view).isEmpty
+        })
+        #expect(store.navigation.workspaceComposerRequest == nil)
+
+        let pane: CGFloat = 600
+        let pixel = 1 / window.backingScaleFactor
+        #expect(hosting.sizeThatFits(in: CGSize(width: pane, height: 800)).width <= pane + pixel)
+    }
+
+    private func textViews(in view: NSView) -> [NSTextView] {
+        (view as? NSTextView).map { [$0] } ?? [] + view.subviews.flatMap(textViews)
+    }
 }

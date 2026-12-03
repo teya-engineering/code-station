@@ -1141,6 +1141,15 @@ final class ProjectStore {
         return adopt(session)
     }
 
+    // The workspace's own folder for something that needs it on disk now, such as a
+    // terminal or Finder. It is made here if no session has needed it yet.
+    func ownFolder(ofWorkspace id: UUID) -> Project? {
+        let known = workspace(id)?.homeProjectID
+        let home = homeProject(forWorkspace: id)
+        if home != nil, known == nil { scheduleIndexSave() }
+        return home
+    }
+
     // The folder a workspace works in while it has no project, made the first time it is
     // needed and kept for as long as the workspace is.
     private func homeProject(forWorkspace id: UUID) -> Project? {

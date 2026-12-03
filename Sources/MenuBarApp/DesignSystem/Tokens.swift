@@ -317,12 +317,11 @@ enum LoadingMetrics {
     static let rule: CGFloat = 2
 }
 
-// A workspace with no project: the frame that holds the person and the agent on its
-// page, the two seats and the wire between them, the first message's field, and how wide
-// the empty session's greeting reads.
+// A workspace with no project: the frame that holds the person and the agent, the two
+// seats and the wire between them, the composer's field, and how wide the empty
+// session's greeting reads.
 enum ScratchMetrics {
     static let pairWidth: CGFloat = 236
-    static let pairHeight: CGFloat = 104
     static let seat: CGFloat = 76
     static let wire: CGFloat = 72
     static let askHeight: CGFloat = 56

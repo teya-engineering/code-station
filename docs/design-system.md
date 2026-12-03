@@ -157,7 +157,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `LoadingMetrics` supplies the sizes of a `GhostBar`: a line of words and the quieter line under it, the usual lengths (a figure, a word, a label, a name, a sentence), a diff's line number, and the thickness of the rule a comet runs along.
 
-`ScratchMetrics` supplies the sizes of a workspace with no project: the frame of its `AgentPair`, a seat and the wire, the first message's field, the greeting's reading width, and the name and member rows of the New workspace sheet.
+`ScratchMetrics` supplies the sizes of a workspace with no project: the frame of its `AgentPair`, a seat and the wire, the composer's field, the greeting's reading width, and the name and member rows of the New workspace sheet.
 
 `SettingsRuleMetrics` aligns the age, auto-delete and force delete columns in a settings card, and sizes the lifeline under them. Below its stacking width, put the description above the controls and repeat their labels.
 
@@ -208,6 +208,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.waitNoticed`, `Motion.waitSlow` | How long a read may take before the screen says it is reading, and before it says the read is slow. A read that lands sooner than `waitNoticed` shows no placeholder at all. |
 | `Motion.ghostStep` | How far each `GhostBar`'s breath trails the one above it. |
 | `Motion.ring` | A ring spreading out from a mark that has just landed. |
+| `Motion.shake` | A refusal, such as a form sent empty: the thing shakes once and settles. Drive `TurnMotion.shake` with it through a counter, and skip it under Reduce Motion, since the words that say what is wrong carry the meaning. |
 | `Motion.wash`, `Motion.washDuration`, `Motion.drawCurve` | A wash fading off words just put into a field, or off a reading that has just changed. `wash` is the SwiftUI curve. `drawCurve` is `Motion.draw`'s curve for Core Animation. |
 | `Motion.rail...`, `Motion.flood` | The header rail's signatures: each shortcut's act and loop lengths, the hand-off between seats, and the wash flooding in from where the pointer came. `Motion.railFanCurve` is `Motion.railFan`'s curve for Core Animation. |
 | `Motion.popCurve`, `Motion.controlCurve` | `Motion.pop` and `Motion.control` for Core Animation. |
@@ -216,7 +217,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 - Animate with `.motion(_:value:)`, so it turns off under Reduce Motion. Every transition takes `reduceMotion` and falls back to a plain fade.
 - Buttons and pills use `.hoverLift`. Rows use `.hoverFill`. Track the pointer with `.onPointerHover`.
 - Both also tell `PointerOverControl` when the pointer is on them. A surface that reacts to a press anywhere on itself checks it, so a press meant for a button inside goes only to that button.
-- Transitions: `.headerPage` for a tab page, `.popover` for a panel from a button, `.drawer(from:)` for a panel from an edge, `.fadeIn` for plain new content, `.fold` for content that closes, `.hoverReveal` for actions that come up while the pointer is over their owner (they fade in and out).
+- Transitions: `.headerPage` for a tab page, `.popover` for a panel from a button, `.drawer(from:)` for a panel from an edge, `.unfold` for a compact form that opens in place under the button that asked for it (it settles a few points down onto its place), `.fadeIn` for plain new content, `.fold` for content that closes, `.hoverReveal` for actions that come up while the pointer is over their owner (they fade in and out).
 - A mark carried from one place to another, such as a tile dropped into a group, is a `FlightView` drawn in an overlay above both places (`Motion/Flight.swift`). The flying view must be plain SwiftUI, since it is scaled on the way. Where it lands, `.landingRings(_:colour:cornerRadius:)` sends out two rings in its colour. Under Reduce Motion neither is drawn: the flight lands at once.
 - Words put into a text field by a pick, such as a slash command chosen from the menu, are marked where they land with `TextWash.play(over:in:colour:)` (`Motion/TextWash.swift`): a short wash of the colour that fades on `Motion.washDuration`. Core Animation plays it, so the text is not drawn again, and an edit clears it. Leave it out under Reduce Motion.
 - A bar chart over time answers a change with `ChartMotion` (`Motion/ChartMotion.swift`). A change of stretch is a zoom: the time axis moves from the old stretch to the new one with `ChartMotion.zoom`, the old bars squeeze into their place on the new axis as they fade (`zoomLeave`), and the new bars grow up from `zoomGrowth` of their height (`zoomArrive`). Place bars with `ChartMotion.place(_:in:width:)` so both sets share one axis. A change of what the bars measure, or of whose share they show, is a re-stack: the bars keep their places and each takes its new height on `ChartMotion.restack(bar:of:)`, left to right. Home's glance plays `RibbonEntrance` first, when Home opens on a full day. Under Reduce Motion there is no entrance, no zoom and no re-stack.
@@ -277,7 +278,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | --- | --- |
 | A button with words | `ActionButton`. The tone says how much it matters: `.green` or `.dark` for the main action, `.outlined` beside it, `.danger` to delete. One main action per screen or card. |
 | A button that is only an icon | `GlyphButton`, with an `.appTooltip` that names it. Use `circular: true` for an opaque round button that overlaps a surface's edge. |
-| A small link in a line of text or a header | `InlineLink`, `GlyphLink` |
+| A small link in a line of text or a header | `InlineLink`, `GlyphLink`. `InlineMenuLink` for one that opens an `.appMenu`. |
 | A small accent action under a result, such as a follow-up for the agent | `InlineAskButton`. It ends in an arrow when the click sends something on; pass `arrow: false` for one that opens a fold in place. |
 | Copy to the clipboard | `CopyButton` |
 | Add a new item to a list | `NewItemButton` |

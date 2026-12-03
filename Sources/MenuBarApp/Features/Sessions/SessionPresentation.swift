@@ -106,6 +106,9 @@ extension SessionRunner {
 // session, so the state light and the line under the title are worked out here once rather
 // than restated on each screen with slightly different wording.
 enum SessionActivity {
+    // What the line says for a session nobody has written in yet.
+    static let notStarted = "not started"
+
     // The state is passed in because screens that describe many sessions at once already
     // look it up for their own grouping, and the rail passes a tool it resolved its own way.
     static func line(permission: PermissionRequest?, runningTool: ToolUse?,
@@ -124,7 +127,7 @@ enum SessionActivity {
         if let runningTool {
             return ToolPresentationCache.presentation(for: runningTool, projectPath: root).label
         }
-        guard let lastTool else { return finished ? "finished" : "not started" }
+        guard let lastTool else { return finished ? "finished" : notStarted }
         return (finished ? "ended after " : "last: ") + lastTool
     }
 

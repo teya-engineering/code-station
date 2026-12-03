@@ -177,6 +177,25 @@ struct WorkspaceTests {
         #expect(!FileManager.default.fileExists(atPath: home))
     }
 
+    // The page can ask for the folder before any session has needed it, for a terminal or
+    // Finder. It is made then, saved, and the first session works in the same one.
+    @Test func theOwnFolderCanBeMadeBeforeTheFirstSession() throws {
+        let workspace = try #require(store.addWorkspace(name: "Logs", projectIDs: [],
+                                                        leadProjectID: nil))
+        #expect(workspace.homeProjectID == nil)
+
+        let home = try #require(store.ownFolder(ofWorkspace: workspace.id))
+        #expect(FileManager.default.fileExists(atPath: home.path))
+        #expect(store.ownFolder(ofWorkspace: workspace.id)?.id == home.id)
+        #expect(store.save())
+
+        let session = try #require(store.newSession(in: workspace.id, projects: []))
+        #expect(store.workingDirectory(for: session) == home.path)
+
+        let reopened = ProjectStore(preferences: testPreferences.store, storeURL: store.storeURL)
+        #expect(reopened.workspace(workspace.id)?.homeProjectID == home.id)
+    }
+
     // A project attached later joins the session and leads the workspace from then on,
     // but the session that started without one keeps working where it began.
     @Test func attachingAProjectToASessionThatStartedWithNoneKeepsItsFolder() throws {

@@ -168,7 +168,7 @@ struct AppSidebar: View {
                 // With no project there is nothing to choose first, so typing starts
                 // the first session.
                 if workspace.projectIDs.isEmpty {
-                    store.navigation.workspaceStartFocus = workspace.id
+                    store.navigation.workspaceComposerRequest = workspace.id
                 }
             }
             .appOverlays()
@@ -617,7 +617,7 @@ struct AppSidebar: View {
                 if picks.isActive { picks.click(workspace.id) } else { openWorkspace(workspace) }
             },
             onToggle: { toggleExpanded(workspace.id, expanded: expanded) },
-            onNewSession: { sheet = .workspaceSession(workspace) },
+            onNewSession: { newSession(in: workspace) },
             onRename: { name in
                 store.renameWorkspace(workspace.id, to: name)
                 renamingID = nil
@@ -633,7 +633,7 @@ struct AppSidebar: View {
                     store.setPinned(!workspace.isPinned, forWorkspace: workspace.id)
                 },
                 .item("Rename…") { renamingID = workspace.id },
-                .item("New session") { sheet = .workspaceSession(workspace) }]
+                .item("New session") { newSession(in: workspace) }]
             if workspace.removeWhenEmptyAfterDays != nil {
                 entries.append(.item("Keep for good", icon: "hourglass",
                                      subtitle: "Stop removing it when it sits empty.") {
@@ -1529,11 +1529,22 @@ struct AppSidebar: View {
                 requestNewSession(in: project)
             }
         case .workspace(let workspace):
-            sheet = .workspaceSession(workspace)
+            newSession(in: workspace)
         case nil:
             // Nothing is selected, so there is no folder to start in yet.
             addProject()
         }
+    }
+
+    // A workspace with no project has nothing to choose before a session starts, so its
+    // own page takes the prompt inline instead of a sheet.
+    private func newSession(in workspace: ProjectWorkspace) {
+        guard workspace.projectIDs.isEmpty else {
+            sheet = .workspaceSession(workspace)
+            return
+        }
+        store.selectWorkspace(workspace.id)
+        store.navigation.workspaceComposerRequest = workspace.id
     }
 
     private func addProject() {

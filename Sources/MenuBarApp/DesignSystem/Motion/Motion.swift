@@ -53,6 +53,9 @@ enum Motion {
     // a line draws on, held long enough for the eye to find where the words went.
     static let washDuration: TimeInterval = 0.7
     static let wash = drawAnimation(duration: washDuration)
+    // A refusal: something shaking once and settling where it was, such as a form sent
+    // with nothing in it. Drive `TurnMotion.shake` with it through a counter.
+    static let shake = Animation.easeOut(duration: 0.42)
 
     // The step between rows that arrive together, such as a folder's files, so they
     // read as a list unfolding rather than a block appearing.

@@ -34,9 +34,9 @@ final class ProjectNavigation {
     var workspaceAddition: WorkspaceAddition.Added?
     // A workspace that has just been made. Its row in the sidebar lands with rings.
     var workspaceLanding: UUID?
-    // A workspace with no project that has just been made. Its page puts the cursor in
-    // the field that starts the first session.
-    var workspaceStartFocus: UUID?
+    // A workspace with no project that was asked for a new session, by ⌘N, the sidebar or
+    // because it was just made. Its page opens the inline composer with the cursor in it.
+    var workspaceComposerRequest: UUID?
     var pointedSidebarItem: UUID?
     @ObservationIgnored var lastSessionTabs: [UUID: SessionDestination] = [:]
     @ObservationIgnored var isWalkingHistory = false

@@ -529,7 +529,7 @@ struct ThreadRowEffects: ViewModifier {
             case .idle where endedCleanly:
                 withAnimation(.easeOut(duration: 1).delay(0.3)) { wash += 1 }
             case .failed:
-                withAnimation(.easeOut(duration: 0.42)) { shake += 1 }
+                withAnimation(Motion.shake) { shake += 1 }
             default:
                 break
             }

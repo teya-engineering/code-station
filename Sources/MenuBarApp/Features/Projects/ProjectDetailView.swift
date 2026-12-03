@@ -708,9 +708,12 @@ struct ProjectDetailView: View {
 struct SessionRow: View {
     // Where the session's files live. A single project says it in one line; a workspace
     // names its first repositories and keeps the complete checkout detail in a tooltip.
+    // A session in a workspace with no project always works in the same folder, so its
+    // row says which agent runs it instead, beside what it last did.
     enum Detail {
         case location(String)
         case repositories([Repository])
+        case agent(AgentKind)
     }
 
     struct Repository: Identifiable {
@@ -729,8 +732,77 @@ struct SessionRow: View {
     let menu: () -> [MenuEntry]
 
     @State private var hovering = false
+    @FocusState private var menuFocused: Bool
 
     var body: some View {
+        if case .agent(let agent) = detail {
+            agentRow(agent)
+        } else {
+            fullRow
+        }
+    }
+
+    // State, name, who runs it and what it last did, and when. A change count only shows
+    // once there is one, and the menu only under the pointer or keyboard focus, so a row
+    // nobody has worked in yet reads as one quiet line.
+    private func agentRow(_ agent: AgentKind) -> some View {
+        HStack(spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                stateLine
+                titleLine
+                HStack(spacing: Space.sm) {
+                    RoundedRectangle(cornerRadius: Radius.tag / 2)
+                        .fill(agent.tint)
+                        .frame(width: Space.md, height: Space.md)
+                    Text("\(agent.title) · \(activity)")
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if session.summary.added > 0 || session.summary.removed > 0 {
+                DiffPair(added: session.summary.added,
+                         removed: session.summary.removed, size: Typography.Size.detail, spacing: Space.sm)
+            }
+            Text(RelativeTime.stamp(session.lastActivity))
+                .font(Typography.data)
+                .foregroundStyle(.tertiary)
+            GlyphButton(icon: "ellipsis")
+                .appMenu(menu)
+                .appTooltip("More session actions")
+                .focused($menuFocused)
+                .opacity(hovering || menuFocused ? 1 : 0)
+                .motion(Motion.hover, value: hovering || menuFocused)
+                .accessibilityLabel("Session actions")
+        }
+        .modifier(RowSurface(tone: tone, hovering: $hovering, onOpen: onOpen, menu: menu))
+    }
+
+    private var stateLine: some View {
+        HStack(spacing: Space.sm) {
+            StateLight(tone: tone)
+            Text(tone.word)
+                .font(Typography.caps)
+                .kerning(0.9)
+                .foregroundStyle(tone.colour)
+                .contentTransition(.opacity)
+        }
+    }
+
+    private var titleLine: some View {
+        HStack(spacing: Space.sm) {
+            Text(session.title)
+                .font(Typography.body.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if session.isPinned { PinnedMark() }
+        }
+    }
+
+    private var fullRow: some View {
         HStack(spacing: Space.xl) {
             VStack(alignment: .leading, spacing: Space.sm) {
                 HStack(spacing: Space.sm) {
@@ -772,6 +844,8 @@ struct SessionRow: View {
                         .truncationMode(.middle)
                 case .repositories(let repositories):
                     repositoryDetails(repositories)
+                case .agent:
+                    EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -790,18 +864,31 @@ struct SessionRow: View {
                 .appMenu(menu)
                 .appTooltip("More session actions")
         }
-        .padding(.horizontal, Space.xl)
-        .padding(.vertical, Space.lg)
-        .background(RoundedRectangle(cornerRadius: Radius.floating)
-            .fill(hovering ? Theme.field : Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.floating)
-            .stroke(tone.ring, lineWidth: tone.ringWidth))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.floating))
-        .onTapGesture(perform: onOpen)
-        .appContextMenu(menu)
-        .accessibilityAction(named: "Open session", onOpen)
-        .motion(Motion.hover, value: hovering)
-        .onPointerHover { hovering = $0 }
+        .modifier(RowSurface(tone: tone, hovering: $hovering, onOpen: onOpen, menu: menu))
+    }
+
+    // The card every session row sits on, and what it does under the pointer and a click.
+    private struct RowSurface: ViewModifier {
+        let tone: SessionTone
+        @Binding var hovering: Bool
+        let onOpen: () -> Void
+        let menu: () -> [MenuEntry]
+
+        func body(content: Content) -> some View {
+            content
+                .padding(.horizontal, Space.xl)
+                .padding(.vertical, Space.lg)
+                .background(RoundedRectangle(cornerRadius: Radius.floating)
+                    .fill(hovering ? Theme.field : Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: Radius.floating)
+                    .stroke(tone.ring, lineWidth: tone.ringWidth))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.floating))
+                .onTapGesture(perform: onOpen)
+                .appContextMenu(menu)
+                .accessibilityAction(named: "Open session", onOpen)
+                .motion(Motion.hover, value: hovering)
+                .onPointerHover { hovering = $0 }
+        }
     }
 
     @ViewBuilder
