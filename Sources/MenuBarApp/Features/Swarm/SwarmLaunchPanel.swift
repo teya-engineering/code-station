@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // What the person has picked in the launch panel so far.
@@ -31,18 +32,43 @@ struct SwarmLaunchDraft: Equatable {
         Swarm.TeamHints(workers: workers, workerAgent: agent, verifierAgent: verifies ? verifierAgent : nil)
     }
 
-    var verifierNote: String {
-        if !verifies { return "Workers report straight to the coordinator." }
-        return verifierAgent == agent
-            ? "Same agent as the workers. Pick another for an independent check."
-            : "A different agent checks the work with a fresh context."
+    // The verifier in two words. One on the workers' own agent is no independent check.
+    var verifierCaption: String {
+        if !verifies { return "off" }
+        return verifierAgent == agent ? "same as workers" : "fresh eyes"
+    }
+
+    var verifierRepeatsWorkers: Bool { verifies && verifierAgent == agent }
+
+    // The worker tiles are the count: the slot picked is the last worker. The first slot
+    // gives the smallest team, since a team of one is not offered.
+    mutating func pickSlot(_ slot: Int) {
+        let choices = Swarm.TeamHints.workerChoices
+        workers = min(max(slot, choices.lowerBound), choices.upperBound)
+    }
+
+    // One step along the slots with an arrow key. A step down from the smallest team
+    // hands the count back to the coordinator, and a step up takes it from there.
+    mutating func stepWorkers(_ by: Int) {
+        let choices = Swarm.TeamHints.workerChoices
+        switch workers {
+        case nil: if by > 0 { workers = choices.lowerBound }
+        case let count? where count + by < choices.lowerBound: workers = nil
+        case let count?: workers = min(count + by, choices.upperBound)
+        }
+    }
+
+    // Auto hands the count to the coordinator, and turned off it leaves a middling team
+    // to adjust from.
+    mutating func toggleAuto() {
+        workers = workers == nil ? 3 : nil
     }
 }
 
-// The panel a swarm is started from, hung under the Swarm seat. It asks for the task and
-// offers the three things worth choosing before the team exists: how many workers, which
-// agent they run on, and whether another agent checks them. The team at its head is
-// redrawn as the choices change, so the cost is seen before it is paid.
+// The panel a swarm is started from, hung under the Swarm seat. It reads as one thing:
+// say the task, shape the team, start. The task comes first, and a wire runs from it into
+// the coordinator at the head of the team card, where each choice sits on the tile it
+// changes, so the cost is seen before it is paid.
 struct SwarmLaunchPanel: View {
     @Binding var draft: SwarmLaunchDraft
     // The agent this session runs on, which the coordinator keeps.
@@ -54,17 +80,24 @@ struct SwarmLaunchPanel: View {
     let nonGitProject: String?
     // A turn is running, so the swarm starts once it ends.
     let queued: Bool
-    let start: () -> Void
+    // Starts the swarm and says whether it started. A refusal is left in the draft.
+    let start: () -> Bool
     let close: () -> Void
+
+    private enum Phase {
+        case idle, briefing, started
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
     @State private var taskFocused = false
     @State private var dropTargeted = false
-    @Namespace private var track
+    @State private var showsWhy = false
     @State private var washes = 0
     @State private var replays = 0
+    @State private var phase = Phase.idle
+    @State private var run = SwarmLaunchRun()
 
     private var blocked: String? {
         if let nonGitProject { return "Run git init in \(nonGitProject), then start again." }
@@ -75,21 +108,32 @@ struct SwarmLaunchPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             head
-            stage
-            if let nonGitProject {
-                (Text("\(nonGitProject) is not a Git repository. ").fontWeight(.semibold)
-                    + Text("Every worker needs its own worktree of each project in this session."))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .warningCard()
-                    .padding(.horizontal, Space.xl)
-                    .padding(.top, Space.lg)
+                .arrivesInTurn(0)
+                // The explanation hangs from the head over the task field.
+                .zIndex(1)
+            VStack(alignment: .leading, spacing: Space.lg) {
+                if let nonGitProject {
+                    (Text("\(nonGitProject) is not a Git repository. ").fontWeight(.semibold)
+                        + Text("Every worker needs its own worktree of each project in this session."))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .warningCard()
+                }
+                taskField
+                    .arrivesInTurn(1)
+                SwarmLaunchTeam(draft: $draft, lead: lead, installed: installed, baseBranch: baseBranch,
+                                hasTask: !draft.task.isBlank, run: run)
+                    .arrivesInTurn(2)
             }
-            fields
-            facts
+            .padding(.horizontal, Space.pane)
+            .padding(.bottom, Space.xl)
+            // Once the swarm has started the choices are made, so the run plays over a still form.
+            .allowsHitTesting(phase == .idle)
             footer
+                .arrivesInTurn(3)
                 .motion(Motion.reveal, value: replays)
                 .motion(Motion.reveal, value: blocked)
+                .motion(Motion.reveal, value: phase)
         }
         .frame(width: SwarmMetrics.launchWidth)
         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
@@ -102,25 +146,87 @@ struct SwarmLaunchPanel: View {
             // The words carried over from the composer are marked where they landed.
             if draft.carried, !reduceMotion { washes += 1 }
         }
+        .task(id: phase == .idle) {
+            guard phase != .idle else { return }
+            await playBriefing()
+            phase = .started
+            if !reduceMotion { await pause(Motion.doneHold) }
+            guard !Task.isCancelled else { return }
+            close()
+        }
     }
 
-    // The footer says why the swarm cannot start yet, and a click on the dead button
-    // plays the sentence again and puts the caret where the answer goes.
+    // MARK: - Starting
+
+    // The swarm is started first and the run plays over it, so the run never holds the
+    // team up.
+    private func begin() {
+        guard phase == .idle else { return }
+        showsWhy = false
+        guard start() else { return }
+        phase = .briefing
+    }
+
+    // The task drops down its wire, the coordinator takes it, the briefs fan out, each
+    // worker starts as its brief lands, and the verifier hears from them last.
+    private func playBriefing() async {
+        guard !reduceMotion else { return }
+        let team = draft.workers ?? SwarmMetrics.launchSlots
+        washes += 1
+        run.drops += 1
+        await pause(Motion.wireRunDuration)
+        run.leadRings += 1
+        await pause(Motion.hoverDuration)
+        run.briefs += 1
+        await pause(Motion.wireRunDuration)
+        for reached in 1...team {
+            run.briefed = reached
+            await pause(Motion.wireStep)
+        }
+        if draft.verifies {
+            run.reports += 1
+            await pause(Motion.wireRunDuration + Double(team) * Motion.wireStep)
+            run.checkerRings += 1
+        }
+        await pause(Motion.hoverDuration)
+    }
+
+    private func pause(_ seconds: TimeInterval) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    // Escape puts the explanation away before it closes the panel.
+    private func dismiss() {
+        if showsWhy {
+            showsWhy = false
+        } else {
+            close()
+        }
+    }
+
+    // The footer says why the swarm cannot start yet. A click on the dead button plays
+    // the sentence again, flashes the field and puts the caret where the answer goes.
     private var footer: some View {
-        var footer = SheetFooter(
-            primary: SheetAction(title: queued ? "Start when this turn ends" : "Start swarm",
+        let title = switch phase {
+        case .idle: queued ? "Start when this turn ends" : "Start swarm"
+        case .briefing: "Briefing the team"
+        case .started: "Swarm started"
+        }
+        return SheetFooter(
+            primary: SheetAction(title: title,
+                                 icon: phase == .started ? "checkmark" : nil,
                                  enabled: blocked == nil,
                                  shortcut: KeyboardShortcut(.return, modifiers: .command),
-                                 hint: "⌘↩",
+                                 hint: phase == .idle ? "⌘↩" : nil,
                                  blockedReason: blocked,
                                  onBlockedClick: {
                                      replays += 1
                                      taskFocused = true
                                  },
-                                 action: start),
+                                 action: begin),
             dismissTone: .outlined,
             primaryLast: true,
-            dismiss: close) {
+            dismiss: dismiss) {
                 if let blocked {
                     Text(blocked)
                         .font(Typography.caption)
@@ -130,14 +236,12 @@ struct SwarmLaunchPanel: View {
                         .transition(.fadeIn)
                 }
             }
-        footer.horizontalInset = Space.xl
-        return footer
     }
 
     // MARK: - Head
 
     private var head: some View {
-        HStack(alignment: .top, spacing: Space.md + Space.xxs) {
+        HStack(spacing: Space.lg) {
             RailGlyph(tool: .swarm, colour: RailTool.swarm.mark, playing: true)
                 .frame(width: ControlHeight.lg, height: ControlHeight.lg)
                 .surface(RailTool.swarm.tint.wash, cornerRadius: Radius.control, border: RailTool.swarm.tint.edge)
@@ -145,157 +249,49 @@ struct SwarmLaunchPanel: View {
                 Text("Start a swarm")
                     .font(Typography.title)
                     .accessibilityAddTraits(.isHeader)
-                Text("This session becomes the coordinator. It splits the task, briefs a team on one shared board, and merges what they finish.")
+                Text("This session leads. A team does the work.")
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
             }
+            Spacer(minLength: Space.md)
+            WhyButton(label: "How a swarm works", isOpen: $showsWhy) { explanation }
         }
-        .padding(.horizontal, Space.xl)
-        .padding(.top, Space.lg + Space.xxs)
+        .padding(.horizontal, Space.pane)
+        .padding(.top, Space.xl)
         .padding(.bottom, Space.lg)
     }
 
-    // MARK: - The team
-
-    // The team as it would stand: the coordinator, then a tile for each worker asked
-    // for, or three open slots while the coordinator decides, then the verifier.
-    private var stage: some View {
-        let hints = draft.hints
-        return HStack(spacing: 0) {
-            MemberTile(colour: lead.tint, role: .lead, surface: Theme.sunken)
-            if let workers = hints.workers {
-                ForEach(0..<workers, id: \.self) { index in
-                    wire
-                    MemberTile(colour: hints.workerAgent.tint, role: .worker, mark: "\(index + 1)")
-                        .transition(arrival)
-                }
-            } else {
-                ForEach(0..<3, id: \.self) { _ in
-                    wire
-                    Text("?")
-                        .font(.mono(Typography.Size.micro, .semibold))
-                        .foregroundStyle(hints.workerAgent.tint)
-                        .frame(width: SwarmMetrics.tile, height: SwarmMetrics.tile)
-                        .dashedSlot(hints.workerAgent.tint.opacity(0.6))
-                        .transition(arrival)
-                }
-            }
-            if let checker = hints.verifierAgent {
-                wire
-                MemberTile(colour: checker.tint, role: .checker)
-                    .transition(arrival)
-            }
-            Spacer(minLength: Space.md)
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(hints.sessions.map(String.init) ?? "Auto")
-                    .font(Typography.title)
-                    .contentTransition(.numericText())
-                Text(hints.sessions == nil ? "team size" : "sessions at once")
-                    .font(Typography.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .fixedSize()
-        }
-        .padding(.horizontal, Space.lg + Space.xxs)
-        .frame(height: SwarmMetrics.launchStageHeight)
-        .surface(Theme.sunken, cornerRadius: Radius.card, border: Theme.hairline)
-        .padding(.horizontal, Space.xl)
-        .motion(Motion.pop, value: hints)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(teamSummary(hints))
-    }
-
-    private var wire: some View {
-        Rectangle()
-            .fill(Theme.border)
-            .frame(minWidth: Space.md, maxWidth: Space.xxxl + Space.xxs)
-            .frame(height: 1)
-    }
-
-    private var arrival: AnyTransition {
-        reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity)
-    }
-
-    private func teamSummary(_ hints: Swarm.TeamHints) -> String {
-        let workers = hints.workers.map { "\($0) workers" } ?? "as many workers as the coordinator decides"
-        let checker = hints.verifierAgent.map { " and a verifier on \($0.title)" } ?? " and no verifier"
-        return "The team: a coordinator, \(workers) on \(hints.workerAgent.title)\(checker)."
-    }
-
-    // MARK: - Fields
-
-    private var fields: some View {
-        VStack(alignment: .leading, spacing: Space.md + Space.xxs) {
-            taskField
-
-            FormRow {
-                rowLabel("Workers")
-                HStack(spacing: Space.xxs) {
-                    ChoicePill(title: "Coordinator decides", selected: draft.workers == nil, thumb: track) {
-                        draft.workers = nil
-                    }
-                    ForEach(Array(Swarm.TeamHints.workerChoices), id: \.self) { count in
-                        ChoicePill(title: "\(count)", selected: draft.workers == count, thumb: track) {
-                            draft.workers = count
-                        }
-                        .accessibilityLabel("\(count) workers")
-                    }
-                }
-                .padding(Space.xxs)
-                .surface(Theme.field, cornerRadius: Radius.control, border: .clear)
-                .fixedSize()
-                .motion(Motion.control, value: draft.workers)
-            }
-
-            FormRow {
-                rowLabel("Run on")
+    private var explanation: some View {
+        let steps = ["The coordinator splits the task", "It briefs the team on one shared board",
+                     "It merges what they finish"]
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                 HStack(spacing: Space.md) {
-                    AgentPickPill(agent: draft.agent, installed: installed, label: "Pick the agent the workers run on") {
-                        draft.agent = $0
-                        draft.refusal = nil
-                    }
-                    Text(draft.agent == lead ? "Same agent as this session" : draft.agent.vendor)
-                        .font(Typography.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    Text("\(index + 1)")
+                        .font(.mono(Typography.Size.micro, .semibold))
+                        .foregroundStyle(RailTool.swarm.mark)
+                        .frame(width: ControlHeight.xs, height: ControlHeight.xs)
+                        .background(RailTool.swarm.tint.wash, in: RoundedRectangle(cornerRadius: Radius.inset))
+                    Text(step).font(Typography.detail)
                 }
             }
-
-            FormRow {
-                rowLabel("Verifier")
-                VStack(alignment: .leading, spacing: Space.sm) {
-                    HStack(spacing: Space.md) {
-                        // The row's own label names the switch, so it draws none.
-                        Toggle(isOn: $draft.verifies) { EmptyView() }
-                            .toggleStyle(.appSwitch)
-                            .fixedSize()
-                            .accessibilityLabel("Add a verifier")
-                        AgentPickPill(agent: draft.verifierAgent, installed: installed,
-                                      label: "Pick the agent the verifier runs on") {
-                            draft.verifierAgent = $0
-                            draft.refusal = nil
-                        }
-                        .disabled(!draft.verifies)
-                        .opacity(draft.verifies ? 1 : 0.38)
-                    }
-                    Text(draft.verifierNote)
-                        .font(Typography.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.opacity)
-                }
-                .motion(Motion.control, value: draft.verifies)
-                .motion(Motion.reveal, value: draft.verifierNote)
+            Divider().overlay(Theme.hairline)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text("A swarm spends as much as all its sessions together.")
+                Text("Best for broad work.")
             }
+            .font(Typography.caption)
+            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, Space.xl)
-        .padding(.top, Space.lg)
-        .padding(.bottom, Space.xs)
+        .padding(.top, Space.xs)
     }
+
+    // MARK: - Task
 
     // A text area rather than a plain editor, so a screenshot or file pasted or dropped
-    // here joins the task the way it would in the composer.
+    // here joins the task the way it would in the composer. The tray under the words
+    // holds what was attached, or says that files are welcome.
     private var taskField: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
@@ -319,7 +315,7 @@ struct SwarmLaunchPanel: View {
                          onHeightChange: { _ in })
                     .padding(Space.md)
                 if draft.task.isEmpty {
-                    Text("What should the team do? Paste or drop screenshots and files too.")
+                    Text("What should the team do?")
                         .font(Typography.body)
                         .foregroundStyle(.tertiary)
                         .padding(Space.md)
@@ -327,27 +323,14 @@ struct SwarmLaunchPanel: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            if !draft.attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.sm) {
-                        ForEach(draft.attachments) { attachment in
-                            AttachmentChip(url: attachment.url) {
-                                draft.attachments.removeAll { $0.id == attachment.id }
-                            }
-                            .transition(.fold)
-                        }
-                    }
-                    .padding(.horizontal, Space.md)
-                    .padding(.bottom, Space.md)
-                }
-                .transition(.fadeIn)
-            }
+            tray
         }
         .frame(height: SwarmMetrics.launchTaskHeight)
         .fieldSurface(cornerRadius: Radius.card)
         .overlay(RoundedRectangle(cornerRadius: Radius.card)
             .strokeBorder(Theme.accent, lineWidth: dropTargeted ? 2 : 0))
         .washes(on: washes, cornerRadius: Radius.card, outset: 0)
+        .washes(on: replays, colour: Theme.attention, strength: 0.3, cornerRadius: Radius.card, outset: 0)
         .motion(Motion.reveal, value: draft.attachments.map(\.id))
         .motion(Motion.hover, value: dropTargeted)
         .dropDestination(for: URL.self) { urls, _ in
@@ -358,90 +341,52 @@ struct SwarmLaunchPanel: View {
         .onChange(of: draft.task) { draft.refusal = nil }
     }
 
+    private var tray: some View {
+        HStack(spacing: Space.sm) {
+            if draft.attachments.isEmpty {
+                Text("Paste or drop files here")
+                    .font(Typography.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .transition(.fadeIn)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Space.sm) {
+                        ForEach(draft.attachments) { attachment in
+                            AttachmentChip(url: attachment.url) {
+                                draft.attachments.removeAll { $0.id == attachment.id }
+                            }
+                            .transition(.fold)
+                        }
+                    }
+                }
+                .transition(.fadeIn)
+            }
+            GlyphButton(icon: "paperclip", side: ControlHeight.sm, action: chooseFiles)
+                .appTooltip("Attach files")
+                .accessibilityLabel("Attach files")
+        }
+        .padding(.leading, Space.md)
+        .padding(.trailing, Space.sm)
+        .padding(.bottom, Space.sm)
+    }
+
+    // The file chooser belongs to the system, so it is the one native surface here.
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Attach"
+        guard panel.runModal() == .OK else { return }
+        attach(Attachments.fromDrop(panel.urls))
+    }
+
     private func attach(_ found: [Attachment]) {
         for item in found where !draft.attachments.contains(where: { $0.url == item.url }) {
             draft.attachments.append(item)
         }
         taskFocused = true
-    }
-
-    private func rowLabel(_ text: String) -> some View {
-        Text(text)
-            .font(Typography.detail)
-            .foregroundStyle(.secondary)
-            .frame(height: ControlHeight.md)
-    }
-
-    // MARK: - Facts
-
-    private var facts: some View {
-        let sessions = draft.hints.sessions
-        return VStack(alignment: .leading, spacing: Space.xs + 1) {
-            Divider().overlay(Theme.hairline)
-                .padding(.bottom, Space.xs)
-            fact("arrow.triangle.branch", baseBranch.map {
-                Text("A worktree per worker, forked from ") + Text($0).font(Typography.data).foregroundStyle(.primary)
-            } ?? Text("A worktree per worker, forked from this session's checkout"))
-            fact("circle.hexagongrid",
-                 Text(sessions.map { "Spends about as much as \($0) sessions running side by side." }
-                      ?? "Every member spends like a session of its own. Best for broad work."))
-        }
-        .padding(.horizontal, Space.xl)
-        .padding(.top, Space.sm)
-        .padding(.bottom, Space.lg)
-    }
-
-    private func fact(_ icon: String, _ text: Text) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.sm + 1) {
-            Image(systemName: icon)
-                .font(Typography.caption)
-                .foregroundStyle(.tertiary)
-                .frame(width: Space.lg)
-            text
-                .font(Typography.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-// A dropdown of the installed agents, led by a square in the agent's own colour.
-private struct AgentPickPill: View {
-    let agent: AgentKind
-    let installed: [AgentKind]
-    let label: String
-    let pick: (AgentKind) -> Void
-
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovering = false
-
-    var body: some View {
-        HStack(spacing: Space.sm + 1) {
-            RoundedRectangle(cornerRadius: Radius.tag - 1)
-                .fill(agent.tint)
-                .frame(width: Space.md, height: Space.md)
-            Text(agent.title)
-                .font(Typography.label)
-                .lineLimit(1)
-            MenuChevron()
-        }
-        .padding(.leading, Space.md + Space.xxs)
-        .padding(.trailing, Space.md)
-        .frame(height: ControlHeight.md)
-        .surface(hovering && isEnabled ? Theme.field : Theme.card, cornerRadius: Radius.control)
-        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-        .hoverLift(hovering && isEnabled)
-        .onPointerHover { hovering = $0 }
-        .motion(Motion.hover, value: hovering)
-        .appMenu {
-            installed.map { choice in
-                .item(choice.title, iconTint: choice.tint, checked: choice == agent,
-                      badge: choice.isBeta ? "BETA" : nil, detail: choice.vendor) {
-                    pick(choice)
-                }
-            }
-        }
-        .accessibilityLabel(label)
-        .accessibilityValue(agent.title)
     }
 }

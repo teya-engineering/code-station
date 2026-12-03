@@ -153,7 +153,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `SkillsMetrics` sets the width of each agent's column in the skills list.
 
-`SwarmMetrics` sets the width of the Swarm pane beside a session's chat and the narrowest it gives way to in a small window. It also sets the sizes of a member's tile and its dots, the formation strip and the gap between its tiles, and the panel a swarm is started from.
+`SwarmMetrics` sets the width of the Swarm pane beside a session's chat and the narrowest it gives way to in a small window. It also sets the sizes of a member's tile and its dots, the formation strip and the gap between its tiles, and the panel a swarm is started from: its width, its task field, and the lanes, rows and worker slots of its team card.
 
 `LoadingMetrics` supplies the sizes of a `GhostBar`: a line of words and the quieter line under it, the usual lengths (a figure, a word, a label, a name, a sentence), a diff's line number, and the thickness of the rule a comet runs along.
 
@@ -209,6 +209,8 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.ghostStep` | How far each `GhostBar`'s breath trails the one above it. |
 | `Motion.ring` | A ring spreading out from a mark that has just landed. |
 | `Motion.shake` | A refusal, such as a form sent empty: the thing shakes once and settles. Drive `TurnMotion.shake` with it through a counter, and skip it under Reduce Motion, since the words that say what is wrong carry the meaning. |
+| `Motion.wireRun`, `Motion.wireRunDuration`, `Motion.wireStep` | A dot running the length of a wire between two tiles, and the step between wires that each carry one. |
+| `Motion.doneHold` | How long a button keeps the words that say its work is done before its panel closes. |
 | `Motion.wash`, `Motion.washDuration`, `Motion.drawCurve` | A wash fading off words just put into a field, or off a reading that has just changed. `wash` is the SwiftUI curve. `drawCurve` is `Motion.draw`'s curve for Core Animation. |
 | `Motion.rail...`, `Motion.flood` | The header rail's signatures: each shortcut's act and loop lengths, the hand-off between seats, and the wash flooding in from where the pointer came. `Motion.railFanCurve` is `Motion.railFan`'s curve for Core Animation. |
 | `Motion.popCurve`, `Motion.controlCurve` | `Motion.pop` and `Motion.control` for Core Animation. |
@@ -224,7 +226,8 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 - A line chart arrives by drawing itself: the lines draw left to right on `ChartMotion.lineDraw`, the washes fade in behind them, each marked moment lands as the line passes it (`ChartMotion.landed`), and the end dots grow last (`ChartMotion.endDot`). A change of view moves the time axis and every scale together on `ChartMotion.zoom`. Bars, log volume bars and trace spans grow from `zoomGrowth` of their size on `ChartMotion.restack`, and stop taking turns after `staggerLimit`. A headline number counts up on `ChartMotion.count`. A chart that streamed into a reply plays none of this. Under Reduce Motion nothing draws, zooms, grows or counts.
 - Rows that arrive together, such as the rows of a card that opens, take `.arrivesInTurn(index)` (`Motion/Arrivals.swift`): each fades up a step of `Motion.stagger` after the one before, and the count stops after a few rows. Under Reduce Motion the rows are simply there. In a lazy list pass `active:` and keep it on only while the list lands (`Arrivals.window` is how long that takes), so a row scrolled into view later does not play.
 - A reading that changes in place because of something the person did, such as a count on a status band, takes `.washes(on:)`: a wash of the brand colour behind it that fades on `Motion.washDuration`. Pass a `colour` to mark something else, such as a row that has just been added in its project's colour. Nothing plays on first appearance or under Reduce Motion.
-- A loop that runs while something works is played by `LayerLoop`, not by a SwiftUI clock.
+- A loop that runs while something works is played by `LayerLoop`, not by a SwiftUI clock. `Breathing` takes a `delay`, so a row of marks can breathe in a wave.
+- Two marks that stand one above the other, such as a lead and a member of its team, are tied by a `Wire` (`Motion/Wire.swift`), drawn as a `WireLine`. A solid one draws itself on `Motion.draw` and is pulled back on `Motion.leave`. A dotted one stands for a tie that is not settled yet. Something handed down the wire is a `WirePulse`: one dot per wire, once each time its trigger changes, never a loop. Under Reduce Motion the wires are simply there and no dot runs.
 - Something on its way along a line, such as a request sent and not yet answered, is a `CometLine` (`Motion/CometLine.swift`): a streak that runs the length of the line it is given. Under Reduce Motion the line is lit and holds still. When the thing lands, a `LandedLine` in the comet's place draws the line full and lets go. `CometPath` runs the same streak along a bent path over a dotted ghost of it, for something that will be a line once it arrives, such as a chart still being written. Under Reduce Motion only the ghost is drawn.
 - A wait that is close to its end is a `TurningHourglass` (`Motion/LayerLoops.swift`): it turns over every few seconds while `turning` is on. With it off, or under Reduce Motion, it stands still.
 - A `CometLine` runs from the leading end to the trailing one. Pass `reversed: true` for something sent back the other way.

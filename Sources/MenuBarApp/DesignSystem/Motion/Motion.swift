@@ -57,6 +57,14 @@ enum Motion {
     // with nothing in it. Drive `TurnMotion.shake` with it through a counter.
     static let shake = Animation.easeOut(duration: 0.42)
 
+    // A dot running the length of a wire between two tiles, and the step between wires
+    // that each carry one, so a team is reached one member after another.
+    static let wireRunDuration: TimeInterval = 0.3
+    static let wireRun = Animation.easeInOut(duration: wireRunDuration)
+    static let wireStep: TimeInterval = 0.04
+    // How long a button keeps the words that say its work is done before its panel closes.
+    static let doneHold: TimeInterval = 0.85
+
     // The step between rows that arrive together, such as a folder's files, so they
     // read as a list unfolding rather than a block appearing.
     static let stagger: TimeInterval = 0.02

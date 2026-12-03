@@ -500,6 +500,8 @@ struct Breathing<Content: View>: View {
     var period: TimeInterval = Breath.period
     // How far the content fades at the bottom of each breath.
     var depth: Double = 0.45
+    // How far behind the shared beat it breathes, so a row of them can breathe in a wave.
+    var delay: TimeInterval = 0
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -511,7 +513,7 @@ struct Breathing<Content: View>: View {
             .opacity(moving ? 0 : 1)
             .overlay {
                 if moving {
-                    BreathingCopy(content: content, period: period, depth: depth)
+                    BreathingCopy(content: content, period: period, depth: depth, delay: delay)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -523,6 +525,7 @@ private struct BreathingCopy<Content: View>: NSViewRepresentable {
     let content: Content
     let period: TimeInterval
     let depth: Double
+    let delay: TimeInterval
 
     func makeNSView(context: Context) -> BreathingCopyView { BreathingCopyView() }
 
@@ -530,7 +533,7 @@ private struct BreathingCopy<Content: View>: NSViewRepresentable {
     // so it is handed the one the original is drawn with.
     func updateNSView(_ view: BreathingCopyView, context: Context) {
         view.show(AnyView(content.environment(\.self, context.environment)),
-                  period: period, depth: depth)
+                  period: period, depth: depth, delay: delay)
     }
 }
 
@@ -538,6 +541,9 @@ final class BreathingCopyView: LoopLayerView {
     private let host = NSHostingView(rootView: AnyView(EmptyView()))
     private var period = Breath.period
     private var depth = 0.0
+    private var delay = 0.0
+
+    var breathOffset: CFTimeInterval? { layer?.animation(forKey: "breath")?.timeOffset }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -547,18 +553,22 @@ final class BreathingCopyView: LoopLayerView {
         addSubview(host)
     }
 
-    func show(_ content: AnyView, period: TimeInterval, depth: Double) {
+    func show(_ content: AnyView, period: TimeInterval, depth: Double, delay: TimeInterval = 0) {
         host.rootView = content
-        guard period != self.period || depth != self.depth else { return }
+        guard period != self.period || depth != self.depth || delay != self.delay else { return }
         self.period = period
         self.depth = depth
+        self.delay = delay
         restartLoops()
     }
 
     override func restartLoops() {
-        guard let layer, depth > 0 else { return }
-        let fade = LayerLoop.swing("opacity", from: 1, to: 1 - depth, period: period)
-        layer.add(LayerLoop.repeating(fade, period: period), forKey: "breath")
+        guard let layer, depth > 0, period > 0 else { return }
+        let fade = LayerLoop.repeating(LayerLoop.swing("opacity", from: 1, to: 1 - depth, period: period),
+                                       period: period)
+        let behind = delay.truncatingRemainder(dividingBy: period)
+        fade.timeOffset = (fade.timeOffset - behind + period).truncatingRemainder(dividingBy: period)
+        layer.add(fade, forKey: "breath")
     }
 }
 

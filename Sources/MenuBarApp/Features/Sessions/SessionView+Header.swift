@@ -355,25 +355,31 @@ extension SessionView {
         }
     }
 
+    // A panel that closes on a session now in a swarm has just started it. The panel
+    // covered the seat while it said so, so the note says it again where the seat is.
     func closeSwarmLaunch() {
+        if swarmLaunch != nil, swarms?.membership(of: sessionID) != nil {
+            showRailNote("Swarm started. The board is beside the chat.", icon: "checkmark")
+        }
         swarmLaunch = nil
         composerFocused = true
     }
 
     // The task goes to the coordinator as its next prompt. A draft the panel took from
-    // the composer leaves the composer with it, so it is not sent twice.
-    private func startSwarm() {
-        guard let draft = swarmLaunch else { return }
+    // the composer leaves the composer with it, so it is not sent twice. The panel stays
+    // to show the team being briefed and closes itself. False when the start was refused.
+    private func startSwarm() -> Bool {
+        guard let draft = swarmLaunch else { return false }
         if let failure = runner.startSwarm(task: draft.task, attachments: draft.attachments,
                                            hints: draft.hints, sessionID: sessionID) {
             swarmLaunch?.refusal = failure.message
-            return
+            return false
         }
         runner.composer.editDraft(sessionID) { composer in
             if composer.text.trimmed == draft.task.trimmed { composer.text = "" }
             composer.attachments.removeAll { item in draft.attachments.contains { $0.url == item.url } }
         }
-        closeSwarmLaunch()
+        return true
     }
 
     // The launch panel, hung under the Swarm seat. A click anywhere else puts it away,

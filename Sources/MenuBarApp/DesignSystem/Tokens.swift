@@ -295,10 +295,20 @@ enum SwarmMetrics {
     // The strip the team stands in, and how far apart its tiles sit when there is room.
     static let formationHeight: CGFloat = 140
     static let tileStep: CGFloat = 76
-    // The panel a swarm is started from, and the team preview at its head.
-    static let launchWidth: CGFloat = 448
-    static let launchStageHeight: CGFloat = 74
-    static let launchTaskHeight: CGFloat = 66
+    // The panel a swarm is started from, and its task field.
+    static let launchWidth: CGFloat = 552
+    static let launchTaskHeight: CGFloat = 96
+    // The team card in that panel. Each role is one row: its name in the first lane, its
+    // tiles in the diagram, and its agent in the room that is left.
+    static let launchNameLane: CGFloat = 112
+    static let launchDiagram: CGFloat = 216
+    static let launchRow: CGFloat = 40
+    static let launchRowStep: CGFloat = 68
+    // From one worker slot to the next, and the most slots the card offers.
+    static let launchSlotStep: CGFloat = 37
+    static let launchSlots = 6
+    // How far a worker's tile jumps when its brief lands.
+    static let launchHop: CGFloat = 5
 }
 
 // The bars that stand in for content still being read, and the rule that runs while it is.
