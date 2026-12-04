@@ -439,14 +439,14 @@ struct OldSessionLifeline: View {
         HStack(spacing: Space.xxs) {
             GeometryReader { proxy in
                 HStack(spacing: Space.xxs) {
-                    segment("Kept \(counted(days, "day"))", ink: Theme.accent, fill: Theme.accent.opacity(0.15),
+                    segment(["Kept \(counted(days, "day"))"], ink: Theme.accent, fill: Theme.accent.opacity(0.15),
                             shape: UnevenRoundedRectangle(topLeadingRadius: Radius.inset,
                                                           bottomLeadingRadius: Radius.inset))
                         .frame(width: end == .countdown
                             ? proxy.size.width
                             : Self.keptShare(days: days, end: end) * proxy.size.width)
                     if end != .countdown {
-                        segment(Self.waitLabel(end), ink: Theme.attentionText,
+                        segment(Self.waitLabels(end), ink: Theme.attentionText,
                                 fill: Theme.attention.opacity(0.22), shape: Rectangle())
                             // A wait with no end fades out rather than stopping.
                             .mask(LinearGradient(
@@ -467,15 +467,21 @@ struct OldSessionLifeline: View {
         .accessibilityLabel("\(title). \(Self.sentence(days: days, end: end))")
     }
 
-    private func segment(_ text: String, ink: Color, fill: Color, shape: some Shape) -> some View {
-        Text(text)
-            .font(Typography.caption.weight(.semibold))
-            .foregroundStyle(ink)
-            .lineLimit(1)
-            .contentTransition(.numericText())
-            .padding(.horizontal, Space.md)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(fill, in: shape)
+    // Takes the longest wording that fits, so a tight segment drops words before it
+    // drops the day count.
+    private func segment(_ wordings: [String], ink: Color, fill: Color, shape: some Shape) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(wordings, id: \.self) { wording in
+                Text(wording)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+        }
+        .font(Typography.caption.weight(.semibold))
+        .foregroundStyle(ink)
+        .padding(.horizontal, Space.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(fill, in: shape)
     }
 
     private var cap: some View {
@@ -517,11 +523,13 @@ struct OldSessionLifeline: View {
         }
     }
 
-    nonisolated static func waitLabel(_ end: End) -> String {
+    // Longest first. The last one is allowed to truncate.
+    nonisolated static func waitLabels(_ end: End) -> [String] {
         if case .forced(let extraDays) = end {
-            return "Waits for your OK, \(counted(extraDays, "day"))"
+            let wait = counted(extraDays, "day")
+            return ["Waits for your OK, \(wait)", "Waits \(wait)", "+\(wait)"]
         }
-        return "Waits for your OK"
+        return ["Waits for your OK", "Waits"]
     }
 
     nonisolated static func capLabel(days: Int, end: End) -> String {

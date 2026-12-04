@@ -215,7 +215,8 @@ struct OldSessionRulesTests {
         #expect(OldSessionsSettings.end(of: .snoozed, in: rule) == .stays)
         #expect(OldSessionLifeline.sentence(days: 5, end: .forced(extraDays: 3))
                 == "Kept for 5 days. Then it waits for your OK for 3 more, and on day 8 it is deleted whether you looked or not.")
-        #expect(OldSessionLifeline.waitLabel(.forced(extraDays: 1)) == "Waits for your OK, 1 day")
+        #expect(OldSessionLifeline.waitLabels(.forced(extraDays: 18))
+                == ["Waits for your OK, 18 days", "Waits 18 days", "+18 days"])
         #expect(OldSessionLifeline.capLabel(days: 5, end: .forced(extraDays: 3)) == "Deleted on day 8")
         for days in [1, 30] {
             for end in [OldSessionLifeline.End.forced(extraDays: 1), .forced(extraDays: 30), .stays] {
