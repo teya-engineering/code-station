@@ -8,7 +8,7 @@ People run several agents at once, often on the same repository, and sometimes o
 
 A project is a reference to a folder on disk. A workspace is a reusable group of members, and it can hold any number of them, none included. A member is a project, or a plain folder that the workspace holds without it being a project: it has no row in the sidebar and is forgotten once nothing uses it. The lead member's folder is the agent's working directory. The others are attached to the same conversation.
 
-A workspace with no member is still a place to work. Its sessions run in an empty folder the app makes for that workspace, so a person can use their MCP servers and skills without picking any code. The folder belongs to the workspace and is deleted with it.
+A workspace with no member is still a place to work. Its sessions run in an empty folder the app makes for that workspace, so a person can use their MCP servers and skills without picking any code. The folder is a fresh Git repository with no commits, so scratch work can be committed, diffed and branched like any project. The folder belongs to the workspace and is deleted with it.
 
 A workspace with members can be set to work in that same folder of its own. Then no member leads: every one is attached to the session for context, and the agent is told to change one only when asked. This suits work that reads across several repositories without belonging to any of them. Naming a lead ends it.
 

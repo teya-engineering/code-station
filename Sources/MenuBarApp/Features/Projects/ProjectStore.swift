@@ -1163,6 +1163,13 @@ final class ProjectStore {
         } catch {
             return nil
         }
+        // A repository lets the agent and the person commit, diff and branch scratch work
+        // the same way as in a project. A folder without git still works, so a failed
+        // init is not an error.
+        if !FileManager.default.fileExists(atPath: directory.appendingPathComponent(".git").path),
+           let git = Git.tool() {
+            _ = Git.run(git, ["init", "-q"], in: directory, timeout: 10)
+        }
         if let known { return known }
 
         let home = Project(name: ProjectWorkspace.homeName,

@@ -196,6 +196,26 @@ struct WorkspaceTests {
         #expect(reopened.workspace(workspace.id)?.homeProjectID == home.id)
     }
 
+    // The own folder is a git repository, so scratch work can be committed and diffed.
+    // A folder made before that, with no repository yet, gets one the next time it is
+    // used, and a repository already there is left alone.
+    @Test func theOwnFolderIsAGitRepository() throws {
+        let workspace = try #require(store.addWorkspace(name: "Logs", projectIDs: [],
+                                                        leadProjectID: nil))
+        let home = try #require(store.ownFolder(ofWorkspace: workspace.id))
+        #expect(home.isGitRepository)
+
+        let git = home.url.appendingPathComponent(".git")
+        let marker = git.appendingPathComponent("kept")
+        try Data().write(to: marker)
+        _ = store.ownFolder(ofWorkspace: workspace.id)
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+
+        try FileManager.default.removeItem(at: git)
+        let session = try #require(store.newSession(in: workspace.id, projects: []))
+        #expect(store.project(session.projectID)?.isGitRepository == true)
+    }
+
     // A project attached later joins the session and leads the workspace from then on,
     // but the session that started without one keeps working where it began.
     @Test func attachingAProjectToASessionThatStartedWithNoneKeepsItsFolder() throws {
