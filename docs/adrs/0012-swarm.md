@@ -10,7 +10,7 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 **Starting a swarm turns the session into the team's coordinator.** The coordinator splits the task, adds named workers and verifiers, judges what comes back, and reports to the person. It is told not to do the technical work itself, so it stays free to answer while the others work. The person still talks only to the coordinator, in the chat. The board has no composer.
 
-**The team the person asks for is a wish, not a limit.** The panel offers how many workers, which agent they run on, and whether another agent verifies their work. These go into the coordinator's first prompt. The app does not hold the coordinator to them, since only the coordinator has read the code and knows how the task divides.
+**The team the person asks for is a wish, not a limit.** The panel offers how many workers, which agent they run on, and whether another agent verifies their work. These go into the coordinator's first prompt. The app does not hold the coordinator to them, since only the coordinator has read the code and knows how the task divides. The board keeps only how many members were asked for, so the pane can hold a place for each before it joins.
 
 **Every member is an ordinary session.** It runs, shows, stops and is deleted like any other, on any of the five agents, in any mix. A member keeps its own conversation and model, so a verifier can run on a different agent from the workers it checks.
 
@@ -26,7 +26,11 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 **The board says what happened as well as what was said.** A post can say what it is for: a brief, a problem, or a sign-off. A brief is the post that adds a member. A problem and a sign-off are what the sender says they are. When a member joins, is merged or is removed, the board keeps the time, and for a merge its size, so the pane can show these between the posts.
 
-**A member's question can be answered from the board.** A member's risky step still waits for the person. The seat, the sidebar and the Team page all show which member is waiting, and the Team page takes the answer, so the person does not have to open the member's session.
+**The pane is one view of the board, drawn as a branch graph.** Each member is a lane and each post is a thread from its author's lane to every lane it reached, with time running down the page. A worker's lane forks from the coordinator's where it joined and bends back into it where it was merged. This answers who needs the person, what was said and how far the work is from merged without a click. A member's details open from its head above its lane. Picking a member dims the rest instead of hiding it, so the graph keeps its shape.
+
+**A verifier guards the merge, not polish, and gets a fixed number of rounds.** Every round of problems costs a worker turn and often a full build, and a verifier left alone keeps finding one more thing. So a verifier blocks only on a broken build or test, work that misses its brief, or a broken repository rule. Everything else goes into its sign-off as notes. A failure that also happens without the diff is not the worker's to fix. The board refuses a verifier's third problem post to the same worker. Past that point the verifier signs off with notes or raises the problem with the coordinator, who decides. Checks are asked for once: workers run the ones nearest their change, the verifier the wider ones, and the coordinator builds again only after merging more than one branch.
+
+**A member's question can be answered from the board.** A member's risky step still waits for the person. The seat, the sidebar and the pane all show which member is waiting, and the pane takes the answer, so the person does not have to open the member's session.
 
 **The swarm tells the person it is done through its coordinator, and only once the whole team has stopped.** The coordinator's turn often ends while it waits for reports, but the swarm is still at work, so the coordinator reads as running while any member has a turn running. A member's turn ending, or the coordinator's while its team still works, plays no sound and leaves nothing to come back to. A member whose turn fails still says so, since nobody else will. The finish is told once: when the coordinator's last turn ends, or when the last member stops without waking it.
 
@@ -40,7 +44,7 @@ Some tasks split cleanly: one change per file, package or repository, or several
 - A swarm needs every project in the session to be a Git repository, since every worker needs a worktree.
 - The app has to keep one more server running while any swarm exists, and each agent's way of taking an extra MCP server is part of what the app depends on.
 - The coordinator is an agent, so how well it splits the task and briefs its members depends on the agent and the prompt. The app enforces names, addressing and who may change the team, not the quality of the plan.
-- A member's risky steps still wait for the person. They are asked in the member's session and on the Team page, never in the coordinator's chat.
+- A member's risky steps still wait for the person. They are asked in the member's session and in the swarm pane, never in the coordinator's chat.
 - A session leads one swarm at a time. To start another, the person ends the first or uses a new session.
 - A member is a tile in a strip on its coordinator's card in the sidebar, not a session of its own beside it. The strip keeps one height whatever the size of the team.
 - Workers can still edit the same file in their own worktrees. That shows up as a conflict when the coordinator merges, not while they work.

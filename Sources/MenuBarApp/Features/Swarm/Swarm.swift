@@ -106,6 +106,24 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         var sessions: Int? {
             workers.map { $0 + 1 + (verifierAgent == nil ? 0 : 1) }
         }
+
+        var wish: Wish { Wish(workers: workers ?? 0, verifier: verifierAgent != nil) }
+    }
+
+    // The part of the asked-for team the board keeps: how many places to hold before
+    // anyone has joined.
+    struct Wish: Codable, Equatable, Sendable {
+        var workers = 0
+        var verifier = false
+    }
+
+    // A place in the row of heads: a member, or a place held for one that was asked for
+    // and has not joined yet.
+    struct Seat: Identifiable, Equatable, Sendable {
+        var id: String
+        var role: Role
+        // Nil while the place is still held.
+        var member: String?
     }
 
     // Something that happened to the team, shown between the posts it happened among.
@@ -149,7 +167,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    // Where a member stands, as the Team page groups it. Needing the person comes first:
+    // Where a member stands, as the pane says it. Needing the person comes first:
     // a member that waits on an answer has a turn running, but it is not working.
     enum Standing: String, Sendable, CaseIterable {
         case needsYou, working, standingBy, stoodDown
@@ -187,6 +205,9 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     var createdAt = Date()
     var members: [Member] = []
     var posts: [Post] = []
+    // Nil where the person left the team to the coordinator, and on a board saved before
+    // the wish was kept.
+    var wish: Wish?
 
     init(id: UUID, task: String, coordinator: Member, createdAt: Date = Date()) {
         self.id = id
@@ -228,6 +249,21 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
 
     var finishedAt: Date? {
         isFinished ? team.compactMap(\.removedAt).max() : nil
+    }
+
+    // The row of heads, in an order that holds still while the team joins: the
+    // coordinator, the workers and the places held for them, then the verifiers. A team
+    // that outgrows the wish just gets longer.
+    var seats: [Seat] {
+        func seats(_ role: Role, held: Int) -> [Seat] {
+            let joined = members.filter { $0.role == role }.map { Seat(id: $0.name, role: role, member: $0.name) }
+            let ghosts = (joined.count..<max(joined.count, held)).map {
+                Seat(id: "\(role.rawValue)-seat-\($0)", role: role, member: nil)
+            }
+            return joined + ghosts
+        }
+        return seats(.coordinator, held: 1) + seats(.worker, held: wish?.workers ?? 0)
+            + seats(.verifier, held: wish?.verifier == true ? 1 : 0)
     }
 
     // Everything merged so far, added up.
@@ -391,6 +427,14 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
             guard !reached.isEmpty else {
                 return .failure(Failure("That post only reaches you. Address another member."))
             }
+            // A verifier left to itself keeps finding one more thing, and every round
+            // costs a worker turn and a fresh build. Past the cap the coordinator decides.
+            if kind == .problem, author.role == .verifier,
+               let capped = reached.first(where: { problemRounds(to: $0) >= Self.problemRounds }) {
+                return .failure(Failure("@\(capped) has already had \(Self.problemRounds) rounds of problems. "
+                    + "Sign off to @\(Self.coordinatorName) with what is still open listed as notes, "
+                    + "or post it to @\(Self.coordinatorName) alone as a problem so it can decide."))
+            }
             let post = Post(number: (posts.last?.number ?? 0) + 1, from: sender, to: reached,
                             text: body, date: date, kind: kind)
             // The sender's cursor stays put: a member that posts mid-turn has not been
@@ -398,6 +442,17 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
             posts.append(post)
             return .success(post)
         }
+    }
+
+    static let problemRounds = 2
+
+    // How many problem posts a verifier has sent a worker. The coordinator is never
+    // counted, since a problem raised to it is how the cap hands it the call.
+    func problemRounds(to name: String) -> Int {
+        guard member(named: name)?.role == .worker else { return 0 }
+        return posts.filter { post in
+            post.kind == .problem && post.to.contains(name) && member(named: post.from)?.role == .verifier
+        }.count
     }
 
     func unread(for name: String) -> [Post] {
@@ -408,11 +463,6 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     mutating func markRead(_ name: String, through number: Int) {
         guard let index = members.firstIndex(where: { $0.name == name }) else { return }
         members[index].readThrough = max(members[index].readThrough, number)
-    }
-
-    // The newest post a member wrote, for the Team page.
-    func latestPost(by name: String) -> Post? {
-        posts.last { $0.from == name }
     }
 
     mutating func add(_ member: Member) {

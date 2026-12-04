@@ -104,6 +104,8 @@ extension SessionView {
                     .environment(\.transcriptReply, replyAction)
                     .environment(\.explorerRoots, explorerRoots(for: session))
                     .environment(\.switchAgentBack, switchAgentBack)
+                    // Before the padding, so the line stands in the page's margin.
+                    .subjectReachRail(paused: secondOpinion.ask != nil)
                     .padding(.horizontal, Space.xxxl)
                     .padding(.vertical, Space.xxl)
                     // Capped so prose keeps a readable line length, and centered so a

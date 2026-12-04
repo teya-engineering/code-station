@@ -631,10 +631,10 @@ struct AnswerLineupButton: View {
         .anchorsSecondOpinion { frame = $0 }
         .appTooltip {
             Tooltip(title: "Get a second opinion",
-                    subtitle: lineup.isEmpty ? "Another agent reviews this answer"
-                        : "\(SecondOpinionLineup.names(lineup)) \(lineup.count > 1 ? "review" : "reviews") this answer")
+                    subtitle: lineup.isEmpty ? "Another agent reviews the whole answer"
+                        : "\(SecondOpinionLineup.names(lineup)) \(lineup.count > 1 ? "review" : "reviews") the whole answer")
         }
-        .accessibilityLabel("Get a second opinion on this answer")
+        .accessibilityLabel("Get a second opinion on the whole answer")
     }
 }
 

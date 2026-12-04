@@ -14,6 +14,8 @@ Cleanup is driven by rules the person sets, and by nothing else. There is one ru
 - **Auto-delete.** On: an old session is deleted after a warning. Off: it waits for the person to review it.
 - **Force delete.** Only for a rule with auto-delete off. It ends the wait a set number of days after the session turns old, at least one. Off by default, so a rule that asks for review waits for good unless the person chooses otherwise.
 
+Settings shows the last two as one choice of three, since only three of their combinations mean anything: delete it, ask first, or ask and then delete anyway.
+
 When a session matches several rules, the safest reading wins every time:
 
 - It is old only once the longest matching period has passed.
