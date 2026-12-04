@@ -232,8 +232,7 @@ enum SettingsRuleMetrics {
     static let ageWidth: CGFloat = 100
     static let actionWidth: CGFloat = 138
     static let forceWidth: CGFloat = 220
-    static let lifelineHeight: CGFloat = 24
-    static let lifelineAxisHeight: CGFloat = 20
+    static let lifelineHeight: CGFloat = 20
 }
 
 // The sizes Dispatch's sheet holds to, so the request list, the address and the answer

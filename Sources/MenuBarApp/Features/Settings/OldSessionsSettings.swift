@@ -13,9 +13,6 @@ struct OldSessionsSettings: View {
     @State private var saves = 0
     @State private var invalidRows: Set<String> = []
     @State private var invalidForceRows: Set<String> = []
-    // The rule the lifeline under the table describes: the one last under the pointer,
-    // holding the keyboard, or changed.
-    @State private var activeRule: CleanupReason?
     @FocusState private var helpFocused: Bool
 
     var body: some View {
@@ -57,15 +54,10 @@ struct OldSessionsSettings: View {
                     .accessibilityHidden(true)
                     SettingsRowDivider()
                 }
-                ForEach(CleanupRule.allRules, id: \.self) { reason in
+                ForEach(Array(CleanupRule.allRules.enumerated()), id: \.element) { index, reason in
                     ruleRow(reason)
-                    SettingsRowDivider()
+                    if index < CleanupRule.allRules.count - 1 { SettingsRowDivider() }
                 }
-                OldSessionLifeline(title: Self.title(activeRule),
-                                   days: settings.cleanupRule.age(for: activeRule),
-                                   end: Self.end(of: activeRule, in: settings.cleanupRule))
-                    .padding(Space.lg)
-                    .background(Theme.sunken)
             }
 
             VStack(alignment: .leading, spacing: Space.sm) {
@@ -123,8 +115,7 @@ struct OldSessionsSettings: View {
                 if valid { invalidForceRows.remove(id) } else { invalidForceRows.insert(id) }
             },
             changed: changedRow == id && note.text != nil,
-            active: activeRule == reason,
-            activate: { if activeRule != reason { activeRule = reason } },
+            end: Self.end(of: reason, in: rule),
             forceDay: rule.forceDay(for: reason),
             days: Binding(get: { rule.age(for: reason) }, set: { days in
                 let previous = settings.cleanupRule.age(for: reason)
@@ -186,7 +177,6 @@ struct OldSessionsSettings: View {
     private func saved(_ message: String, reason: CleanupReason?, undo: @escaping () -> Void) {
         self.undo = undo
         changedRow = rowID(reason)
-        activeRule = reason
         saves += 1
         note.show(message, icon: "checkmark")
         AccessibilityNotification.Announcement(message + ". Changes saved.").post()
@@ -251,15 +241,12 @@ private struct OldSessionRuleRow: View {
     let onValidityChange: (Bool) -> Void
     let onForceValidityChange: (Bool) -> Void
     let changed: Bool
-    let active: Bool
-    let activate: () -> Void
+    let end: OldSessionLifeline.End
     let forceDay: Int
     @Binding var days: Int
     @Binding var autoDelete: Bool
     @Binding var force: Bool
     @Binding var extraDays: Int
-
-    @FocusState private var focused: Bool
 
     private var title: String { OldSessionsSettings.title(reason) }
     private var warns: Bool { reason?.family == .losesWork }
@@ -270,6 +257,25 @@ private struct OldSessionRuleRow: View {
         let layout = narrow
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.lg))
             : AnyLayout(HStackLayout(spacing: Space.lg))
+        VStack(alignment: .leading, spacing: Space.md) {
+            controls(layout)
+            // Each rule carries its own lifeline, always shown, so what a rule does sits
+            // beside it whatever is scrolled into view, and nothing grows under the pointer.
+            // Side by side it starts under the name, past the badge. Stacked, it lines up
+            // with the controls above it.
+            OldSessionLifeline(title: title, days: days, end: end)
+                .padding(.leading, narrow ? 0 : ControlHeight.lg + Space.lg)
+        }
+        .padding(Space.lg)
+        .background(changed ? Theme.accent.opacity(0.12) : reason == nil ? Theme.accent.opacity(0.05) : .clear)
+        .hoverFill(cornerRadius: Radius.inset)
+        .motion(Motion.control, value: changed)
+        .motion(Motion.control, value: autoDelete)
+        .motion(Motion.control, value: force)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func controls(_ layout: AnyLayout) -> some View {
         layout {
             identity
             if narrow {
@@ -290,25 +296,6 @@ private struct OldSessionRuleRow: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(Space.lg)
-        .background(changed ? Theme.accent.opacity(0.12) : reason == nil ? Theme.accent.opacity(0.05) : .clear)
-        .hoverFill(cornerRadius: Radius.inset)
-        .overlay(alignment: .leading) {
-            // Marks the rule the lifeline under the table is describing.
-            Capsule()
-                .fill(Theme.accent)
-                .frame(width: Space.xxs)
-                .padding(.vertical, Space.lg)
-                .opacity(active ? 1 : 0)
-        }
-        .focused($focused)
-        .onPointerHover { if $0 { activate() } }
-        .onChange(of: focused) { _, focused in if focused { activate() } }
-        .motion(Motion.control, value: changed)
-        .motion(Motion.control, value: autoDelete)
-        .motion(Motion.control, value: force)
-        .motion(Motion.draw, value: active)
-        .accessibilityElement(children: .contain)
     }
 
     private func labelled(_ label: String, @ViewBuilder _ control: () -> some View) -> some View {
@@ -433,9 +420,9 @@ private struct OldSessionRuleRow: View {
     }
 }
 
-// What becomes of a session under one rule, drawn along its life: kept, then waiting
-// for a yes, then how it ends. The segments are sized to read, not to scale, so a rule
-// of one day and a rule of thirty both leave room for their words.
+// What becomes of a session under one rule, drawn along its life in one bar: kept,
+// then waiting for a yes, then how it ends. The segments are sized to read, not to
+// scale, so a rule of one day and a rule of thirty both leave room for their words.
 struct OldSessionLifeline: View {
     enum End: Equatable {
         // Auto-delete: no wait, straight to the warning hour.
@@ -449,92 +436,66 @@ struct OldSessionLifeline: View {
     let end: End
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.md) {
-            (Text(title).fontWeight(.semibold).foregroundStyle(Color.primary)
-                + Text("  ") + Text(Self.sentence(days: days, end: end)))
-                .font(Typography.detail)
-                .foregroundStyle(.secondary)
-                .lineLimit(2, reservesSpace: true)
-                .contentTransition(.opacity)
-            HStack(alignment: .top, spacing: Space.xxs) {
-                GeometryReader { proxy in
-                    let kept = Self.keptShare(days: days, end: end) * proxy.size.width
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: Space.xxs) {
-                            segment("Kept", ink: Theme.accent, fill: Theme.accent.opacity(0.15),
-                                    shape: UnevenRoundedRectangle(topLeadingRadius: Radius.inset,
-                                                                  bottomLeadingRadius: Radius.inset))
-                                .frame(width: end == .countdown ? proxy.size.width : kept)
-                            if end != .countdown {
-                                segment(Self.waitLabel(end), ink: Theme.attentionText,
-                                        fill: Theme.attention.opacity(0.22), shape: Rectangle())
-                                    // A wait with no end fades out rather than stopping.
-                                    .mask(LinearGradient(
-                                        stops: [.init(color: .black, location: 0.45),
-                                                .init(color: .black.opacity(end == .stays ? 0 : 1),
-                                                      location: 1)],
-                                        startPoint: .leading, endPoint: .trailing))
-                                    .transition(.fadeIn)
-                            }
-                        }
-                        .frame(height: SettingsRuleMetrics.lifelineHeight)
-                        ZStack(alignment: .topLeading) {
-                            Text("last turn").padding(.top, Space.sm)
-                            tick("day \(days)", ink: .secondary)
-                                .offset(x: end == .countdown ? proxy.size.width : kept)
-                            if case .forced(let extra) = end {
-                                tick("day \(days + extra)", ink: Theme.warningText)
-                                    .offset(x: proxy.size.width)
-                                    .transition(.fadeIn)
-                            }
-                        }
-                        .font(Font.mono(Typography.Size.micro))
-                        .foregroundStyle(.secondary)
+        HStack(spacing: Space.xxs) {
+            GeometryReader { proxy in
+                HStack(spacing: Space.xxs) {
+                    segment(["Kept \(counted(days, "day"))"], ink: Theme.accent, fill: Theme.accent.opacity(0.15),
+                            shape: UnevenRoundedRectangle(topLeadingRadius: Radius.inset,
+                                                          bottomLeadingRadius: Radius.inset))
+                        .frame(width: end == .countdown
+                            ? proxy.size.width
+                            : Self.keptShare(days: days, end: end) * proxy.size.width)
+                    if end != .countdown {
+                        segment(Self.waitLabels(end), ink: Theme.attentionText,
+                                fill: Theme.attention.opacity(0.22), shape: Rectangle())
+                            // A wait with no end fades out rather than stopping.
+                            .mask(LinearGradient(
+                                stops: [.init(color: .black, location: 0.45),
+                                        .init(color: .black.opacity(end == .stays ? 0 : 1), location: 1)],
+                                startPoint: .leading, endPoint: .trailing))
+                            .transition(.fadeIn)
                     }
                 }
-                .frame(height: SettingsRuleMetrics.lifelineHeight + SettingsRuleMetrics.lifelineAxisHeight)
-                cap
             }
+            cap
         }
+        .frame(height: SettingsRuleMetrics.lifelineHeight)
         .motion(Motion.draw, value: days)
         .motion(Motion.draw, value: end)
+        .appTooltip(Self.sentence(days: days, end: end))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title). \(Self.sentence(days: days, end: end))")
     }
 
-    private func segment(_ text: String, ink: Color, fill: Color, shape: some Shape) -> some View {
-        Text(text)
-            .font(Typography.caption.weight(.semibold))
-            .foregroundStyle(ink)
-            .lineLimit(1)
-            .contentTransition(.opacity)
-            .padding(.horizontal, Space.md)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(fill, in: shape)
-    }
-
-    // A mark on the axis with its day under it, centred on the point it names.
-    private func tick(_ text: String, ink: Color) -> some View {
-        VStack(spacing: Space.xxs) {
-            Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 1, height: Space.xs)
-            Text(text).foregroundStyle(ink).contentTransition(.numericText()).fixedSize()
+    // Takes the longest wording that fits, so a tight segment drops words before it
+    // drops the day count.
+    private func segment(_ wordings: [String], ink: Color, fill: Color, shape: some Shape) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(wordings, id: \.self) { wording in
+                Text(wording)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
         }
-        // No width of its own, so the offset places its middle rather than its edge.
-        .frame(width: 0)
+        .font(Typography.caption.weight(.semibold))
+        .foregroundStyle(ink)
+        .padding(.horizontal, Space.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(fill, in: shape)
     }
 
     private var cap: some View {
         let stays = end == .stays
         let shape = UnevenRoundedRectangle(bottomTrailingRadius: Radius.inset,
                                            topTrailingRadius: Radius.inset)
-        return Label(Self.capLabel(end), systemImage: Self.capIcon(end))
+        return Label(Self.capLabel(days: days, end: end), systemImage: Self.capIcon(end))
             .font(Typography.caption.weight(.semibold))
             .foregroundStyle(stays ? Theme.attentionText : Theme.onFill)
-            .contentTransition(.opacity)
+            .contentTransition(.numericText())
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, Space.md)
-            .frame(height: SettingsRuleMetrics.lifelineHeight)
+            .frame(maxHeight: .infinity)
             .background(stays ? Theme.attention.opacity(0.12) : Theme.deletion, in: shape)
             .overlay(shape.strokeBorder(Theme.attention.opacity(stays ? 0.45 : 0)))
     }
@@ -562,17 +523,19 @@ struct OldSessionLifeline: View {
         }
     }
 
-    nonisolated static func waitLabel(_ end: End) -> String {
+    // Longest first. The last one is allowed to truncate.
+    nonisolated static func waitLabels(_ end: End) -> [String] {
         if case .forced(let extraDays) = end {
-            return "Waits for your OK, \(counted(extraDays, "day"))"
+            let wait = counted(extraDays, "day")
+            return ["Waits for your OK, \(wait)", "Waits \(wait)", "+\(wait)"]
         }
-        return "Waits for your OK"
+        return ["Waits for your OK", "Waits"]
     }
 
-    nonisolated static func capLabel(_ end: End) -> String {
+    nonisolated static func capLabel(days: Int, end: End) -> String {
         switch end {
         case .countdown: "Deleted after a one-hour countdown"
-        case .forced: "Deleted, reviewed or not"
+        case .forced(let extraDays): "Deleted on day \(days + extraDays)"
         case .stays: "Stays until you decide"
         }
     }
