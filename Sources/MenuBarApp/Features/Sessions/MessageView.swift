@@ -64,14 +64,16 @@ struct MessageView: View, Equatable {
         case .user:
             if let promptMenu {
                 userBubble
-                    .transcriptCopyButton(for: message.text, inset: userBubbleCopyInset)
+                    .transcriptCopyButton(for: message.text, detail: Self.bubbleCopyDetail,
+                                          inset: userBubbleCopyInset)
                     .appContextMenu(promptMenu)
             } else {
                 userBubble
-                    .transcriptCopyButton(for: message.text, inset: userBubbleCopyInset)
+                    .transcriptCopyButton(for: message.text, detail: Self.bubbleCopyDetail,
+                                          inset: userBubbleCopyInset)
             }
         case .assistant:
-            assistantBody
+            assistantBody.subjectReachWhole()
         case .system where message.marker != nil:
             if let marker = message.marker {
                 SettingsMarkerView(marker: marker, date: message.date)
@@ -158,6 +160,7 @@ struct MessageView: View, Equatable {
                                     outline: UnevenRoundedRectangle(
                                         topLeadingRadius: Radius.floating, bottomLeadingRadius: Radius.floating,
                                         bottomTrailingRadius: Radius.tag, topTrailingRadius: Radius.floating)))
+            .subjectReachBody()
             // The cap sits outside the background so it only limits how far long text
             // can wrap; the bubble itself hugs the text instead of filling the cap. It
             // grows with the text so a bubble holds about the same number of words at
@@ -168,6 +171,7 @@ struct MessageView: View, Equatable {
     }
 
     private static let edgeWidth: CGFloat = 4
+    private static let bubbleCopyDetail = "Puts your message on the clipboard"
 
     // Says the prompt went into a turn already under way, so the reply above it reads as
     // written before the agent saw it.
@@ -261,11 +265,15 @@ struct MessageView: View, Equatable {
                         MarkdownProse(text: text, projectPath: projectPath, textScale: textScale) { segment in
                             MarkdownCodeBlock(segment: segment)
                                 .equatable()
-                                .transcriptCopyButton(for: segment.text, tooltip: "Copy code", inset: Space.sm)
+                                .transcriptCopyButton(for: segment.text, tooltip: "Copy code",
+                                                      detail: "Puts this code block on the clipboard",
+                                                      inset: Space.sm)
                         }
                         .padding(.trailing, TranscriptCopyButton.clearance)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .transcriptCopyButton(for: text.trimmed, secondOpinion: secondOpinion)
+                        .transcriptCopyButton(for: text.trimmed,
+                                              detail: "Puts this part of the answer on the clipboard",
+                                              secondOpinion: secondOpinion)
                         // When this stretch of the answer arrived, under the words it dates.
                         TimeStamp(date: date)
                     }
@@ -391,6 +399,7 @@ private struct InstructionBubble: View {
             .padding(.vertical, Space.md)
             .surface(Theme.secret.opacity(0.14), cornerRadius: Radius.floating,
                      border: Theme.secret.opacity(0.30))
+            .subjectReachBody()
         }
         .smoothlyResizes(when: expanded)
         .onChange(of: find?.reveals(text, in: messageID) == true, initial: true) { _, reveals in
@@ -451,26 +460,10 @@ private struct ThinkingBlock: View {
     }
 }
 
-// The transcript's copy affordance, shared by whole messages and by single code blocks:
-// the copy button on a small card lifted off the page, since it floats over text rather
-// than sitting in a row of its own.
-private struct CopyPill: View {
-    let text: String
-    let tooltip: Tooltip
-
-    var body: some View {
-        CopyButton(size: TranscriptCopyButton.iconSize) { text }
-            .frame(width: TranscriptCopyButton.pillSize, height: TranscriptCopyButton.pillSize)
-            .cardSurface(cornerRadius: Radius.control)
-            .elevation(.raised)
-            .appTooltip { tooltip }
-    }
-}
-
-// Copy buttons nest: a message's pill wraps prose that can hold code blocks with pills
+// Copy buttons nest: a message's card wraps prose that can hold code blocks with cards
 // of their own. Hovering a code block also counts as hovering the message, so without
-// coordination two identical pills would sit side by side. Each button reports its hover
-// up through this key and any enclosing button stands down, leaving the one pill whose
+// coordination two identical cards would sit side by side. Each button reports its hover
+// up through this key and any enclosing button stands down, leaving the one card whose
 // reach matches what the pointer is over.
 private struct DescendantCopyHoverKey: PreferenceKey {
     static let defaultValue = false
@@ -479,26 +472,61 @@ private struct DescendantCopyHoverKey: PreferenceKey {
     }
 }
 
+// What the line beside the transcript says while a block's hover card is up. The two
+// buttons on the card do not take the same text: copying takes the block, and a second
+// opinion reads the whole answer the block is a part of.
+struct CopyCardReach: Equatable {
+    enum Action { case copy, opinion }
+
+    let tone: SubjectRail.Tone
+    var wide = false
+
+    // `on` is the button under the pointer or holding keyboard focus.
+    init?(shown: Bool, on action: Action?, copied: Bool) {
+        guard shown else { return nil }
+        // Pointing at the reviewers comes first: a copy just made took the block, and
+        // green over the whole answer would say all of it was copied.
+        if action == .opinion {
+            tone = .accent
+            wide = true
+        } else if copied {
+            tone = .done
+        } else {
+            tone = action == .copy ? .accent : .quiet
+        }
+    }
+}
+
+// The transcript's copy affordance, shared by whole messages and by single code blocks:
+// the copy button on a small card lifted off the page, since it floats over text rather
+// than sitting in a row of its own. On an answer that can be judged, asking for a second
+// opinion shares the card.
 private struct TranscriptCopyButton: ViewModifier {
     @State private var hovering = false
     @State private var descendantHovering = false
+    @State private var pointed: CopyCardReach.Action?
+    @State private var copies = 0
+    @State private var copied = false
+    @FocusState private var focused: CopyCardReach.Action?
 
     let text: String
     let tooltip: String
+    let detail: String
     let inset: CGFloat
     var secondOpinion: (@MainActor () -> Void)?
 
     static let pillSize = ControlHeight.md
     static let iconSize: CGFloat = 13
     static let defaultInset = Space.xs
+    static let defaultDetail = "Puts this message on the clipboard"
     // Room kept free at the end of a block, so the pill that comes up on hover never
     // covers the last words of a line.
     static let clearance = pillSize + defaultInset
 
-    private var copyTooltip: Tooltip {
-        Tooltip(title: tooltip,
-                subtitle: tooltip == "Copy code" ? "Puts this code block on the clipboard"
-                    : "Puts this message on the clipboard")
+    private var showsCard: Bool { hovering && !descendantHovering && !text.isEmpty }
+
+    private var reach: CopyCardReach? {
+        CopyCardReach(shown: showsCard, on: pointed ?? focused, copied: copied)
     }
 
     func body(content: Content) -> some View {
@@ -510,44 +538,70 @@ private struct TranscriptCopyButton: ViewModifier {
             // only and a pill never hides itself.
             .onPreferenceChange(DescendantCopyHoverKey.self) { descendantHovering = $0 }
             .overlay(alignment: .topTrailing) {
-                if hovering && !descendantHovering && !text.isEmpty {
-                    Group {
+                if showsCard {
+                    HStack(spacing: 0) {
                         if let secondOpinion {
                             // Asking and copying share one card, the reviewers first.
-                            HStack(spacing: 0) {
-                                AnswerLineupButton(action: secondOpinion)
-                                Rectangle().fill(Theme.hairline).frame(width: 1, height: 16)
-                                CopyButton(size: Self.iconSize) { text }
-                                    .frame(width: Self.pillSize, height: Self.pillSize)
-                                    .appTooltip { copyTooltip }
-                            }
-                            .cardSurface(cornerRadius: Radius.control)
-                            .elevation(.raised)
-                        } else {
-                            CopyPill(text: text, tooltip: copyTooltip)
+                            AnswerLineupButton(action: secondOpinion)
+                                .focused($focused, equals: .opinion)
+                                .onPointerHover { point(at: .opinion, $0) }
+                            Rectangle().fill(Theme.hairline).frame(width: 1, height: Space.xl)
                         }
+                        CopyButton(size: Self.iconSize, onCopy: { copies += 1 }) { text }
+                            .frame(width: Self.pillSize, height: Self.pillSize)
+                            .appTooltip { Tooltip(title: tooltip, subtitle: detail) }
+                            .focused($focused, equals: .copy)
+                            .onPointerHover { point(at: .copy, $0) }
                     }
+                    .cardSurface(cornerRadius: Radius.control)
+                    .elevation(.raised)
                     .padding(inset)
                     .transition(.hoverReveal)
                 }
             }
             .onPointerHover { hovering = $0 }
+            .subjectReach(reach?.tone, wide: reach?.wide == true)
             .motion(Motion.hover, value: hovering)
             .motion(Motion.hover, value: descendantHovering)
+            // The card goes with the pointer, and its buttons do not always get to say
+            // the pointer has left them.
+            .onChange(of: showsCard) { _, shown in
+                guard !shown else { return }
+                pointed = nil
+                copied = false
+            }
+            // Green for as long as the button shows its tick.
+            .task(id: copies) {
+                guard copies > 0 else { return }
+                copied = true
+                try? await Task.sleep(for: CopyButton.confirmation)
+                guard !Task.isCancelled else { return }
+                copied = false
+            }
             .accessibilityAction(named: tooltip) { Pasteboard.copy(text) }
             .accessibilityActions {
                 if let secondOpinion { Button("Get a second opinion", action: secondOpinion) }
             }
             .transformPreference(DescendantCopyHoverKey.self) { $0 = $0 || hovering }
     }
+
+    private func point(at action: CopyCardReach.Action, _ inside: Bool) {
+        if inside {
+            pointed = action
+        } else if pointed == action {
+            pointed = nil
+        }
+    }
 }
 
 extension View {
     func transcriptCopyButton(for text: String,
                               tooltip: String = "Copy text",
+                              detail: String = TranscriptCopyButton.defaultDetail,
                               inset: CGFloat = TranscriptCopyButton.defaultInset,
                               secondOpinion: (@MainActor () -> Void)? = nil) -> some View {
-        modifier(TranscriptCopyButton(text: text, tooltip: tooltip, inset: inset, secondOpinion: secondOpinion))
+        modifier(TranscriptCopyButton(text: text, tooltip: tooltip, detail: detail, inset: inset,
+                                      secondOpinion: secondOpinion))
     }
 }
 

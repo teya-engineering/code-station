@@ -202,7 +202,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.reveal` | Something arriving, or one pane swapping for another. |
 | `Motion.arrive` | A large surface arriving, such as a dialog. |
 | `Motion.pop` | A small mark landing, such as a badge. |
-| `Motion.draw` | A line drawing itself. |
+| `Motion.draw` | A line drawing itself. `Motion.drawDuration` is how long that takes. |
 | `Motion.leave` | Anything put away. Leaving is always faster than arriving. |
 | `Motion.flightAcross`, `Motion.flightDown` | A small mark carried across the window. Across eases out and down eases in, which bends the path into a curve. Going home uses `Motion.flightHomeDuration`, which is shorter. |
 | `Motion.stagger` | The step between rows that arrive together, such as the files of a folder opening. Add it as a delay per row, and stop counting after a few rows so a long list does not keep the last one waiting. |
@@ -396,6 +396,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | A hint on hover | `.appTooltip`. A `Tooltip` with rows can end with a `footnote`: a glyph and one sentence about the thing's state. |
 | A click that did its work outside the window | `HeaderNote`, shown for a moment by a `TransientNote`. The view holds one in `@State`, calls `show(_:icon:)` on the click and draws it with `.headerNote(_:alignment:top:trailing:)`. A second note takes the place of the first. Pass a `duration` only when the note must stay shorter or longer than usual. |
 | Mark what a floating card is about | `.subjectRail(_:)`: a line drawn down the leading edge of the thing while the card is open |
+| Mark what the actions under the pointer cover, on a page of many parts | `.subjectReachRail()` on the page, inside its scroll view, and `.subjectReach(_:wide:)` on each part (`Layout/SubjectRail.swift`). One line per page stands in the leading gutter, the same line as `.subjectRail`. Pass the tone while the part is pointed at or focused: `.quiet` (grey) over the part, `.accent` on an action, `.done` (the green of an addition) once the action has taken it. `wide: true` is for an action that takes the whole the part belongs to, marked with `.subjectReachWhole()`, and the line grows to span it. Mark a bubble that is narrower than its row with `.subjectReachBody()`. Of two nested parts the inner one is marked. The line draws from the top on `Motion.draw`, slides and resizes to the next part on `Motion.control` when the pointer gets there within `Motion.railHandoff`, and leaves on `Motion.leave`. Pass `paused:` while a card is open on the page and marks its own subject. Under Reduce Motion the line fades in whole and never draws, slides or resizes. |
 | Keep keyboard focus inside a floating surface | `.focusBoundary(active:)`: contains Tab and Shift-Tab in the surface and restores focus on dismissal. Pause it while a child menu or dialog is open. |
 
 The system file chooser (`NSOpenPanel`, `NSSavePanel`) is the only native surface allowed. Never use `NSAlert`, `.alert`, `.confirmationDialog`, `.contextMenu`, `Menu`, `Picker`, the built-in button and toggle styles, or `.textFieldStyle(.roundedBorder)`.

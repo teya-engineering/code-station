@@ -22,7 +22,7 @@ struct CopyButton: View {
 
     // Long enough to be seen, short enough that the button is ready for the next value
     // by the time the pointer moves on.
-    private static let confirmation = Duration.milliseconds(1_500)
+    static let confirmation = Duration.milliseconds(1_500)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
