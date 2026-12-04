@@ -2,8 +2,6 @@ import SwiftUI
 
 enum SettingsSearchTarget: String, Hashable {
     case generalSidebar
-    case generalOldSessions
-    case generalOrphanedWorktrees
     case generalStats
     case generalSkills
     case generalSystem
@@ -13,6 +11,8 @@ enum SettingsSearchTarget: String, Hashable {
     case sessionsTitles
     case sessionsSound
     case sessionsMemory
+    case sessionsOldSessions
+    case sessionsOrphanedWorktrees
     case appearanceTheme
     case appearanceSunlight
     case appearanceCursorEffects
@@ -32,6 +32,7 @@ enum SettingsSearchTarget: String, Hashable {
     case agentPermissions
     case agentCost
     case agentFiles
+    case secondOpinionPlacement
     case secondOpinionReviewers
     case secondOpinionFocus
     case secondOpinionReading
@@ -73,10 +74,6 @@ enum SettingsSearchIndex {
                "sidebar recent project workspace see more limit"),
         result("Skills refresh", .general, .generalSkills,
                "skills marketplace refresh versions interval daily"),
-        result("Old sessions", .general, .generalOldSessions,
-               "count old after days age rule condition auto-delete automatically on their own review clear stale design saved work uncommitted unpushed commits ask me first confirm unread snoozed park"),
-        result("Orphaned worktrees", .general, .generalOrphanedWorktrees,
-               "git checkout prune automatically treat like old sessions no session disk cleanup uncommitted branch"),
         result("Stats", .general, .generalStats,
                "stats statistics turn on off enable count time cost live past removed deleted sessions days history retention"),
         result("Prompts sent during a turn", .sessions, .sessionsMidTurnPrompts,
@@ -91,6 +88,10 @@ enum SettingsSearchIndex {
                "sound alert audio chime beep play finish turn ends notification silent off"),
         result("Session memory", .sessions, .sessionsMemory,
                "limit ram gigabytes gb stop turn protect mac build automatic out of memory"),
+        result("Old sessions", .sessions, .sessionsOldSessions,
+               "count old after days age rule condition auto-delete delete automatically on their own review clear stale cleanup design saved work uncommitted unpushed commits ask me first confirm unread snoozed park"),
+        result("Orphaned worktrees", .sessions, .sessionsOrphanedWorktrees,
+               "git checkout prune automatically treat like old sessions no session disk cleanup uncommitted branch"),
         result("Theme", .appearance, .appearanceTheme,
                "appearance system light dark macos"),
         result("Sunlight", .appearance, .appearanceSunlight,
@@ -104,7 +105,7 @@ enum SettingsSearchIndex {
         result("Timestamps", .appearance, .appearanceTimestamps,
                "appearance time timestamp stamp clock date when sent seconds smart message step tool hover"),
         result("Header buttons", .appearance, .appearanceHeaderButtons,
-               "appearance session toolbar rail dock top bar show hide preview globe running app browser swarm team second opinion review messages"),
+               "appearance session toolbar rail dock top bar show hide preview globe running app browser swarm team"),
         result("Sidebar icons", .appearance, .appearanceSidebarIcons,
                "appearance style monogram dicebear avatar motion breathing"),
         result("Your bots", .appearance, .appearanceDefaultBot,
@@ -139,6 +140,8 @@ enum SettingsSearchIndex {
                "spent dollars session usage show"),
         result("Agent files", .agents, .agentFiles,
                "claude settings json codex config toml copilot reveal"),
+        result("Ask buttons", .secondOpinion, .secondOpinionPlacement,
+               "second opinion review where to ask placement header button buttons toolbar under answers plans both neither show hide messages"),
         result("Usual reviewers", .secondOpinion, .secondOpinionReviewers,
                "second opinion review reviewer lineup seat ask default model effort claude codex copilot"),
         result("Look for", .secondOpinion, .secondOpinionFocus,
@@ -242,12 +245,12 @@ enum SettingsTab: CaseIterable, Hashable {
 
     var note: String {
         switch self {
-        case .general: "Settings for Teya Code Station."
-        case .sessions: "How a session behaves while its agent works, and what happens when a turn ends."
+        case .general: "How Code Station fits into your Mac: what it opens, when it starts and updates, and what it keeps count of."
+        case .sessions: "How a session behaves while its agent works, what happens when a turn ends, and when old sessions are cleared away."
         case .appearance: "Make Code Station comfortable to read and easy to recognise at a glance."
         case .keyboard: "Every key Code Station answers. Click a key to change it."
         case .agents: "Choose an agent and set how it runs."
-        case .secondOpinion: "Who reads your work when you ask for a second opinion, what they look for, and what they can reach."
+        case .secondOpinion: "Where you can ask for a second opinion, who reads your work, what they look for, and what they can reach."
         case .mobile: "Read and run your sessions from a phone on the same Wi-Fi."
         case .advanced: "Manage shared configuration and other advanced settings."
         }
