@@ -758,12 +758,12 @@ enum SwarmTools {
         }
         let string: [String: Any] = ["type": "string"]
         var tools = [
-            tool(.post, "Post to the swarm's shared board. Address members with @name in the text or in to; @all reaches everyone and @group reaches a numbered group such as fix-1, fix-2.",
+            tool(.post, "Post to the swarm's shared board. Address members with @name in the text or in to; @all reaches everyone and @group reaches a numbered group such as fix-1, fix-2. Every member it reaches is woken for a full turn, so address only those who must act on it.",
                  ["text": string,
                   "to": ["type": "array", "items": string,
                          "description": "Member names to address, without the @."],
                   "kind": ["type": "string", "enum": [Swarm.Post.Kind.problem.rawValue, Swarm.Post.Kind.signOff.rawValue],
-                           "description": "Set it when the post reports a problem with someone's work, or signs work off. Leave it out for anything else."]],
+                           "description": "Set problem when the post reports something that blocks merging someone's work, or sign_off when it signs work off. Leave it out for anything else."]],
                  required: ["text"]),
             tool(.read, "Read the posts addressed to you that you have not seen, or the whole board with all set to true.",
                  ["all": ["type": "boolean"]]),
