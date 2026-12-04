@@ -28,6 +28,7 @@ struct SettingsView: View {
     @State private var openInChanges = 0
     @State private var secondOpinion = Preferences.secondOpinionDefaults()
     @State private var secondOpinionBeforeReset: SecondOpinionDefaults?
+    @State private var saveStatus: SettingsSaveStatus?
     @FocusState private var searchFocused: Bool
     // Ties the seat under the chosen pane to whichever row holds it, so picking another
     // pane slides the same shape down the list instead of redrawing it there.
@@ -71,6 +72,7 @@ struct SettingsView: View {
                 }
             }
             .environment(\.settingsNote, ExternalNote { text, icon in showNote(text, icon: icon) })
+            .onPreferenceChange(SettingsSaveStatus.Key.self) { saveStatus = $0 }
             if bots.draft == nil { settingsFooter }
         }
         .frame(width: 960, height: 680)
@@ -272,17 +274,28 @@ struct SettingsView: View {
     }
 
     private var settingsFooter: some View {
-        SheetFooter(dismiss: { bots.leave(using: dialogs) { dismiss() } }) {
+        let problem = saveStatus?.isProblem == true
+        let dot = problem ? Theme.deletion : Theme.dotOn
+        return SheetFooter(dismiss: { bots.leave(using: dialogs) { dismiss() } }) {
             Circle()
-                .fill(Theme.dotOn)
+                .fill(dot)
                 .frame(width: 7, height: 7)
                 .background(Circle()
-                    .fill(Theme.dotOn.opacity(0.12))
+                    .fill(dot.opacity(0.12))
                     .frame(width: 13, height: 13))
                 .accessibilityHidden(true)
-            Text("Changes save automatically")
+                .motion(Motion.control, value: problem)
+            Text(saveStatus?.text ?? "Changes save automatically")
                 .font(Typography.detail)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(problem ? Theme.warningText : .secondary)
+                .contentTransition(.opacity)
+                .motion(Motion.control, value: saveStatus)
+            if let undo = saveStatus?.undo {
+                InlineLink(title: "Undo", action: undo)
+                    .accessibilityLabel("Undo the last change")
+                    .padding(.leading, Space.sm)
+                    .transition(.fadeIn)
+            }
             if tab == .appearance && !bots.isPresented {
                 InlineLink(title: "Reset Appearance", action: resetAppearance)
                     .padding(.leading, Space.sm)
@@ -1200,4 +1213,29 @@ extension EnvironmentValues {
     // Lets a pane deep inside Settings leave a note in the window's corner when a click
     // does its work outside the window, such as revealing a file in Finder.
     @Entry var settingsNote = ExternalNote()
+}
+
+// What the footer says about saving, set by the page on screen. A page that says
+// nothing leaves the footer on its usual line.
+struct SettingsSaveStatus: Equatable {
+    let text: String
+    var isProblem = false
+    // Takes the last change back. The footer offers it for as long as it is set, so it
+    // stays in reach of the keyboard after the note that reported the change has gone.
+    var undo: (() -> Void)? = nil
+    // Tells one change's undo from the next, since two closures cannot be compared.
+    var revision = 0
+
+    static func == (lhs: SettingsSaveStatus, rhs: SettingsSaveStatus) -> Bool {
+        lhs.text == rhs.text && lhs.isProblem == rhs.isProblem && lhs.revision == rhs.revision
+            && (lhs.undo == nil) == (rhs.undo == nil)
+    }
+
+    struct Key: PreferenceKey {
+        static var defaultValue: SettingsSaveStatus? { nil }
+
+        static func reduce(value: inout SettingsSaveStatus?, nextValue: () -> SettingsSaveStatus?) {
+            value = nextValue() ?? value
+        }
+    }
 }

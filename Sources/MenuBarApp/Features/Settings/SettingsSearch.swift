@@ -89,7 +89,7 @@ enum SettingsSearchIndex {
         result("Session memory", .sessions, .sessionsMemory,
                "limit ram gigabytes gb stop turn protect mac build automatic out of memory"),
         result("Old sessions", .sessions, .sessionsOldSessions,
-               "count old after days age rule condition auto-delete delete automatically on their own review clear stale cleanup design saved work uncommitted unpushed commits ask me first confirm unread snoozed park"),
+               "count old after days age kept keep wait deadline force delete rule condition auto-delete delete automatically on their own review clear stale cleanup design saved work uncommitted unpushed commits ask me first confirm unread snoozed park"),
         result("Orphaned worktrees", .sessions, .sessionsOrphanedWorktrees,
                "git checkout prune automatically treat like old sessions no session disk cleanup uncommitted branch"),
         result("Theme", .appearance, .appearanceTheme,

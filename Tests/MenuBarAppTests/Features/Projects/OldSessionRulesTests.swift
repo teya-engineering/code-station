@@ -202,7 +202,21 @@ struct OldSessionRulesTests {
                                includesOrphans: false)
         rule.force[.unread] = ForceDelete(isOn: true)
         rule.force[.uncommittedChanges] = ForceDelete(isOn: true)
-        #expect(OldSessionsSettings.count(rule) == "3 of 6 on auto-delete, 1 on force delete")
+        #expect(OldSessionsSettings.count(rule) == "3 of 6 delete on their own, 1 after a wait")
+    }
+
+    @Test func oneChoiceStandsForBothStoredSwitches() {
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .snoozed],
+                               includesOrphans: false)
+        rule.force[.unread] = ForceDelete(isOn: true)
+        // A deadline kept from before has no say while the rule deletes on its own.
+        rule.force[.uncommittedChanges] = ForceDelete(isOn: true)
+
+        #expect(OldSessionOutcome(of: nil, in: rule) == .delete)
+        #expect(OldSessionOutcome(of: .uncommittedChanges, in: rule) == .delete)
+        #expect(OldSessionOutcome(of: .unread, in: rule) == .askThenDelete)
+        #expect(OldSessionOutcome(of: .snoozed, in: rule) == .ask)
+        #expect(OldSessionsSettings.saved(.askThenDelete, forceDay: 7) == "ask, then delete on day 7")
     }
 
     @Test func theLifelineSaysHowEachRuleEnds() {
@@ -213,8 +227,14 @@ struct OldSessionRulesTests {
         #expect(OldSessionsSettings.end(of: nil, in: rule) == .countdown)
         #expect(OldSessionsSettings.end(of: .unread, in: rule) == .forced(extraDays: 3))
         #expect(OldSessionsSettings.end(of: .snoozed, in: rule) == .stays)
-        #expect(OldSessionLifeline.sentence(days: 5, end: .forced(extraDays: 3))
-                == "Kept for 5 days. Then it waits for your OK for 3 more, and on day 8 it is deleted whether you looked or not.")
+        #expect(OldSessionLifeline.outcome(days: 5, end: .countdown)
+                == "is deleted after 5 days, with a one-hour warning.")
+        #expect(OldSessionLifeline.outcome(days: 5, end: .stays)
+                == "waits for your OK after 5 days. Nothing is deleted until you decide.")
+        #expect(OldSessionLifeline.outcome(days: 5, end: .forced(extraDays: 3))
+                == "waits for your OK after 5 days, and is deleted on day 8 if you never answer.")
+        #expect(OldSessionLifeline.outcome(days: 1, end: .forced(extraDays: 1), plural: true)
+                == "wait for your OK after 1 day, and are deleted on day 2 if you never answer.")
         #expect(OldSessionLifeline.waitLabels(.forced(extraDays: 18))
                 == ["Waits for your OK, 18 days", "Waits 18 days", "+18 days"])
         #expect(OldSessionLifeline.capLabel(days: 5, end: .forced(extraDays: 3)) == "Deleted on day 8")

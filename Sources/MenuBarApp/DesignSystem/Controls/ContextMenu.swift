@@ -284,7 +284,7 @@ private struct AppMenuButton: ViewModifier {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onKeyPress(.downArrow) { open(); return .handled }
+        .onKeyPress(keys: [.upArrow, .downArrow]) { _ in open(); return .handled }
         .background(FrameAnchorView(anchor: anchor))
         .anchorPreference(key: MenuControlAnchorKey.self, value: .bounds) { bounds in
             guard isOpen, let opened else { return [:] }

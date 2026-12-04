@@ -225,14 +225,13 @@ enum NumberFieldMetrics {
     static let wideWidth: CGFloat = 60
 }
 
-// Aligned age, auto-delete and force delete columns in a settings rule table, and the
-// lifeline under it.
+// A settings rule row, read as one sentence, and the lifeline at the foot of its card.
 enum SettingsRuleMetrics {
     static let stackedWidth: CGFloat = 680
-    static let ageWidth: CGFloat = 100
-    static let actionWidth: CGFloat = 138
-    static let forceWidth: CGFloat = 220
-    static let lifelineHeight: CGFloat = 20
+    // The choice and its deadline share this width, so every row ends on the same edge
+    // whether the deadline is shown or not.
+    static let choiceWidth: CGFloat = 280
+    static let lifelineHeight: CGFloat = ControlHeight.sm
 }
 
 // The sizes Dispatch's sheet holds to, so the request list, the address and the answer
