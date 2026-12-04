@@ -13,7 +13,6 @@ struct WorkspaceDetailView: View {
     @Environment(TerminalStore.self) private var terminals
     @Environment(WorkingTreeWatch.self) private var workingTrees
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.keyBindings) private var keyBindings
 
     @State private var creatingSession: ProjectWorkspace?
     @State private var terminalFocused = false
@@ -28,20 +27,6 @@ struct WorkspaceDetailView: View {
     // enough and each row does not need state of its own.
     @State private var hoveredProjectID: UUID?
     @State private var note = TransientNote()
-    // A workspace with no project starts sessions from a composer that unfolds in the
-    // session list, only once it is asked for.
-    @State private var composerOpen = false
-    @State private var composerFocus = 0
-    // Where the header's New session pill is on its way to the composer's Start button.
-    @State private var flightStage: String?
-    @State private var renaming = false
-    @State private var renameDraft = ""
-    @FocusState private var renameFocused: Bool
-    @FocusState private var newSessionFocused: Bool
-    @Namespace private var flight
-
-    private static let flightSource = "header"
-
     private var terminalScope: TerminalScope { .workspace(workspaceID) }
 
     // The folder a shell opens in: the lead project, or a workspace's own folder while it
@@ -54,12 +39,8 @@ struct WorkspaceDetailView: View {
     var body: some View {
         if let workspace = store.workspace(workspaceID) {
             VStack(spacing: 0) {
-                if workspace.projectIDs.isEmpty {
-                    scratchHeader(workspace)
-                } else {
-                    header(workspace)
-                    statusStrip(workspace)
-                }
+                header(workspace)
+                statusStrip(workspace)
                 RetainedPane(hidden: terminals.isMaximized(terminalScope)
                              && terminalDirectory(workspace) != nil) {
                     content(workspace)
@@ -73,7 +54,6 @@ struct WorkspaceDetailView: View {
                 }
             }
             .background(Theme.background)
-            .overlay { pillFlight }
             .background(TerminalShortcut(scope: terminalScope,
                                          directory: terminalDirectory(workspace) ?? "",
                                          focusTerminal: $terminalFocused)
@@ -81,14 +61,6 @@ struct WorkspaceDetailView: View {
                                       || terminalDirectory(workspace) == nil))
             .headerNote(note, top: Theme.headerHeight + Space.md, trailing: Space.xxxl)
             .environment(\.showExternalNote, ExternalNote { text, _ in showNote(text) })
-            .onChange(of: store.navigation.workspaceComposerRequest, initial: true) { _, id in
-                guard id == workspaceID else { return }
-                store.navigation.workspaceComposerRequest = nil
-                openComposer()
-            }
-            .onChange(of: workspace.projectIDs.isEmpty) { _, isEmpty in
-                if !isEmpty { composerOpen = false }
-            }
             .task(id: workspace.projectIDs) { await checkFreshness(workspace) }
             .task(id: workspace.projectIDs) { await watchWorkingTrees(workspace) }
             .sheet(item: $creatingSession) { workspace in
@@ -134,13 +106,16 @@ struct WorkspaceDetailView: View {
             Spacer(minLength: 12)
 
             HStack(spacing: Space.lg) {
-                // Both shells land in the lead project, the same folder the drawer uses.
+                // Both shells land in the same folder the drawer uses.
+                // A workspace with no project makes its own folder on the first click.
+                let shellBlocked = hasMissingProjects(workspace)
+                    || (workspace.leadProjectID == nil && !workspace.projectIDs.isEmpty)
                 TerminalToggle(isOpen: terminals.isOpen(terminalScope),
-                               directory: store.lead(of: workspace)?.path ?? "") {
+                               directory: terminalDirectory(workspace) ?? "") {
                     toggleTerminal(workspace)
                 }
-                .disabled(hasMissingProjects(workspace) || workspace.leadProjectID == nil)
-                .opacity(hasMissingProjects(workspace) || workspace.leadProjectID == nil ? 0.4 : 1)
+                .disabled(shellBlocked)
+                .opacity(shellBlocked ? 0.4 : 1)
 
                 ActionButton(title: "New session", tone: .green, size: Typography.Size.detail) {
                     creatingSession = workspace
@@ -152,194 +127,6 @@ struct WorkspaceDetailView: View {
         }
         .padding(.horizontal, Space.xxxl)
         .headerBand()
-    }
-
-    // MARK: - Scratch header
-
-    // A workspace with no project has no checkouts to report on, so what it is fits under
-    // its name: a kind chip and the folder it works in. The folder's path is long and
-    // machine-made, so it stays in the tooltip.
-    private func scratchHeader(_ workspace: ProjectWorkspace) -> some View {
-        HStack(spacing: Space.lg) {
-            Button { store.changeSidebarAvatar(forWorkspace: workspace.id) } label: {
-                SidebarIdentityTile(
-                    avatar: workspace.sidebarAvatar,
-                    name: workspace.name,
-                    tint: Theme.workspaceTint,
-                    stacked: true,
-                    ghostBack: true)
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-            }
-            .buttonStyle(.plain)
-            .hoverLift(amount: Motion.smallLift)
-            .accessibilityLabel("Change \(workspace.name) icon")
-            .appTooltip("Change icon")
-
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                if renaming {
-                    TextField("Name", text: $renameDraft)
-                        .textFieldStyle(.plain)
-                        .font(Typography.title)
-                        .padding(.horizontal, Space.xs)
-                        .fieldSurface(cornerRadius: Radius.inset)
-                        .focused($renameFocused)
-                        .onSubmit { finishRename(workspace) }
-                        .onExitCommand { renaming = false }
-                        .onChange(of: renameFocused) { _, focused in
-                            if !focused, renaming { finishRename(workspace) }
-                        }
-                        .accessibilityLabel("Workspace name")
-                        .transition(.fadeIn)
-                } else {
-                    Text(workspace.name)
-                        .font(Typography.title)
-                        .lineLimit(1)
-                        .transition(.fadeIn)
-                }
-                // In a narrow pane the words give way to the folder glyph alone, so the
-                // actions on the right keep their room.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.md) {
-                        MonoChip(text: "SCRATCH", tint: Theme.workspaceTint.ink)
-                        InlineLink(title: "Works in its own folder", size: Typography.Size.detail,
-                                   tint: Color.secondary, icon: "folder") {
-                            revealOwnFolder(workspace)
-                        }
-                        .appTooltip(ownFolderHint(workspace))
-                    }
-                    HStack(spacing: Space.xs) {
-                        MonoChip(text: "SCRATCH", tint: Theme.workspaceTint.ink)
-                        GlyphButton(icon: "folder", side: ControlHeight.xs) { revealOwnFolder(workspace) }
-                            .appTooltip(ownFolderHint(workspace))
-                            .accessibilityLabel("Works in its own folder. Show it in Finder.")
-                    }
-                }
-            }
-            .motion(Motion.reveal, value: renaming)
-
-            Spacer(minLength: 12)
-
-            HStack(spacing: Space.lg) {
-                TerminalToggle(isOpen: terminals.isOpen(terminalScope),
-                               directory: terminalDirectory(workspace) ?? "") {
-                    toggleTerminal(workspace)
-                }
-
-                ActionButton(title: "New session", tone: .green, size: Typography.Size.detail,
-                             icon: "plus",
-                             shortcut: keyBindings.keys(for: .newSession)?.compactLabel) {
-                    openComposer()
-                }
-                .matchedGeometryEffect(id: Self.flightSource, in: flight, isSource: true)
-                .focused($newSessionFocused)
-                .accessibilityValue(composerOpen ? "Expanded" : "Collapsed")
-
-                GlyphButton(icon: "ellipsis")
-                    .appMenu { workspaceMenu(workspace) }
-                    .appTooltip("More workspace actions")
-                    .accessibilityLabel("More workspace actions")
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .layoutPriority(1)
-        }
-        .padding(.horizontal, Space.xxxl)
-        .headerBand()
-    }
-
-    // The path is long and machine-made, so it is only ever shown on hover.
-    private func ownFolderHint(_ workspace: ProjectWorkspace) -> String {
-        ownFolder(workspace).map { "\($0.collapsedPath)\nClick to show it in Finder." }
-            ?? "Sessions here work in a folder made for this workspace. Click to show it in Finder."
-    }
-
-    // Deleting is kept behind this menu, away from the button that starts work, and it
-    // always asks first.
-    private func workspaceMenu(_ workspace: ProjectWorkspace) -> [MenuEntry] {
-        [
-            .item("Rename workspace", icon: "pencil") { beginRename(workspace) },
-            .item("Show folder in Finder", icon: "folder") { revealOwnFolder(workspace) },
-            .item("Copy folder path", icon: "doc.on.doc") { copyOwnFolderPath(workspace) },
-            .separator,
-            .item("Delete workspace…", kind: .destructive, icon: "trash") {
-                WorkspaceRemoval.confirm(workspace, in: store, runner: runner, dialogs: dialogs)
-            }
-        ]
-    }
-
-    private func beginRename(_ workspace: ProjectWorkspace) {
-        renameDraft = workspace.name
-        renaming = true
-        Task {
-            await Task.yield()
-            renameFocused = true
-        }
-    }
-
-    private func finishRename(_ workspace: ProjectWorkspace) {
-        store.renameWorkspace(workspace.id, to: renameDraft)
-        renaming = false
-    }
-
-    private func revealOwnFolder(_ workspace: ProjectWorkspace) {
-        guard let home = store.ownFolder(ofWorkspace: workspace.id) else {
-            dialogs.show(.notice("Could not make the workspace's folder",
-                                 message: "Code Station could not create a folder for this workspace."))
-            return
-        }
-        NSWorkspace.shared.activateFileViewerSelecting([home.url])
-        showNote("Showed the workspace's folder in Finder")
-    }
-
-    private func copyOwnFolderPath(_ workspace: ProjectWorkspace) {
-        guard let home = store.ownFolder(ofWorkspace: workspace.id) else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(home.path, forType: .string)
-        note.show("Copied the folder path", icon: "doc.on.doc")
-    }
-
-    // MARK: - Composer
-
-    // The composer unfolds where the list starts, and the header's pill travels down to
-    // become its Start button. The pill is a plain shape drawn over the page, so nothing
-    // AppKit-backed is ever moved. Under Reduce Motion the composer only fades in.
-    private func openComposer() {
-        guard !composerOpen else {
-            composerFocus += 1
-            return
-        }
-        guard !reduceMotion else {
-            composerOpen = true
-            return
-        }
-        flightStage = Self.flightSource
-        withAnimation(Motion.arrive) { composerOpen = true }
-        Task {
-            await Task.yield()
-            withAnimation(Motion.flightAcross()) { flightStage = WorkspaceComposer.flightTarget }
-            try? await Task.sleep(for: .seconds(Motion.flightDuration))
-            withAnimation(Motion.leave) { flightStage = nil }
-        }
-    }
-
-    private func closeComposer() {
-        flightStage = nil
-        if reduceMotion {
-            composerOpen = false
-        } else {
-            withAnimation(Motion.leave) { composerOpen = false }
-        }
-        newSessionFocused = true
-    }
-
-    @ViewBuilder private var pillFlight: some View {
-        if let flightStage {
-            RoundedRectangle(cornerRadius: Radius.control)
-                .fill(Theme.accentFill)
-                .matchedGeometryEffect(id: flightStage, in: flight, properties: .frame, isSource: false)
-                .transition(.opacity)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
     }
 
     // MARK: - Status strip
@@ -490,50 +277,11 @@ struct WorkspaceDetailView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 if hasMissingProjects(workspace) { missingFolders(workspace) }
-                // The old layout goes at once and only the new one moves in.
-                // Sessions are the work in a workspace with no project, so they lead, and
-                // the way out is in the header's menu rather than at the foot.
-                if workspace.projectIDs.isEmpty {
-                    scratchSessions(workspace, sessions: sessions)
-                        .transition(.asymmetric(insertion: .fadeIn, removal: .identity))
-                    emptyProjects(workspace)
-                        .transition(.asymmetric(insertion: .fadeIn, removal: .identity))
-                } else {
-                    projects(workspace)
-                        .transition(.asymmetric(insertion: .fadeIn, removal: .identity))
-                    sessionList(workspace, sessions: sessions)
-                    removal(workspace, sessions: sessions)
-                }
+                projects(workspace)
+                sessionList(workspace, sessions: sessions)
+                removal(workspace, sessions: sessions)
             }
             .padding(Space.xxxl)
-            .motion(Motion.reveal, value: workspace.projectIDs.isEmpty)
-        }
-    }
-
-    // One quiet line where the projects would be, with the way to add the first one.
-    private func emptyProjects(_ workspace: ProjectWorkspace) -> some View {
-        VStack(alignment: .leading, spacing: Space.lg) {
-            SectionRule(title: "PROJECTS") { EmptyView() }
-
-            HStack(spacing: Space.lg) {
-                Image(systemName: "folder")
-                    .font(Typography.body)
-                    .foregroundStyle(.secondary)
-                    .frame(width: ControlHeight.md, height: ControlHeight.md)
-                    .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.field))
-                (Text("No projects yet. ").fontWeight(.semibold)
-                    + Text("Sessions work in this workspace's own folder. Add one when the scratch work turns into real work.")
-                        .foregroundStyle(.secondary))
-                    .font(Typography.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: Space.md)
-                InlineMenuLink(title: "Add project or folder", size: Typography.Size.body, icon: "plus")
-                    .appMenu { addMenu(workspace) }
-                    .accessibilityLabel("Add project or folder")
-            }
-            .padding(Space.card)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.floating).fill(Theme.sunken))
         }
     }
 
@@ -957,71 +705,6 @@ struct WorkspaceDetailView: View {
 
     // MARK: - Sessions
 
-    private func scratchSessions(_ workspace: ProjectWorkspace,
-                                 sessions: [ChatSession]) -> some View {
-        VStack(alignment: .leading, spacing: Space.lg) {
-            SectionRule(title: "SESSIONS · \(sessions.count)") {
-                if !sessions.isEmpty {
-                    Text(sessions.map { tone($0) }.tally)
-                        .font(Font.mono(Typography.Size.micro))
-                        .kerning(0.6)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .contentTransition(.numericText())
-            .motion(Motion.pop, value: sessions.count)
-
-            if composerOpen {
-                WorkspaceComposer(workspace: workspace, flight: flight,
-                                  startHidden: flightStage != nil,
-                                  focusRequest: composerFocus,
-                                  onClose: closeComposer)
-                    .transition(.unfold(reduceMotion: reduceMotion))
-            }
-
-            if sessions.isEmpty {
-                if !composerOpen {
-                    PaneMessage(icon: "bubble.left",
-                                title: "No sessions yet",
-                                detail: "Start one to try something out. It works in this workspace's own folder.") {
-                        ActionButton(title: "New session", tone: .green, icon: "plus") {
-                            openComposer()
-                        }
-                        .padding(.top, Space.sm)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .dashedSlot(Theme.border, cornerRadius: Radius.floating)
-                    .transition(.fadeIn)
-                }
-            } else {
-                VStack(spacing: Space.md) {
-                    ForEach(sessions) { session in
-                        SessionRow(session: session,
-                                   tone: tone(session),
-                                   branch: nil,
-                                   activity: scratchActivity(session),
-                                   detail: .agent(session.agent),
-                                   onOpen: { store.selectSession(session.id) },
-                                   menu: { sessionMenu(session) })
-                            .transition(.asymmetric(
-                                insertion: reduceMotion ? .opacity
-                                    : .opacity.combined(with: .offset(y: -HeaderMotion.popoverLift)),
-                                removal: reduceMotion ? .opacity
-                                    : .opacity.combined(with: .offset(x: HeaderMotion.unfoldLift))))
-                    }
-                }
-                .motion(Motion.reveal, value: sessions.map(\.id))
-            }
-        }
-        .motion(composerOpen ? Motion.arrive : Motion.leave, value: composerOpen)
-    }
-
-    // A session nobody has written in yet says so in words a person would use.
-    private func scratchActivity(_ session: ChatSession) -> String {
-        let line = SessionActivity.line(for: session, store: store, runner: runner)
-        return line == SessionActivity.notStarted ? "No messages yet" : line
-    }
-
     private func sessionList(_ workspace: ProjectWorkspace,
                              sessions: [ChatSession]) -> some View {
         VStack(alignment: .leading, spacing: Space.lg) {
@@ -1039,7 +722,7 @@ struct WorkspaceDetailView: View {
                     Text("No sessions yet")
                         .font(Typography.body.weight(.semibold))
                     Text(workspace.projectIDs.isEmpty
-                         ? "Start one above."
+                         ? "Start one with New session. It works in this workspace's own folder."
                          : "The checkout choices above are what the first session will start with.")
                         .font(Typography.body)
                         .foregroundStyle(.secondary)

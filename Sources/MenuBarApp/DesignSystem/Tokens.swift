@@ -395,13 +395,11 @@ enum LoadingMetrics {
 }
 
 // A workspace with no project: the frame that holds the person and the agent, the two
-// seats and the wire between them, the composer's field, and how wide the empty
-// session's greeting reads.
+// seats and the wire between them, and how wide the empty session's greeting reads.
 enum ScratchMetrics {
     static let pairWidth: CGFloat = 236
     static let seat: CGFloat = 76
     static let wire: CGFloat = 72
-    static let askHeight: CGFloat = 56
     static let greetingWidth: CGFloat = 560
     // The name row of the New workspace sheet and a row of its project list.
     static let nameRow: CGFloat = 44

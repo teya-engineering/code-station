@@ -165,11 +165,6 @@ struct AppSidebar: View {
                 setExpanded(true, for: workspace.id)
                 store.selectWorkspace(workspace.id)
                 store.navigation.workspaceLanding = workspace.id
-                // With no project there is nothing to choose first, so typing starts
-                // the first session.
-                if workspace.projectIDs.isEmpty {
-                    store.navigation.workspaceComposerRequest = workspace.id
-                }
             }
             .appOverlays()
         }
@@ -1543,15 +1538,8 @@ struct AppSidebar: View {
         }
     }
 
-    // A workspace with no project has nothing to choose before a session starts, so its
-    // own page takes the prompt inline instead of a sheet.
     private func newSession(in workspace: ProjectWorkspace) {
-        guard workspace.projectIDs.isEmpty else {
-            sheet = .workspaceSession(workspace)
-            return
-        }
-        store.selectWorkspace(workspace.id)
-        store.navigation.workspaceComposerRequest = workspace.id
+        sheet = .workspaceSession(workspace)
     }
 
     private func addProject() {

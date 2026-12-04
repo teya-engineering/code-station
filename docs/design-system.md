@@ -158,7 +158,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `LoadingMetrics` supplies the sizes of a `GhostBar`: a line of words and the quieter line under it, the usual lengths (a figure, a word, a label, a name, a sentence), a diff's line number, and the thickness of the rule a comet runs along.
 
-`ScratchMetrics` supplies the sizes of a workspace with no project: the frame of its `AgentPair`, a seat and the wire, the composer's field, the greeting's reading width, and the name and member rows of the New workspace sheet.
+`ScratchMetrics` supplies the sizes of a workspace with no project: the frame of its `AgentPair`, a seat and the wire, the greeting's reading width, and the name and member rows of the New workspace sheet.
 
 `SettingsRuleMetrics` sizes a settings rule row that reads as one sentence, such as "After 5 days, Ask me first": the width its choice and deadline share, so every row ends on the same edge, and the height of the lifeline at the foot of the card. Below its stacking width, the sentence drops under the name and description.
 
