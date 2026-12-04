@@ -820,7 +820,8 @@ struct CodexTests {
             .flatMap(\.tools).first { $0.name == "Bash" })
         let presentation = ToolPresentation(tool: tool, projectPath: "")
         #expect(presentation.changes.map(\.name) == ["notes.md"])
-        #expect(presentation.changes[0].lines.map(\.text) == ["first", "second"])
+        let first = try #require(presentation.changes.first)
+        #expect(first.lines.map(\.text) == ["first", "second"])
     }
 
     @MainActor @Test func measuresEachCodexFileChangeWhenTheProtocolOmitsDiffs() async throws {

@@ -107,7 +107,9 @@ struct ImportedSessionRunnerTests {
         let roots = try String(contentsOf: harness.scratch.path("history-roots"), encoding: .utf8)
         let arguments = try String(contentsOf: harness.scratch.path("arguments"), encoding: .utf8)
         let position = try #require([AgentKind.claudeCode, .codex, .copilot].firstIndex(of: agent))
-        #expect(roots.components(separatedBy: "\n")[position] == root.path)
+        let recorded = roots.components(separatedBy: "\n")
+        try #require(recorded.count > position)
+        #expect(recorded[position] == root.path)
         #expect(arguments.contains("imported-fork"))
         #expect(!arguments.contains("original"))
     }
