@@ -254,10 +254,14 @@ final class SwarmStore {
     // Ends the swarm: every member's session and worktrees go, and so does the board.
     // The coordinator's session stays and goes back to being an ordinary session. A
     // member that cannot be removed keeps the swarm, so nothing is left without a board.
+    //
+    // The coordinator's turn is stopped too. Its agent was started with the board as a
+    // tool, so a turn left running would keep calling a board that is gone and carry on
+    // as if the swarm were still there.
     func end(_ swarmID: UUID) async -> Result<Void, Swarm.Failure> {
         guard let swarm = swarm(swarmID) else { return .success(()) }
         let team = swarm.team.filter { !$0.removed }
-        team.forEach { hands.stop($0.sessionID) }
+        swarm.live.forEach { hands.stop($0.sessionID) }
         var problems: [String] = []
         for member in team {
             if let session = store.session(member.sessionID) {

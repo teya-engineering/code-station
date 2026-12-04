@@ -279,9 +279,11 @@ struct SwarmStoreTests {
 
         #expect(fixture.swarms.stopAll(lead.id) == 1)
         #expect(fixture.stopped == [parser.id])
-        fixture.busy = [verifier.id]
+        fixture.busy = [verifier.id, lead.id]
         try await fixture.swarms.end(lead.id).get()
 
+        #expect(fixture.stopped.contains(lead.id) && fixture.stopped.contains(verifier.id))
+        #expect(!fixture.busy.contains(lead.id))
         #expect(fixture.swarms.swarm(lead.id) == nil)
         #expect(fixture.swarms.membership(of: lead.id) == nil)
         #expect(fixture.store.session(parser.id) == nil && fixture.store.session(verifier.id) == nil)
