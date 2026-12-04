@@ -62,28 +62,13 @@ enum Motion {
     static let wireRunDuration: TimeInterval = 0.3
     static let wireRun = Animation.easeInOut(duration: wireRunDuration)
     static let wireStep: TimeInterval = 0.04
-    // A bobblehead's acts and loops, played by Core Animation. A hop answers a post, a
-    // drop is how a member joins, and the head wobbles on its spring after either. The
-    // loops are what a member does while it works, waits or asks.
+    // What a bobblehead's head does when something happens to its member: it shakes
+    // for a problem, hops for a post, and drops into place when its member joins.
     static let shakeDuration: TimeInterval = 0.42
     static let figureHopDuration: TimeInterval = 0.46
     static let figureDropDuration: TimeInterval = 0.6
-    static let figureWobbleDuration: TimeInterval = 1
-    static let figureLeanDuration: TimeInterval = 0.28
-    static let figureNodPeriod: TimeInterval = 1.1
-    static let figureIdlePeriod: TimeInterval = 4.2
-    static let figureBreathPeriod: TimeInterval = 3.4
-    static let figureTypePeriod: TimeInterval = 0.6
-    static let figureConductPeriod: TimeInterval = 1.4
-    static let figureSweepPeriod: TimeInterval = 3
-    static let figureWavePeriod: TimeInterval = 1
-    static let figureBlinkPeriod: TimeInterval = 0.7
-    static let figureHaloPeriod: TimeInterval = 1.2
-    static let figureDozePeriod: TimeInterval = 3.2
-    // How long a member's line stays up when nobody pointed at it, and the pause before
-    // another working member says one.
-    static let figureLineHold: TimeInterval = 2.6
-    static let figureLineGap: TimeInterval = 4.6
+    // One step of the dashes that run down a line while its owner works.
+    static let flowPeriod: TimeInterval = 0.8
     // One burst of confetti: out fast, then falling as it fades.
     static let confettiDuration: TimeInterval = 1.3
     static let confetti = Animation.timingCurve(0.1, 0.7, 0.3, 1, duration: confettiDuration)

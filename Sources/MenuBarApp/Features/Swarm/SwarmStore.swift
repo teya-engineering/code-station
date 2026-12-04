@@ -54,9 +54,6 @@ final class SwarmStore {
     // Sessions whose Swarm pane the person closed. The pane is open by default, so the
     // board is in view from the moment a swarm starts.
     private(set) var hiddenPanes: Set<UUID> = []
-    // The newest post on the board when a session's pane was last closed, which is where
-    // the New line goes the next time it opens.
-    private(set) var seenPosts: [UUID: Int] = [:]
 
     @ObservationIgnored let store: ProjectStore
     @ObservationIgnored var hands: Hands
@@ -101,7 +98,6 @@ final class SwarmStore {
             hiddenPanes.remove(sessionID)
         } else {
             hiddenPanes.insert(sessionID)
-            seenPosts[sessionID] = membership(of: sessionID)?.swarm.posts.last?.number ?? 0
         }
     }
 
@@ -193,9 +189,10 @@ final class SwarmStore {
         let coordinator = Swarm.Member(name: Swarm.coordinatorName, role: .coordinator, sessionID: sessionID,
                                        agent: session.agent, model: session.settings?.model, token: Self.token())
         swarms.removeAll { $0.id == sessionID }
-        swarms.append(Swarm(id: sessionID, task: task, coordinator: coordinator))
+        var swarm = Swarm(id: sessionID, task: task, coordinator: coordinator)
+        swarm.wish = hints?.wish
+        swarms.append(swarm)
         hiddenPanes.remove(sessionID)
-        seenPosts[sessionID] = nil
         save()
         return .success(SwarmInstructions.coordinatorBrief(task: task, agents: installed, hints: hints))
     }
@@ -230,7 +227,7 @@ final class SwarmStore {
     }
 
     // How far each live worker's branch is ahead of the coordinator's checkout, for the
-    // Team page.
+    // member's card.
     func progress(in swarmID: UUID) async -> [String: SwarmGit.Progress] {
         guard let swarm = swarm(swarmID),
               let coordinator = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return [:] }
@@ -247,7 +244,7 @@ final class SwarmStore {
         return found
     }
 
-    // The branch a member works on, for the Team page.
+    // The branch a member works on, for the member's card.
     func branch(of member: Swarm.Member) -> String? {
         store.session(member.sessionID).flatMap { session in
             store.checkoutProjects(for: session).compactMap(\.worktreeBranch).first
@@ -281,7 +278,6 @@ final class SwarmStore {
         }
         swarms.removeAll { $0.id == swarmID }
         hiddenPanes.remove(swarmID)
-        seenPosts[swarmID] = nil
         save()
         return .success(())
     }
