@@ -59,6 +59,8 @@ struct TranscriptChartLegend: View {
 }
 
 // The legend wraps rather than scrolls: a name pushed off the edge is a name nobody reads.
+// A part wider than a whole line is offered the line's width, so one that can shorten
+// (a truncating `MonoChip`) does, rather than spilling past the edge.
 struct FlowRow: Layout {
     var spacing: CGFloat = 8
 
@@ -74,12 +76,27 @@ struct FlowRow: Layout {
         for row in arrange(bounds.width, subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = fitted(subviews[index], within: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
             y += row.height + spacing
         }
+    }
+
+    // The first line's baseline, so a label set beside the row on `.firstTextBaseline`
+    // lines up with its first part rather than with the bottom of the last line.
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .firstTextBaseline, let first = subviews.first else { return nil }
+        let size = fitted(first, within: bounds.width)
+        return bounds.minY + first.dimensions(in: ProposedViewSize(size))[.firstTextBaseline]
+    }
+
+    private func fitted(_ subview: LayoutSubview, within width: CGFloat) -> CGSize {
+        let size = subview.sizeThatFits(.unspecified)
+        guard size.width > width else { return size }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 
     private struct Row {
@@ -92,7 +109,7 @@ struct FlowRow: Layout {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = fitted(subviews[index], within: width)
             let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
             if needed > width, !row.indices.isEmpty {
                 rows.append(row)

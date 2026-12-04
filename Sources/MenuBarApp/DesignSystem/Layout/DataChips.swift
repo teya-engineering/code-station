@@ -47,23 +47,29 @@ struct DiffBar: View {
 // kind of thing that qualifies the name beside it. Its room and corners grow with the
 // type, so the same chip carries a 13pt command part as well as a 9pt badge. A bordered
 // one reads as a value rather than a state, which is what a command or an argument is.
+// A chip holds its full width unless it `truncates`: then a value longer than the room it
+// is given, such as a package name in a command, loses its middle rather than pushing the
+// pane wider than the window.
 struct MonoChip: View {
     let text: String
     var size: CGFloat = Typography.Size.micro
     var tint: Color? = nil
     var bordered = false
     var mono = true
+    var truncates = false
 
     var body: some View {
         Text(text)
             .font(mono ? .mono(size, .semibold) : .system(size: size, weight: .semibold))
             .kerning(mono ? 0.6 : 0)
             .foregroundStyle(tint ?? Color.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
             .padding(.horizontal, size * 0.6)
             .padding(.vertical, size * 0.3)
             .surface(tint?.opacity(0.16) ?? Theme.field, cornerRadius: size * 0.5,
                      border: bordered ? Theme.border : .clear)
-            .fixedSize()
+            .fixedSize(horizontal: !truncates, vertical: true)
     }
 }
 
