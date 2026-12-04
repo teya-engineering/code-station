@@ -160,7 +160,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `ScratchMetrics` supplies the sizes of a workspace with no project: the frame of its `AgentPair`, a seat and the wire, the composer's field, the greeting's reading width, and the name and member rows of the New workspace sheet.
 
-`SettingsRuleMetrics` aligns the age, auto-delete and force delete columns in a settings card, and sizes the lifeline under them. Below its stacking width, put the description above the controls and repeat their labels.
+`SettingsRuleMetrics` aligns the age, auto-delete and force delete columns in a settings card, and sizes the lifeline bar each rule row carries under them. Below its stacking width, put the description above the controls and repeat their labels.
 
 ### Chart sizes
 

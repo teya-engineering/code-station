@@ -112,6 +112,36 @@ struct SwarmBoardTests {
         #expect(swarm.validate(newName: "parser-1") == nil)
     }
 
+    @Test func aVerifierRaisesProblemsWithAWorkerOnlyUpToTheCapThenTheCoordinatorDecides() throws {
+        var swarm = board(["parser", "api"])
+        swarm.add(Self.member("verifier", .verifier))
+        for round in 1...Swarm.problemRounds {
+            try swarm.post(from: "verifier", text: "@parser round \(round)", kind: .problem).get()
+        }
+        #expect(swarm.problemRounds(to: "parser") == Swarm.problemRounds)
+        #expect(throws: Swarm.Failure.self) {
+            try swarm.post(from: "verifier", text: "@parser one more thing", kind: .problem).get()
+        }
+        #expect(throws: Swarm.Failure.self, "a capped worker cannot be reached by copying in someone else") {
+            try swarm.post(from: "verifier", text: "@parser @coordinator still broken", kind: .problem).get()
+        }
+        // The other ways forward stay open: a note, a sign-off, raising it with the
+        // coordinator, and problems with a worker that has not hit the cap.
+        try swarm.post(from: "verifier", text: "@parser a note").get()
+        try swarm.post(from: "verifier", text: "@coordinator still broken", kind: .problem).get()
+        try swarm.post(from: "verifier", text: "@coordinator passes with notes", kind: .signOff).get()
+        try swarm.post(from: "verifier", text: "@api first round", kind: .problem).get()
+        #expect(swarm.problemRounds(to: "coordinator") == 0)
+    }
+
+    @Test func onlyAVerifiersProblemsCountTowardTheCap() throws {
+        var swarm = board(["parser", "api"])
+        for _ in 0...Swarm.problemRounds {
+            try swarm.post(from: "api", text: "@parser your type broke mine", kind: .problem).get()
+        }
+        #expect(swarm.problemRounds(to: "parser") == 0)
+    }
+
     @Test func aMembersStateFollowsItsTurnUntilItIsRemoved() {
         var member = Self.member("parser")
         #expect(member.state(busy: true) == .active)

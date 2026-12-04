@@ -427,6 +427,14 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
             guard !reached.isEmpty else {
                 return .failure(Failure("That post only reaches you. Address another member."))
             }
+            // A verifier left to itself keeps finding one more thing, and every round
+            // costs a worker turn and a fresh build. Past the cap the coordinator decides.
+            if kind == .problem, author.role == .verifier,
+               let capped = reached.first(where: { problemRounds(to: $0) >= Self.problemRounds }) {
+                return .failure(Failure("@\(capped) has already had \(Self.problemRounds) rounds of problems. "
+                    + "Sign off to @\(Self.coordinatorName) with what is still open listed as notes, "
+                    + "or post it to @\(Self.coordinatorName) alone as a problem so it can decide."))
+            }
             let post = Post(number: (posts.last?.number ?? 0) + 1, from: sender, to: reached,
                             text: body, date: date, kind: kind)
             // The sender's cursor stays put: a member that posts mid-turn has not been
@@ -434,6 +442,17 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
             posts.append(post)
             return .success(post)
         }
+    }
+
+    static let problemRounds = 2
+
+    // How many problem posts a verifier has sent a worker. The coordinator is never
+    // counted, since a problem raised to it is how the cap hands it the call.
+    func problemRounds(to name: String) -> Int {
+        guard member(named: name)?.role == .worker else { return 0 }
+        return posts.filter { post in
+            post.kind == .problem && post.to.contains(name) && member(named: post.from)?.role == .verifier
+        }.count
     }
 
     func unread(for name: String) -> [Post] {
