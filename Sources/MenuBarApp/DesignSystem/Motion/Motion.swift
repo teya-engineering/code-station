@@ -28,7 +28,8 @@ enum Motion {
     // control, since on something this small a firmer spring reads as no motion at all.
     static let pop = Animation.spring(response: popDuration, dampingFraction: popDamping)
     // A line drawing itself: quick out of the gate, then a long gentle finish.
-    static let draw = drawAnimation(duration: 0.28)
+    static let drawDuration: TimeInterval = 0.28
+    static let draw = drawAnimation(duration: drawDuration)
     // Anything put away. Leaving is always quicker than arriving, so closing never
     // feels like waiting.
     static let leave = Animation.easeIn(duration: leaveDuration)
