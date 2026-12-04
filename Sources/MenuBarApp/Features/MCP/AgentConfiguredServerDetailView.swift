@@ -290,11 +290,12 @@ struct AgentConfiguredServerDetailView: View {
             if let command = registration.command {
                 detailRow("COMMAND") {
                     HStack(spacing: Space.md) {
-                        MonoChip(text: command, size: Typography.Size.body, bordered: true)
+                        MonoChip(text: command, size: Typography.Size.body, bordered: true, truncates: true)
                         if !registration.args.isEmpty {
                             Text(counted(registration.args.count, "argument"))
                                 .font(Typography.detail)
                                 .foregroundStyle(.secondary)
+                                .fixedSize()
                         }
                     }
                 }

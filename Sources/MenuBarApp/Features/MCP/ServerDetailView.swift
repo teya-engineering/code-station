@@ -314,16 +314,8 @@ struct ServerDetailView: View {
                         .padding(.vertical, Space.md)
                 } else {
                     connectionRow(server.isRemote ? "URL" : "COMMAND") {
-                        // The parts wrap onto more lines, and one too long for a line of its
-                        // own is cut in the middle, so a long package name cannot push the
-                        // page wider than the window.
                         if let command = server.command {
-                            FlowRow(spacing: Space.sm) {
-                                ForEach(Array(([command] + server.args).enumerated()), id: \.offset) { _, part in
-                                    MonoChip(text: part, size: Typography.Size.body, bordered: true, truncates: true)
-                                        .appTooltip(part)
-                                }
-                            }
+                            CommandChips(parts: [command] + server.args)
                         } else if let url = server.url {
                             Text(url)
                                 .font(Font.mono(Typography.Size.body))

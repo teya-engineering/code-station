@@ -11,13 +11,7 @@ struct CommandChipRoomTests {
     private let longArgument = "awslabs.aws-documentation-mcp-server-with-an-even-longer-name@latest"
 
     private func commandRow(_ parts: [String]) -> some View {
-        LabeledRow("COMMAND", width: 180) {
-            FlowRow(spacing: Space.sm) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    MonoChip(text: part, size: Typography.Size.body, bordered: true, truncates: true)
-                }
-            }
-        }
+        LabeledRow("COMMAND", width: 180) { CommandChips(parts: parts) }
     }
 
     @Test func aLongArgumentStaysInsideTheRoomItIsGiven() {
@@ -35,9 +29,24 @@ struct CommandChipRoomTests {
         #expect(many.width <= room.width)
     }
 
+    @Test func aRepeatedArgumentKeepsBothChips() {
+        let once = NSHostingView(rootView: CommandChips(parts: ["npx", "-y"])).fittingSize
+        let twice = NSHostingView(rootView: CommandChips(parts: ["npx", "-y", "-y"])).fittingSize
+        #expect(twice.width > once.width)
+    }
+
     @Test func aChipThatDoesNotTruncateKeepsItsFullWidth() {
         let room = CGSize(width: 120, height: 1_000)
         let host = NSHostingController(rootView: MonoChip(text: longArgument, size: Typography.Size.body))
         #expect(host.sizeThatFits(in: room).width > room.width)
+    }
+
+    @Test func aTruncatingChipThatFitsKeepsItsFullWidth() {
+        let room = CGSize(width: 1_000, height: 1_000)
+        let plain = NSHostingController(rootView: MonoChip(text: "uvx", size: Typography.Size.body))
+            .sizeThatFits(in: room)
+        let truncating = NSHostingController(rootView: MonoChip(text: "uvx", size: Typography.Size.body, truncates: true))
+            .sizeThatFits(in: room)
+        #expect(truncating == plain)
     }
 }
