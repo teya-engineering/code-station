@@ -162,6 +162,8 @@ struct SwarmStoreTests {
         #expect(brief.contains("asked for 4 workers"))
         #expect(brief.contains("workers on claude and the verifier on codex"))
         #expect(brief.contains("Add one verifier on codex"))
+        // The board keeps how many places to hold in the row of heads.
+        #expect(fixture.swarms.swarm(session.id)?.wish == Swarm.Wish(workers: 4, verifier: true))
     }
 
     @Test func aTeamWithNoVerifierReportsToTheCoordinator() throws {
@@ -176,6 +178,7 @@ struct SwarmStoreTests {
         #expect(!brief.contains("When the verifier signs off"))
         #expect(!brief.contains("so split it that way"))
         #expect(brief.contains("workers on copilot."))
+        #expect(fixture.swarms.swarm(session.id)?.wish == Swarm.Wish(workers: 0, verifier: false))
     }
 
     @Test func thePanelIsToldWhyASessionCannotLead() async throws {
@@ -289,14 +292,12 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.startBlocker(for: lead.id) == nil)
     }
 
-    @Test func theNewLineStartsWhereThePaneWasClosed() async throws {
+    @Test func aClosedPaneStaysClosed() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, lead) = try fixture.coordinator()
         _ = try await fixture.add("parser", to: lead.id)
-        #expect(fixture.swarms.seenPosts[lead.id] == nil)
         fixture.swarms.setPaneOpen(false, for: lead.id)
-        #expect(fixture.swarms.seenPosts[lead.id] == 1)
         #expect(!fixture.swarms.isPaneOpen(lead.id))
     }
 

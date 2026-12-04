@@ -667,6 +667,78 @@ final class NoddingCopyView: LoopLayerView {
     }
 }
 
+// Dashes running down an upright line for as long as its owner is at work, such as a
+// working member's lane on a swarm's board. The view is as wide as the line and as tall
+// as the stretch the dashes run. Nothing is drawn under Reduce Motion, so the line it is
+// laid over stays as it is and the state has to be said some other way too.
+struct FlowingDashes: View {
+    static let dash: CGFloat = 2
+    static let gap: CGFloat = 10
+
+    let colour: Color
+    var lineWidth: CGFloat = 2.5
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            FlowingDashesLayer(colour: colour, lineWidth: lineWidth)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct FlowingDashesLayer: NSViewRepresentable {
+    let colour: Color
+    let lineWidth: CGFloat
+
+    func makeNSView(context: Context) -> FlowingDashesView { FlowingDashesView() }
+
+    func updateNSView(_ view: FlowingDashesView, context: Context) {
+        view.update(colour: colour.resolve(in: context.environment).cgColor, lineWidth: lineWidth)
+    }
+}
+
+final class FlowingDashesView: LoopLayerView {
+    private let line = CAShapeLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        line.fillColor = nil
+        line.lineCap = .round
+        line.lineDashPattern = [NSNumber(value: FlowingDashes.dash), NSNumber(value: FlowingDashes.gap)]
+        layer?.addSublayer(line)
+    }
+
+    var loops: [String] { line.animationKeys() ?? [] }
+
+    func update(colour: CGColor, lineWidth: CGFloat) {
+        LayerLoop.still {
+            line.strokeColor = colour
+            line.lineWidth = lineWidth
+        }
+    }
+
+    override func layoutLayers() {
+        line.frame = bounds
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: bounds.midX, y: bounds.minY))
+        path.addLine(to: CGPoint(x: bounds.midX, y: bounds.maxY))
+        line.path = path
+    }
+
+    override func restartLoops() {
+        line.removeAnimation(forKey: "flow")
+        let flow = CABasicAnimation(keyPath: "lineDashPhase")
+        flow.fromValue = 0
+        // A falling phase moves the dashes along the path, which runs down the view.
+        flow.toValue = -(FlowingDashes.dash + FlowingDashes.gap)
+        flow.duration = Motion.flowPeriod
+        line.add(LayerLoop.repeating(flow, period: Motion.flowPeriod), forKey: "flow")
+    }
+}
+
 // A green dot for the places that mark "something is running" without naming which
 // session. The active avatar is the single moving status indicator.
 struct RunningDot: View {
