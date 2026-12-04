@@ -337,6 +337,17 @@ enum SwarmMetrics {
     // reach above the present moment.
     static let beadRun: CGFloat = 190
     static let flowReach: CGFloat = 150
+    // A post's card on the board: the gap between two cards, the room its heading takes
+    // (a head tall), and the rail down its leading edge, at rest and under the pointer.
+    static let postGap: CGFloat = Space.sm
+    static let postHeading: CGFloat = ControlHeight.lg
+    static let postRail: CGFloat = 3
+    static let postRailLit: CGFloat = 4
+    // How much of its author's colour the card takes, on paper and on charcoal: at rest,
+    // under the pointer, and for its edge. Kept faint so the words on it stay readable.
+    static let postWash: (light: CGFloat, dark: CGFloat) = (0.08, 0.13)
+    static let postWashLit: (light: CGFloat, dark: CGFloat) = (0.13, 0.19)
+    static let postEdge: (light: CGFloat, dark: CGFloat) = (0.15, 0.24)
     // The line that says what happened to a member, and the one that marks the present.
     static let eventRow: CGFloat = 26
     static let nowRow: CGFloat = 34

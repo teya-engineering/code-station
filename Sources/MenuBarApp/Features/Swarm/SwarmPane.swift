@@ -423,7 +423,7 @@ struct SwarmPane: View {
         switch row.content {
         case .post(let post):
             SwarmPostRow(post: post, viewer: viewer.name, isUnfolded: unfoldedBinding(post.number),
-                         tint: heads[post.from]?.face.colour, dimmed: dimmed, fresh: Self.isFresh(row)) { inside in
+                         face: heads[post.from]?.face, dimmed: dimmed, fresh: Self.isFresh(row)) { inside in
                 hover(row.id, inside)
             }
             .padding(.leading, layout.gutter)
@@ -549,21 +549,23 @@ struct SwarmPane: View {
     }
 }
 
-// One post beside its node: who wrote it, who it reached, what it is for, its number and
-// time, and what it said. Folded, it shows the first lines of what it said; open, all of
-// it. A click or Return on the row opens it in place, and the text of an open post can
-// be selected.
+// One post beside its node, as a quiet card that wears its author: the author's head, a
+// faint wash and a rail in the colour of its lane, who it reached, what it is for, its
+// number and time, and what it said. Folded, it shows the first lines of what it said;
+// open, all of it. A click or Return on the row opens it in place, and the text of an
+// open post can be selected.
 struct SwarmPostRow: View {
     static let foldedLines = 2
-    // Where the post's node sits beside it: level with its first line.
-    static let anchor = Space.sm + ControlHeight.xs / 2
+    // Where the post's node sits beside it: level with the middle of its author's head.
+    static let anchor = SwarmMetrics.postGap / 2 + Space.md + SwarmMetrics.postHeading / 2
 
     let post: Swarm.Post
     // The member whose pane this is, whose name is picked out where it is addressed.
     let viewer: String
     @Binding var isUnfolded: Bool
-    // The author's colour, which washes over a post that has just landed.
-    var tint: Color? = nil
+    // The author's face. Its picture and hat say who wrote the post, so two members on
+    // one agent, who share a colour, are still told apart.
+    var face: SwarmFace? = nil
     // Faded while another member is picked.
     var dimmed = false
     var hover: (Bool) -> Void = { _ in }
@@ -571,25 +573,28 @@ struct SwarmPostRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     @State private var landed: Bool
+    @State private var railDrawn: Bool
     @State private var arrived = 0
     @FocusState private var focused: Bool
 
-    init(post: Swarm.Post, viewer: String, isUnfolded: Binding<Bool>, tint: Color? = nil, dimmed: Bool = false,
+    init(post: Swarm.Post, viewer: String, isUnfolded: Binding<Bool>, face: SwarmFace? = nil, dimmed: Bool = false,
          fresh: Bool = false, hover: @escaping (Bool) -> Void = { _ in }) {
         self.post = post
         self.viewer = viewer
         _isUnfolded = isUnfolded
-        self.tint = tint
+        self.face = face
         self.dimmed = dimmed
         self.hover = hover
         _landed = State(initialValue: !fresh)
+        _railDrawn = State(initialValue: !fresh)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        let shape = RoundedRectangle(cornerRadius: Radius.control)
+        return VStack(alignment: .leading, spacing: Space.sm) {
             Button { isUnfolded.toggle() } label: {
-                headerLine
-                    .frame(height: ControlHeight.xs)
+                heading
+                    .frame(height: SwarmMetrics.postHeading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -600,13 +605,23 @@ struct SwarmPostRow: View {
             words
         }
         .smoothlyResizes(when: isUnfolded)
-        .padding(.top, Space.sm)
-        .padding(.bottom, Space.md)
-        .padding(.horizontal, Space.md)
+        .padding(.top, Space.md)
+        .padding(.bottom, Space.md + Space.xxs)
+        .padding(.leading, SwarmMetrics.postRail + Space.md + Space.xxs)
+        .padding(.trailing, Space.md + Space.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.control).fill(hovering ? Theme.sunken : .clear))
+        .background(wash(hovering ? SwarmMetrics.postWashLit : SwarmMetrics.postWash))
         // A post that has just landed is marked once in its author's colour.
-        .washes(on: arrived, colour: tint ?? Theme.brand, strength: 0.2, cornerRadius: Radius.control, outset: 0)
+        .washes(on: arrived, colour: tint, strength: 0.2, cornerRadius: 0, outset: 0)
+        .overlay(alignment: .leading) {
+            PostRail(drawn: railDrawn ? 1 : 0)
+                .fill(tint)
+                .frame(width: hovering ? SwarmMetrics.postRailLit : SwarmMetrics.postRail)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(wash(SwarmMetrics.postEdge)).allowsHitTesting(false))
         .overlay(FocusRingStroke(focused: focused, cornerRadius: Radius.control))
         .opacity(dimmed ? LoomInk.row : 1)
         .offset(x: landed ? 0 : -Space.md)
@@ -617,14 +632,29 @@ struct SwarmPostRow: View {
         }
         .motion(Motion.hover, value: hovering)
         .motion(Motion.hover, value: dimmed)
+        // Half the gap on each side, so two cards stand apart and the lanes run on past.
+        .padding(.vertical, SwarmMetrics.postGap / 2)
         .onAppear {
             guard !landed else { return }
-            guard !reduceMotion else { return landed = true }
+            guard !reduceMotion else {
+                landed = true
+                railDrawn = true
+                return
+            }
             arrived += 1
             withAnimation(Motion.reveal.delay(Motion.wireRunDuration)) { landed = true }
+            withAnimation(Motion.draw.delay(Motion.wireRunDuration)) { railDrawn = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("swarm-post-\(post.number)")
+    }
+
+    // The colour of the author's lane and node. A post by someone the board has no face
+    // for takes the grey a lane without one takes.
+    private var tint: Color { face?.colour ?? Theme.dotOff }
+
+    private func wash(_ share: (light: CGFloat, dark: CGFloat)) -> Color {
+        Theme.wash(NSColor(tint), light: share.light, dark: share.dark)
     }
 
     private var folded: String {
@@ -645,7 +675,7 @@ struct SwarmPostRow: View {
         return Text(isUnfolded ? post.text : folded)
             .font(Typography.body)
             .foregroundStyle(isProblem ? AnyShapeStyle(Theme.warningText)
-                : isUnfolded ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                : isUnfolded ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.secondaryTextOnWash))
             .lineLimit(isUnfolded ? nil : Self.foldedLines)
             .truncationMode(.tail)
             .contentTransition(.opacity)
@@ -671,36 +701,43 @@ struct SwarmPostRow: View {
             }
     }
 
-    // In a narrow pane the recipients give way first, then the kind's chip, since the
-    // node's shape says the kind too, then the time, then the recipients altogether,
-    // since the thread shows them. The author and the number stay.
-    private var headerLine: some View {
-        ViewThatFits(in: .horizontal) {
-            headerLine(chip: true, time: true)
-            headerLine(chip: false, time: true)
-            headerLine(chip: false, time: false)
-            headerLine(chip: false, time: false, recipients: false)
+    // The head, then two lines: who wrote it and what it is, and who it reached. The
+    // recipients have a line of their own, so the chip and the time never cut them short.
+    private var heading: some View {
+        HStack(spacing: Space.md) {
+            if let face {
+                BobbleHead(image: face.image, colour: face.colour, role: face.role,
+                           width: SwarmMetrics.receiptHead)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                // In a narrow pane the kind's chip gives way first, since the node's shape
+                // says the kind too, then the time. The author and the number stay.
+                ViewThatFits(in: .horizontal) {
+                    titleLine(chip: true, time: true)
+                    titleLine(chip: false, time: true)
+                    titleLine(chip: false, time: false)
+                }
+                HStack(spacing: Space.xs) {
+                    Image(systemName: "arrow.right").font(Typography.caption).foregroundStyle(.tertiary)
+                    recipients
+                        .font(Typography.caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
         }
     }
 
-    private func headerLine(chip: Bool, time: Bool, recipients: Bool = true) -> some View {
+    private func titleLine(chip: Bool, time: Bool) -> some View {
         HStack(spacing: Space.sm) {
             Text("@\(post.from)").font(Typography.label)
                 .lineLimit(1)
                 .layoutPriority(1)
-            if recipients {
-                Image(systemName: "arrow.right").font(Typography.caption).foregroundStyle(.tertiary)
-                Text(post.to.map { "@\($0)" }.joined(separator: ", "))
-                    .font(Typography.caption.weight(post.to.contains(viewer) ? .semibold : .regular))
-                    .foregroundStyle(post.to.contains(viewer) ? Theme.accent : .secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    // The line counts as fitting while the recipients have room for a few
-                    // letters, so they are cut short before anything else is dropped.
-                    .frame(idealWidth: Space.xxl, alignment: .leading)
-            }
             if chip, let kind = post.kind {
                 kindChip(kind)
+                    // The chip stands taller than the name. It gives up the difference,
+                    // so a post with a kind sits where one without does.
+                    .padding(.vertical, -Space.xxs)
             }
             Spacer(minLength: Space.sm)
             Text("#\(post.number)").font(Typography.data).foregroundStyle(.tertiary)
@@ -714,6 +751,19 @@ struct SwarmPostRow: View {
         }
     }
 
+    // The viewer's own name is picked out name by name, so a post to three members says
+    // at a glance whether it is for the person reading.
+    private var recipients: Text {
+        post.to.enumerated().reduce(Text(verbatim: "")) { line, name in
+            let isViewer = name.element == viewer
+            return line
+                + Text(verbatim: name.offset == 0 ? "" : ", ").foregroundStyle(Theme.secondaryTextOnWash)
+                + Text(verbatim: "@\(name.element)")
+                    .fontWeight(isViewer ? .semibold : .regular)
+                    .foregroundStyle(isViewer ? Theme.accent : Theme.secondaryTextOnWash)
+        }
+    }
+
     // The kind is written out, so it never rests on the chip's colour.
     private func kindChip(_ kind: Swarm.Post.Kind) -> some View {
         let tint: Color? = switch kind {
@@ -723,6 +773,20 @@ struct SwarmPostRow: View {
         }
         return MonoChip(text: kind.title.uppercased(), tint: tint)
             .fixedSize()
+    }
+}
+
+// The rail down a post's leading edge, as far as it has drawn from the top.
+private struct PostRail: Shape {
+    var drawn: CGFloat
+
+    var animatableData: CGFloat {
+        get { drawn }
+        set { drawn = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * drawn))
     }
 }
 

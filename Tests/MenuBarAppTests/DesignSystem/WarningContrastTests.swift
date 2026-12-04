@@ -249,4 +249,22 @@ struct WarningContrastTests {
             }
         }
     }
+
+    // A post on a swarm's board lies on a wash of its author's colour, deeper under the
+    // pointer. The recipients and the folded words on it are the quieter text, and must
+    // still read on every agent's wash.
+    @Test func everySwarmPostIsReadableInBothAppearances() throws {
+        for appearance in try appearances() {
+            let canvas = try swatch(Theme.background, in: appearance)
+            for agent in AgentKind.allCases {
+                for share in [SwarmMetrics.postWash, SwarmMetrics.postWashLit] {
+                    let wash = try swatch(Theme.wash(NSColor(agent.tint), light: share.light, dark: share.dark),
+                                          in: appearance).over(canvas)
+                    let words = try swatch(Theme.secondaryTextOnWash, in: appearance).over(wash)
+                    #expect(words.contrast(against: wash) >= 4.5,
+                            "\(agent) post on \(appearance.name.rawValue)")
+                }
+            }
+        }
+    }
 }
