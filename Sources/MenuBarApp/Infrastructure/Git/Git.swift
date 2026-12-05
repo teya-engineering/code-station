@@ -59,9 +59,8 @@ enum Git {
         // disturb the one the reader's own staged work lives in.
         environment.merge(extra) { _, override in override }
 
-        var result = Output()
         do {
-            let output = try CommandRunner.runBlocking(
+            return try Output(CommandRunner.runBlocking(
                 executable: tool.path,
                 arguments: arguments,
                 currentDirectory: directory,
@@ -69,16 +68,10 @@ enum Git {
                 outputChunkHandler: outputChunkHandler,
                 timeout: timeout.map { .seconds($0) },
                 outputByteLimit: captureByteLimit
-            )
-            result.text = output.output
-            result.errorText = output.errorOutput
-            result.status = output.status
-            result.truncated = output.outputTruncated || output.errorOutputTruncated
+            ))
         } catch {
-            result.errorText = error.localizedDescription
-            result.timedOut = error as? CommandRunner.RunError == .timedOut
+            return Output(failing: error)
         }
-        return result
     }
 
     // The same run for a caller that stops at the first command git refuses.
@@ -94,25 +87,18 @@ enum Git {
     // stops: cancelling the calling task stops git and everything it started.
     static func runCancellable(_ tool: Tool, _ arguments: [String], in directory: URL? = nil,
                                timeout: TimeInterval? = nil) async -> Output {
-        var result = Output()
         do {
-            let output = try await CommandRunner.run(
+            return try await Output(CommandRunner.run(
                 executable: tool.path,
                 arguments: arguments,
                 currentDirectory: directory,
                 environment: GitEnvironment.nonInteractive(searchPath: tool.searchPath),
                 timeout: timeout.map { .seconds($0) },
                 outputByteLimit: Git.outputByteLimit
-            )
-            result.text = output.output
-            result.errorText = output.errorOutput
-            result.status = output.status
-            result.truncated = output.outputTruncated || output.errorOutputTruncated
+            ))
         } catch {
-            result.errorText = error.localizedDescription
-            result.timedOut = error as? CommandRunner.RunError == .timedOut
+            return Output(failing: error)
         }
-        return result
     }
 
     // Git is slow enough on a big repo to be felt, so it runs on a serial background
@@ -176,4 +162,20 @@ enum Git {
 struct GitFailure: LocalizedError, Sendable {
     let message: String
     var errorDescription: String? { message }
+}
+
+extension Git.Output {
+    // What a command that ran had to say.
+    fileprivate init(_ output: CommandRunner.Output) {
+        text = output.output
+        errorText = output.errorOutput
+        status = output.status
+        truncated = output.outputTruncated || output.errorOutputTruncated
+    }
+
+    // A command that never gave an answer: it could not start, or was stopped.
+    fileprivate init(failing error: any Error) {
+        errorText = error.localizedDescription
+        timedOut = error as? CommandRunner.RunError == .timedOut
+    }
 }
