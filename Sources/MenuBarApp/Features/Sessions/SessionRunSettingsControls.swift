@@ -165,7 +165,8 @@ struct SessionRunSettingsControls: View {
         // named on the same pill.
         let advisor = agent.takesAdvisor ? advisorState(session) : nil
         let help = ["The model this session will use for its next turn.",
-                    advisor?.badge.map { "\($0) is its advisor." }]
+                    // A badge with a reason after it is explained by `problem` instead.
+                    advisor?.problem == nil ? advisor?.badge.map { "\($0) is its advisor." } : nil]
             .compactMap { $0 }.joined(separator: " ")
         let overridden = model != nil || advisor?.override != nil
         let fullHelp = [help, overridden ? "Overridden for this session." : nil, advisor?.problem]
