@@ -54,7 +54,7 @@ final class ClaudeCodeManager {
     }
 
     func serversNeedingSync(_ servers: [Server]) -> [Server] {
-        servers.filter { !isRegistered($0.name) || isOutOfSync($0) }
+        servers.filter { $0.hasValidName && (!isRegistered($0.name) || isOutOfSync($0)) }
     }
 
     func refresh() {
@@ -228,6 +228,13 @@ final class ClaudeCodeManager {
             return
         }
         runSteps([removeArgs(server.name), args], names: [server.name])
+    }
+
+    // A renamed server leaves its old registration and takes the new name in one run,
+    // so the two steps cannot race. One that cannot be added keeps the old entry.
+    func rename(_ oldName: String, to server: Server) {
+        guard isRegistered(oldName), let args = addArgs(for: server) else { return }
+        runSteps([removeArgs(oldName), args], names: [server.name])
     }
 
     // Register everything missing and re-register everything out of sync.

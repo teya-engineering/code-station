@@ -61,7 +61,7 @@ final class CopilotCodeManager {
     }
 
     func serversNeedingSync(_ servers: [Server]) -> [Server] {
-        servers.filter { supports($0) && (!isRegistered($0.name) || isOutOfSync($0)) }
+        servers.filter { $0.hasValidName && supports($0) && (!isRegistered($0.name) || isOutOfSync($0)) }
     }
 
     // A refresh started while another is still asking the CLI wins: the older answer is
@@ -134,6 +134,16 @@ final class CopilotCodeManager {
         }
         knownServers[server.name] = server
         runSteps([Self.removeArguments(server.name), args], names: [server.name])
+    }
+
+    // A renamed server leaves its old registration and takes the new name in one run,
+    // so the two steps cannot race. One that cannot be added keeps the old entry.
+    func rename(_ oldName: String, to server: Server) {
+        guard isRegistered(oldName),
+              let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else { return }
+        knownServers[oldName] = nil
+        knownServers[server.name] = server
+        runSteps([Self.removeArguments(oldName), args], names: [server.name])
     }
 
     func syncAll(_ servers: [Server]) {

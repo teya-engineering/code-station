@@ -33,6 +33,11 @@ struct AddJSONServerView: View {
         case 1: return "\"\(servers.notServers[0])\"\(place) needs a \"command\" or a \"url\", so nothing can be added yet."
         default: return "\(servers.notServers.count) entries\(place) need a \"command\" or a \"url\", so nothing can be added yet."
         }
+        // Said as soon as the JSON reads, so the key can be fixed in the box before Add
+        // refuses it.
+        if servers.parsed, let problem = servers.names.lazy.compactMap(ServerName.problem).first {
+            return problem
+        }
         guard !servers.wrapper.isEmpty else { return nil }
         let names = servers.names
         // Text that does not parse yet is only a guess at what will be added, and Add

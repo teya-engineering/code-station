@@ -17,6 +17,10 @@ struct ServerDetailView: View {
     // finished.
     @State private var draft: ConnectionDraft?
     @State private var editError: String?
+    // The name while it is changed. A name the agents refuse opens this on its own, with
+    // the nearest one that holds filled in.
+    @State private var newName: String?
+    @State private var renameError: String?
 
     private var editing: Bool { draft != nil }
 
@@ -28,6 +32,7 @@ struct ServerDetailView: View {
                 header(server)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.xxxl) {
+                        nameSection(server)
                         credentialSection(server)
                         registeredSection(server)
                         connectionSection(server)
@@ -37,6 +42,7 @@ struct ServerDetailView: View {
                     }
                     .padding(Space.xxxl)
                     .motion(Motion.reveal, value: editing)
+                    .motion(Motion.reveal, value: newName != nil || !server.hasValidName)
                     .frame(maxWidth: 820, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -58,6 +64,8 @@ struct ServerDetailView: View {
                         .font(Typography.display)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .contentTransition(.opacity)
+                        .motion(Motion.reveal, value: server.name)
                     HStack(spacing: Space.md) {
                         Text(server.transport)
                             .font(Typography.code)
@@ -87,7 +95,8 @@ struct ServerDetailView: View {
                 }
                 GlyphButton(icon: "ellipsis")
                     .appMenu {
-                        [.item("View raw JSON") { showingRawJSON = true },
+                        [.item("Rename server") { startRename(server) },
+                         .item("View raw JSON") { showingRawJSON = true },
                          .item("Delete server", kind: .destructive) { confirmDelete(server) }]
                     }
             }
@@ -128,6 +137,97 @@ struct ServerDetailView: View {
             }
         }
         .appTooltip("The environment a diagnosis offers this server for")
+    }
+
+    // MARK: - Name
+
+    @ViewBuilder private func nameSection(_ server: Server) -> some View {
+        if newName != nil || !server.hasValidName {
+            // The process is kept by name, so a running one would be left behind.
+            let running = processes.state(serverID).isActive
+            VStack(alignment: .leading, spacing: Space.lg) {
+                SectionLabel("NAME")
+                VStack(alignment: .leading, spacing: Space.md) {
+                    if !server.hasValidName {
+                        Text("The agents can't register this name. \(ServerName.rule)")
+                            .font(Typography.body)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: Space.md) {
+                        TextField(ServerName.suggestion(for: server.name), text: nameBinding(server))
+                            .font(Font.mono(Typography.Size.body))
+                            .appTextField()
+                            .onSubmit { rename(server) }
+                        if server.hasValidName {
+                            InlineLink(title: "Cancel", size: Typography.Size.body) {
+                                newName = nil
+                                renameError = nil
+                            }
+                        }
+                        ActionButton(title: "Rename", tone: .green, size: Typography.Size.body) {
+                            rename(server)
+                        }
+                        .disabled(running)
+                        .opacity(running ? 0.4 : 1)
+                    }
+                    if running {
+                        Text("Stop the server before renaming it.")
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .transition(.fadeIn)
+                    }
+                    if let renameError {
+                        Text(renameError)
+                            .font(Typography.detail)
+                            .foregroundStyle(Theme.deletion)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.fadeIn)
+                    }
+                }
+                .padding(Space.card)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardSurface(cornerRadius: Radius.floating)
+                .motion(Motion.reveal, value: renameError)
+                .motion(Motion.reveal, value: running)
+            }
+            .transition(.fadeIn)
+        }
+    }
+
+    private func nameBinding(_ server: Server) -> Binding<String> {
+        Binding(
+            get: { newName ?? ServerName.suggestion(for: server.name) },
+            set: { newName = $0; renameError = nil })
+    }
+
+    private func startRename(_ server: Server) {
+        newName = server.hasValidName ? server.name : ServerName.suggestion(for: server.name)
+        renameError = nil
+    }
+
+    // The agents that had the old name are moved over to the new one, so the server is
+    // not left registered twice or dropped from one of them.
+    private func rename(_ server: Server) {
+        let oldName = server.name
+        let name = (newName ?? ServerName.suggestion(for: oldName)).trimmed
+        guard name != oldName else {
+            newName = nil
+            renameError = nil
+            return
+        }
+        do {
+            try store.rename(serverID, to: name)
+        } catch {
+            renameError = error.localizedDescription
+            return
+        }
+        newName = nil
+        renameError = nil
+        guard let renamed = store.servers.first(where: { $0.name == name }) else { return }
+        claude.rename(oldName, to: renamed)
+        codex.rename(oldName, to: renamed)
+        copilot.rename(oldName, to: renamed)
     }
 
     // MARK: - Credential
@@ -198,16 +298,17 @@ struct ServerDetailView: View {
     }
 
     private func claudeNeedsSync(_ server: Server) -> Bool {
-        claude.available && (!claude.isRegistered(server.name) || claude.isOutOfSync(server))
+        server.hasValidName && claude.available
+            && (!claude.isRegistered(server.name) || claude.isOutOfSync(server))
     }
 
     private func codexNeedsSync(_ server: Server) -> Bool {
-        codex.available && codex.supports(server)
+        server.hasValidName && codex.available && codex.supports(server)
             && (!codex.isRegistered(server.name) || codex.isOutOfSync(server))
     }
 
     private func copilotNeedsSync(_ server: Server) -> Bool {
-        copilot.available && copilot.supports(server)
+        server.hasValidName && copilot.available && copilot.supports(server)
             && (!copilot.isRegistered(server.name) || copilot.isOutOfSync(server))
     }
 
@@ -233,7 +334,7 @@ struct ServerDetailView: View {
             outOfSync: claude.isOutOfSync(server),
             busy: claude.isBusy(server.name),
             error: claude.errors[server.name] ?? claude.serverWork.errors[server.name],
-            unsupported: nil,
+            unsupported: nameCaption(server, for: "Claude Code"),
             registeredCaption: "Registered as a user-scope MCP server.",
             reloadNote: "Restart your Claude Code session to load the change.",
             toggle: { claude.isRegistered(server.name) ? claude.remove(server.name) : claude.add(server) },
@@ -253,7 +354,8 @@ struct ServerDetailView: View {
             outOfSync: codex.isOutOfSync(server),
             busy: codex.isBusy(server.name),
             error: codex.errors[server.name],
-            unsupported: codex.supports(server) ? nil : codexSupportCaption(server),
+            unsupported: nameCaption(server, for: "Codex")
+                ?? (codex.supports(server) ? nil : codexSupportCaption(server)),
             registeredCaption: "Registered in Codex's MCP configuration.",
             reloadNote: "The next Codex turn loads the change.",
             toggle: { codex.isRegistered(server.name) ? codex.remove(server.name) : codex.add(server) },
@@ -269,12 +371,17 @@ struct ServerDetailView: View {
             outOfSync: copilot.isOutOfSync(server),
             busy: copilot.isBusy(server.name),
             error: copilot.errors[server.name],
-            unsupported: copilot.supports(server) ? nil : copilotSupportCaption(server),
+            unsupported: nameCaption(server, for: "Copilot")
+                ?? (copilot.supports(server) ? nil : copilotSupportCaption(server)),
             registeredCaption: "Registered in Copilot's user MCP configuration.",
             reloadNote: "The next Copilot turn loads the change.",
             toggle: { copilot.isRegistered(server.name) ? copilot.remove(server.name) : copilot.add(server) },
             update: { copilot.reregister(server) },
             command: { copilot.addCommand(for: server) })
+    }
+
+    private func nameCaption(_ server: Server, for agent: String) -> String? {
+        server.hasValidName ? nil : "Rename this server above before \(agent) can register it."
     }
 
     private func copilotSupportCaption(_ server: Server) -> String {

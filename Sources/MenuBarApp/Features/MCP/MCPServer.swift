@@ -38,6 +38,8 @@ struct Server: Identifiable, Equatable {
     // A remote server is reached over a URL rather than launched locally.
     var isRemote: Bool { command == nil && url != nil }
 
+    var hasValidName: Bool { ServerName.isValid(name) }
+
     var transport: String {
         if command != nil { return "stdio" }
         if let type, !type.isEmpty { return type }
@@ -61,6 +63,43 @@ struct Server: Identifiable, Equatable {
             return "\(preset.label) MCP server."
         }
         return isRemote ? "Remote \(transport) MCP server." : "MCP server."
+    }
+}
+
+// The one name a server goes by in every agent. Claude Code refuses any other character,
+// and Codex reads a dot in a config key as a step into a table, so a name is held to the
+// set every agent takes rather than renamed per agent behind the person's back.
+enum ServerName {
+    static let rule = "Names can only use letters, numbers, hyphens and underscores."
+
+    static func isValid(_ name: String) -> Bool {
+        !name.isEmpty && name.allSatisfy(isAllowed)
+    }
+
+    // The nearest name that holds: each run of other characters becomes one hyphen.
+    static func suggestion(for name: String) -> String {
+        var result = ""
+        for character in name {
+            if isAllowed(character) {
+                result.append(character)
+            } else if !result.hasSuffix("-") {
+                result.append("-")
+            }
+        }
+        let trimmed = result.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return trimmed.isEmpty ? "server" : trimmed
+    }
+
+    // Why a name cannot be used, with a name that can, or nil when it holds.
+    static func problem(_ name: String) -> String? {
+        guard !isValid(name) else { return nil }
+        if name.isEmpty { return "Give the server a name." }
+        return "\"\(name)\" can't be used. \(rule) Try \"\(suggestion(for: name))\"."
+    }
+
+    private static func isAllowed(_ character: Character) -> Bool {
+        character.isASCII && (character.isLetter || character.isNumber
+                              || character == "-" || character == "_")
     }
 }
 

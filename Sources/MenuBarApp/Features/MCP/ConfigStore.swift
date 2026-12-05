@@ -177,6 +177,9 @@ final class ConfigStore {
                 environmentValues: [String: String] = [:],
                 headerValues: [String: String] = [:]) {
         let name = preset.name
+        // The sheet says why and does not offer Add, so this only stops a caller that
+        // skipped it.
+        guard ServerName.isValid(name) else { return }
         let server = Server(
             name: name,
             environmentTag: preset.environmentTag,
@@ -238,6 +241,9 @@ final class ConfigStore {
         for (name, entry) in entries where entry.command == nil && entry.url == nil {
             throw ImportError("\"\(name)\" needs a \"command\" (stdio) or a \"url\" (remote).")
         }
+        if let problem = entries.keys.sorted().lazy.compactMap(ServerName.problem).first {
+            throw ImportError(problem)
+        }
 
         for (name, entry) in entries {
             let built = server(named: name, from: entry, environment: environment)
@@ -251,6 +257,32 @@ final class ConfigStore {
         selectedID = entries.keys.min()
         save()
         return entries.count
+    }
+
+    // A file written by hand or by an older build can hold a name the agents refuse, so
+    // it is read as it is and renamed here. The name is the server's id, so the selection
+    // follows it. A write that fails is rolled back and thrown, like a connection edit.
+    func rename(_ id: Server.ID, to newName: String) throws {
+        guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
+        let name = newName.trimmed
+        guard name != servers[i].name else { return }
+        if let problem = ServerName.problem(name) { throw ImportError(problem) }
+        guard !servers.contains(where: { $0.name == name }) else {
+            throw ImportError("A server named \"\(name)\" already exists.")
+        }
+        let before = (servers: servers, selectedID: selectedID)
+        let otherEditsUnsaved = hasUnsavedChanges
+        servers[i].name = name
+        servers.sort { $0.name < $1.name }
+        if selectedID == id { selectedID = name }
+        guard save() else {
+            let message = saveError ?? "The MCP config could not be saved."
+            servers = before.servers
+            selectedID = before.selectedID
+            hasUnsavedChanges = otherEditsUnsaved
+            if !otherEditsUnsaved { saveError = nil }
+            throw ImportError(message)
+        }
     }
 
     func remove(_ id: Server.ID) {

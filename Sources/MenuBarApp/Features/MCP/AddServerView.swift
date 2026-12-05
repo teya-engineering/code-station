@@ -19,6 +19,12 @@ struct AddServerView: View {
     private var preset: SiteDefaults.MCP.Preset? {
         presets.first { $0.name == presetName }
     }
+    // A preset comes from the site file, which the person adding it may not be able to
+    // change, so the sheet says who can.
+    private var nameProblem: String? {
+        guard let preset, !ServerName.isValid(preset.name) else { return nil }
+        return "The agents can't register \"\(preset.name)\". \(ServerName.rule) Ask whoever keeps the site configuration to rename this preset."
+    }
     private var exists: Bool {
         guard let preset else { return false }
         return store.servers.contains { $0.name == preset.name }
@@ -92,17 +98,25 @@ struct AddServerView: View {
                     .fieldSurface(cornerRadius: Radius.card)
                 }
 
-                if exists {
+                if let nameProblem {
+                    Label(nameProblem, systemImage: "exclamationmark.triangle")
+                        .font(Typography.detail)
+                        .foregroundStyle(Theme.deletion)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.fadeIn)
+                } else if exists {
                     Label("A server with this name already exists. Adding will replace its configuration.",
                           systemImage: "exclamationmark.triangle")
                         .font(Typography.detail)
                         .foregroundStyle(Theme.secret)
+                        .transition(.fadeIn)
                 }
             }
             .padding(Space.pane)
+            .motion(Motion.reveal, value: nameProblem)
 
             SheetFooter(primary: SheetAction(title: exists ? "Replace" : "Add",
-                                             enabled: !incomplete,
+                                             enabled: !incomplete && nameProblem == nil,
                                              shortcut: .defaultAction, action: add),
                         dismiss: { dismiss() })
         }

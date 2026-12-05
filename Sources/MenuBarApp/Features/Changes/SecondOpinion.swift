@@ -325,8 +325,7 @@ enum SecondOpinion {
                         // Codex reads a dot in a -c key as a step into a table, and quotes
                         // become part of the name, so only plain names can be set this way.
                         codexServers: codexServers.filter { name in
-                            !off.contains(name) && !name.isEmpty
-                                && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+                            !off.contains(name) && ServerName.isValid(name)
                         },
                         disabled: settings?.disabledMCPServers ?? [])
         }
