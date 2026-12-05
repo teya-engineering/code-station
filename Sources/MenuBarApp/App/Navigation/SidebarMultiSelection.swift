@@ -91,11 +91,10 @@ enum SidebarBulkAction {
     // Every session that goes: the ones picked, and the ones inside a picked project or
     // workspace. A workspace session also goes with any project it has a checkout in.
     static func sessionsRemoved(by targets: Targets, in store: ProjectStore) -> [ChatSession] {
-        var seen: Set<UUID> = []
         let all = targets.projects.flatMap { ProjectRemoval.sessions(using: $0.id, in: store) }
             + targets.workspaces.flatMap { store.sessions(in: $0.id) }
             + targets.sessions
-        return all.filter { seen.insert($0.id).inserted }
+        return all.uniqued(on: \.id)
     }
 
     static func confirmation(for targets: Targets, in store: ProjectStore,

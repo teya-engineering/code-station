@@ -73,9 +73,8 @@ struct GitRemoteBranches: Sendable, Equatable {
     var startedFrom: String?
 
     var remotes: [String] {
-        var seen = Set<String>()
-        return refs.compactMap { $0.split(separator: "/", maxSplits: 1).first.map(String.init) }
-            .filter { seen.insert($0).inserted }
+        refs.compactMap { $0.split(separator: "/", maxSplits: 1).first.map(String.init) }
+            .uniqued()
     }
 
     func refs(on remote: String) -> [String] { refs.filter { $0.hasPrefix(remote + "/") } }

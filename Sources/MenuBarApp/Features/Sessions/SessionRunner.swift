@@ -1503,10 +1503,11 @@ final class SessionRunner {
         let designDirectories = designArtifact.map { [$0.deletingLastPathComponent().path] } ?? []
         let referenceDirectories = implementationReference.map { [$0.path] } ?? []
         let swarm = swarmLaunch(session.id)
-        let additionalDirectories = unique(
+        let additionalDirectories = (
             projectDirectories + attachmentDirectories + designDirectories
-                + referenceDirectories + (swarm?.readableDirectories ?? []) + session.grantedDirectories)
-        let writableRoots = unique(additionalDirectories + store.gitMetadataDirectories(for: session))
+                + referenceDirectories + (swarm?.readableDirectories ?? []) + session.grantedDirectories
+        ).uniqued()
+        let writableRoots = (additionalDirectories + store.gitMetadataDirectories(for: session)).uniqued()
         var acpServers = agent.speaksACP
             ? ACPMCPServer.handedTo(session.settings ?? SessionSettings(),
                                     from: configs?.servers ?? [], agent: agent,
@@ -1973,11 +1974,6 @@ final class SessionRunner {
                 "Could not start \(turn.agent.title): the prompt could not be handed over."))
             return
         }
-    }
-
-    private func unique(_ paths: [String]) -> [String] {
-        var seen: Set<String> = []
-        return paths.filter { seen.insert($0).inserted }
     }
 
     private func temporaryMCPConfig(for session: ChatSession, agent: AgentKind) throws -> URL? {

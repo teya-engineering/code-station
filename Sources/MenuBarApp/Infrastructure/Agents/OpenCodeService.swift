@@ -36,13 +36,12 @@ enum OpenCodeCLI {
     // The connected providers, by whatever name each entry gives. Secrets are never read.
     static func account(in data: Data) -> Account? {
         guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
-        var seen = Set<String>()
         let names = rows.compactMap { row -> String? in
             if let name = (row as? String)?.trimmed, !name.isEmpty { return name }
             guard let fields = row as? [String: Any] else { return nil }
             return ["name", "provider", "integration", "id"].lazy
                 .compactMap { (fields[$0] as? String)?.trimmed }.first { !$0.isEmpty }
-        }.filter { seen.insert($0).inserted }
+        }.uniqued()
         return Account(providers: names)
     }
 

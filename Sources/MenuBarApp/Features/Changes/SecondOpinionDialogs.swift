@@ -313,7 +313,7 @@ struct SecondOpinionFindingsView: View {
         let kept = list.count { decision($0, dismissed: dismissed) == .kept }
         let gone = dismissed.count { id in list.contains { $0.id == id } }
         let left = list.count - kept - gone
-        let running = unique(store.runs(review.sessionID).filter(\.isRunning).map(\.agent))
+        let running = store.runs(review.sessionID).filter(\.isRunning).map(\.agent).uniqued()
         DialogFrame(title: "Findings",
                     icon: "text.bubble",
                     message: "Keep what you agree with. Kept findings join your review, and nothing reaches \(review.agent.title) until you send it.",

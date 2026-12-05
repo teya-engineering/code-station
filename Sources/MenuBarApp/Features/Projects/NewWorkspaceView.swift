@@ -36,8 +36,7 @@ struct NewWorkspaceView: View {
 
     init(kind: NewWorkspaceKind = .projects, initialProjectIDs: [UUID] = [],
          initialName: String = "", onCreate: @escaping (ProjectWorkspace) -> Void) {
-        var seen: Set<UUID> = []
-        let projects = initialProjectIDs.filter { seen.insert($0).inserted }
+        let projects = initialProjectIDs.uniqued()
         self.onCreate = onCreate
         self.kind = projects.isEmpty ? kind : .projects
         _name = State(initialValue: initialName)

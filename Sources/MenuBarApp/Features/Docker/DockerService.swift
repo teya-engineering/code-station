@@ -96,8 +96,7 @@ struct DockerContainer: Identifiable, Sendable, Equatable {
                 let host = mapping[..<arrow.lowerBound]
                 return host.split(separator: ":").last.map(String.init)
             }
-        var seen: Set<String> = []
-        return ports.filter { seen.insert($0).inserted }
+        return ports.uniqued()
     }
 
     var publishedPorts: String { hostPorts.joined(separator: ", ") }

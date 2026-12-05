@@ -63,7 +63,7 @@ enum GitCarryOver {
                 clashes += untracked.filter(addedFiles.contains)
             }
 
-            let files = unique(clashes)
+            let files = clashes.uniqued()
             return files.isEmpty ? .clean : .clashes(files)
         }
     }
@@ -119,7 +119,7 @@ enum GitCarryOver {
                     + (uncopied.count > 5 ? " and more." : ".")
             }
 
-            outcome.conflicts = unique(outcome.conflicts)
+            outcome.conflicts = outcome.conflicts.uniqued()
             return outcome
         }
     }
@@ -132,11 +132,6 @@ enum GitCarryOver {
 
     private static func nulSeparated(_ text: String) -> [String] {
         text.split(separator: "\0").map(String.init)
-    }
-
-    private static func unique(_ files: [String]) -> [String] {
-        var seen: Set<String> = []
-        return files.filter { seen.insert($0).inserted }
     }
 }
 

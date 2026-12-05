@@ -223,16 +223,14 @@ enum SecondOpinionAsk {
 
     // Each seat once, in the order picked. Two seats can run one agent on two models.
     static func seated(_ lineup: [SecondOpinion.Reviewer]) -> [SecondOpinion.Reviewer] {
-        var seen = Set<SecondOpinion.Reviewer>()
-        return lineup.filter { seen.insert($0).inserted }
+        lineup.uniqued()
     }
 
     // The Ask button names who is asked. What is missing is said beside it, not on it.
     static func askTitle(lineup: [SecondOpinion.Reviewer]) -> String {
         let chosen = seated(lineup)
         guard !chosen.isEmpty else { return "Ask" }
-        var seen = Set<AgentKind>()
-        let agents = chosen.map(\.agent).filter { seen.insert($0).inserted }
+        let agents = chosen.map(\.agent).uniqued()
         if chosen.count == agents.count && agents.count <= 2 {
             return "Ask " + agents.map(\.title).joined(separator: " and ")
         }

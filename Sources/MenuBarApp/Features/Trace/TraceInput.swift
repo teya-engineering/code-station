@@ -38,8 +38,7 @@ enum TraceInput {
                 }
             }
         }
-        var seen = Set<String>()
-        return (long.isEmpty ? short : long).filter { seen.insert($0).inserted }
+        return (long.isEmpty ? short : long).uniqued()
     }
 
     static func isTraceID(_ text: String) -> Bool {
