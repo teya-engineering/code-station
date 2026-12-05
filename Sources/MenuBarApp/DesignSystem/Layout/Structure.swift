@@ -3,6 +3,24 @@ import SwiftUI
 
 // MARK: - Structure
 
+// The one-point rule between two things. It is `Theme.hairline` unless it edges a surface,
+// which takes `Theme.border`. It runs across unless it is asked to stand.
+struct Hairline: View {
+    private let colour: Color
+    private let axis: Axis
+
+    init(_ colour: Color = Theme.hairline, axis: Axis = .horizontal) {
+        self.colour = colour
+        self.axis = axis
+    }
+
+    var body: some View {
+        Rectangle()
+            .fill(colour)
+            .frame(width: axis == .vertical ? 1 : nil, height: axis == .horizontal ? 1 : nil)
+    }
+}
+
 // The label over a section: mono capitals, a hairline taking the rest of the width, and
 // whatever the section wants to say or offer on the right.
 struct SectionRule<Trailing: View>: View {
@@ -25,7 +43,7 @@ struct SectionRule<Trailing: View>: View {
                 .kerning(1.3)
                 .foregroundStyle(tint ?? Color.secondary)
                 .fixedSize()
-            Rectangle().fill(Theme.border).frame(height: 1)
+            Hairline(Theme.border)
             trailing
         }
     }

@@ -129,7 +129,7 @@ struct NewWorkspaceView: View {
         ]
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                if index > 0 { Hairline() }
                 ImpactRowView(row: row, compact: true, start: Double(index) * Motion.stagger)
                     .padding(.horizontal, Space.card)
             }

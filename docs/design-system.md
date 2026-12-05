@@ -39,7 +39,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 
 **Text** has three levels: the default, `.foregroundStyle(.secondary)` and `.foregroundStyle(.tertiary)`. Use the default for what people read, secondary for what explains it, and tertiary for what they can ignore. Secondary text that lies on a faint wash of colour, such as a post on a swarm's board, takes `Theme.secondaryTextOnWash`, which is a step deeper on paper so it stays readable.
 
-**Lines**: `Theme.border` goes around a surface. `Theme.hairline` is a rule between two things. `Theme.settingsBorder` and `Theme.settingsHairline` are a stronger pair for places where the normal lines are too faint to see.
+**Lines**: `Theme.border` goes around a surface. `Theme.hairline` is a rule between two things. Draw a rule with `Hairline()`, which takes the colour and `axis: .vertical` for one that stands. `Theme.settingsBorder` and `Theme.settingsHairline` are a stronger pair for places where the normal lines are too faint to see.
 
 **Meaning**. Each of these says one thing, everywhere:
 

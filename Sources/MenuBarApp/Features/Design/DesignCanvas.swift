@@ -96,7 +96,7 @@ extension View {
             .frame(height: DesignSplitLayout.barHeight)
             .background(Theme.card)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
             }
     }
 }

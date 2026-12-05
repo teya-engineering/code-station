@@ -114,7 +114,7 @@ struct DockerTableRow<Main: View, Cells: View, Actions: View>: View {
                 .opacity(selected ? 1 : 0)
         }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
         }
         .opacity(busy ? 0.7 : 1)
         .contentShape(Rectangle())
@@ -451,7 +451,7 @@ struct DockerGroupHeader: View {
         .frame(height: 38)
         .background(Theme.sunken)
         .hoverFill(cornerRadius: 0)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 }
 
@@ -565,7 +565,7 @@ struct DockerSkeletonRow: View {
         }
         .padding(.horizontal, DockerColumns.inset)
         .frame(height: 46)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
         .accessibilityHidden(true)
     }
 }

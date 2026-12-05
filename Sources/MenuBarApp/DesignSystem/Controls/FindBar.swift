@@ -47,7 +47,7 @@ struct FindBar: View {
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.sm)
         .background(Theme.card)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
         .onAppear { focused.request() }
     }
 

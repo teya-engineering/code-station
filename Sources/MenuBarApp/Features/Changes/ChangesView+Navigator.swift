@@ -402,7 +402,7 @@ extension ChangesView {
             }
             .padding(.horizontal, Space.lg).padding(.vertical, Space.md)
             .background(Theme.card)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            .overlay(alignment: .top) { Hairline() }
             .transition(.fadeIn)
         }
     }
@@ -907,7 +907,7 @@ struct ProjectRule: ViewModifier {
         content
             .padding(.leading, Space.md)
             .overlay(alignment: .leading) {
-                Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, -1.5)
+                Hairline(Theme.border, axis: .vertical).padding(.vertical, -1.5)
             }
             .padding(.leading, Space.xxl)
     }

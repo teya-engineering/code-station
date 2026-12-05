@@ -113,7 +113,7 @@ struct ServerDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
         }
     }
 

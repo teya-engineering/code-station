@@ -131,7 +131,7 @@ extension ExplorerView {
         }
         .padding(.horizontal, Space.sm).frame(height: 42)
         .background(Theme.sidebar)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     private func breadcrumbs(_ node: FileNode, inset: CGFloat) -> some View {
@@ -149,7 +149,7 @@ extension ExplorerView {
         .frame(minWidth: 0, maxWidth: .infinity)
         .scrollIndicators(.hidden)
         .accessibilityElement(children: .combine)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     private func fileTitle(_ node: FileNode, compact: Bool) -> some View {
@@ -287,7 +287,7 @@ extension ExplorerView {
         .padding(.horizontal, inset).padding(.vertical, Space.lg)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .background(Theme.statusBand)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline(Theme.border) }
     }
 
     private func fileDetails(_ node: FileNode) -> some View {

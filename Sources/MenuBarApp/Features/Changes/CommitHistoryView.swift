@@ -201,7 +201,7 @@ struct CommitHistoryView: View {
         }
         .padding(.horizontal, Space.xxxl).padding(.top, Space.xxl).padding(.bottom, Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline(Theme.border) }
     }
 
     // A menu when the commit is a merge and there is a parent to choose, plain text when not.
@@ -286,7 +286,7 @@ struct CommitHistoryView: View {
                 Text("Click a file to jump to it").font(Typography.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, Space.lg).frame(height: 36)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             ForEach(files) { file in
                 let current = selection.fileID == file.id
                 Button { jump(file) } label: {

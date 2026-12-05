@@ -131,7 +131,7 @@ struct MCPPresetsEditorView: View {
                     .padding(.horizontal, Space.md)
                     .padding(.bottom, Space.md)
             }
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             NewItemButton(title: "New preset", action: addPreset)
                 .padding(Space.lg)
         }
@@ -877,13 +877,13 @@ private struct EntriesTable: View {
                     .padding(.vertical, Space.md)
                     .transition(.fadeIn)
                     ForEach($draft.entries) { $entry in
-                        Rectangle().fill(Theme.hairline).frame(height: 1)
+                        Hairline()
                         EntryRow(entry: $entry, noun: noun, focus: focus) {
                             draft.entries.removeAll { $0.id == entry.id }
                         }
                         .transition(.fold)
                     }
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
+                    Hairline()
                     HStack {
                         addButton
                         Spacer(minLength: 0)

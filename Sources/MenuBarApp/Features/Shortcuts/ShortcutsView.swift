@@ -38,7 +38,7 @@ struct ShortcutsView: View {
             }
             HStack(spacing: 0) {
                 library.frame(width: 300)
-                Rectangle().fill(Theme.hairline).frame(width: 1)
+                Hairline(axis: .vertical)
                 editor
             }
             .frame(maxHeight: .infinity)
@@ -162,7 +162,7 @@ struct ShortcutsView: View {
                                 clearSearch: { query = ""; kind = nil },
                                 select: { shortcut in guardChanges { select(shortcut) } },
                                 move: { move($0, to: $1) })
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             NewItemButton(title: "New shortcut") { guardChanges { add() } }
                 .padding(Space.lg)
         }

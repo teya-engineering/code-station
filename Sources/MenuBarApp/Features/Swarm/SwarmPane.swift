@@ -876,7 +876,7 @@ struct SwarmNowRow: View {
     var body: some View {
         HStack(spacing: Space.md) {
             Text("NOW").capsText().foregroundStyle(Theme.accent)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             TimelineView(.everyMinute) { context in
                 Text(context.date, format: .dateTime.hour().minute())
                     .font(Typography.data)

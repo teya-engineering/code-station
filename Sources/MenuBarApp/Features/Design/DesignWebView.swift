@@ -66,7 +66,7 @@ struct DesignWebView: View {
             .frame(height: Self.toolbarHeight)
             .background(Theme.card)
             .overlay(alignment: .top) {
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
             }
         }
     }

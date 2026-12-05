@@ -103,7 +103,7 @@ struct FirstRunTour: View {
                     .foregroundStyle(.secondary)
             }
             .font(Typography.caption).padding(Space.lg)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             if selected == 0 {
                 sessionRow("Filter deliveries", branch: "delivery-filter", status: "Running")
                 sessionRow("Refresh checkout tokens", branch: "checkout-tokens", status: "Ready")

@@ -261,7 +261,7 @@ struct SideBySideDiff: View {
                 Rectangle().fill(Theme.attention).frame(width: 3)
             }
         }
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
+        .overlay(alignment: .trailing) { Hairline(Theme.border, axis: .vertical) }
         .accessibilityLabel(line == nil ? "No corresponding line" : line!.text)
     }
 }

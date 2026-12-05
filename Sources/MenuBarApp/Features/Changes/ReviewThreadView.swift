@@ -117,7 +117,7 @@ struct ReviewThreadView: View {
                 }
                 .buttonStyle(.plain)
                 .hoverFill(cornerRadius: 0)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .overlay(alignment: .top) { Hairline() }
             }
         }
         .smoothlyResizes(when: showsAllLines)
@@ -190,7 +190,7 @@ struct ReviewThreadView: View {
             .font(Typography.caption).foregroundStyle(.secondary)
             .padding(.horizontal, Space.lg).padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            .overlay(alignment: .bottom) { Hairline() }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 let added = line.kind == .addition
                 codeLine(number: line.number, text: (added ? "+ " : "- ") + line.text,

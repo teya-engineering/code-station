@@ -545,7 +545,7 @@ private struct WaitingRow: View {
     var body: some View {
         VStack(spacing: 0) {
             if divided {
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
             }
             HStack(alignment: .top, spacing: Space.lg) {
                 Toggle(isOn: Binding(get: { picked }, set: { _ in togglePick() })) { EmptyView() }

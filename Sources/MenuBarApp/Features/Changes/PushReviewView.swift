@@ -318,7 +318,7 @@ private struct PushReviewSkeleton: View {
                 .padding(.horizontal, Space.lg)
                 .frame(height: 32)
                 .overlay(alignment: .top) {
-                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    if index > 0 { Hairline() }
                 }
             }
         }

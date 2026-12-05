@@ -578,7 +578,7 @@ struct FirstRunWizardContent: View {
         .padding(.horizontal, Space.xxxl)
         .padding(.vertical, Space.xl)
         .background(Theme.card)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 
     private func chooseProject() {

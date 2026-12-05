@@ -721,7 +721,7 @@ struct ChangesView: View {
                 .layoutPriority(1)
         }
         .padding(Space.lg).background(Theme.card).disabled(model.busy)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 
     func openCommitDialog() {

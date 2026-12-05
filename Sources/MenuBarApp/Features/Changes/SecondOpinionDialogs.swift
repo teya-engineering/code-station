@@ -142,7 +142,7 @@ private struct DialogFrame<Trailing: View, Content: View, Footer: View>: View {
                 .padding(.leading, Space.pane).padding(.trailing, Space.lg).padding(.vertical, Space.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.field)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .overlay(alignment: .top) { Hairline() }
         }
         .background(Theme.card)
         // No dialog draws a close button, so Escape is the way out that every one of
@@ -187,7 +187,7 @@ struct SecondOpinionLanesPanel: View {
             }
             VStack(spacing: 0) {
                 ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
-                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    if index > 0 { Hairline() }
                     lane(run, findings: findings)
                 }
             }
@@ -357,7 +357,7 @@ struct SecondOpinionFindingsView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            .overlay(alignment: .top) { Hairline() }
             .padding(.top, Space.xl)
         } footer: {
             VStack(alignment: .leading, spacing: Space.md) {

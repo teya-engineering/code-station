@@ -522,7 +522,7 @@ struct GlanceSection: View {
             HStack(spacing: 0) {
                 ForEach(Array(StatsLens.allCases.enumerated()), id: \.element) { index, choice in
                     if index > 0 {
-                        Rectangle().fill(Theme.hairline).frame(width: 1)
+                        Hairline(axis: .vertical)
                     }
                     lensCell(choice, reading: reading(choice, ribbon: ribbon))
                 }
@@ -532,13 +532,13 @@ struct GlanceSection: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("What the chart measures")
-            Rectangle().fill(Theme.hairline).frame(width: 1)
+            Hairline(axis: .vertical)
             breakdownToggle
                 .padding(.horizontal, Space.lg)
         }
         .frame(height: Self.lineHeight)
         .lineLimit(1)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.floating,
                                           bottomTrailingRadius: Radius.floating))
     }
@@ -1443,7 +1443,7 @@ private struct GlanceCard: View {
             .padding(.top, Space.md)
             .padding(.bottom, Space.sm)
 
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             Text(hint)
                 .font(Typography.caption)
                 .foregroundStyle(.tertiary)

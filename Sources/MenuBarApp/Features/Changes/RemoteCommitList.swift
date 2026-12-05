@@ -40,7 +40,7 @@ struct RemoteCommitList: View {
                 .padding(.vertical, Space.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .top) {
-                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    if index > 0 { Hairline() }
                 }
                 .accessibilityElement(children: .combine)
                 .arrives(after: Double(min(index, 3)) * 0.028, rising: 4)

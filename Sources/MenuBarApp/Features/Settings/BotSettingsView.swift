@@ -242,7 +242,7 @@ struct BotSettingsView: View {
             .focused($focusedBot, equals: avatar.id)
             .disabled(builtIn && full)
             .accessibilityLabel("\(builtIn ? "Customize" : "Edit") \(avatar.personality.title)")
-            Rectangle().fill(Theme.border).frame(height: 1).padding(.horizontal, Space.lg)
+            Hairline(Theme.border).padding(.horizontal, Space.lg)
             Button { makeDefault(avatar) } label: {
                 Label(selected ? "Default bot" : "Make default", systemImage: selected ? "checkmark" : "star")
                     .font(Typography.caption.weight(.medium))

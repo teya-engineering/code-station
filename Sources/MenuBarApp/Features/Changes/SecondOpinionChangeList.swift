@@ -42,7 +42,7 @@ struct SecondOpinionChangeList: View {
                 tools
                     .padding(.top, Space.sm)
                     .overlay(alignment: .top) {
-                        Rectangle().fill(Theme.hairline).frame(height: 1)
+                        Hairline()
                             .padding(.horizontal, -Space.card)
                             .offset(y: -Space.xs)
                     }

@@ -38,7 +38,7 @@ struct DockerView: View {
             header
             HStack(spacing: 0) {
                 rail
-                Rectangle().fill(Theme.hairline).frame(width: 1)
+                Hairline(axis: .vertical)
                 pane
             }
             SheetFooter(title: "Shift-click picks a range, ⌘A picks everything shown.") {
@@ -278,7 +278,7 @@ struct DockerView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
                 if safeToFree > 0 {
                     HStack(spacing: Space.xs) {
                         (Text(DockerSize.text(safeToFree)).fontWeight(.semibold) + Text(" is safe to free"))
@@ -526,7 +526,7 @@ struct DockerView: View {
         }
         .padding(.horizontal, DockerColumns.inset)
         .frame(height: 36)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline(Theme.border) }
     }
 
     @ViewBuilder private func headerTitle(_ title: String, sortsBy: Sort?) -> some View {

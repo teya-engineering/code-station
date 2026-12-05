@@ -306,7 +306,7 @@ extension ExplorerView {
         .font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
         .padding(Space.lg)
         .background(Theme.background)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 
     private func toggle(_ node: FileNode) {

@@ -78,7 +78,7 @@ struct SessionProjectCard: View {
             }
             if let waiting {
                 VStack(spacing: 0) {
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
+                    Hairline()
                     HStack(spacing: Space.md) {
                         LoopSpinner()
                         Text(waiting)

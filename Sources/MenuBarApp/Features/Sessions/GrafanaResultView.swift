@@ -70,7 +70,7 @@ struct GrafanaResultView: View {
             if askAgent != nil, source.query != nil, !source.isInstant || result.isTruncated {
                 followUps
             }
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,7 +135,7 @@ struct GrafanaResultView: View {
             let rhythm = source.isPicked ? nil : LogRhythm(entries)
             if let rhythm {
                 LogRhythmStrip(rhythm: rhythm, hot: $hotBucket)
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -282,7 +282,7 @@ struct GrafanaResultView: View {
                         tableHeader(table.names[column], alignment: .trailing)
                     }
                 }
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
                 ForEach(table.rows.indices, id: \.self) { index in
                     let row = table.rows[index]
                     GridRow {
