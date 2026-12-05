@@ -136,7 +136,7 @@ private extension View {
         padding(.horizontal, Space.pane)
             .padding(.vertical, Space.lg)
             .background(Theme.statusBand)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            .overlay(alignment: .top) { Hairline() }
     }
 }
 

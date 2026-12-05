@@ -804,7 +804,7 @@ struct SessionFactsChip: View {
     }
 
     private var rule: some View {
-        Rectangle().fill(Theme.hairline).frame(height: 1)
+        Hairline()
     }
 
     // MARK: - Rows

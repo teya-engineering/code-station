@@ -52,8 +52,7 @@ private func names(_ agents: [AgentKind]) -> String {
 
 @MainActor
 private func announce(_ text: String) {
-    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                         userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    VoiceOver.announce(text)
 }
 
 func clock(from start: Date, to end: Date) -> String {
@@ -143,7 +142,7 @@ private struct DialogFrame<Trailing: View, Content: View, Footer: View>: View {
                 .padding(.leading, Space.pane).padding(.trailing, Space.lg).padding(.vertical, Space.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.field)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .overlay(alignment: .top) { Hairline() }
         }
         .background(Theme.card)
         // No dialog draws a close button, so Escape is the way out that every one of
@@ -188,7 +187,7 @@ struct SecondOpinionLanesPanel: View {
             }
             VStack(spacing: 0) {
                 ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
-                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    if index > 0 { Hairline() }
                     lane(run, findings: findings)
                 }
             }
@@ -313,7 +312,7 @@ struct SecondOpinionFindingsView: View {
         let kept = list.count { decision($0, dismissed: dismissed) == .kept }
         let gone = dismissed.count { id in list.contains { $0.id == id } }
         let left = list.count - kept - gone
-        let running = unique(store.runs(review.sessionID).filter(\.isRunning).map(\.agent))
+        let running = store.runs(review.sessionID).filter(\.isRunning).map(\.agent).uniqued()
         DialogFrame(title: "Findings",
                     icon: "text.bubble",
                     message: "Keep what you agree with. Kept findings join your review, and nothing reaches \(review.agent.title) until you send it.",
@@ -358,7 +357,7 @@ struct SecondOpinionFindingsView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            .overlay(alignment: .top) { Hairline() }
             .padding(.top, Space.xl)
         } footer: {
             VStack(alignment: .leading, spacing: Space.md) {

@@ -102,8 +102,7 @@ enum CopilotServer {
             .frame(["jsonrpc": "2.0", "id": 1, "method": method, "params": [String: Any]()])
         else { return nil }
         let exchange = Exchange(id: 1)
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        let environment = ProcessManager.environment(searchPath: searchPath)
 
         guard (try? await CommandRunner.run(
             executable: path,

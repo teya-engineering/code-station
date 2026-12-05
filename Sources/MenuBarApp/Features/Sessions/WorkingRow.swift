@@ -156,14 +156,8 @@ struct WorkingRowClock: Equatable {
         let waiting = waitingSince != nil
         return Reading(
             word: fixedWord ?? (waiting ? "Waiting" : words.word(after: now.timeIntervalSince(started))),
-            silence: quiet >= Self.showQuietAfter && !waiting ? Self.elapsed(quiet) : nil,
+            silence: quiet >= Self.showQuietAfter && !waiting ? ElapsedTime.reading(quiet) : nil,
             concerning: quiet >= Self.concerningAfter,
             waited: waitingSince.map { RelativeTime.duration(since: $0, now: now) })
-    }
-
-    private static func elapsed(_ seconds: TimeInterval) -> String {
-        let whole = Int(seconds)
-        guard whole >= 60 else { return "\(whole)s" }
-        return "\(whole / 60)m \(whole % 60)s"
     }
 }

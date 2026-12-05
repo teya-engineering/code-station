@@ -369,7 +369,7 @@ struct DesignOpinion: Identifiable, Equatable {
     var status: SecondOpinionStatus {
         let running = lanes.filter(\.isRunning)
         if !running.isEmpty {
-            return .reviewing(agents: Self.unique(running.map(\.reviewer.agent)),
+            return .reviewing(agents: running.map(\.reviewer.agent).uniqued(),
                               started: running.map(\.started).min() ?? Date(), pending: pending.count)
         }
         if pending.isEmpty, let failed = lanes.first(where: { if case .failed = $0.state { true } else { false } }) {
@@ -380,11 +380,6 @@ struct DesignOpinion: Identifiable, Equatable {
             return .ready(agents: AgentKind.allCases.filter(voices.contains), pending: pending.count)
         }
         return .settled(kept: kept.count + (sent ?? 0), dismissed: dismissed)
-    }
-
-    private static func unique(_ agents: [AgentKind]) -> [AgentKind] {
-        var seen = Set<AgentKind>()
-        return agents.filter { seen.insert($0).inserted }
     }
 
     mutating func take(_ found: [DesignSecondOpinion.Note], from reviewer: SecondOpinion.Reviewer) {

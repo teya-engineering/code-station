@@ -15,8 +15,7 @@ enum CodexModelReader {
         ]) else { return nil }
 
         let exchange = Exchange()
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        let environment = ProcessManager.environment(searchPath: searchPath)
 
         guard (try? await CommandRunner.run(
             executable: path,

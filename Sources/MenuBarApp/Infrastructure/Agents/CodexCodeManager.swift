@@ -6,7 +6,10 @@ import Observation
 // `codex mcp` commands.
 @MainActor
 @Observable
-final class CodexCodeManager {
+final class CodexCodeManager: AgentServerRegistry {
+    static let cliName = "codex"
+    static let agentTitle = "Codex"
+
     struct Entry: Equatable {
         var command: String?
         var args: [String] = []
@@ -46,16 +49,13 @@ final class CodexCodeManager {
         }
     }
 
-    private let registrar = CLIRegistrar(command: "codex",
-                                         notFoundMessage: "Codex CLI not found on PATH.")
+    let registrar = CLIRegistrar(command: "codex",
+                                 notFoundMessage: "Codex CLI not found on PATH.")
     private(set) var entries: [String: Entry] = [:]
     private(set) var isRefreshing = false
     private(set) var checkedAt: Date?
     let available: Bool
     let serverWork = AgentServerWork()
-
-    var bulkBusy: Bool { registrar.bulkBusy }
-    var errors: [String: String] { registrar.errors }
 
     private var knownServers: [String: Server] = [:]
     private var refreshID = UUID()
@@ -65,7 +65,6 @@ final class CodexCodeManager {
     }
 
     func isRegistered(_ name: String) -> Bool { entries[name] != nil }
-    func isBusy(_ name: String) -> Bool { registrar.isBusy(name) }
 
     func supports(_ server: Server) -> Bool {
         if server.isRemote {
@@ -79,13 +78,7 @@ final class CodexCodeManager {
     func isOutOfSync(_ server: Server) -> Bool {
         guard let entry = entries[server.name], supports(server) else { return false }
         if server.isRemote { return entry.url != server.url }
-        if entry.command != resolvedCommand(server) { return true }
-        if entry.args != server.args { return true }
-        return entry.env != EnvVar.values(server.env)
-    }
-
-    func serversNeedingSync(_ servers: [Server]) -> [Server] {
-        servers.filter { $0.hasValidName && supports($0) && (!isRegistered($0.name) || isOutOfSync($0)) }
+        return localDiffers(server, command: entry.command, args: entry.args, env: entry.env)
     }
 
     // Codex exposes its server names and each registered server as JSON, which avoids
@@ -104,13 +97,15 @@ final class CodexCodeManager {
         }
         let fallbackNames = servers.map(\.name)
         Task {
-            let listed = await Self.output(codexPath, ["mcp", "list", "--json"])
+            let listed = await CLIRegistrar.output(codexPath, ["mcp", "list", "--json"],
+                                                    timeout: .seconds(30))
             let states = listed.flatMap { Self.listedStates(in: Data($0.utf8)) }
             let names = states.map { $0.keys.sorted() } ?? fallbackNames
             var found: [String: Entry] = [:]
             for name in names {
                 guard refreshID == id else { return }
-                if let output = await Self.output(codexPath, ["mcp", "get", name, "--json"]),
+                if let output = await CLIRegistrar.output(codexPath, ["mcp", "get", name, "--json"],
+                                                         timeout: .seconds(30)),
                    var entry = Entry(json: output) {
                     if let state = states?[name] {
                         entry.enabled = state.enabled
@@ -246,58 +241,20 @@ final class CodexCodeManager {
         return names
     }
 
-    func addCommand(for server: Server) -> String? {
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else { return nil }
-        return (["codex"] + args).map(\.shellQuoted).joined(separator: " ")
+    func registrationArguments(for server: Server) -> [String]? {
+        Self.addArguments(for: server, executable: resolvedCommand(server))
     }
 
-    func add(_ server: Server) {
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
-            registrar.errors[server.name] = unsupportedMessage(server)
-            return
-        }
-        knownServers[server.name] = server
-        runSteps([args], names: [server.name])
-    }
+    func removalArguments(for name: String) -> [String] { Self.removeArguments(name) }
 
-    func remove(_ name: String) {
-        runSteps([Self.removeArguments(name)], names: [name])
-    }
-
-    // Remove then add so a changed command, URL or token replaces the old registration.
-    func reregister(_ server: Server) {
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
-            registrar.errors[server.name] = unsupportedMessage(server)
-            return
-        }
-        knownServers[server.name] = server
-        runSteps([Self.removeArguments(server.name), args], names: [server.name])
-    }
-
-    // A renamed server takes the new name and then leaves its old registration, in one
-    // run so the two steps cannot race. The old entry goes only once the new one is in,
-    // so a failed add leaves the agent with the server it had. One that cannot be added
-    // at all keeps the old entry too, and says so.
-    func rename(_ oldName: String, to server: Server) {
-        knownServers[oldName] = nil
-        knownServers[server.name] = server
-        guard isRegistered(oldName) else { return }
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
-            registrar.errors[server.name] = CLIRegistrar.keptMessage(oldName, agent: "Codex")
-            return
-        }
-        runSteps([args, Self.removeArguments(oldName)], names: [server.name], stoppingAtFailure: true)
-    }
-
-    func syncAll(_ servers: [Server]) {
+    func remember(_ server: Server) { knownServers[server.name] = server }
+    func forget(_ name: String) { knownServers[name] = nil }
+    func rememberOnly(_ servers: [Server]) {
         knownServers = Dictionary(uniqueKeysWithValues: servers.map { ($0.name, $0) })
-        let plan = CLIRegistrar.plan(
-            serversNeedingSync(servers),
-            add: { Self.addArguments(for: $0, executable: resolvedCommand($0)) },
-            remove: Self.removeArguments,
-            isRegistered: isRegistered)
-        guard !plan.steps.isEmpty else { return }
-        runSteps(plan.steps, names: plan.names)
+    }
+
+    func reload() {
+        refresh(Array(knownServers.values).sorted { $0.name < $1.name })
     }
 
     // Codex has no single flag that suppresses every configured MCP server. A diagnosis
@@ -314,8 +271,7 @@ final class CodexCodeManager {
     nonisolated static func enabledServers(at path: String, searchPath: String,
                                           in directory: String,
                                           timeout: Duration = .seconds(30)) async throws -> [DisabledMCPServer] {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        let environment = ProcessManager.environment(searchPath: searchPath)
         let result: CommandRunner.Output
         do {
             result = try await CommandRunner.run(executable: path,
@@ -383,22 +339,7 @@ final class CodexCodeManager {
         return snapshots.sorted { $0.name < $1.name }
     }
 
-    // What one `codex mcp` read printed, or nil when the CLI could not be run or said no.
-    private nonisolated static func output(_ codexPath: String, _ arguments: [String]) async -> String? {
-        guard let result = try? await CommandRunner.run(executable: codexPath,
-                                                        arguments: arguments,
-                                                        environment: CLIRegistrar.environment,
-                                                        timeout: .seconds(30)),
-              result.succeeded else { return nil }
-        return result.output
-    }
-
-    private func resolvedCommand(_ server: Server) -> String? {
-        guard let command = server.command, !command.isEmpty else { return nil }
-        return ProcessManager.resolve(command) ?? command
-    }
-
-    private func unsupportedMessage(_ server: Server) -> String {
+    func unsupportedMessage(_ server: Server) -> String {
         if server.isRemote, server.transport != "http" {
             return "Codex supports stdio and streamable HTTP MCP servers, not \(server.transport.uppercased())."
         }
@@ -406,13 +347,6 @@ final class CodexCodeManager {
             return "Codex can register bearer-token authentication, but not custom HTTP headers."
         }
         return "\"\(server.name)\" needs a command or url to register."
-    }
-
-    private func runSteps(_ steps: [[String]], names: [String], stoppingAtFailure: Bool = false) {
-        registrar.run(steps, names: names, stoppingAtFailure: stoppingAtFailure) { [weak self] in
-            guard let self else { return }
-            refresh(Array(knownServers.values).sorted { $0.name < $1.name })
-        }
     }
 }
 

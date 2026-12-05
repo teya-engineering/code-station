@@ -186,7 +186,7 @@ struct ExplorerView: View {
                         Theme.background.opacity(0.6).onTapGesture { narrowNavigator = false; focusEditor = true }
                             .transition(scrim)
                         treePane.frame(width: width).background(Theme.background)
-                            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
+                            .overlay(alignment: .trailing) { Hairline(Theme.border, axis: .vertical) }
                             .transition(.drawer(from: .leading, reduceMotion: reduceMotion))
                     }
                 }

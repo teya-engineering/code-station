@@ -110,7 +110,7 @@ struct LogRhythmStrip: View {
             .frame(height: ChartMetrics.rhythmHeight)
             .padding(.horizontal, Space.lg)
             .padding(.top, Space.md)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             HStack(spacing: Space.md) {
                 Text(TranscriptChartFormat.clock(rhythm.start, seconds: true))
                 Spacer(minLength: 0)

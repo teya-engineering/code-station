@@ -121,8 +121,7 @@ struct PushReviewView: View {
         .onAppear { dialogID = dialogs.current?.id; focus = "cancel"; keys.start { handleKey($0) } }
         .onDisappear { model.invalidate(); keys.stop(); dialogs.restoreFocus() }
         .onChange(of: model.phase) { _, phase in
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: title, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            VoiceOver.announce(title)
             if phase == .failed { errorFocused = true; focus = "primary" }
             if phase == .complete { focus = "primary" }
         }
@@ -319,7 +318,7 @@ private struct PushReviewSkeleton: View {
                 .padding(.horizontal, Space.lg)
                 .frame(height: 32)
                 .overlay(alignment: .top) {
-                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    if index > 0 { Hairline() }
                 }
             }
         }

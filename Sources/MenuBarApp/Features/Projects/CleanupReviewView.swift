@@ -81,7 +81,7 @@ struct CleanupReviewView: View {
                                              tone: .danger,
                                              action: { confirmDelete(pickedItems) }),
                         dismissTitle: "Cancel",
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { if !isDeleting { dismiss() } }) {
                 countdownLink
             }
         }
@@ -90,15 +90,6 @@ struct CleanupReviewView: View {
         .interactiveDismissDisabled(isDeleting)
         .headerNote(note, alignment: .top, top: Space.md)
         .task { await load() }
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else if !isDeleting {
-            dismiss()
-        }
     }
 
     // MARK: - Header
@@ -554,7 +545,7 @@ private struct WaitingRow: View {
     var body: some View {
         VStack(spacing: 0) {
             if divided {
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
             }
             HStack(alignment: .top, spacing: Space.lg) {
                 Toggle(isOn: Binding(get: { picked }, set: { _ in togglePick() })) { EmptyView() }

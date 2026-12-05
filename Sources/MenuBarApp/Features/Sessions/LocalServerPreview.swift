@@ -622,7 +622,7 @@ struct LocalServerPreviewPage: View {
                 scrolledPageID = selected
             }
             .background(Theme.card)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            .overlay(alignment: .bottom) { Hairline() }
         }
     }
 

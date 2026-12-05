@@ -240,7 +240,7 @@ struct RouteBand: View {
         }
         .padding(.horizontal, Space.lg).padding(.vertical, Space.md)
         .background((stays ? Theme.plan : Theme.accent).opacity(0.07))
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .combine)
     }
 }

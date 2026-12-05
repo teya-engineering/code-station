@@ -159,8 +159,7 @@ enum GitHubPullRequests {
 
     // The full search path a Finder-launched app lacks, and never waiting on a prompt.
     private static var environment: [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
+        var environment = ProcessManager.environment()
         environment["GH_PROMPT_DISABLED"] = "1"
         environment["GH_NO_UPDATE_NOTIFIER"] = "1"
         return environment

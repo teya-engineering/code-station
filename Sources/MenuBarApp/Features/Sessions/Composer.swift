@@ -340,9 +340,7 @@ struct Composer<Above: View, Accessory: View>: View {
     }
 
     private func announce(_ message: String) {
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: message,
-                                        .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(message)
     }
 
     // While a turn runs, Return can steer it or queue for later, and nothing else on

@@ -75,7 +75,6 @@ extension [PullRequest] {
     // The same pull request announces itself again every time the agent retries the
     // command that opened it, or runs it once more for a branch that already has one.
     func deduplicatedByURL() -> [PullRequest] {
-        var seen: Set<String> = []
-        return filter { seen.insert($0.url).inserted }
+        uniqued(on: \.url)
     }
 }

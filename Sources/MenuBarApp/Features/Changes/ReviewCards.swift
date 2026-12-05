@@ -279,7 +279,7 @@ struct ReviewCard: View {
                                  showInDiff: round.outcomes?[comment.id] == .changed && !comment.onFile
                                     ? { showInDiff(comment) } : nil)
                 if comment.id != round.comments.last?.id {
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
+                    Hairline()
                 }
             }
             if !round.note.isBlank {
@@ -356,6 +356,6 @@ struct ReviewCard: View {
         .disabled(settling)
         .padding(.horizontal, Space.xl).padding(.vertical, Space.lg)
         .background(Theme.sunken)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 }

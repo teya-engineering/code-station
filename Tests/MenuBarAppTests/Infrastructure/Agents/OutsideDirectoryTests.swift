@@ -119,4 +119,22 @@ struct OutsideDirectoryTests {
         #expect(permissions.first?["directories"] as? [String] == ["/somewhere/repo"])
         #expect(permissions.first?["destination"] as? String == "session")
     }
+
+    // Every turn starts a new agent process, and so does the first turn after the app is
+    // opened again. A folder that was opened up is kept with the session, not with the run.
+    @Test func anOpenedFolderIsStillOpenAfterARelaunch() throws {
+        var session = ChatSession(projectID: UUID())
+        session.grantedDirectories = ["/somewhere/repo"]
+
+        let saved = try JSONEncoder().encode(session)
+        let restored = try JSONDecoder().decode(ChatSession.self, from: saved)
+
+        #expect(restored.grantedDirectories == ["/somewhere/repo"])
+    }
+
+    @Test func aSessionSavedBeforeFoldersWereKeptHasNoneOpen() throws {
+        let saved = Data(#"{"id": "\#(UUID().uuidString)", "projectID": "\#(UUID().uuidString)"}"#.utf8)
+
+        #expect(try JSONDecoder().decode(ChatSession.self, from: saved).grantedDirectories.isEmpty)
+    }
 }

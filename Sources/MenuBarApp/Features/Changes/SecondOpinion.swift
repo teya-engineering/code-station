@@ -825,7 +825,7 @@ enum SecondOpinionStatus: Equatable {
         let pending = findings.filter(\.isPending)
         let running = runs.filter(\.isRunning)
         if !running.isEmpty {
-            self = .reviewing(agents: unique(running.map(\.agent)), started: running.map(\.started).min() ?? Date(),
+            self = .reviewing(agents: running.map(\.agent).uniqued(), started: running.map(\.started).min() ?? Date(),
                               pending: pending.count)
         } else if let failed = runs.first(where: { if case .failed = $0.state { true } else { false } }),
                   pending.isEmpty {
@@ -839,10 +839,4 @@ enum SecondOpinionStatus: Equatable {
             self = .ask
         }
     }
-}
-
-// Each agent once, in the order given. Two seats can run the same agent on two models.
-func unique(_ agents: [AgentKind]) -> [AgentKind] {
-    var seen = Set<AgentKind>()
-    return agents.filter { seen.insert($0).inserted }
 }

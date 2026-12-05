@@ -296,8 +296,8 @@ extension ChangesView {
         .padding(.vertical, Space.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.attention.opacity(0.12))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .combine)
     }
 

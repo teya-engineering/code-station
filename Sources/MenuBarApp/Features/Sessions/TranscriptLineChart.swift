@@ -481,7 +481,7 @@ struct TranscriptLineChart: View {
             .foregroundStyle(.secondary)
             .padding(.vertical, Space.xs)
             ForEach(model.solidLines) { line in
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                Hairline()
                 GridRow {
                     HStack(spacing: Space.sm) {
                         Capsule()

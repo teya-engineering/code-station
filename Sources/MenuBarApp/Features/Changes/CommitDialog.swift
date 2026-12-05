@@ -204,7 +204,7 @@ struct CommitDialogView: View {
                     }
                 }
                 .padding(.bottom, Space.sm)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .overlay(alignment: .top) { Hairline() }
             }
         }
         .background(Theme.field.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.card))
@@ -284,7 +284,7 @@ struct CommitDialogView: View {
         }
         .padding(.vertical, Space.lg).padding(.leading, Space.xxl).padding(.trailing, Space.lg)
         .background(Theme.field)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 
     private func commit() {

@@ -39,8 +39,7 @@ enum AgentHistoryReader {
         guard let path = executable ?? ProcessManager.resolve(exchange.agent.command) else {
             throw AgentFailure(message: "\(exchange.agent.title) is not installed.")
         }
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
+        var environment = ProcessManager.environment()
         environment[exchange.agent.historyEnvironmentVariable] = exchange.root.path
         let arguments = exchange.agent == .codex ? ["app-server"]
             : ["--headless", "--stdio", "--no-auto-update", "--log-level", "none"]

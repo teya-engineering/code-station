@@ -71,8 +71,7 @@ struct Trace: Equatable, Sendable {
     var errorCount: Int { rows.count(where: \.span.isError) }
 
     init(traceID: String, spans: [Span]) {
-        var seen = Set<String>()
-        let unique = spans.filter { seen.insert($0.id).inserted }
+        let unique = spans.uniqued(on: \.id)
         let ids = Set(unique.map(\.id))
         var children: [String: [Span]] = [:]
         for span in unique {

@@ -6,7 +6,10 @@ import Observation
 // `copilot mcp` commands, which also give the registry back as JSON.
 @MainActor
 @Observable
-final class CopilotCodeManager {
+final class CopilotCodeManager: AgentServerRegistry {
+    static let cliName = "copilot"
+    static let agentTitle = "Copilot"
+
     struct Entry: Equatable {
         var command: String?
         var args: [String] = []
@@ -17,16 +20,13 @@ final class CopilotCodeManager {
         var enabled = true
     }
 
-    private let registrar = CLIRegistrar(command: "copilot",
-                                         notFoundMessage: "Copilot CLI not found on PATH.")
+    let registrar = CLIRegistrar(command: "copilot",
+                                 notFoundMessage: "Copilot CLI not found on PATH.")
     private(set) var entries: [String: Entry] = [:]
     private(set) var isRefreshing = false
     private(set) var checkedAt: Date?
     let available: Bool
     let serverWork = AgentServerWork()
-
-    var bulkBusy: Bool { registrar.bulkBusy }
-    var errors: [String: String] { registrar.errors }
 
     private var knownServers: [String: Server] = [:]
     private var refreshID = UUID()
@@ -36,7 +36,6 @@ final class CopilotCodeManager {
     }
 
     func isRegistered(_ name: String) -> Bool { entries[name] != nil }
-    func isBusy(_ name: String) -> Bool { registrar.isBusy(name) }
 
     // Copilot takes local servers and remote ones over streamable HTTP or SSE, with
     // headers on either remote kind.
@@ -55,13 +54,7 @@ final class CopilotCodeManager {
             return !server.matchesRemote(command: entry.command, url: entry.url,
                                          type: entry.type, headers: entry.headers)
         }
-        if entry.command != resolvedCommand(server) { return true }
-        if entry.args != server.args { return true }
-        return entry.env != EnvVar.values(server.env)
-    }
-
-    func serversNeedingSync(_ servers: [Server]) -> [Server] {
-        servers.filter { $0.hasValidName && supports($0) && (!isRegistered($0.name) || isOutOfSync($0)) }
+        return localDiffers(server, command: entry.command, args: entry.args, env: entry.env)
     }
 
     // A refresh started while another is still asking the CLI wins: the older answer is
@@ -77,7 +70,8 @@ final class CopilotCodeManager {
             return
         }
         Task {
-            let listed = await Self.output(copilotPath, ["mcp", "list", "--json"])
+            let listed = await CLIRegistrar.output(copilotPath, ["mcp", "list", "--json"],
+                                                    timeout: CopilotServer.replyTimeout)
             guard refreshID == id else { return }
             entries = listed.flatMap { Self.entries(in: Data($0.utf8)) } ?? [:]
             isRefreshing = false
@@ -108,58 +102,20 @@ final class CopilotCodeManager {
         ["mcp", enabled ? "enable" : "disable", name]
     }
 
-    func addCommand(for server: Server) -> String? {
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else { return nil }
-        return (["copilot"] + args).map(\.shellQuoted).joined(separator: " ")
+    func registrationArguments(for server: Server) -> [String]? {
+        Self.addArguments(for: server, executable: resolvedCommand(server))
     }
 
-    func add(_ server: Server) {
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
-            registrar.errors[server.name] = unsupportedMessage(server)
-            return
-        }
-        knownServers[server.name] = server
-        runSteps([args], names: [server.name])
-    }
+    func removalArguments(for name: String) -> [String] { Self.removeArguments(name) }
 
-    func remove(_ name: String) {
-        runSteps([Self.removeArguments(name)], names: [name])
-    }
-
-    // Remove then add so a changed command, URL or header replaces the old registration.
-    func reregister(_ server: Server) {
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
-            registrar.errors[server.name] = unsupportedMessage(server)
-            return
-        }
-        knownServers[server.name] = server
-        runSteps([Self.removeArguments(server.name), args], names: [server.name])
-    }
-
-    // A renamed server takes the new name and then leaves its old registration, in one
-    // run so the two steps cannot race. The old entry goes only once the new one is in,
-    // so a failed add leaves the agent with the server it had. One that cannot be added
-    // at all keeps the old entry too, and says so.
-    func rename(_ oldName: String, to server: Server) {
-        knownServers[oldName] = nil
-        knownServers[server.name] = server
-        guard isRegistered(oldName) else { return }
-        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
-            registrar.errors[server.name] = CLIRegistrar.keptMessage(oldName, agent: "Copilot")
-            return
-        }
-        runSteps([args, Self.removeArguments(oldName)], names: [server.name], stoppingAtFailure: true)
-    }
-
-    func syncAll(_ servers: [Server]) {
+    func remember(_ server: Server) { knownServers[server.name] = server }
+    func forget(_ name: String) { knownServers[name] = nil }
+    func rememberOnly(_ servers: [Server]) {
         knownServers = Dictionary(uniqueKeysWithValues: servers.map { ($0.name, $0) })
-        let plan = CLIRegistrar.plan(
-            serversNeedingSync(servers),
-            add: { Self.addArguments(for: $0, executable: resolvedCommand($0)) },
-            remove: Self.removeArguments,
-            isRegistered: isRegistered)
-        guard !plan.steps.isEmpty else { return }
-        runSteps(plan.steps, names: plan.names)
+    }
+
+    func reload() {
+        refresh(Array(knownServers.values).sorted { $0.name < $1.name })
     }
 
     // Copilot has no single flag that suppresses every configured MCP server, only one
@@ -241,33 +197,10 @@ final class CopilotCodeManager {
         return entries
     }
 
-    // MARK: - Private
-
-    private nonisolated static func output(_ copilotPath: String, _ arguments: [String]) async -> String? {
-        guard let result = try? await CommandRunner.run(executable: copilotPath,
-                                                        arguments: arguments,
-                                                        environment: CLIRegistrar.environment,
-                                                        timeout: CopilotServer.replyTimeout),
-              result.succeeded else { return nil }
-        return result.output
-    }
-
-    private func resolvedCommand(_ server: Server) -> String? {
-        guard let command = server.command, !command.isEmpty else { return nil }
-        return ProcessManager.resolve(command) ?? command
-    }
-
-    private func unsupportedMessage(_ server: Server) -> String {
+    func unsupportedMessage(_ server: Server) -> String {
         if server.isRemote, !["http", "sse"].contains(server.transport) {
             return "Copilot supports streamable HTTP and SSE MCP servers, not \(server.transport.uppercased())."
         }
         return "\"\(server.name)\" needs a command or url to register."
-    }
-
-    private func runSteps(_ steps: [[String]], names: [String], stoppingAtFailure: Bool = false) {
-        registrar.run(steps, names: names, stoppingAtFailure: stoppingAtFailure) { [weak self] in
-            guard let self else { return }
-            refresh(Array(knownServers.values).sorted { $0.name < $1.name })
-        }
     }
 }

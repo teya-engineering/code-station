@@ -39,7 +39,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 
 **Text** has three levels: the default, `.foregroundStyle(.secondary)` and `.foregroundStyle(.tertiary)`. Use the default for what people read, secondary for what explains it, and tertiary for what they can ignore. Secondary text that lies on a faint wash of colour, such as a post on a swarm's board, takes `Theme.secondaryTextOnWash`, which is a step deeper on paper so it stays readable.
 
-**Lines**: `Theme.border` goes around a surface. `Theme.hairline` is a rule between two things. `Theme.settingsBorder` and `Theme.settingsHairline` are a stronger pair for places where the normal lines are too faint to see.
+**Lines**: `Theme.border` goes around a surface. `Theme.hairline` is a rule between two things. Draw a rule with `Hairline()`, which takes the colour and `axis: .vertical` for one that stands. `Theme.settingsBorder` and `Theme.settingsHairline` are a stronger pair for places where the normal lines are too faint to see.
 
 **Meaning**. Each of these says one thing, everywhere:
 
@@ -333,7 +333,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | A row that opens and closes | `DisclosureHeader` |
 | Tabs in a header | `HeaderTabDeck`, `HeaderTabToggle` |
 | Buttons in a header | `HeaderRailButton`, `HeaderRailMenuButton`, `HeaderDockSeat`, `HeaderSplitButton`. Give each shortcut its `tool:` so it takes its colour and act. A `HeaderDockSeat` whose panel stands for work says so on the seat: `isWorking` plays the tool's working loop, `needsAttention` lands an amber dot on its corner, and `isDone` puts a tick where the count was. Pass `status` so a screen reader hears the same. |
-| The bottom of a sheet | `SheetFooter`. A reader with its close action in the header sets `showsDismiss` to false. |
+| The bottom of a sheet | `SheetFooter`. A reader with its close action in the header sets `showsDismiss` to false. A sheet with a `WhyButton` passes `sheetDismissal(puttingAway:then:)` as its `dismiss`, so Escape puts the explanation away before it closes the sheet. |
 | Give a page's room to another pane without losing drafts or scroll position | `RetainedPane(hidden:)` keeps the page mounted at its last visible size, clips it out of the layout and disables its controls while hidden. |
 
 **Showing data**

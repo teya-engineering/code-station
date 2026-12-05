@@ -27,7 +27,7 @@ struct DesignOpinionPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header
                 .padding(Space.lg)
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .overlay(alignment: .bottom) { Hairline() }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.md) {
@@ -57,7 +57,7 @@ struct DesignOpinionPanel: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.card)
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 1) }
+        .overlay(alignment: .leading) { Hairline(axis: .vertical) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Second opinion")
     }
@@ -224,7 +224,7 @@ struct DesignOpinionPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Space.lg)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 
     // The note changes the user asked for are animated where they are made, so notes

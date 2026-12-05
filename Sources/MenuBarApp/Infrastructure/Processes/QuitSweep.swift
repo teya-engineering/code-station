@@ -65,11 +65,10 @@ struct QuitSweep {
         groups.remove(0)
         groups.remove(1)
 
-        var seen = Set<pid_t>()
         let processes = members
             .filter { !spared.contains($0.identity.pid) && !sparedGroups.contains($0.group) }
             .map(\.identity)
-            .filter { seen.insert($0.pid).inserted }
+            .uniqued(on: \.pid)
         return QuitSweep(processes: processes, groups: groups)
     }
 

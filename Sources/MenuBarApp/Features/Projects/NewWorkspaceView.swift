@@ -36,8 +36,7 @@ struct NewWorkspaceView: View {
 
     init(kind: NewWorkspaceKind = .projects, initialProjectIDs: [UUID] = [],
          initialName: String = "", onCreate: @escaping (ProjectWorkspace) -> Void) {
-        var seen: Set<UUID> = []
-        let projects = initialProjectIDs.filter { seen.insert($0).inserted }
+        let projects = initialProjectIDs.uniqued()
         self.onCreate = onCreate
         self.kind = projects.isEmpty ? kind : .projects
         _name = State(initialValue: initialName)
@@ -79,7 +78,7 @@ struct NewWorkspaceView: View {
                                                  nameFocused = true
                                              },
                                              action: create),
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 CreateHint(gap: gap,
                            note: NewWorkspaceKind.note(kind, picked: picked.count, hasLead: lead != nil),
                            replay: blockedClicks)
@@ -130,7 +129,7 @@ struct NewWorkspaceView: View {
         ]
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                if index > 0 { Hairline() }
                 ImpactRowView(row: row, compact: true, start: Double(index) * Motion.stagger)
                     .padding(.horizontal, Space.card)
             }
@@ -185,15 +184,6 @@ struct NewWorkspaceView: View {
 
     private var gap: NewWorkspaceGap? {
         NewWorkspaceGap(name: name)
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var header: some View {

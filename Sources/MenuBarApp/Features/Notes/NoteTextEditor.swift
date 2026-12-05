@@ -731,9 +731,7 @@ final class NoteTextView: NSTextView {
         insertText(NoteDocument(replacement).attributed, replacementRange: paragraph)
         breakUndoCoalescing()
         setSelectedRange(selected)
-        NSAccessibility.post(element: self, notification: .announcementRequested,
-                             userInfo: [.announcement: first == "☐" ? "Item checked" : "Item unchecked",
-                                        .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(first == "☐" ? "Item checked" : "Item unchecked", from: self)
         return true
     }
 }

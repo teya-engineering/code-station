@@ -374,7 +374,7 @@ private struct HomeBoard: View {
             }
             .padding(.horizontal, Space.lg)
             .padding(.vertical, Space.md)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             ForEach(shown) { live in
                 BoardSessionItem(live: live) {
                     open(live, live.primaryAction(hasChanges: hasChanges(live)).destination)

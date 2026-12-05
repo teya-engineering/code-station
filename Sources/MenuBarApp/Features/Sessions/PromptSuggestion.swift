@@ -294,8 +294,6 @@ struct PromptSuggestionStrip: View {
     // offer noisier than the turn it is offering.
     private func announce() {
         guard let window = NSApp?.keyWindow else { return }
-        NSAccessibility.post(element: window, notification: .announcementRequested,
-                             userInfo: [.announcement: "Suggested next prompt: \(suggestion)",
-                                        .priority: NSAccessibilityPriorityLevel.low.rawValue])
+        VoiceOver.announce("Suggested next prompt: \(suggestion)", priority: .low, from: window)
     }
 }

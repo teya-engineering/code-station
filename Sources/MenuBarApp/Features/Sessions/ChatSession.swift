@@ -288,7 +288,8 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case claudeSessionID, codexSessionID, copilotSessionID, kiroSessionID, opencodeSessionID, createdAt
         case importedOrigin, knownAgentSessionIDs
         case worktreePath, worktreeBranch
-        case workspaceID, sessionProjects, settings, designAmbitionRan, usage, agentAvatarName
+        case workspaceID, sessionProjects, grantedDirectories
+        case settings, designAmbitionRan, usage, agentAvatarName
         // `pullRequest` is only read: a file written when a session could hold one
         // pull request keeps it under that key.
         case pullRequest, pullRequests, taskValues, isScheduledRun, recap, summary, messages
@@ -346,6 +347,8 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         worktreeBranch = try container.decodeIfPresent(String.self, forKey: .worktreeBranch)
         workspaceID = try container.decodeIfPresent(UUID.self, forKey: .workspaceID)
         sessionProjects = try container.decodeIfPresent([SessionProject].self, forKey: .sessionProjects)
+        grantedDirectories = try container.decodeIfPresent(
+            [String].self, forKey: .grantedDirectories) ?? []
         settings = try container.decodeIfPresent(SessionSettings.self, forKey: .settings)
         designAmbitionRan = try container.decodeIfPresent(String.self, forKey: .designAmbitionRan)
         usage = try container.decodeIfPresent(SessionUsage.self, forKey: .usage)
@@ -411,6 +414,9 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(worktreeBranch, forKey: .worktreeBranch)
         try container.encodeIfPresent(workspaceID, forKey: .workspaceID)
         try container.encodeIfPresent(sessionProjects, forKey: .sessionProjects)
+        if !grantedDirectories.isEmpty {
+            try container.encode(grantedDirectories, forKey: .grantedDirectories)
+        }
         try container.encodeIfPresent(settings, forKey: .settings)
         try container.encodeIfPresent(designAmbitionRan, forKey: .designAmbitionRan)
         try container.encodeIfPresent(usage, forKey: .usage)

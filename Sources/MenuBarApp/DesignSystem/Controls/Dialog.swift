@@ -375,11 +375,11 @@ private struct ImpactDialogCard: View {
                         VStack(spacing: 0) {
                             ForEach(Array(impact.rows.enumerated()), id: \.offset) { index, row in
                                 let start = rowStart(index)
-                                Rectangle().fill(Theme.border).frame(height: 1)
+                                Hairline(Theme.border)
                                     .draws(after: start)
                                 ImpactRowView(row: row, compact: compact, start: start)
                             }
-                            Rectangle().fill(Theme.border).frame(height: 1)
+                            Hairline(Theme.border)
                                 .draws(after: rowStart(impact.rows.count))
                         }
                         if let warning = impact.warning {

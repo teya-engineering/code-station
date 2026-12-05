@@ -491,7 +491,7 @@ struct SwarmHeads: View {
         }
         .frame(height: SwarmMetrics.headsRow)
         .background(Theme.statusBand)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
         .motion(Motion.hover, value: focus)
         .motion(Motion.control, value: picked)
     }
@@ -704,7 +704,7 @@ struct SwarmMemberCard: View {
                 .padding(.top, Space.md + Space.xxs)
             work
                 .padding(.top, Space.sm)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
                 .padding(.top, Space.lg)
             HStack(spacing: Space.md) {
                 if let open {

@@ -96,8 +96,7 @@ struct DockerContainer: Identifiable, Sendable, Equatable {
                 let host = mapping[..<arrow.lowerBound]
                 return host.split(separator: ":").last.map(String.init)
             }
-        var seen: Set<String> = []
-        return ports.filter { seen.insert($0).inserted }
+        return ports.uniqued()
     }
 
     var publishedPorts: String { hostPorts.joined(separator: ", ") }
@@ -669,8 +668,7 @@ final class DockerService {
     // Returns nil when the tool is not installed, so a caller can try another one.
     nonisolated private static func execute(_ tool: String, _ arguments: [String]) async -> Output? {
         guard let path = ProcessManager.resolve(tool) else { return nil }
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
+        let environment = ProcessManager.environment()
 
         do {
             // A prune of a large build cache can take a while, and cutting it off half way

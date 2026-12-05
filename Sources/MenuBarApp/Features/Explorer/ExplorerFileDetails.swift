@@ -27,7 +27,7 @@ struct ExplorerFileDetails: View {
                     if text != nil { row("Encoding", "UTF-8") }
                     if let modified = node.modified { row("Modified", modified.formatted(date: .abbreviated, time: .shortened)) }
                 }
-                Rectangle().fill(Theme.border).frame(height: 1)
+                Hairline(Theme.border)
                 Text("Location").font(Typography.caption.weight(.semibold))
                 Text(path).font(Typography.data).foregroundStyle(.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -35,14 +35,14 @@ struct ExplorerFileDetails: View {
                 if let destination = node.linkDestination {
                     Text("Links to \(destination)").font(Typography.data).foregroundStyle(.secondary)
                 }
-                Rectangle().fill(Theme.border).frame(height: 1)
+                Hairline(Theme.border)
                 ActionButton(title: "Open externally", tone: .outlined, height: ControlHeight.md, size: Typography.Size.detail, action: openExternally)
                 InlineLink(title: "Reveal in Finder", action: revealInFinder)
             }
             .padding(Space.xl)
         }
         .background(Theme.background)
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.border).frame(width: 1) }
+        .overlay(alignment: .leading) { Hairline(Theme.border, axis: .vertical) }
     }
 
     private func row(_ title: String, _ value: String) -> some View {

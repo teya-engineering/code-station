@@ -632,8 +632,7 @@ final class ShortcutStore {
         logs[run] = ""
         states[run] = .running(since: Date())
 
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
+        let environment = ProcessManager.environment()
         let store = self
         let outputDecoder = Mutex(UTF8StreamDecoder())
         let errorDecoder = Mutex(UTF8StreamDecoder())

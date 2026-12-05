@@ -542,9 +542,7 @@ struct AppSidebar: View {
         } else {
             "\(current.name), current \(current.group == .workspaces ? "workspace" : "project")."
         }
-        NSAccessibility.post(element: window, notification: .announcementRequested,
-                             userInfo: [.announcement: message,
-                                        .priority: NSAccessibilityPriorityLevel.low.rawValue])
+        VoiceOver.announce(message, priority: .low, from: window)
     }
 
     private var orderedItems: [SidebarItem] {

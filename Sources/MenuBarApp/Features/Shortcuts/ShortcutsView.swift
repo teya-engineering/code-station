@@ -38,7 +38,7 @@ struct ShortcutsView: View {
             }
             HStack(spacing: 0) {
                 library.frame(width: 300)
-                Rectangle().fill(Theme.hairline).frame(width: 1)
+                Hairline(axis: .vertical)
                 editor
             }
             .frame(maxHeight: .infinity)
@@ -128,19 +128,8 @@ struct ShortcutsView: View {
                              warning: "Own orders cannot be restored after they are cleared.",
                              action: "Follow this order") {
             guard withAnimation(reduceMotion ? nil : Motion.control, { store.clearOwnOrders() }) else { return }
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: "Every project and session now follows this order.",
-                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            VoiceOver.announce("Every project and session now follows this order.", priority: .high)
         })
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            guardChanges { dismiss() }
-        }
     }
 
     private var library: some View {
@@ -173,7 +162,7 @@ struct ShortcutsView: View {
                                 clearSearch: { query = ""; kind = nil },
                                 select: { shortcut in guardChanges { select(shortcut) } },
                                 move: { move($0, to: $1) })
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             NewItemButton(title: "New shortcut") { guardChanges { add() } }
                 .padding(Space.lg)
         }
@@ -241,9 +230,7 @@ struct ShortcutsView: View {
         guard moved else { return }
         let message = "\(shortcut.name) moved to position \(target + 1) of \(count)."
             + (target == 0 ? " It is now on the button." : "")
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: message,
-                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        VoiceOver.announce(message, priority: .high)
     }
 
     private func filter(_ title: String, kind choice: ShortcutKind?) -> some View {
@@ -302,7 +289,7 @@ struct ShortcutsView: View {
                                          enabled: draft.canSave && !store.isRunningAnywhere(draft.value.id),
                                          shortcut: KeyboardShortcut("s"), hint: "⌘S",
                                          action: { _ = save() }),
-                    dismiss: closeOrDismiss) {
+                    dismiss: sheetDismissal(puttingAway: $showsWhy) { guardChanges { dismiss() } }) {
             ZStack(alignment: .leading) {
                 if draft.isDirty {
                     HStack(spacing: Space.sm) {

@@ -323,7 +323,7 @@ struct AgentSwitchDialog: View {
                 .lineLimit(1)
                 .padding(.horizontal, Space.lg)
                 .padding(.vertical, Space.md)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
         }
     }
 
@@ -392,7 +392,7 @@ struct AgentSwitchDialog: View {
             let scale = shown.map(size(of:)).max() ?? 1
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, file in
-                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                    if index > 0 { Hairline() }
                     FileBarRow(name: file.path, added: file.added ?? 0, removed: file.removed ?? 0,
                                scale: scale, nameWidth: ReviewMetrics.fileNameWidth)
                         .frame(height: ControlHeight.sm)

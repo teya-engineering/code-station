@@ -70,9 +70,7 @@ enum WorktreeOpener {
     // terminal that is also listed as an editor, is only offered once.
     static func ordered(editors: [WorktreeApp], finder: WorktreeApp?,
                         terminal: WorktreeApp?) -> [WorktreeApp] {
-        var seen = Set<String>()
-        return (editors + [finder, terminal].compactMap(\.self))
-            .filter { seen.insert($0.bundleID).inserted }
+        (editors + [finder, terminal].compactMap(\.self)).uniqued(on: \.bundleID)
     }
 
     static func icon(for app: WorktreeApp) -> NSImage {

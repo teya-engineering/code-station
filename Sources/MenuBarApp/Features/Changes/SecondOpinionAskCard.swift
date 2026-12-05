@@ -494,7 +494,7 @@ struct SecondOpinionAskCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Space.card).padding(.vertical, Space.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .overlay(alignment: .top) { Hairline() }
                 .transition(.opacity)
             }
         }

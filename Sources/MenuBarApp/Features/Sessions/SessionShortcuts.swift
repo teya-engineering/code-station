@@ -427,9 +427,7 @@ struct SessionRunButton: View {
 
     private func announce(_ message: String) {
         guard let window = buttonAnchor.view?.window else { return }
-        NSAccessibility.post(element: window, notification: .announcementRequested,
-                             userInfo: [.announcement: message,
-                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        VoiceOver.announce(message, priority: .high, from: window)
     }
 
     private func footerAction(_ title: String, icon: String? = nil, row: Row, rows: [Row]) -> some View {

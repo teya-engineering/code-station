@@ -119,22 +119,13 @@ struct OldSessionsView: View {
                         primary: SheetAction(title: deleteLabel,
                                              enabled: !tickedRows.isEmpty && !isDeleting,
                                              tone: .danger, action: confirmDelete),
-                        dismiss: closeOrDismiss)
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { if !isDeleting { dismiss() } })
                 .disabled(isDeleting)
         }
         .frame(width: 620)
         .background(Theme.background)
         .interactiveDismissDisabled(isDeleting)
         .task { await load() }
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else if !isDeleting {
-            dismiss()
-        }
     }
 
     private var header: some View {

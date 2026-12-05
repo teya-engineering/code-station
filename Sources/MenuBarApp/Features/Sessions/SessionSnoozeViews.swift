@@ -91,11 +91,11 @@ private struct SnoozeDialogContent: View {
                 .arrives(after: 0.09, rising: 4)
                 VStack(spacing: 0) {
                     ForEach(Array(choices.enumerated()), id: \.element) { index, choice in
-                        Rectangle().fill(Theme.border).frame(height: 1)
+                        Hairline(Theme.border)
                             .draws(after: rowStart(index))
                         row(choice, arrivingAfter: rowStart(index))
                     }
-                    Rectangle().fill(Theme.border).frame(height: 1)
+                    Hairline(Theme.border)
                         .draws(after: rowStart(choices.count))
                 }
                 .accessibilityElement(children: .contain)

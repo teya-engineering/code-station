@@ -723,8 +723,7 @@ struct BranchBrowserView: View {
     private func report(_ result: GitBranchResult) {
         message = result.message
         failed = result.failed
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: result.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(result.message)
     }
 
     private func resolve(side: String? = nil, text: String? = nil) {

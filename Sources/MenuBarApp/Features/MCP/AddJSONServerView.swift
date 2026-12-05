@@ -161,7 +161,7 @@ struct AddJSONServerView: View {
 
             SheetFooter(primary: SheetAction(title: "Add", enabled: !text.isBlank && nameProblem == nil,
                                              shortcut: .defaultAction, action: add),
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 InlineLink(title: "Paste", size: Typography.Size.body) { pasteRequest += 1 }
             }
         }
@@ -184,15 +184,6 @@ struct AddJSONServerView: View {
         }
         .padding(.horizontal, Space.pane)
         .headerBand()
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private func add() {

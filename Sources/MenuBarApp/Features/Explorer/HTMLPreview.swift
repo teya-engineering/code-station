@@ -148,7 +148,7 @@ struct HTMLPreview: View {
             .foregroundStyle(Theme.accent)
             .padding(Space.lg)
             .background(Theme.card)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             if let failure {
                 Text(failure)
                     .scaledText(Typography.Size.detail)

@@ -333,8 +333,7 @@ struct ChangesView: View {
     }
 
     func announce(_ text: String) {
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(text)
     }
 
     private func baseTitle(for file: GitChange) -> String {
@@ -722,7 +721,7 @@ struct ChangesView: View {
                 .layoutPriority(1)
         }
         .padding(Space.lg).background(Theme.card).disabled(model.busy)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
     }
 
     func openCommitDialog() {

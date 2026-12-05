@@ -94,8 +94,9 @@ struct ElapsedTime: View {
         }
     }
 
-    // A clock still going: whole seconds, since the tenths would only flicker.
-    static func reading(_ seconds: TimeInterval) -> String {
+    // A clock still going: whole seconds, since the tenths would only flicker. It reads no
+    // state, so a model off the main actor can word a span the same way.
+    nonisolated static func reading(_ seconds: TimeInterval) -> String {
         let whole = Int(max(0, seconds))
         guard whole >= 60 else { return "\(whole)s" }
         return "\(whole / 60)m \(whole % 60)s"

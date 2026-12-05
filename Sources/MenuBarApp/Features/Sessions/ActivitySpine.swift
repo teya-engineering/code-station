@@ -597,7 +597,7 @@ struct ToolOutputCard: View {
             }
             .padding(.horizontal, Space.lg)
             .frame(height: 30 * textScale)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             ScrollView {
                 Text(text.isEmpty ? "No output" : text)
                     .scaledMono(Typography.Size.detail)
@@ -650,7 +650,7 @@ private struct EditDiffCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             lines
         }
         .surface(Theme.sunken, cornerRadius: Radius.control, border: Theme.border)

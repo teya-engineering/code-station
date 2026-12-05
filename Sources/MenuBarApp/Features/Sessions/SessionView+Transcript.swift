@@ -41,7 +41,7 @@ extension SessionView {
             chatColumn(session: session, project: project)
             if swarmOpen {
                 HStack(spacing: 0) {
-                    Rectangle().fill(Theme.hairline).frame(width: 1)
+                    Hairline(axis: .vertical)
                     SwarmPane(sessionID: sessionID) { swarms?.setPaneOpen(false, for: sessionID) }
                 }
                 .transition(.drawer(from: .trailing, reduceMotion: reduceMotion))
@@ -165,9 +165,7 @@ extension SessionView {
                       let receipt = TurnReceipt(lastTurnIn: session.messages, projectPath: projectPath)
                 else { return }
                 arrivingEnding = ending.ended
-                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                    userInfo: [.announcement: receipt.spokenSummary(ending),
-                               .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                VoiceOver.announce(receipt.spokenSummary(ending))
             }
             .task(id: sessionID) {
                 if agentFocus == nil {

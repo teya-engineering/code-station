@@ -223,7 +223,7 @@ struct ReceiptDialogCard: View {
         .padding(.top, Space.xxl)
         .padding(.bottom, 18)
         .background(Theme.sunken)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline(Theme.border) }
     }
 
     private func memberView(_ member: Dialog.Receipt.Member) -> some View {
@@ -296,7 +296,7 @@ struct ReceiptDialogCard: View {
         VStack(spacing: 0) {
             ForEach(Array(receipt.rows.enumerated()), id: \.offset) { index, row in
                 let start = rowStart(index)
-                Rectangle().fill(Theme.border).frame(height: 1)
+                Hairline(Theme.border)
                     .draws(after: start)
                 HStack(alignment: .top, spacing: Space.lg) {
                     Image(systemName: row.added ? "plus" : "checkmark")
@@ -319,7 +319,7 @@ struct ReceiptDialogCard: View {
                 .padding(.vertical, Space.lg)
                 .accessibilityElement(children: .combine)
             }
-            Rectangle().fill(Theme.border).frame(height: 1)
+            Hairline(Theme.border)
                 .draws(after: rowStart(receipt.rows.count))
         }
     }

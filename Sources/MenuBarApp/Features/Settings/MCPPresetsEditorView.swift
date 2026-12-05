@@ -51,7 +51,7 @@ struct MCPPresetsEditorView: View {
                                              shortcut: KeyboardShortcut("s", modifiers: .command),
                                              action: save),
                         dismissTone: .outlined,
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 status
             }
         }
@@ -76,15 +76,6 @@ struct MCPPresetsEditorView: View {
         }
         .padding(.horizontal, Space.pane)
         .headerBand()
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var fileChip: some View {
@@ -140,7 +131,7 @@ struct MCPPresetsEditorView: View {
                     .padding(.horizontal, Space.md)
                     .padding(.bottom, Space.md)
             }
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             NewItemButton(title: "New preset", action: addPreset)
                 .padding(Space.lg)
         }
@@ -886,13 +877,13 @@ private struct EntriesTable: View {
                     .padding(.vertical, Space.md)
                     .transition(.fadeIn)
                     ForEach($draft.entries) { $entry in
-                        Rectangle().fill(Theme.hairline).frame(height: 1)
+                        Hairline()
                         EntryRow(entry: $entry, noun: noun, focus: focus) {
                             draft.entries.removeAll { $0.id == entry.id }
                         }
                         .transition(.fold)
                     }
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
+                    Hairline()
                     HStack {
                         addButton
                         Spacer(minLength: 0)

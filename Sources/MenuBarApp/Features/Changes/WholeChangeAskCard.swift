@@ -46,7 +46,7 @@ struct WholeChangeAskCard<Thread: View>: View {
         VStack(spacing: 0) {
             header
             if !scope.isEmpty { changeMap }
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
             threads
             composer
         }
@@ -315,7 +315,7 @@ struct WholeChangeAskCard<Thread: View>: View {
             .onTapGesture { fieldFocused = true }
         }
         .padding(.horizontal, Space.lg).padding(.top, Space.md).padding(.bottom, Space.lg)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .top) { Hairline() }
         .motion(Motion.reveal, value: navigation.askFollowing)
     }
 

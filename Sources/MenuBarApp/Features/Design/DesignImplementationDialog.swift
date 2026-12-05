@@ -328,7 +328,6 @@ struct DesignImplementationDialog: View {
 
     private func announce(_ message: String) {
         guard let window = keys.anchor?.window else { return }
-        NSAccessibility.post(element: window, notification: .announcementRequested,
-                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(message, from: window)
     }
 }

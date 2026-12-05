@@ -113,7 +113,7 @@ struct ServerDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Hairline()
         }
     }
 
@@ -217,7 +217,7 @@ struct ServerDetailView: View {
     // edit that the renamed page would open without.
     private func renameBlock(_ server: Server) -> String? {
         if processes.state(serverID).isActive { return "Stop the server before renaming it." }
-        if claude.isBusy(server.name) || codex.isBusy(server.name) || copilot.isBusy(server.name) {
+        if registries.contains(where: { $0.isBusy(server.name) }) {
             return "Wait for the agents to finish with this server before renaming it."
         }
         if editing { return "Save or cancel the connection changes before renaming." }
@@ -247,9 +247,7 @@ struct ServerDetailView: View {
         guard let renamed = store.servers.first(where: { $0.name == name }) else { return }
         processes.rename(oldName, to: renamed.id)
         projects.renameMCPServer(oldName, to: name)
-        claude.rename(oldName, to: renamed)
-        codex.rename(oldName, to: renamed)
-        copilot.rename(oldName, to: renamed)
+        for registry in registries { registry.rename(oldName, to: renamed) }
     }
 
     // MARK: - Credential
@@ -302,8 +300,7 @@ struct ServerDetailView: View {
             HStack {
                 SectionLabel("REGISTERED WITH")
                 Spacer()
-                if [claudeNeedsSync(server), codexNeedsSync(server), copilotNeedsSync(server)]
-                    .filter({ $0 }).count > 1 {
+                if registries.count(where: { needsSync(server, in: $0) }) > 1 {
                     InlineLink(title: "Sync all", size: Typography.Size.body) {
                         syncAll(server)
                     }
@@ -319,87 +316,73 @@ struct ServerDetailView: View {
         }
     }
 
-    private func claudeNeedsSync(_ server: Server) -> Bool {
-        server.hasValidName && claude.available
-            && (!claude.isRegistered(server.name) || claude.isOutOfSync(server))
-    }
+    private var registries: [any AgentServerRegistry] { [claude, codex, copilot] }
 
-    private func codexNeedsSync(_ server: Server) -> Bool {
-        server.hasValidName && codex.available && codex.supports(server)
-            && (!codex.isRegistered(server.name) || codex.isOutOfSync(server))
-    }
-
-    private func copilotNeedsSync(_ server: Server) -> Bool {
-        server.hasValidName && copilot.available && copilot.supports(server)
-            && (!copilot.isRegistered(server.name) || copilot.isOutOfSync(server))
+    private func needsSync(_ server: Server, in registry: any AgentServerRegistry) -> Bool {
+        server.hasValidName && registry.available && registry.supports(server)
+            && (!registry.isRegistered(server.name) || registry.isOutOfSync(server))
     }
 
     private func syncAll(_ server: Server) {
-        if claudeNeedsSync(server) {
-            claude.isRegistered(server.name) ? claude.reregister(server) : claude.add(server)
-        }
-        if codexNeedsSync(server) {
-            codex.isRegistered(server.name) ? codex.reregister(server) : codex.add(server)
-        }
-        if copilotNeedsSync(server) {
-            copilot.isRegistered(server.name) ? copilot.reregister(server) : copilot.add(server)
+        for registry in registries where needsSync(server, in: registry) {
+            if registry.isRegistered(server.name) {
+                registry.reregister(server)
+            } else {
+                registry.add(server)
+            }
         }
     }
 
-    // The managers answer the same questions but share no type, so each is read into
-    // the one shape the card draws from.
-    private func claudeStanding(_ server: Server) -> AgentStanding {
+    // What every agent's card says. An agent with more to say, such as whether it can
+    // reach the server, adds that to what comes back.
+    private func standing(_ server: Server, in registry: any AgentServerRegistry,
+                          unsupported: String?, registeredCaption: String,
+                          reloadNote: String) -> AgentStanding {
         AgentStanding(
-            title: "Claude Code",
-            available: claude.available,
-            registered: claude.isRegistered(server.name),
-            outOfSync: claude.isOutOfSync(server),
-            busy: claude.isBusy(server.name),
-            error: claude.errors[server.name] ?? claude.serverWork.errors[server.name],
-            unsupported: nameCaption(server, for: "Claude Code"),
-            registeredCaption: "Registered as a user-scope MCP server.",
-            reloadNote: "Restart your Claude Code session to load the change.",
-            toggle: { claude.isRegistered(server.name) ? claude.remove(server.name) : claude.add(server) },
-            update: { claude.reregister(server) },
-            command: { claude.addCommand(for: server) },
-            reach: claude.registration(of: server.name),
-            signIn: { claude.signIn(server.name) },
-            cancelSignIn: { claude.serverWork.cancel(server.name) },
-            checkAgain: { claude.checkHealth(of: server.name) })
+            title: registry.agentTitle,
+            available: registry.available,
+            registered: registry.isRegistered(server.name),
+            outOfSync: registry.isOutOfSync(server),
+            busy: registry.isBusy(server.name),
+            error: registry.errors[server.name],
+            unsupported: nameCaption(server, for: registry.agentTitle) ?? unsupported,
+            registeredCaption: registeredCaption,
+            reloadNote: reloadNote,
+            toggle: {
+                if registry.isRegistered(server.name) {
+                    registry.remove(server.name)
+                } else {
+                    registry.add(server)
+                }
+            },
+            update: { registry.reregister(server) },
+            command: { registry.addCommand(for: server) })
+    }
+
+    private func claudeStanding(_ server: Server) -> AgentStanding {
+        var card = standing(server, in: claude, unsupported: nil,
+                            registeredCaption: "Registered as a user-scope MCP server.",
+                            reloadNote: "Restart your Claude Code session to load the change.")
+        card.error = card.error ?? claude.serverWork.errors[server.name]
+        card.reach = claude.registration(of: server.name)
+        card.signIn = { claude.signIn(server.name) }
+        card.cancelSignIn = { claude.serverWork.cancel(server.name) }
+        card.checkAgain = { claude.checkHealth(of: server.name) }
+        return card
     }
 
     private func codexStanding(_ server: Server) -> AgentStanding {
-        AgentStanding(
-            title: "Codex",
-            available: codex.available,
-            registered: codex.isRegistered(server.name),
-            outOfSync: codex.isOutOfSync(server),
-            busy: codex.isBusy(server.name),
-            error: codex.errors[server.name],
-            unsupported: nameCaption(server, for: "Codex")
-                ?? (codex.supports(server) ? nil : codexSupportCaption(server)),
-            registeredCaption: "Registered in Codex's MCP configuration.",
-            reloadNote: "The next Codex turn loads the change.",
-            toggle: { codex.isRegistered(server.name) ? codex.remove(server.name) : codex.add(server) },
-            update: { codex.reregister(server) },
-            command: { codex.addCommand(for: server) })
+        standing(server, in: codex,
+                 unsupported: codex.supports(server) ? nil : codexSupportCaption(server),
+                 registeredCaption: "Registered in Codex's MCP configuration.",
+                 reloadNote: "The next Codex turn loads the change.")
     }
 
     private func copilotStanding(_ server: Server) -> AgentStanding {
-        AgentStanding(
-            title: "Copilot",
-            available: copilot.available,
-            registered: copilot.isRegistered(server.name),
-            outOfSync: copilot.isOutOfSync(server),
-            busy: copilot.isBusy(server.name),
-            error: copilot.errors[server.name],
-            unsupported: nameCaption(server, for: "Copilot")
-                ?? (copilot.supports(server) ? nil : copilotSupportCaption(server)),
-            registeredCaption: "Registered in Copilot's user MCP configuration.",
-            reloadNote: "The next Copilot turn loads the change.",
-            toggle: { copilot.isRegistered(server.name) ? copilot.remove(server.name) : copilot.add(server) },
-            update: { copilot.reregister(server) },
-            command: { copilot.addCommand(for: server) })
+        standing(server, in: copilot,
+                 unsupported: copilot.supports(server) ? nil : copilotSupportCaption(server),
+                 registeredCaption: "Registered in Copilot's user MCP configuration.",
+                 reloadNote: "The next Copilot turn loads the change.")
     }
 
     private func nameCaption(_ server: Server, for agent: String) -> String? {
@@ -744,7 +727,7 @@ private struct AgentStanding {
     let registered: Bool
     let outOfSync: Bool
     let busy: Bool
-    let error: String?
+    var error: String?
     // Why the agent cannot take this server, or nil when it can.
     let unsupported: String?
     let registeredCaption: String

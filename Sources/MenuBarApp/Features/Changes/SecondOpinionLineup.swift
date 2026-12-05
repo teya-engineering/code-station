@@ -29,8 +29,7 @@ enum SecondOpinionLineup {
     static func agents(lineup: [AgentKind], runs: [SecondOpinionRun], status: SecondOpinionStatus) -> [AgentKind] {
         if case .ready(let agents, _) = status, !agents.isEmpty { return agents }
         guard status != .ask else { return lineup }
-        var seen = Set<AgentKind>()
-        let asked = runs.map(\.agent).filter { seen.insert($0).inserted }
+        let asked = runs.map(\.agent).uniqued()
         return asked.isEmpty ? lineup : asked
     }
 
@@ -66,7 +65,7 @@ enum SecondOpinionLineup {
             return "\(running[0].agent.title) is still reading"
         }
         if running.count == 1 { return running[0].activity }
-        return "\(names(unique(running.map(\.agent)))) are reading"
+        return "\(names(running.map(\.agent).uniqued())) are reading"
     }
 
     // How far the run has got, by reviewers done out of reviewers asked.
@@ -83,11 +82,6 @@ enum SecondOpinionLineup {
         let titles = agents.map(\.title)
         guard titles.count > 1 else { return titles.first ?? "" }
         return titles.dropLast().joined(separator: ", ") + " and " + titles.last!
-    }
-
-    private static func unique(_ agents: [AgentKind]) -> [AgentKind] {
-        var seen = Set<AgentKind>()
-        return agents.filter { seen.insert($0).inserted }
     }
 }
 

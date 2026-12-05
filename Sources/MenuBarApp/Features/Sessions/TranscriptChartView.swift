@@ -122,7 +122,7 @@ struct TranscriptBarChart: View {
         let nameWidth = nameWidth
         return VStack(spacing: 0) {
             ForEach(Array(categories.enumerated()), id: \.offset) { index, category in
-                if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                if index > 0 { Hairline() }
                 HStack(alignment: .center, spacing: Space.lg) {
                     Text(category)
                         .scaledMono(Typography.Size.caption)

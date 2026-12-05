@@ -51,8 +51,7 @@ final class ProcessManager {
         process.arguments = port.map { ["-t", "streamable-http", "-address", "localhost:\($0)"] }
             ?? server.args
 
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = Self.searchPath
+        var env = Self.environment()
         for variable in server.env where !variable.key.isEmpty {
             env[variable.key] = variable.value
         }
@@ -186,6 +185,16 @@ final class ProcessManager {
     }()
 
     nonisolated static let searchPath: String = searchDirs.joined(separator: ":")
+
+    // What a command the app starts is given: the app's own environment, with the search
+    // path in place of the minimal PATH a Finder launch has.
+    nonisolated static func environment(
+        searchPath: String = ProcessManager.searchPath
+    ) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = searchPath
+        return environment
+    }
 
     // Resolving walks every search directory, and callers ask on hot paths - once per git
     // command, once per plugin row while the Skills sheet redraws. A command that resolved

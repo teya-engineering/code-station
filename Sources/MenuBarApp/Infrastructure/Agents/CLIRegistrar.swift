@@ -52,9 +52,19 @@ final class CLIRegistrar {
     // The environment every CLI is started with. A Finder-launched app has a minimal PATH,
     // and the CLIs start servers by name.
     nonisolated static var environment: [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
-        return environment
+        ProcessManager.environment()
+    }
+
+    // What one read of a CLI's registry printed, or nil when the CLI could not be run or
+    // said no.
+    nonisolated static func output(_ executable: String, _ arguments: [String],
+                                   timeout: Duration) async -> String? {
+        guard let result = try? await CommandRunner.run(executable: executable,
+                                                        arguments: arguments,
+                                                        environment: environment,
+                                                        timeout: timeout),
+              result.succeeded else { return nil }
+        return result.output
     }
 
     // Runs the binary directly, one step at a time, then calls back so the manager can read

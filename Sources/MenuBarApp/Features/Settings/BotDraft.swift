@@ -99,9 +99,7 @@ final class BotSettingsFlow {
         notice = message
         self.undoDefaultName = undoDefaultName
         if let window = NSApp?.keyWindow {
-            NSAccessibility.post(element: window, notification: .announcementRequested,
-                                 userInfo: [.announcement: message,
-                                            .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            VoiceOver.announce(message, from: window)
         }
     }
 }

@@ -131,7 +131,7 @@ struct NewWorkspaceSessionView: View {
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,
-                             dismiss: closeOrDismiss)
+                             dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() })
         }
         .frame(width: 780)
         .background(Theme.background)
@@ -140,15 +140,6 @@ struct NewWorkspaceSessionView: View {
         .onAppear { selectedAvatarName = appSettings.defaultAgentAvatarName }
         .onDisappear { retries.stopAll() }
         .task { await check(gitProjects) }
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var header: some View {

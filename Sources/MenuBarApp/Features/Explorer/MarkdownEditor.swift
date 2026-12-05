@@ -98,7 +98,7 @@ struct MarkdownEditor: View {
         }
         .padding(.horizontal, Space.lg).padding(.vertical, Space.sm)
         .background(Theme.card)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     private var modes: some View {
@@ -206,7 +206,7 @@ struct MarkdownEditor: View {
                     }
                 }
             }
-        }.padding(Space.xl).overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 1) }
+        }.padding(Space.xl).overlay(alignment: .leading) { Hairline(axis: .vertical) }
     }
 
     private func showHeading(_ heading: MarkdownHeading) {

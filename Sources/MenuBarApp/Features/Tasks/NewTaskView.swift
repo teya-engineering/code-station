@@ -60,21 +60,12 @@ struct NewTaskView: View {
                         secondary: SheetAction(title: "Create", enabled: canCreate) {
                             create(runNow: false)
                         },
-                        dismiss: closeOrDismiss)
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() })
         }
         .frame(width: 560)
         .background(Theme.background)
         .smoothlyResizes(when: when == .schedule)
         .task { nameFocused = true }
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var header: some View {
