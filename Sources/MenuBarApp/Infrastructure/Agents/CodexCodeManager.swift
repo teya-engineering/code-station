@@ -85,7 +85,7 @@ final class CodexCodeManager {
     }
 
     func serversNeedingSync(_ servers: [Server]) -> [Server] {
-        servers.filter { supports($0) && (!isRegistered($0.name) || isOutOfSync($0)) }
+        servers.filter { $0.hasValidName && supports($0) && (!isRegistered($0.name) || isOutOfSync($0)) }
     }
 
     // Codex exposes its server names and each registered server as JSON, which avoids
@@ -274,6 +274,21 @@ final class CodexCodeManager {
         runSteps([Self.removeArguments(server.name), args], names: [server.name])
     }
 
+    // A renamed server takes the new name and then leaves its old registration, in one
+    // run so the two steps cannot race. The old entry goes only once the new one is in,
+    // so a failed add leaves the agent with the server it had. One that cannot be added
+    // at all keeps the old entry too, and says so.
+    func rename(_ oldName: String, to server: Server) {
+        knownServers[oldName] = nil
+        knownServers[server.name] = server
+        guard isRegistered(oldName) else { return }
+        guard let args = Self.addArguments(for: server, executable: resolvedCommand(server)) else {
+            registrar.errors[server.name] = CLIRegistrar.keptMessage(oldName, agent: "Codex")
+            return
+        }
+        runSteps([args, Self.removeArguments(oldName)], names: [server.name], stoppingAtFailure: true)
+    }
+
     func syncAll(_ servers: [Server]) {
         knownServers = Dictionary(uniqueKeysWithValues: servers.map { ($0.name, $0) })
         let plan = CLIRegistrar.plan(
@@ -393,8 +408,8 @@ final class CodexCodeManager {
         return "\"\(server.name)\" needs a command or url to register."
     }
 
-    private func runSteps(_ steps: [[String]], names: [String]) {
-        registrar.run(steps, names: names) { [weak self] in
+    private func runSteps(_ steps: [[String]], names: [String], stoppingAtFailure: Bool = false) {
+        registrar.run(steps, names: names, stoppingAtFailure: stoppingAtFailure) { [weak self] in
             guard let self else { return }
             refresh(Array(knownServers.values).sorted { $0.name < $1.name })
         }

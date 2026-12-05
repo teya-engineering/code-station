@@ -22,6 +22,11 @@ final class CLIRegistrar {
 
     func isBusy(_ name: String) -> Bool { busy.contains(name) }
 
+    // Said under the new name when a renamed server could not be moved in an agent.
+    nonisolated static func keptMessage(_ oldName: String, agent: String) -> String {
+        "\(agent) still has this server as \"\(oldName)\", since it can't be added under the new name."
+    }
+
     // The steps that bring one CLI's registrations in line with what the app holds. None
     // of the CLIs can edit a registration, so one that already exists is removed and added
     // again: that is what lets a changed command, url or token replace the old entry
@@ -56,7 +61,10 @@ final class CLIRegistrar {
     // what the run left in the CLI's config. No login shell: it would source the user's
     // profile, which can spawn daemons that inherit the output pipe and keep it open,
     // hanging the read forever. Steps run in order so writes to the config never race.
-    func run(_ steps: [[String]], names: [String], onFinished: @escaping @MainActor () -> Void) {
+    // `stoppingAtFailure` ends the run at the first step that fails, for steps that only
+    // make sense once the one before them has worked.
+    func run(_ steps: [[String]], names: [String], stoppingAtFailure: Bool = false,
+             onFinished: @escaping @MainActor () -> Void) {
         guard let executable = ProcessManager.resolve(command) else {
             for name in names { errors[name] = notFoundMessage }
             return
@@ -64,7 +72,8 @@ final class CLIRegistrar {
         for name in names { busy.insert(name); errors[name] = nil }
         if names.count > 1 { bulkBusy = true }
         Task {
-            let failure = await Self.failure(running: steps, executable: executable)
+            let failure = await Self.failure(running: steps, executable: executable,
+                                             stoppingAtFailure: stoppingAtFailure)
             for name in names {
                 busy.remove(name)
                 if let failure { errors[name] = failure }
@@ -78,7 +87,8 @@ final class CLIRegistrar {
     // yet); only a failing "add" is a real error worth surfacing, and the last one wins.
     // A step that could not be run at all ends the run there.
     private nonisolated static func failure(running steps: [[String]],
-                                            executable: String) async -> String? {
+                                            executable: String,
+                                            stoppingAtFailure: Bool) async -> String? {
         var failure: String?
         for arguments in steps {
             let result: CommandRunner.Output
@@ -94,6 +104,7 @@ final class CLIRegistrar {
             let output = [result.output, result.errorOutput]
                 .map(\.trimmed).filter { !$0.isEmpty }.joined(separator: "\n")
             failure = output.isEmpty ? "Command failed (exit \(result.status))." : output
+            if stoppingAtFailure { return failure }
         }
         return failure
     }

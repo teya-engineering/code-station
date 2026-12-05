@@ -1383,6 +1383,13 @@ final class ProjectStore {
         update(sessionID) { $0.settings = settings }
     }
 
+    // Every session that lists the server by name follows its rename.
+    func renameMCPServer(_ oldName: String, to newName: String) {
+        for session in sessions where session.settings != nil {
+            update(session.id) { $0.settings?.renameMCPServer(oldName, to: newName) }
+        }
+    }
+
     // Moves the session to another agent between turns. Every agent's resume id is left
     // where it is, so the one handing over keeps its conversation for a switch back.
     func switchAgent(_ sessionID: UUID, to agent: AgentKind, settings: SessionSettings,

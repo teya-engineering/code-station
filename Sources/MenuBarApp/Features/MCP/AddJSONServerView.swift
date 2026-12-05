@@ -23,6 +23,14 @@ struct AddJSONServerView: View {
     // servers will be added and that the greyed-out wrapper around them is left out. When
     // an entry is not a server, says so whether wrapped or not: the import refuses the
     // whole paste over it, so the note does not promise the others.
+    // A key the agents refuse, said as soon as the JSON reads so it can be fixed in the
+    // box. Add is held back meanwhile, since the import would refuse the paste over it.
+    private var nameProblem: String? {
+        guard let servers = status.servers, servers.parsed, !servers.unnamed,
+              servers.notServers.isEmpty else { return nil }
+        return ServerName.firstProblem(in: servers.names, existing: store.servers.map(\.name))
+    }
+
     private var wrapperNote: String? {
         guard let servers = status.servers else { return nil }
         if servers.unnamed { return JSONPayload.unnamedServerMessage }
@@ -33,7 +41,8 @@ struct AddJSONServerView: View {
         case 1: return "\"\(servers.notServers[0])\"\(place) needs a \"command\" or a \"url\", so nothing can be added yet."
         default: return "\(servers.notServers.count) entries\(place) need a \"command\" or a \"url\", so nothing can be added yet."
         }
-        guard !servers.wrapper.isEmpty else { return nil }
+        // The refused name is said on its own, as a warning.
+        guard nameProblem == nil, !servers.wrapper.isEmpty else { return nil }
         let names = servers.names
         // Text that does not parse yet is only a guess at what will be added, and Add
         // would refuse it, so the note promises nothing until it does.
@@ -126,6 +135,16 @@ struct AddJSONServerView: View {
                 }
                 .motion(Motion.reveal, value: wrapperNote)
 
+                if let nameProblem {
+                    Label(nameProblem, systemImage: "exclamationmark.triangle")
+                        .font(Typography.detail)
+                        .foregroundStyle(Theme.deletion)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity,
+                                                removal: .opacity.animation(Motion.leave)))
+                }
+
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(Typography.detail)
@@ -137,9 +156,10 @@ struct AddJSONServerView: View {
                 }
             }
             .motion(Motion.reveal, value: error)
+            .motion(Motion.reveal, value: nameProblem)
             .padding(Space.pane)
 
-            SheetFooter(primary: SheetAction(title: "Add", enabled: !text.isBlank,
+            SheetFooter(primary: SheetAction(title: "Add", enabled: !text.isBlank && nameProblem == nil,
                                              shortcut: .defaultAction, action: add),
                         dismiss: closeOrDismiss) {
                 InlineLink(title: "Paste", size: Typography.Size.body) { pasteRequest += 1 }

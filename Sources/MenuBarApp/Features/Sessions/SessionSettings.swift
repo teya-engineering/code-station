@@ -69,6 +69,15 @@ struct SessionSettings: Codable, Equatable, Sendable {
         disabledMCPServerNames = try values.decodeIfPresent([String].self, forKey: .disabledMCPServerNames)
     }
 
+    // The lists hold servers by name, so a renamed server keeps its place in each. Left
+    // alone, a server switched off for the session would come back under its new name.
+    mutating func renameMCPServer(_ oldName: String, to newName: String) {
+        allowedMCPServerNames = allowedMCPServerNames?.map { $0 == oldName ? newName : $0 }
+        disabledMCPServerNames = disabledMCPServerNames?.map { $0 == oldName ? newName : $0 }
+        disabledMCPServers = disabledMCPServers?.map {
+            $0.name == oldName ? DisabledMCPServer(name: newName, transport: $0.transport) : $0
+        }
+    }
 }
 
 // Codex validates an MCP server's transport before it looks at whether the server is

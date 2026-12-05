@@ -109,9 +109,12 @@ struct HTMLPreviewWebTests {
             </script>
             """, stylesheet: "body { margin: 0; display: flow-root; }")
         webView.loadHTMLString(document.html, baseURL: nil)
+        // The file read settles on its own after the page is ready, so a loaded machine
+        // can still hold it pending when the page and its height are in.
         let deadline = ContinuousClock.now + .seconds(15)
         while ContinuousClock.now < deadline {
             if (try? await webView.evaluateJavaScript("window.ready")) as? Bool == true,
+               (try? await webView.evaluateJavaScript("window.fileRead")) as? String != "pending",
                reportedHeight > 0 { break }
             try await Task.sleep(for: .milliseconds(30))
         }
