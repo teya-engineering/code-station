@@ -265,8 +265,7 @@ struct CopilotUsageSource: AccountUsageSource {
 
     private static func githubToken() async -> String? {
         guard let gh = ProcessManager.resolve("gh") else { return nil }
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
+        let environment = ProcessManager.environment()
         guard let output = try? await CommandRunner.run(
             executable: gh, arguments: ["auth", "token"], environment: environment,
             timeout: .seconds(10), outputByteLimit: 8_192

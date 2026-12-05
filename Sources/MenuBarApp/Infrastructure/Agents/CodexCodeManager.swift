@@ -314,8 +314,7 @@ final class CodexCodeManager {
     nonisolated static func enabledServers(at path: String, searchPath: String,
                                           in directory: String,
                                           timeout: Duration = .seconds(30)) async throws -> [DisabledMCPServer] {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        let environment = ProcessManager.environment(searchPath: searchPath)
         let result: CommandRunner.Output
         do {
             result = try await CommandRunner.run(executable: path,

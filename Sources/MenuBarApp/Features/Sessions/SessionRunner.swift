@@ -1758,8 +1758,7 @@ final class SessionRunner {
                        canRetryWithoutResume: Bool, mcpConfigURL: URL?,
                        summary: SummaryAttempt?,
                        sessionID: UUID) throws -> Turn {
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = ProcessManager.searchPath
+        var env = ProcessManager.environment()
         if let directory = plan.historyDirectory {
             env[plan.agent.historyEnvironmentVariable] = directory
         }

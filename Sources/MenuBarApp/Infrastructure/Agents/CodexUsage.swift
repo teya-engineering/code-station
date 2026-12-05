@@ -107,8 +107,7 @@ enum CodexUsageReader {
             "method": "account/rateLimits/read",
         ]) else { return nil }
 
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        let environment = ProcessManager.environment(searchPath: searchPath)
 
         guard let output = try? await CommandRunner.run(
             executable: path,

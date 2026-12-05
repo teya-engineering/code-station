@@ -225,8 +225,7 @@ enum KiroCLI {
 
     private static func run(_ path: String, _ arguments: [String],
                             searchPath: String) async -> CommandRunner.Output? {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        let environment = ProcessManager.environment(searchPath: searchPath)
         return try? await CommandRunner.run(executable: path, arguments: arguments,
                                             environment: environment,
                                             timeout: .seconds(30), outputByteLimit: 1_048_576)

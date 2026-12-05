@@ -453,8 +453,7 @@ enum AgentAccount {
 
 // Runs "<cli> --version" and hands back the line it printed.
 nonisolated func cliVersion(at path: String, searchPath: String) async -> String? {
-    var env = ProcessInfo.processInfo.environment
-    env["PATH"] = searchPath
+    let env = ProcessManager.environment(searchPath: searchPath)
     guard let output = try? await CommandRunner.run(
         executable: path,
         arguments: ["--version"],

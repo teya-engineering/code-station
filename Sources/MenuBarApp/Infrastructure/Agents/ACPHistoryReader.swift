@@ -30,8 +30,7 @@ enum ACPHistoryReader {
         guard let path = executable ?? ProcessManager.resolve(agent.command) else {
             throw AgentFailure(message: "\(agent.title) is not installed.")
         }
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
+        var environment = ProcessManager.environment()
         if agent == .opencode { environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1" }
         // The agent is told the folder in every request, so a folder that has since moved does
         // not stop the history being read.

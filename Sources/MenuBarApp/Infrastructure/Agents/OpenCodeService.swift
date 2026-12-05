@@ -77,8 +77,7 @@ enum OpenCodeCLI {
 
     private static func run(_ path: String, _ arguments: [String],
                             searchPath: String) async -> CommandRunner.Output? {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = searchPath
+        var environment = ProcessManager.environment(searchPath: searchPath)
         environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
         return try? await CommandRunner.run(executable: path, arguments: arguments,
                                             environment: environment,

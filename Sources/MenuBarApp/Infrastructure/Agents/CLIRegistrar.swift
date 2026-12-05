@@ -52,9 +52,7 @@ final class CLIRegistrar {
     // The environment every CLI is started with. A Finder-launched app has a minimal PATH,
     // and the CLIs start servers by name.
     nonisolated static var environment: [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ProcessManager.searchPath
-        return environment
+        ProcessManager.environment()
     }
 
     // Runs the binary directly, one step at a time, then calls back so the manager can read
