@@ -83,6 +83,55 @@ struct ServerNameTests {
         #expect(configs.servers.map(\.name) == ["one", "two"])
     }
 
+    @Test func theSuggestionAvoidsANameAlreadyTaken() {
+        #expect(ServerName.suggestion(for: "a.b", avoiding: ["a.b", "a-b"]) == "a-b-2")
+        #expect(ServerName.suggestion(for: "a.b", avoiding: ["a.b", "a-b", "a-b-2"]) == "a-b-3")
+        #expect(ServerName.suggestion(for: "a.b", avoiding: ["a.b", "other"]) == "a-b")
+    }
+
+    @Test func aPasteNamesTheSameRefusedKeyWhateverItsOrder() {
+        let message = ServerName.firstProblem(in: ["z.one", "a.two", "plain"])
+
+        #expect(message?.contains("\"a.two\" can't be used") == true)
+        #expect(ServerName.firstProblem(in: ["a.two", "z.one"]) == message)
+        #expect(ServerName.firstProblem(in: ["plain"]) == nil)
+    }
+
+    @Test func anImportOffersANameNoOtherServerHas() throws {
+        let configs = try store(#"{ "mcpServers": { "a-b": { "command": "x" } } }"#)
+
+        #expect {
+            try configs.importJSON(#"{ "a.b": { "command": "y" } }"#)
+        } throws: { error in
+            error.localizedDescription.contains("Try \"a-b-2\"")
+        }
+    }
+
+    @Test func aRenameKeepsTheServerSwitchedOffInASession() {
+        var settings = SessionSettings(
+            allowedMCPServerNames: ["prod-db", "docs"],
+            disabledMCPServers: [DisabledMCPServer(name: "prod-db", transport: .stdio),
+                                 DisabledMCPServer(name: "docs", transport: .streamableHTTP)],
+            disabledMCPServerNames: ["prod-db"])
+
+        settings.renameMCPServer("prod-db", to: "prod-db-ro")
+
+        #expect(settings.allowedMCPServerNames == ["prod-db-ro", "docs"])
+        #expect(settings.disabledMCPServers == [DisabledMCPServer(name: "prod-db-ro", transport: .stdio),
+                                                DisabledMCPServer(name: "docs", transport: .streamableHTTP)])
+        #expect(settings.disabledMCPServerNames == ["prod-db-ro"])
+    }
+
+    @Test func aRenameCarriesTheLogAndLeavesNothingUnderTheOldName() {
+        let processes = ProcessManager()
+        processes.clearLog("a.b")
+
+        processes.rename("a.b", to: "a-b")
+
+        #expect(processes.logs["a-b"] == "")
+        #expect(processes.logs["a.b"] == nil)
+    }
+
     @Test func aRefusedNameIsLeftOutOfAgentSync() {
         let codex = CodexCodeManager()
         let refused = Server(name: "a.b", command: "x", args: [], env: [], headers: [], disabled: false)

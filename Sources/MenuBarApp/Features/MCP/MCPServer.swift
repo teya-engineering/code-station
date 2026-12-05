@@ -76,8 +76,9 @@ enum ServerName {
         !name.isEmpty && name.allSatisfy(isAllowed)
     }
 
-    // The nearest name that holds: each run of other characters becomes one hyphen.
-    static func suggestion(for name: String) -> String {
+    // The nearest name that holds: each run of other characters becomes one hyphen. A
+    // number is added when another server has that name, so the name offered is free.
+    static func suggestion(for name: String, avoiding taken: [String] = []) -> String {
         var result = ""
         for character in name {
             if isAllowed(character) {
@@ -87,14 +88,27 @@ enum ServerName {
             }
         }
         let trimmed = result.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        return trimmed.isEmpty ? "server" : trimmed
+        let base = trimmed.isEmpty ? "server" : trimmed
+        let others = Set(taken).subtracting([name])
+        guard others.contains(base) else { return base }
+        var number = 2
+        while others.contains("\(base)-\(number)") { number += 1 }
+        return "\(base)-\(number)"
     }
 
-    // Why a name cannot be used, with a name that can, or nil when it holds.
-    static func problem(_ name: String) -> String? {
+    // Why a name cannot be used, with a name that can, or nil when it holds. `taken`
+    // holds the names the one offered must not collide with.
+    static func problem(_ name: String, avoiding taken: [String] = []) -> String? {
         guard !isValid(name) else { return nil }
         if name.isEmpty { return "Give the server a name." }
-        return "\"\(name)\" can't be used. \(rule) Try \"\(suggestion(for: name))\"."
+        return "\"\(name)\" can't be used. \(rule) Try \"\(suggestion(for: name, avoiding: taken))\"."
+    }
+
+    // The first refused name among those coming in together, in the order both the import
+    // and the sheet that previews it read them, so the two name the same one.
+    static func firstProblem(in names: [String], existing: [String] = []) -> String? {
+        let taken = names + existing
+        return names.sorted().lazy.compactMap { problem($0, avoiding: taken) }.first
     }
 
     private static func isAllowed(_ character: Character) -> Bool {

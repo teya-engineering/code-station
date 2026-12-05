@@ -230,11 +230,17 @@ final class ClaudeCodeManager {
         runSteps([removeArgs(server.name), args], names: [server.name])
     }
 
-    // A renamed server leaves its old registration and takes the new name in one run,
-    // so the two steps cannot race. One that cannot be added keeps the old entry.
+    // A renamed server takes the new name and then leaves its old registration, in one
+    // run so the two steps cannot race. The old entry goes only once the new one is in,
+    // so a failed add leaves the agent with the server it had. One that cannot be added
+    // at all keeps the old entry too, and says so.
     func rename(_ oldName: String, to server: Server) {
-        guard isRegistered(oldName), let args = addArgs(for: server) else { return }
-        runSteps([removeArgs(oldName), args], names: [server.name])
+        guard isRegistered(oldName) else { return }
+        guard let args = addArgs(for: server) else {
+            registrar.errors[server.name] = CLIRegistrar.keptMessage(oldName, agent: "Claude Code")
+            return
+        }
+        runSteps([args, removeArgs(oldName)], names: [server.name], stoppingAtFailure: true)
     }
 
     // Register everything missing and re-register everything out of sync.
@@ -279,7 +285,9 @@ final class ClaudeCodeManager {
         "\"\(server.name)\" needs a command or url to register."
     }
 
-    private func runSteps(_ steps: [[String]], names: [String]) {
-        registrar.run(steps, names: names) { [weak self] in self?.refresh() }
+    private func runSteps(_ steps: [[String]], names: [String], stoppingAtFailure: Bool = false) {
+        registrar.run(steps, names: names, stoppingAtFailure: stoppingAtFailure) { [weak self] in
+            self?.refresh()
+        }
     }
 }

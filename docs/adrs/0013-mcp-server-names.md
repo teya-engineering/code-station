@@ -10,14 +10,15 @@ The agents do not agree on what a name may hold. Claude Code's `mcp add` refuses
 
 A server has one name, and it is the same in Code Station and in every agent. That name may only use ASCII letters, numbers, hyphens and underscores, which every agent accepts. The app never gives a server a different name in one agent to get around that agent's rule: a hidden second name would break the match between the app and the agent, and the agent's tool names would no longer match what the person sees.
 
-- **New names are checked where they come in.** A pasted import that holds a refused name is refused whole, and the message names a version that would work. A site preset with a refused name is shown but cannot be added, since the person adding it may not be able to change the site file.
+- **New names are checked where they come in.** A pasted import that holds a refused name is refused whole, and the message names a version that would work and is not already taken. A site preset with a refused name is shown but cannot be added, since the person adding it may not be able to change the site file.
 - **Names already in the file are kept.** The file loads as it is, so nothing is lost or renamed without the person asking. A server with a refused name is left out of bulk sync and cannot be added to an agent, and its page offers a rename with a fixed name filled in.
-- **A rename carries its registrations.** When an agent already had the server under the old name, the old entry is removed and the new one added in one run. A server cannot be renamed while it is running, since its process is tracked by name.
+- **A rename carries everything kept by name.** When an agent already had the server under the old name, the new entry is added and the old one is removed only once that has worked, so a failed step leaves the agent with the server it had. Sessions that list the server by name, and its log, follow the rename. A server cannot be renamed while it is running or while an agent is still adding or removing it, since both are tracked by name and would be left behind.
 
 ## Consequences
 
 - Every server the app registers can be registered with every agent, as far as its name goes.
 - A paste from another tool sometimes needs one key edited before it can be added.
 - An organisation's site file has to follow the rule for its presets to be usable.
-- Session settings that list servers by name are not updated by a rename, so a saved session that limits its servers loses a renamed one from its list.
+- A server switched off for a session stays off after a rename, and one a session allows stays allowed.
+- When a renamed server can no longer be added to an agent, that agent keeps the old entry and the server's page says so.
 - Sessions still receive a server with a refused name, which Claude Code accepts in a session's config. Only registering it is held back.

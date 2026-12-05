@@ -130,6 +130,14 @@ final class ProcessManager {
 
     func clearLog(_ id: Server.ID) { logs[id] = "" }
 
+    // A server is kept by name, so its log and the reason it last failed follow a rename.
+    // Only a stopped one is renamed, so there is no process or port to move.
+    func rename(_ id: Server.ID, to newID: Server.ID) {
+        guard id != newID, !state(id).isActive else { return }
+        states[newID] = states.removeValue(forKey: id)
+        logs[newID] = logs.removeValue(forKey: id)
+    }
+
     func runningCount(among ids: [Server.ID]) -> Int {
         ids.count { state($0).isActive }
     }

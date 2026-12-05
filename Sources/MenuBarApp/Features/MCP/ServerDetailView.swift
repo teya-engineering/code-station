@@ -6,6 +6,7 @@ import SwiftUI
 struct ServerDetailView: View {
     @Environment(ConfigStore.self) private var store
     @Environment(ProcessManager.self) private var processes
+    @Environment(ProjectStore.self) private var projects
     @Environment(ClaudeCodeManager.self) private var claude
     @Environment(CodexCodeManager.self) private var codex
     @Environment(CopilotCodeManager.self) private var copilot
@@ -143,8 +144,7 @@ struct ServerDetailView: View {
 
     @ViewBuilder private func nameSection(_ server: Server) -> some View {
         if newName != nil || !server.hasValidName {
-            // The process is kept by name, so a running one would be left behind.
-            let running = processes.state(serverID).isActive
+            let blocked = renameBlock(server)
             VStack(alignment: .leading, spacing: Space.lg) {
                 SectionLabel("NAME")
                 VStack(alignment: .leading, spacing: Space.md) {
@@ -155,7 +155,7 @@ struct ServerDetailView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: Space.md) {
-                        TextField(ServerName.suggestion(for: server.name), text: nameBinding(server))
+                        TextField(suggestedName(for: server), text: nameBinding(server))
                             .font(Font.mono(Typography.Size.body))
                             .appTextField()
                             .onSubmit { rename(server) }
@@ -168,13 +168,14 @@ struct ServerDetailView: View {
                         ActionButton(title: "Rename", tone: .green, size: Typography.Size.body) {
                             rename(server)
                         }
-                        .disabled(running)
-                        .opacity(running ? 0.4 : 1)
+                        .disabled(blocked != nil)
+                        .opacity(blocked != nil ? 0.4 : 1)
                     }
-                    if running {
-                        Text("Stop the server before renaming it.")
+                    if let blocked {
+                        Text(blocked)
                             .font(Typography.detail)
                             .foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
                             .transition(.fadeIn)
                     }
                     if let renameError {
@@ -189,7 +190,7 @@ struct ServerDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .cardSurface(cornerRadius: Radius.floating)
                 .motion(Motion.reveal, value: renameError)
-                .motion(Motion.reveal, value: running)
+                .motion(Motion.reveal, value: blocked)
             }
             .transition(.fadeIn)
         }
@@ -197,20 +198,39 @@ struct ServerDetailView: View {
 
     private func nameBinding(_ server: Server) -> Binding<String> {
         Binding(
-            get: { newName ?? ServerName.suggestion(for: server.name) },
+            get: { newName ?? suggestedName(for: server) },
             set: { newName = $0; renameError = nil })
     }
 
     private func startRename(_ server: Server) {
-        newName = server.hasValidName ? server.name : ServerName.suggestion(for: server.name)
+        newName = server.hasValidName ? server.name : suggestedName(for: server)
         renameError = nil
+    }
+
+    private func suggestedName(for server: Server) -> String {
+        ServerName.suggestion(for: server.name, avoiding: store.servers.map(\.name))
+    }
+
+    // Why the server cannot be renamed right now, or nil when it can. Each of these is
+    // kept by name or by this page, and a rename under it would leave it behind: a
+    // running process, an agent still adding or removing the old name, and a connection
+    // edit that the renamed page would open without.
+    private func renameBlock(_ server: Server) -> String? {
+        if processes.state(serverID).isActive { return "Stop the server before renaming it." }
+        if claude.isBusy(server.name) || codex.isBusy(server.name) || copilot.isBusy(server.name) {
+            return "Wait for the agents to finish with this server before renaming it."
+        }
+        if editing { return "Save or cancel the connection changes before renaming." }
+        return nil
     }
 
     // The agents that had the old name are moved over to the new one, so the server is
     // not left registered twice or dropped from one of them.
     private func rename(_ server: Server) {
+        // Return in the field comes here as well as the button, so the check is made here.
+        guard renameBlock(server) == nil else { return }
         let oldName = server.name
-        let name = (newName ?? ServerName.suggestion(for: oldName)).trimmed
+        let name = (newName ?? suggestedName(for: server)).trimmed
         guard name != oldName else {
             newName = nil
             renameError = nil
@@ -225,6 +245,8 @@ struct ServerDetailView: View {
         newName = nil
         renameError = nil
         guard let renamed = store.servers.first(where: { $0.name == name }) else { return }
+        processes.rename(oldName, to: renamed.id)
+        projects.renameMCPServer(oldName, to: name)
         claude.rename(oldName, to: renamed)
         codex.rename(oldName, to: renamed)
         copilot.rename(oldName, to: renamed)

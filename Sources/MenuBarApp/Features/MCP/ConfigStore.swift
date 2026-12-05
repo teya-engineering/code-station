@@ -241,7 +241,7 @@ final class ConfigStore {
         for (name, entry) in entries where entry.command == nil && entry.url == nil {
             throw ImportError("\"\(name)\" needs a \"command\" (stdio) or a \"url\" (remote).")
         }
-        if let problem = entries.keys.sorted().lazy.compactMap(ServerName.problem).first {
+        if let problem = ServerName.firstProblem(in: Array(entries.keys), existing: servers.map(\.name)) {
             throw ImportError(problem)
         }
 
