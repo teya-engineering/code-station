@@ -68,6 +68,31 @@ struct ToolUse: Identifiable, Codable, Equatable, Sendable {
         return id.isEmpty ? nil : String(id)
     }
 
+    // A consultation with the advisor: a second model the main one asks for guidance
+    // part way through a turn. It runs on the server rather than in this process, but
+    // it reads as a call like any other, so it is kept as one under this name.
+    static let advisorName = "Advisor"
+
+    var isAdvisor: Bool { name == Self.advisorName }
+
+    // How a consultation ended. The guidance is nil when the advisor answered but its
+    // words came back encrypted, which is how most advisor models answer.
+    enum AdvisorOutcome: Equatable, Sendable {
+        case reviewed(guidance: String?)
+        case declined
+        case unavailable
+    }
+
+    // Read off the stored result rather than kept beside it: the result is the only part
+    // of a consultation that is persisted, and the two endings that are not guidance are
+    // written there as fixed sentences. Nil while the consultation runs.
+    var advisorOutcome: AdvisorOutcome? {
+        guard isAdvisor, let result else { return nil }
+        if result == StreamEvent.advisorDeclined { return .declined }
+        if StreamEvent.saysAdvisorUnavailable(result) { return .unavailable }
+        return .reviewed(guidance: result.isBlank ? nil : result)
+    }
+
     // Calls that may arrive carrying the change they made. Codex can send only the paths,
     // so the name alone does not say whether the payload is enough to draw the change.
     static let editTools: Set<String> = ["Edit", "Write", "Delete"]

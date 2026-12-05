@@ -139,6 +139,11 @@ struct ToolPresentation: Sendable {
                 ?? Self.singleLine(input["prompt"] as? String ?? "")
             argument = [sent, errand].compactMap { $0 }.filter { !$0.isEmpty }
                 .joined(separator: " · ")
+        case ToolUse.advisorName:
+            // Which model was asked, when the call says. The API's own block carries no
+            // input at all, and an empty object is not worth printing on the row.
+            let model = input["model"] as? String ?? ""
+            argument = model.isBlank ? "" : ModelChoice.shortName(of: model)
         case "Workflow":
             argument = Self.workflowName(input)
         case "ExitPlanMode":

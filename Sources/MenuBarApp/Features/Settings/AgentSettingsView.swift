@@ -265,6 +265,7 @@ struct AgentSettingsView: View {
             .id(SettingsSearchTarget.agentDetails.id)
             accountUsage(profile).id(SettingsSearchTarget.agentUsage.id)
             model(for: agent).id(SettingsSearchTarget.agentModel.id)
+            if agent.takesAdvisor { advisor(for: agent).id(SettingsSearchTarget.agentAdvisor.id) }
             if agent.choosesEffort { effort(for: agent).id(SettingsSearchTarget.agentEffort.id) }
             permissions(for: agent).id(SettingsSearchTarget.agentPermissions.id)
             cost(for: agent).id(SettingsSearchTarget.agentCost.id)
@@ -324,6 +325,51 @@ struct AgentSettingsView: View {
             }
         }
         .task(id: agent) { await runner.catalog.discoverModels(for: agent) }
+    }
+
+    // The advisor every session follows until it picks its own. Picking a row, the one
+    // already chosen included, also lets an advisor Claude Code refused be tried again.
+    private func advisor(for agent: AgentKind) -> some View {
+        let catalog = runner.catalog
+        let tooOld = catalog.advisorTooOldNote(for: agent)
+        let selected = AdvisorChoice.valid(defaults.advisorModel) ?? AdvisorChoice.claudeSetting
+        // The person's own settings alone: a project's settings may name another advisor
+        // for the sessions in it, and the composer's pill says so for each session.
+        let place = AgentCatalog.ClaudeSettingsPlace(configDirectory: agent.configDirectory().path, lead: nil)
+        let saved = catalog.claudeSavedAdvisor(at: place)
+        let rows: [(id: String, title: String, detail: String)] = [
+            (AdvisorChoice.claudeSetting, AdvisorChoice.title(of: .claudeSetting),
+             SessionRunSettingsControls.claudeSettingSubtitle(saved, agent: agent)),
+            (AdvisorChoice.off, AdvisorChoice.title(of: .off), "No second model is consulted."),
+        ] + AdvisorChoice.models.compactMap { option in
+            option.id.map { id in
+                // Judged against the default model, as a session with no model of its own
+                // would run on it.
+                AdvisorChoice.isNeverAttached(advisor: id, to: defaults.model)
+                    ? (id, option.title, "\(AdvisorChoice.cannotAdvise(id, defaults.model ?? "")), the default model, which outranks it.")
+                    : (id, option.title, option.detail)
+            }
+        }
+        return ChoiceBlock("ADVISOR", note: tooOld
+                           ?? "A second, stronger model the session's model consults when it judges a step worth a second opinion, so a cheaper model can do most of the work. A simple turn may never consult it; ask in the prompt to be sure. Each consultation is billed at the advisor's own rates. A session can pick its own from the composer.") {
+            SettingsCard {
+                ForEach(rows.indices, id: \.self) { index in
+                    let row = rows[index]
+                    OptionRow(title: row.title, detail: row.detail.isEmpty ? nil : row.detail,
+                              selected: selected == row.id) {
+                        catalog.forgetAdvisorRefusals()
+                        change { $0.advisorModel = row.id }
+                    }
+                    .disabled(AdvisorChoice.isNeverAttached(advisor: row.id, to: defaults.model))
+                    if index < rows.count - 1 { SettingsRowDivider() }
+                }
+            }
+            .disabled(tooOld != nil)
+        }
+        .task(id: agent) {
+            await catalog.readVersion(of: agent)
+            await catalog.readClaudeAdvisor(at: place)
+        }
     }
 
     private func effort(for agent: AgentKind) -> some View {

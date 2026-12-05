@@ -74,7 +74,9 @@ enum AgentCommands {
 
     // What the app intercepts rather than passing on. Compaction and planning are Claude
     // Code's alone: the other two make room as they go and the app says so when asked, and
-    // only Claude Code has a plan mode a headless run can start in.
+    // only Claude Code has a plan mode a headless run can start in. So is the advisor,
+    // which the app sets for the session rather than letting Claude Code save it for
+    // every session.
     static func appCommands(for agent: AgentKind) -> [AgentCommand] {
         var commands = [AgentCommand(name: "clear",
                                      summary: "Start a fresh conversation in the same folder",
@@ -88,6 +90,11 @@ enum AgentCommands {
                                          scope: .app))
             commands.append(AgentCommand(name: "plan",
                                          summary: "Plan the work first and change nothing until the plan is approved",
+                                         scope: .app))
+        }
+        if agent.takesAdvisor {
+            commands.append(AgentCommand(name: "advisor",
+                                         summary: "Pick the model this session consults: opus, sonnet, fable, off, claude or default",
                                          scope: .app))
         }
         return commands

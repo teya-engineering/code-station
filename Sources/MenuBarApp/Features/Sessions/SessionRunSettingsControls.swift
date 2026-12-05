@@ -8,7 +8,7 @@ import SwiftUI
 // shield coloured by how far it is trusted. Design adds how far the look is pushed, which
 // means nothing to a Chat turn and so is only shown there.
 //
-// The agent, model and effort only change between turns, so a turn never runs on mixed
+// The agent, model, effort and advisor only change between turns, so a turn never runs on mixed
 // settings. While one runs they are locked: a click opens a note on why and when they
 // unlock, with a way to stop the turn or have the menu open once it ends.
 struct SessionRunSettingsControls: View {
@@ -24,7 +24,7 @@ struct SessionRunSettingsControls: View {
     // Only one composer on screen answers the keys that open these menus.
     var takesShortcuts = false
 
-    enum Locked: Hashable { case agent, model, effort }
+    enum Locked: Hashable { case agent, model, effort, advisor }
 
     @State private var opens: [Locked: Int] = [:]
     @State private var unlockWave = 0
@@ -43,6 +43,12 @@ struct SessionRunSettingsControls: View {
                 if agent.choosesEffort {
                     effortControl(session, locked: locked)
                         .unlockWave(unlockWave, index: 2)
+                }
+                // Only an agent with an advisor gets the control, so it leaves the bar when
+                // the session moves to another agent and comes back with its choice.
+                if agent.takesAdvisor {
+                    advisorControl(session, locked: locked)
+                        .unlockWave(unlockWave, index: 3)
                 }
                 switch agent {
                 case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
@@ -278,6 +284,155 @@ struct SessionRunSettingsControls: View {
         flashes[.effort, default: 0] += 1
         let title = after.map { runner.catalog.effortTitle($0, for: agent, model: model) } ?? "the default"
         mark(.effort, value: title, text: "Effort changed to \(title).")
+    }
+
+    // MARK: - Advisor
+
+    @ViewBuilder private func advisorControl(_ session: ChatSession, locked: Bool) -> some View {
+        let agent = session.agent
+        let catalog = runner.catalog
+        let override = AdvisorChoice.valid(sessionSettings.advisorModel)
+        let appDefault = catalog.defaults(for: agent).advisorModel
+        let chosen = AdvisorChoice.resolved(session: override, appDefault: appDefault, agent: agent)
+        let refused = chosen.model.map { runner.isAdvisorRefused($0, in: session) } ?? false
+        let tooOld = catalog.advisorTooOldNote(for: agent)
+        let place = runner.claudeSettingsPlace(for: session)
+        let saved = runner.claudeSavedAdvisor(for: session)
+        // The advisor the launch would name, picked here or saved in Claude's settings, and
+        // whether it ranks below the session's model, which Claude Code leaves it out for.
+        let advisor = chosen.model ?? (chosen == .claudeSetting ? saved.model : nil)
+        let model = sessionSettings.model
+        let unused = advisor.map { AdvisorChoice.isNeverAttached(advisor: $0, to: model) } ?? false
+        let title = tooOld != nil ? "Advisor" : Self.advisorPillTitle(chosen, saved: saved, unused: unused)
+        let help = "A second, stronger model the session's model consults when it judges a step worth a second opinion. A simple turn may never consult it; ask in the prompt to be sure."
+
+        if let tooOld {
+            // Nothing to open, but the reason still shows under the pointer, and resting
+            // there checks again in case Claude Code has been updated since.
+            AdvisorPill(title: title)
+                .disabled(true)
+                .appTooltip(tooOld)
+                .onPointerHover { inside in
+                    guard inside else { return }
+                    Task { await catalog.readVersion(of: agent) }
+                }
+                .accessibilityLabel("Advisor unavailable")
+                .accessibilityHint(tooOld)
+        } else {
+            // A new pick or a new model rolls the words; a reading of Claude's settings
+            // swaps them in place.
+            AdvisorPill(title: title, locked: locked,
+                        rollsOn: AnyHashable([Self.advisorPillTitle(chosen), model ?? ""]))
+                .landingRings(flashes[.advisor], colour: Theme.brand, cornerRadius: ControlHeight.md, reach: 1.25)
+                .appMenu(edge: .top, opens: opens[.advisor] ?? 0) {
+                    if runner.state(sessionID).isBusy { return waitEntries() }
+                    return advisorEntries(session, override: override, appDefault: appDefault,
+                                          saved: saved)
+                }
+                // Read when the pill first shows for this folder, so the word on it can
+                // say what Claude Code's own setting names.
+                .task(id: place) {
+                    if let place { await catalog.readClaudeAdvisor(at: place) }
+                }
+                .appTooltip(locked ? lockedHelp("advisor")
+                            : refused ? "\(AdvisorChoice.title(of: chosen)) was refused by \(agent.title), so turns run without it. Pick it again to try once more."
+                            : unused ? Self.unusedHelp(advisor: advisor ?? "", model: model ?? "", agent: agent)
+                            : override != nil ? "\(help) Overridden for this session." : help)
+                .accessibilityLabel("Advisor: \(title)")
+                .accessibilityHint(locked ? lockedHelp("advisor") : "")
+        }
+    }
+
+    // The word on the pill, which has to say it is the advisor: a bare "Opus" beside the
+    // model pill would read as the session's own model. Following Claude Code's setting
+    // also says what that setting names once it is read, since the setting may name none.
+    // An advisor that ranks below the session's model is still the pick, so changing the
+    // model back brings it into use, but the pill says it is not in use now.
+    nonisolated static func advisorPillTitle(_ choice: AdvisorChoice.Resolved,
+                                             saved: AdvisorChoice.Saved = .unknown,
+                                             unused: Bool = false) -> String {
+        switch choice {
+        case .claudeSetting:
+            switch saved {
+            case .unknown: "Claude's advisor"
+            case .none: "Claude's advisor · none"
+            case .model(let id): unused ? "Claude's advisor · unused"
+                : "Claude's advisor · \(ModelChoice.shortName(of: id))"
+            }
+        case .off: "No advisor"
+        case .model(let id): "\(ModelChoice.shortName(of: id)) advisor\(unused ? " · unused" : "")"
+        }
+    }
+
+    nonisolated static func unusedHelp(advisor: String, model: String, agent: AgentKind) -> String {
+        "\(AdvisorChoice.cannotAdvise(advisor, model)): an advisor has to be at least as capable as the session's model, so \(agent.title) runs without it. Pick a stronger advisor, or a lighter model to use this one."
+    }
+
+    // What following Claude Code's setting does, as far as the setting has been read.
+    nonisolated static func claudeSettingSubtitle(_ saved: AdvisorChoice.Saved, agent: AgentKind) -> String {
+        switch saved {
+        case .unknown:
+            "Whatever /advisor last saved in \(agent.title)'s settings."
+        case .none:
+            "\(agent.title)'s settings name no advisor, so none is consulted."
+        case .model(let id):
+            "\(agent.title)'s settings name \(ModelChoice.title(of: id))."
+        }
+    }
+
+    private func advisorEntries(_ session: ChatSession, override: String?,
+                                appDefault: String?, saved: AdvisorChoice.Saved) -> [MenuEntry] {
+        let agent = session.agent
+        // What Claude's setting names goes under the row rather than inside its brackets,
+        // which would otherwise hold brackets of their own.
+        let inherited = AdvisorChoice.resolved(appDefault)
+        var entries: [MenuEntry] = [
+            .heading("Advisor"),
+            .item("Use Code Station default (\(AdvisorChoice.title(of: inherited)))", checked: override == nil,
+                  subtitle: inherited == .claudeSetting ? Self.claudeSettingSubtitle(saved, agent: agent) : nil) {
+                chooseAdvisor(nil)
+            },
+            .separator,
+            .item(AdvisorChoice.title(of: .claudeSetting),
+                  checked: override == AdvisorChoice.claudeSetting,
+                  subtitle: Self.claudeSettingSubtitle(saved, agent: agent)) {
+                chooseAdvisor(AdvisorChoice.claudeSetting)
+            },
+            .item(AdvisorChoice.title(of: .off), checked: override == AdvisorChoice.off,
+                  subtitle: "No second model is consulted.") {
+                chooseAdvisor(AdvisorChoice.off)
+            },
+        ]
+        let model = sessionSettings.model
+        for option in AdvisorChoice.models {
+            guard let id = option.id else { continue }
+            // One that ranks below the session's model cannot be picked: Claude Code would
+            // start without it. A pick made before the model changed stays checked.
+            let ranksBelow = AdvisorChoice.isNeverAttached(advisor: id, to: model)
+            let subtitle = ranksBelow
+                ? "\(AdvisorChoice.cannotAdvise(id, model ?? "")), which outranks it."
+                : runner.isAdvisorRefused(id, in: session)
+                ? "\(agent.title) refused this advisor earlier. Pick it to try again."
+                : option.detail
+            entries.append(.item(option.title, checked: override == id, subtitle: subtitle,
+                                 disabled: ranksBelow,
+                                 help: ranksBelow ? Self.unusedHelp(advisor: id, model: model ?? "", agent: agent) : nil) {
+                chooseAdvisor(id)
+            })
+        }
+        // Set apart from the rows, so it does not read as one more choice.
+        entries += [.separator,
+                    .note("Used from your next prompt. Each consultation is billed at the advisor's own rates.")]
+        return entries
+    }
+
+    // Every pick goes to the runner, the one already set included: picking it again is
+    // how an advisor Claude Code refused gets another try.
+    private func chooseAdvisor(_ value: String?) {
+        guard !runner.state(sessionID).isBusy else { return }
+        if runner.setAdvisor(value, sessionID: sessionID) {
+            flashes[.advisor, default: 0] += 1
+        }
     }
 
     // MARK: - Design ambition

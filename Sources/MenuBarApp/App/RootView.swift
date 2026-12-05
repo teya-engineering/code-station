@@ -188,6 +188,13 @@ struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(
                 for: NSApplication.didBecomeActiveNotification)) { _ in
                 store.applicationDidBecomeActive()
+                // Claude Code updates itself, so an advisor greyed out for an old version
+                // may have become usable while the app was in the background.
+                // Claude Code's own advisor setting may have been changed outside it too.
+                Task {
+                    await runner.catalog.readAdvisorVersions()
+                    await runner.catalog.readClaudeAdvisors()
+                }
             }
             .task { await appUpdates.keepChecking() }
             // Only Claude's own report counts: another agent's would merge Claude's older

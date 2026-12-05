@@ -21,6 +21,34 @@ struct ModelPill: View {
     }
 }
 
+// MARK: - Advisor
+
+// The second model a Claude Code session consults. Dimmed with no chevron when there is
+// nothing to open, as on a Claude Code too old to take one.
+struct AdvisorPill: View {
+    let title: String
+    var locked = false
+    // What the person picked, when the title also carries something read in the
+    // background. Only a new pick rolls the title.
+    var rollsOn: AnyHashable?
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        BarPill {
+            HStack(spacing: Space.sm) {
+                Image(systemName: "person.2.wave.2")
+                    .font(Typography.label)
+                    .foregroundStyle(.secondary)
+                RollingText(title, font: Typography.label, rollsOn: rollsOn)
+                    .foregroundStyle(locked ? .secondary : .primary)
+                if isEnabled || locked { LockChevron(locked: locked) }
+            }
+        }
+        .motion(Motion.reveal, value: locked)
+    }
+}
+
 // MARK: - Effort
 
 // Four bars, lit from the left as the level rises. Each bar changes on its own beat, in
@@ -272,22 +300,30 @@ struct BarPill<Content: View>: View {
             .hoverLift(hovering && isEnabled)
             .onPointerHover { hovering = $0 }
             .motion(Motion.hover, value: hovering)
+            // A pill can come back to life while it is on screen, as the advisor does once
+            // Claude Code has been updated, so the dimming eases rather than snaps.
+            .motion(Motion.control, value: isEnabled)
     }
 }
 
 // A word that changes rolls: the old one goes up and out, the new one comes in from
-// below, and the width follows. A level that falls rolls the other way.
+// below, and the width follows. A level that falls rolls the other way. Pass `rollsOn`
+// when only part of what the words say is the person's doing: the words roll when that
+// value changes and swap in place when anything else changes them, such as a setting
+// read in the background.
 struct RollingText: View {
     let text: String
     var rising = true
     let font: Font
+    var rollsOn: AnyHashable?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(_ text: String, rising: Bool = true, font: Font) {
+    init(_ text: String, rising: Bool = true, font: Font, rollsOn: AnyHashable? = nil) {
         self.text = text
         self.rising = rising
         self.font = font
+        self.rollsOn = rollsOn
     }
 
     var body: some View {
@@ -303,6 +339,6 @@ struct RollingText: View {
         .clipped()
         // Not `.motion`, which would stand still under Reduce Motion: there the words
         // still cross-fade, they only stop rolling.
-        .animation(reduceMotion ? Motion.reveal : Motion.control, value: text)
+        .animation(reduceMotion ? Motion.reveal : Motion.control, value: rollsOn ?? AnyHashable(text))
     }
 }

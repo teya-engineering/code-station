@@ -28,6 +28,7 @@ enum SettingsSearchTarget: String, Hashable {
     case agentDetails
     case agentUsage
     case agentModel
+    case agentAdvisor
     case agentEffort
     case agentPermissions
     case agentCost
@@ -131,6 +132,8 @@ enum SettingsSearchIndex {
                "premium requests github", agent: .copilot),
         result("Model", .agents, .agentModel,
                "default opus sonnet haiku fable sol terra luna auto gpt"),
+        result("Advisor", .agents, .agentAdvisor,
+               "advisor second opinion consult opus sonnet fable off", agent: .claudeCode),
         result("Effort", .agents, .agentEffort,
                "thinking default low medium high extra max"),
         result("Permissions", .agents, .agentPermissions,

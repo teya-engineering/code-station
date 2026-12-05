@@ -6,10 +6,13 @@ import Foundation
 // The same type holds both layers. A session model starts as a copy of the app default
 // and can be changed between turns; nil uses the CLI's own default. Nil for the other
 // session controls keeps following the app default. In the app defaults, nil leaves the
-// flag off entirely.
+// flag off entirely. The advisor follows the same rule, and is the one setting that also
+// travels as an environment variable: switching it off is a variable, not a flag.
 struct SessionSettings: Codable, Equatable, Sendable {
     var model: String?
     var effort: String?
+    // The model a Claude Code session consults, or one of `AdvisorChoice`'s two words.
+    var advisorModel: String?
     var permissionMode: PermissionMode?
     var codexSandboxMode: CodexSandboxMode?
     var copilotAccessMode: CopilotAccessMode?
@@ -25,6 +28,7 @@ struct SessionSettings: Codable, Equatable, Sendable {
     var disabledMCPServerNames: [String]?
     init(model: String? = nil,
          effort: String? = nil,
+         advisorModel: String? = nil,
          permissionMode: PermissionMode? = nil,
          codexSandboxMode: CodexSandboxMode? = nil,
          copilotAccessMode: CopilotAccessMode? = nil,
@@ -35,6 +39,7 @@ struct SessionSettings: Codable, Equatable, Sendable {
          disabledMCPServerNames: [String]? = nil) {
         self.model = model
         self.effort = effort
+        self.advisorModel = advisorModel
         self.permissionMode = permissionMode
         self.codexSandboxMode = codexSandboxMode
         self.copilotAccessMode = copilotAccessMode
@@ -49,6 +54,7 @@ struct SessionSettings: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         model = try values.decodeIfPresent(String.self, forKey: .model)
         effort = try values.decodeIfPresent(String.self, forKey: .effort)
+        advisorModel = try values.decodeIfPresent(String.self, forKey: .advisorModel)
         permissionMode = try values.decodeIfPresent(String.self, forKey: .permissionMode)
             .map { PermissionMode(rawValue: $0) ?? .fallback }
         codexSandboxMode = try values.decodeIfPresent(String.self, forKey: .codexSandboxMode)
