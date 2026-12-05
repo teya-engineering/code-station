@@ -10,8 +10,8 @@ final class AgentCatalog {
     private var defaultsByAgent: [AgentKind: SessionSettings]
     private(set) var discoveredModels: [AgentKind: [ModelChoice.Option]]
     private var paths: [AgentKind: String]
-    // What each installed CLI last said its version was. Read on request rather than at
-    // launch, since reading starts the CLI.
+    // What each installed CLI last said its version was. Read once the paths are found,
+    // and again only while the advisor is greyed out for it, since reading starts the CLI.
     private var versions: [AgentKind: String]
     // The advisors Claude Code has refused to start with, so later launches go without
     // them instead of failing the same way. Kept for this run of the app only.
@@ -177,6 +177,11 @@ final class AgentCatalog {
         let output = await readsVersion(path, ProcessManager.searchPath)
         guard let version = output.flatMap({ AgentSwitch.versionNumber(from: $0, agent: agent) }),
               versions[agent] != version else { return }
+        // A CLI that turned the flag down before its version was known was noted by its
+        // path. It is the same CLI, so the note moves to the version it turns out to be.
+        if versions[agent] == nil, let path = paths[agent], advisorUnknownTo[agent] == path {
+            advisorUnknownTo[agent] = version
+        }
         versions[agent] = version
         // What a different release refuses is not known yet.
         forgetAdvisorRefusals()
@@ -184,9 +189,11 @@ final class AgentCatalog {
 
     // The versions the advisor depends on, read again. Called when the paths are looked up
     // and when the app comes to the front, which is when an update is most likely to have
-    // landed.
-    func readAdvisorVersions() async {
+    // landed. `onlyGreyedOut` skips a CLI whose advisor already works, so coming to the
+    // front does not start every CLI each time.
+    func readAdvisorVersions(onlyGreyedOut: Bool = false) async {
         for agent in AgentKind.allCases where agent.takesAdvisor {
+            if onlyGreyedOut, versions[agent] != nil, advisorSupport(for: agent) == .supported { continue }
             await readVersion(of: agent)
         }
     }
@@ -203,6 +210,15 @@ final class AgentCatalog {
 
     func claudeSavedAdvisor(at place: ClaudeSettingsPlace) -> AdvisorChoice.Saved {
         claudeAdvisors[place] ?? .unknown
+    }
+
+    // Read at once, for a launch about to start: a few small files, and the launch must
+    // not go by a reading from before the person last changed them.
+    @discardableResult
+    func readClaudeAdvisorNow(at place: ClaudeSettingsPlace) -> AdvisorChoice.Saved {
+        let saved = readsClaudeAdvisor(place)
+        if claudeAdvisors[place] != saved { claudeAdvisors[place] = saved }
+        return saved
     }
 
     // The files are read off the main thread, as a picker asks for them while it draws.
@@ -276,8 +292,14 @@ final class AgentCatalog {
 
     // Called whenever the person picks an advisor, the one already set included: that is
     // how they say "try again" after fixing whatever caused the refusal.
-    func forgetAdvisorRefusals() {
-        if !refusedAdvisors.isEmpty { refusedAdvisors = [] }
+    // Returns whether there was anything to forget.
+    @discardableResult
+    func forgetAdvisorRefusals() -> Bool {
+        guard !refusedAdvisors.isEmpty else { return false }
+        refusedAdvisors = []
+        return true
     }
+
+    var hasAdvisorRefusals: Bool { !refusedAdvisors.isEmpty }
 
 }

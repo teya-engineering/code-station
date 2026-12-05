@@ -702,6 +702,9 @@ extension StreamEvent {
     // endings apart when the conversation is read back.
     static let advisorDeclined = "Advisor declined to advise on this request"
     static let advisorUnavailable = "Advisor unavailable"
+    // Written by the app, not the CLI: the main loop moved on before any answer the app
+    // could read arrived.
+    static let advisorUnread = "Advisor answer not read"
 
     // The API's own word for what went wrong goes in brackets after the sentence:
     // "overloaded", "max_uses_exceeded".

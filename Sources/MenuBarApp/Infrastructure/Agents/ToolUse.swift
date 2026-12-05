@@ -81,15 +81,18 @@ struct ToolUse: Identifiable, Codable, Equatable, Sendable {
         case reviewed(guidance: String?)
         case declined
         case unavailable
+        // The answer came in a shape the app did not read.
+        case unread
     }
 
     // Read off the stored result rather than kept beside it: the result is the only part
-    // of a consultation that is persisted, and the two endings that are not guidance are
+    // of a consultation that is persisted, and the endings that are not guidance are
     // written there as fixed sentences. Nil while the consultation runs.
     var advisorOutcome: AdvisorOutcome? {
         guard isAdvisor, let result else { return nil }
         if result == StreamEvent.advisorDeclined { return .declined }
         if StreamEvent.saysAdvisorUnavailable(result) { return .unavailable }
+        if result == StreamEvent.advisorUnread { return .unread }
         return .reviewed(guidance: result.isBlank ? nil : result)
     }
 

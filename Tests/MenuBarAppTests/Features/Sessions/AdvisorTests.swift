@@ -244,6 +244,32 @@ struct AdvisorCatalogTests {
         #expect(memory.advisorSupport(for: .claudeCode) == .tooOld(installed: "2.1.300"))
     }
 
+    @Test func anUnknownFlagNotedBeforeTheVersionOutlastsReadingIt() async {
+        let memory = catalog(reads: "2.1.200")
+        memory.noteAdvisorRefused(.unknownFlag, advisor: "opus", mainModel: nil,
+                                  configFolder: nil, agent: .claudeCode)
+        await memory.readVersion(of: .claudeCode, force: true)
+        #expect(memory.advisorSupport(for: .claudeCode) == .tooOld(installed: "2.1.200"))
+    }
+
+    @Test func comingToTheFrontOnlyAsksAGreyedOutCLI() async {
+        let reads = ReadCount()
+        let supported = AgentCatalog(paths: [.claudeCode: "/claude"],
+                                     versions: [.claudeCode: "2.1.336"],
+                                     preferences: preferences.store,
+                                     readsVersion: { _, _ in reads.add(); return "2.1.336 (Claude Code)" })
+        await supported.readAdvisorVersions(onlyGreyedOut: true)
+        #expect(reads.value == 0)
+
+        let old = AgentCatalog(paths: [.claudeCode: "/claude"],
+                               versions: [.claudeCode: "2.1.154"],
+                               preferences: preferences.store,
+                               readsVersion: { _, _ in reads.add(); return "2.1.336 (Claude Code)" })
+        await old.readAdvisorVersions(onlyGreyedOut: true)
+        #expect(reads.value == 1)
+        #expect(old.advisorSupport(for: .claudeCode) == .supported)
+    }
+
     @Test func aPickOrANewVersionForgetsRefusals() async {
         let memory = catalog(reads: "2.1.400")
         memory.noteAdvisorRefused(.advisor, advisor: "fable", mainModel: nil,
@@ -340,6 +366,20 @@ struct AdvisorRunnerTests {
         #expect(await waitUntil { lines(harness, "launches").count == 5 })
         #expect(await waitUntil { harness.runner.state(harness.session.id) == .idle })
         #expect(lines(harness, "launches")[3] == "claude-haiku-4-5")
+        #expect(notes(harness).contains { $0.contains("again from your next prompt") })
+    }
+
+    @Test func claudesSettingsSwitchingTheAdvisorOffDropsAPickedOne() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: Self.script(),
+                                        claudeAdvisor: .disabled)
+        defer { harness.tearDown() }
+        pick("opus", in: harness)
+
+        harness.runner.send("Fix the retry", sessionID: harness.session.id)
+        #expect(await waitUntil { harness.runner.state(harness.session.id) == .idle })
+        #expect(lines(harness, "launches") == ["none"])
+        #expect(lines(harness, "variables") == ["1"])
+        #expect(notes(harness).contains { $0.contains(AdvisorChoice.disablingVariable) })
     }
 
     @Test func anotherSessionLearnsFromTheRefusal() async throws {
@@ -445,6 +485,25 @@ struct AdvisorRunnerTests {
     // MARK: - An advisor ranked below the model
 
     private static let unusedWarning = #""sonnet" cannot advise "claude-fable-5-2" (the advisor must be at least as capable as the main model). The advisor will not be used for the main model."#
+
+    @Test func aConsultationWhoseAnswerWasNotReadDoesNotClaimAReview() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: """
+        IFS= read -r input
+        printf '%s\\n' '{"type":"system","subtype":"init","session_id":"claude-1","model":"claude-sonnet-5-5"}'
+        printf '%s\\n' '{"type":"assistant","message":{"model":"claude-sonnet-5-5","content":[{"type":"server_tool_use","id":"srvtoolu_1","name":"advisor","input":{}}]}}'
+        printf '%s\\n' '{"type":"assistant","message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"Done"}]}}'
+        printf '%s\\n' '{"type":"result","is_error":false,"result":"Done"}'
+        """)
+        defer { harness.tearDown() }
+        pick("opus", in: harness)
+
+        harness.runner.send("Fix the retry", sessionID: harness.session.id)
+        #expect(await waitUntil { harness.runner.state(harness.session.id) == .idle })
+        let tool = try #require(harness.store.transcript(of: harness.session.id)
+            .flatMap(\.tools).first { $0.isAdvisor })
+        #expect(tool.advisorOutcome == .unread)
+        #expect(harness.runner.runningTools(harness.session.id).isEmpty)
+    }
 
     @Test func claudeCodesWarningIsNotedOnceAfterTheTurn() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: """
@@ -583,7 +642,7 @@ struct ClaudeSavedAdvisorTests {
         try write(#"{"env":{"CLAUDE_CODE_DISABLE_ADVISOR_TOOL":"1"}}"#,
                   to: scratch.path("config/settings.json"))
         #expect(AdvisorChoice.claudeSaved(configDirectory: scratch.path("config"),
-                                          lead: scratch.path("project").path) == .none)
+                                          lead: scratch.path("project").path) == .disabled)
     }
 
     @Test func aFileClaudeCannotReadIsSkipped() throws {
@@ -604,6 +663,12 @@ struct ClaudeSavedAdvisorTests {
         #expect(SessionRunSettingsControls.advisorPillTitle(.off, saved: .model("opus")) == "No advisor")
     }
 
+    @Test func thePillSaysWhenClaudesSettingsSwitchItOff() {
+        #expect(SessionRunSettingsControls.advisorPillTitle(.model("opus"), saved: .disabled) == "Opus advisor · off")
+        #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting, saved: .disabled) == "Claude's advisor · off")
+        #expect(SessionRunSettingsControls.advisorPillTitle(.off, saved: .disabled) == "No advisor")
+    }
+
     @Test func thePillSaysWhenItsAdvisorIsUnused() {
         #expect(SessionRunSettingsControls.advisorPillTitle(.model("sonnet"), unused: true) == "Sonnet advisor · unused")
         #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting, saved: .model("sonnet"), unused: true)
@@ -617,6 +682,14 @@ struct ClaudeSavedAdvisorTests {
         #expect(AdvisorChoice.title(of: .claudeSetting, saved: .unknown) == "Claude Code's setting")
         #expect(AdvisorChoice.title(of: .off, saved: .model("opus")) == "Off")
     }
+}
+
+// Counts reads made from a closure the catalog may call off the main actor.
+private final class ReadCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func add() { lock.withLock { count += 1 } }
+    var value: Int { lock.withLock { count } }
 }
 
 // A value the reader closure sees change between reads.
@@ -685,5 +758,12 @@ struct AdvisorRowTests {
         #expect(!CallDetail.hasContent(node: running, presentation: runningPresentation))
         let (declined, declinedPresentation) = node(result: StreamEvent.advisorDeclined)
         #expect(!CallDetail.hasContent(node: declined, presentation: declinedPresentation))
+    }
+
+    @Test func anAnswerTheAppCouldNotReadIsNotAReview() {
+        let (unread, presentation) = node(result: StreamEvent.advisorUnread)
+        #expect(unread.tool.advisorOutcome == .unread)
+        #expect(!CallDetail.hasContent(node: unread, presentation: presentation))
+        #expect(ToolUse.AdvisorOutcome.unread.note == "answer not read")
     }
 }

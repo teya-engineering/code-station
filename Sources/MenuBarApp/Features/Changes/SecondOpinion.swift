@@ -477,6 +477,9 @@ enum SecondOpinion {
                     arguments: (_ codexServers: [DisabledMCPServer], _ copilotServers: [String]) -> [String]) async -> Result<String, Failure> {
         var environment = environment
         environment["PATH"] = searchPath
+        // A review has nowhere to show a second model's advice, and would otherwise pick
+        // up whichever advisor the person saved in Claude Code and bill at its rates.
+        if agent.takesAdvisor { environment[AdvisorChoice.disablingVariable] = "1" }
         let output: CommandRunner.Output
         do {
             var codexServers: [DisabledMCPServer] = servers?.disabled ?? []

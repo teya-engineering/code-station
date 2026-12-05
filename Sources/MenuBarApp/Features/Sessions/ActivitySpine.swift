@@ -475,6 +475,7 @@ extension ToolUse.AdvisorOutcome {
         case .reviewed: "reviewed"
         case .declined: "declined"
         case .unavailable: "unavailable"
+        case .unread: "answer not read"
         }
     }
 }

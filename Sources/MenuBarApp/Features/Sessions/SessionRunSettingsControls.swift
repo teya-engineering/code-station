@@ -49,6 +49,7 @@ struct SessionRunSettingsControls: View {
                 if agent.takesAdvisor {
                     advisorControl(session, locked: locked)
                         .unlockWave(unlockWave, index: 3)
+                        .transition(.asymmetric(insertion: .fadeIn, removal: .fold))
                 }
                 switch agent {
                 case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
@@ -57,6 +58,7 @@ struct SessionRunSettingsControls: View {
                 }
                 if showsDesignAmbition { ambitionControl }
             }
+            .smoothlyResizes(when: agent.takesAdvisor)
             .background { if takesShortcuts { shortcutKeys } }
             .task(id: agent) { await runner.catalog.discoverModels(for: agent) }
             .onChange(of: locked) { wasLocked, nowLocked in
@@ -294,7 +296,7 @@ struct SessionRunSettingsControls: View {
         let override = AdvisorChoice.valid(sessionSettings.advisorModel)
         let appDefault = catalog.defaults(for: agent).advisorModel
         let chosen = AdvisorChoice.resolved(session: override, appDefault: appDefault, agent: agent)
-        let refused = chosen.model.map { runner.isAdvisorRefused($0, in: session) } ?? false
+        let refusal = chosen.model.flatMap { runner.advisorRefusal($0, in: session) }
         let tooOld = catalog.advisorTooOldNote(for: agent)
         let place = runner.claudeSettingsPlace(for: session)
         let saved = runner.claudeSavedAdvisor(for: session)
@@ -303,6 +305,8 @@ struct SessionRunSettingsControls: View {
         let advisor = chosen.model ?? (chosen == .claudeSetting ? saved.model : nil)
         let model = sessionSettings.model
         let unused = advisor.map { AdvisorChoice.isNeverAttached(advisor: $0, to: model) } ?? false
+        // Claude's own settings can switch the advisor off in a way no flag overrides.
+        let switchedOff = chosen.model != nil && saved == .disabled
         let title = tooOld != nil ? "Advisor" : Self.advisorPillTitle(chosen, saved: saved, unused: unused)
         let help = "A second, stronger model the session's model consults when it judges a step worth a second opinion. A simple turn may never consult it; ask in the prompt to be sure."
 
@@ -335,7 +339,9 @@ struct SessionRunSettingsControls: View {
                     if let place { await catalog.readClaudeAdvisor(at: place) }
                 }
                 .appTooltip(locked ? lockedHelp("advisor")
-                            : refused ? "\(AdvisorChoice.title(of: chosen)) was refused by \(agent.title), so turns run without it. Pick it again to try once more."
+                            : switchedOff ? Self.switchedOffHelp(agent: agent)
+                            : refusal == .mainModel ? "This session's model does not take an advisor, so turns run without one. Pick another model, or pick the advisor again to try once more."
+                            : refusal != nil ? "\(AdvisorChoice.title(of: chosen)) was refused by \(agent.title), so turns run without it. Pick it again to try once more."
                             : unused ? Self.unusedHelp(advisor: advisor ?? "", model: model ?? "", agent: agent)
                             : override != nil ? "\(help) Overridden for this session." : help)
                 .accessibilityLabel("Advisor: \(title)")
@@ -356,12 +362,19 @@ struct SessionRunSettingsControls: View {
             switch saved {
             case .unknown: "Claude's advisor"
             case .none: "Claude's advisor · none"
+            case .disabled: "Claude's advisor · off"
             case .model(let id): unused ? "Claude's advisor · unused"
                 : "Claude's advisor · \(ModelChoice.shortName(of: id))"
             }
         case .off: "No advisor"
-        case .model(let id): "\(ModelChoice.shortName(of: id)) advisor\(unused ? " · unused" : "")"
+        case .model(let id):
+            "\(ModelChoice.shortName(of: id)) advisor\(saved == .disabled ? " · off" : unused ? " · unused" : "")"
         }
+    }
+
+    // Why a picked advisor does not run when Claude's own settings switch it off.
+    nonisolated static func switchedOffHelp(agent: AgentKind) -> String {
+        "\(agent.title)'s settings set \(AdvisorChoice.disablingVariable) in their env, which switches the advisor off whatever is picked here, so turns run without it. Take it out of those settings to use an advisor."
     }
 
     nonisolated static func unusedHelp(advisor: String, model: String, agent: AgentKind) -> String {
@@ -375,6 +388,8 @@ struct SessionRunSettingsControls: View {
             "Whatever /advisor last saved in \(agent.title)'s settings."
         case .none:
             "\(agent.title)'s settings name no advisor, so none is consulted."
+        case .disabled:
+            "\(agent.title)'s settings switch the advisor off, so none is consulted."
         case .model(let id):
             "\(agent.title)'s settings name \(ModelChoice.title(of: id))."
         }
@@ -411,7 +426,7 @@ struct SessionRunSettingsControls: View {
             let ranksBelow = AdvisorChoice.isNeverAttached(advisor: id, to: model)
             let subtitle = ranksBelow
                 ? "\(AdvisorChoice.cannotAdvise(id, model ?? "")), which outranks it."
-                : runner.isAdvisorRefused(id, in: session)
+                : runner.advisorRefusal(id, in: session) == .advisor
                 ? "\(agent.title) refused this advisor earlier. Pick it to try again."
                 : option.detail
             entries.append(.item(option.title, checked: override == id, subtitle: subtitle,
@@ -427,10 +442,11 @@ struct SessionRunSettingsControls: View {
     }
 
     // Every pick goes to the runner, the one already set included: picking it again is
-    // how an advisor Claude Code refused gets another try.
+    // how an advisor Claude Code refused gets another try, and the pill answers that too.
     private func chooseAdvisor(_ value: String?) {
         guard !runner.state(sessionID).isBusy else { return }
-        if runner.setAdvisor(value, sessionID: sessionID) {
+        let retries = runner.catalog.hasAdvisorRefusals
+        if runner.setAdvisor(value, sessionID: sessionID) || retries {
             flashes[.advisor, default: 0] += 1
         }
     }

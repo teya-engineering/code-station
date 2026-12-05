@@ -181,14 +181,18 @@ final class SessionRunner {
          automaticRecapsEnabled: (() -> Bool)? = nil,
          automaticTitlesEnabled: (() -> Bool)? = nil,
          promptSuggestionsEnabled: (() -> Bool)? = nil,
-         midTurnPromptDelivery: (() -> PromptDelivery)? = nil) {
+         midTurnPromptDelivery: (() -> PromptDelivery)? = nil,
+         readsClaudeAdvisor: (@Sendable (AgentCatalog.ClaudeSettingsPlace) -> AdvisorChoice.Saved)? = nil) {
         self.store = store
         self.configs = configs
         self.persistentAgentSessions = persistentAgentSessions
         // A runner that keeps nothing between launches, as tests make, keeps no review either.
         reviews = ReviewCommentStore(url: persistentAgentSessions
             ? AppPaths.supportFile("review-comments.json") : nil)
-        catalog = AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences)
+        catalog = readsClaudeAdvisor.map {
+            AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences,
+                         readsClaudeAdvisor: $0)
+        } ?? AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences)
         self.stalledAfter = stalledAfter
         self.stallCheckInterval = stallCheckInterval
         self.waitingStaleAfter = waitingStaleAfter
@@ -1585,6 +1589,13 @@ final class SessionRunner {
                                                    appDefault: catalog.defaults(for: agent).advisorModel,
                                                    agent: agent).model else { return nil }
         if let tooOld = catalog.advisorTooOldNote(for: agent) { return (advisor, tooOld) }
+        // Read now rather than trusted from the last reading: Claude applies its settings'
+        // variables after the app has set up the environment, so the flag would be ignored
+        // and the pill would claim an advisor that never runs.
+        if let place = claudeSettingsPlace(for: session),
+           catalog.readClaudeAdvisorNow(at: place) == .disabled {
+            return (advisor, "\(agent.title)'s settings set \(AdvisorChoice.disablingVariable) in their env, which switches the advisor off. Take it out of those settings to use one.")
+        }
         let model = ModelChoice.valid(settings.model, for: agent,
                                       discovered: catalog.discoveredModels[agent])
         guard let refusal = catalog.advisorRefusal(advisor, mainModel: model,
@@ -1630,13 +1641,14 @@ final class SessionRunner {
              sessionID: sessionID)
     }
 
-    // Whether Claude Code has refused this advisor for this session's login, so the next
-    // launch goes without it.
-    func isAdvisorRefused(_ advisor: String, in session: ChatSession) -> Bool {
+    // How Claude Code refused this advisor for this session's login, if it did, so the
+    // next launch goes without it. `.mainModel` means the session's model was refused,
+    // whichever advisor is asked for.
+    func advisorRefusal(_ advisor: String, in session: ChatSession) -> AdvisorChoice.Refusal? {
         let model = ModelChoice.valid(session.settings?.model, for: session.agent,
                                       discovered: catalog.discoveredModels[session.agent])
         return catalog.advisorRefusal(advisor, mainModel: model,
-                                      configFolder: historyDirectory(for: session)) != nil
+                                      configFolder: historyDirectory(for: session))
     }
 
     // Sets the session's own advisor, nil to follow the app default. Every pick, the one
@@ -1646,13 +1658,23 @@ final class SessionRunner {
     // against, and the pill shows it. Returns whether the setting changed.
     @discardableResult
     func setAdvisor(_ value: String?, sessionID: UUID, alwaysNotes: Bool = false) -> Bool {
-        catalog.forgetAdvisorRefusals()
+        let retries = catalog.forgetAdvisorRefusals()
         records[sessionID]?.notedDroppedAdvisor = nil
         records[sessionID]?.notedUnusedAdvisor = nil
         guard let session = store.session(sessionID) else { return false }
         var settings = session.settings ?? SessionSettings()
         let value = AdvisorChoice.valid(value)
-        guard settings.advisorModel != value else { return false }
+        guard settings.advisorModel != value else {
+            // The same pick again after a refusal is a retry, which should leave a trace.
+            if retries, !store.transcript(of: sessionID).isEmpty,
+               let advisor = AdvisorChoice.resolved(session: value,
+                                                    appDefault: catalog.defaults(for: session.agent).advisorModel,
+                                                    agent: session.agent).model {
+                note("\(session.agent.title) will be asked for the \(ModelChoice.shortName(of: advisor)) advisor again from your next prompt.",
+                     sessionID: sessionID)
+            }
+            return false
+        }
         settings.advisorModel = value
         store.setSettings(settings, for: sessionID)
         if alwaysNotes || !store.transcript(of: sessionID).isEmpty {
@@ -2100,8 +2122,9 @@ final class SessionRunner {
 
     // The main loop only moves on once its advisor has answered, so a consultation still
     // open when it speaks or calls again is one whose answer came in a shape the app did
-    // not read. It is closed as answered with nothing to show. Left open, its row would
-    // count up for the rest of the turn and the turn would never read as stalled.
+    // not read. It is closed with a sentence saying so rather than as reviewed, since the
+    // answer may as well have been an error. Left open, its row would count up for the
+    // rest of the turn and the turn would never read as stalled.
     private func closeOpenConsultations(_ turn: Turn, sessionID: UUID) {
         let open = Set((records[sessionID]?.runningTools ?? [])
             .filter { $0.isAdvisor && $0.parentID == nil }.map(\.id))
@@ -2110,7 +2133,7 @@ final class SessionRunner {
         store.updateMessage(turn.messageID, in: sessionID) { message in
             for i in message.tools.indices
             where open.contains(message.tools[i].id) && message.tools[i].result == nil {
-                message.tools[i].result = ""
+                message.tools[i].result = StreamEvent.advisorUnread
                 message.tools[i].finishedAt = Date()
             }
         }

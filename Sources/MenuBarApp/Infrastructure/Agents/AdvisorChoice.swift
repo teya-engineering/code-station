@@ -78,6 +78,7 @@ enum AdvisorChoice {
         return switch saved {
         case .unknown: title(of: choice)
         case .none: "Claude Code's setting, which names no advisor"
+        case .disabled: "Claude Code's setting, which switches the advisor off"
         case .model(let id): "Claude Code's setting, which names \(ModelChoice.shortName(of: id))"
         }
     }
@@ -88,6 +89,10 @@ enum AdvisorChoice {
         // Not read yet.
         case unknown
         case none
+        // A file sets the disabling variable in its `env`. Claude applies it at start,
+        // after the app has set up the environment, so it switches off even an advisor
+        // the app names on the command line.
+        case disabled
         case model(String)
 
         var model: String? {
@@ -98,8 +103,9 @@ enum AdvisorChoice {
 
     // Read the way Claude settles its settings: the nearest file that names an advisor
     // wins. A file that sets the disabling variable in its `env` switches the advisor off
-    // whatever the others say, as Claude applies every file's variables. Managed settings
-    // an organisation installs are not read, so an advisor they force is not seen here.
+    // whatever the others say, as Claude applies every file's variables, and a picked
+    // advisor with it. Managed settings an organisation installs are not read, so an
+    // advisor they force is not seen here.
     nonisolated static func claudeSaved(configDirectory: URL, lead: String?) -> Saved {
         var advisor: String?
         let files = AgentCommands.claudeSettingsFiles(base: configDirectory,
@@ -110,7 +116,7 @@ enum AdvisorChoice {
             else { continue }
             if let value = (fields["env"] as? [String: Any])?[disablingVariable] {
                 let word = "\(value)".trimmed.lowercased()
-                if !["", "0", "false"].contains(word) { return .none }
+                if !["", "0", "false"].contains(word) { return .disabled }
             }
             if let named = (fields["advisorModel"] as? String)?.trimmed, !named.isEmpty {
                 advisor = named
