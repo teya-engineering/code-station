@@ -113,8 +113,8 @@ enum CleanupReason: String, CaseIterable, Codable, Sendable, Identifiable {
     var detail: String {
         switch self {
         case .uncommittedChanges: "Deleting would throw the changes away."
-        case .unpushedCommits: "The branch has commits that exist nowhere else."
-        case .unbuiltDesign: "The design files are the only copy of that work."
+        case .unpushedCommits: "Its commits exist nowhere else."
+        case .unbuiltDesign: "Its design files are the only copy."
         case .unread: "A reply is waiting for you to look at it."
         case .snoozed: "Sessions you put aside for later."
         }

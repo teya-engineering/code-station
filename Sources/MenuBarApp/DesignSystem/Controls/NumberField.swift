@@ -18,6 +18,12 @@ struct NumberField: View {
     // Leaving the field with text that cannot be saved puts the saved number back,
     // instead of keeping the text and its correction on screen.
     var revertsOnBlur = false
+    // A count that ends in a deletion: the field sits on the warning wash, with its
+    // mark and unit in the warning colour.
+    var warns = false
+    // Off where the row must keep its height and the screen says the correction
+    // somewhere else, such as a footer.
+    var inlineCorrection = true
 
     @State private var draft: String?
     @FocusState private var focused: Bool
@@ -52,7 +58,19 @@ struct NumberField: View {
         if revertsOnBlur { draft = nil }
     }
 
-    @ViewBuilder private var entry: some View {
+    private func stepBy(_ steps: Int) {
+        draft = nil
+        value = resolved(value + steps * step)
+    }
+
+    private var entry: some View {
+        typedEntry.onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            stepBy(press.key == .upArrow ? 1 : -1)
+            return .handled
+        }
+    }
+
+    @ViewBuilder private var typedEntry: some View {
         if validatesEntry {
             TextField(unit.many.capitalized,
                       text: Binding(get: { draft ?? String(value) }, set: { draft = $0 }))
@@ -75,6 +93,10 @@ struct NumberField: View {
         min(max(candidate, range.lowerBound), range.upperBound)
     }
 
+    private var wash: Color {
+        invalid || warns ? Theme.warningBackground : .clear
+    }
+
     private var clamped: Binding<Int> {
         Binding(
             get: { value },
@@ -88,7 +110,7 @@ struct NumberField: View {
                 if let prefix {
                     Text(prefix)
                         .font(Typography.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(warns ? Theme.warningText : .secondary)
                         .accessibilityHidden(true)
                 }
                 entry
@@ -98,37 +120,40 @@ struct NumberField: View {
                     .multilineTextAlignment(.trailing)
                     .frame(width: width)
                     .accessibilityLabel(accessibilityLabel)
-                Text(value == 1 ? unit.one : unit.many)
+                // The longer unit holds the room, so the field keeps its width when the
+                // count passes one.
+                Text(unit.many)
+                    .hidden()
+                    .overlay(alignment: .leading) {
+                        Text(value == 1 ? unit.one : unit.many)
+                            .foregroundStyle(warns ? Theme.warningText : .secondary)
+                            .fixedSize()
+                    }
                     .font(Typography.body.weight(.medium))
-                    .foregroundStyle(.secondary)
                     .fixedSize()
                 VStack(spacing: 0) {
                     NumberStepButton(icon: "chevron.up", label: stepLabel("more"),
-                                     enabled: value < range.upperBound) {
-                        draft = nil
-                        value = resolved(value + step)
-                    }
+                                     enabled: value < range.upperBound) { stepBy(1) }
                     NumberStepButton(icon: "chevron.down", label: stepLabel(step == 1 ? "less" : "fewer"),
-                                     enabled: value > range.lowerBound) {
-                        draft = nil
-                        value = resolved(value - step)
-                    }
+                                     enabled: value > range.lowerBound) { stepBy(-1) }
                 }
             }
             .padding(.leading, Space.md)
             .padding(.trailing, Space.xs)
             .frame(height: ControlHeight.lg)
             .fieldSurface(cornerRadius: Radius.card)
-            .background(invalid ? Theme.warningBackground : .clear,
-                        in: RoundedRectangle(cornerRadius: Radius.card))
+            .background(wash, in: RoundedRectangle(cornerRadius: Radius.card))
             .overlay {
                 if invalid {
                     RoundedRectangle(cornerRadius: Radius.card).stroke(Theme.deletion)
                 } else {
+                    if warns {
+                        RoundedRectangle(cornerRadius: Radius.card).stroke(Theme.warningText.opacity(0.35))
+                    }
                     FocusRingStroke(focused: focused, cornerRadius: Radius.card)
                 }
             }
-            if invalid {
+            if invalid && inlineCorrection {
                 Text(correction)
                     .font(Typography.micro)
                     .foregroundStyle(Theme.warningText)
@@ -156,6 +181,8 @@ struct DayField: View {
     var prefix: String? = nil
     var width: CGFloat = NumberFieldMetrics.compactWidth
     var revertsOnBlur = false
+    var warns = false
+    var inlineCorrection = true
 
     static func validDays(_ text: String, in range: ClosedRange<Int>) -> Int? {
         NumberField.validNumber(text, in: range)
@@ -165,7 +192,7 @@ struct DayField: View {
         NumberField(value: $days, range: range, unit: (one: "day", many: "days"),
                     width: width, accessibilityLabel: accessibilityLabel, validatesEntry: validatesEntry,
                     onValidityChange: onValidityChange, prefix: prefix,
-                    revertsOnBlur: revertsOnBlur)
+                    revertsOnBlur: revertsOnBlur, warns: warns, inlineCorrection: inlineCorrection)
     }
 }
 

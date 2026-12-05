@@ -315,10 +315,7 @@ struct ServerDetailView: View {
                 } else {
                     connectionRow(server.isRemote ? "URL" : "COMMAND") {
                         if let command = server.command {
-                            HStack(spacing: Space.sm) {
-                                MonoChip(text: command, size: Typography.Size.body, bordered: true)
-                                ForEach(server.args, id: \.self) { MonoChip(text: $0, size: Typography.Size.body, bordered: true) }
-                            }
+                            CommandChips(parts: [command] + server.args)
                         } else if let url = server.url {
                             Text(url)
                                 .font(Font.mono(Typography.Size.body))

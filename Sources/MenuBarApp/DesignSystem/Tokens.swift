@@ -225,15 +225,13 @@ enum NumberFieldMetrics {
     static let wideWidth: CGFloat = 60
 }
 
-// Aligned age, auto-delete and force delete columns in a settings rule table, and the
-// lifeline under it.
+// A settings rule row, read as one sentence, and the lifeline at the foot of its card.
 enum SettingsRuleMetrics {
     static let stackedWidth: CGFloat = 680
-    static let ageWidth: CGFloat = 100
-    static let actionWidth: CGFloat = 138
-    static let forceWidth: CGFloat = 220
-    static let lifelineHeight: CGFloat = 24
-    static let lifelineAxisHeight: CGFloat = 20
+    // The choice and its deadline share this width, so every row ends on the same edge
+    // whether the deadline is shown or not.
+    static let choiceWidth: CGFloat = 280
+    static let lifelineHeight: CGFloat = ControlHeight.sm
 }
 
 // The sizes Dispatch's sheet holds to, so the request list, the address and the answer
@@ -292,27 +290,69 @@ enum SwarmMetrics {
     // The state dot on a tile's corner, and the larger one that carries a tick.
     static let tileDot: CGFloat = 10
     static let tileTick: CGFloat = 13
-    // The floor the team stands on, open and folded.
-    static let floorHeight: CGFloat = 284
-    static let floorFolded: CGFloat = 84
-    // How wide a bobblehead stands: the coordinator and a member on the open floor, anyone
-    // on the folded one, and a member on its row of the Team page.
-    static let leadFigure: CGFloat = 88
-    static let figure: CGFloat = 64
-    static let foldedFigure: CGFloat = 40
-    static let teamFigure: CGFloat = 46
-    // From one member to the next on the open floor and on the folded one, while there is
-    // room.
-    static let figureStep: CGFloat = 124
-    static let foldedStep: CGFloat = 88
-    // A bobblehead's head on its own: beside a post's author, on a line between posts,
-    // and in the row of heads on the receipt.
+    // A bobblehead's head on its own: beside a member's name in a line of text, and in
+    // the row of heads on the receipt.
     static let postHead: CGFloat = ControlHeight.sm
-    static let eventHead: CGFloat = 16
     static let receiptHead: CGFloat = ControlHeight.md
-    // The envelope a post flies in, and the most a speech bubble spreads.
-    static let envelope = CGSize(width: 18, height: 13)
-    static let bubbleWidth: CGFloat = 220
+    // The row of heads the board hangs from: its height, a head in it, the most room one
+    // seat takes, the ring that stands in for a member still to join, how high the
+    // thread under a head starts, and how far a head hops and drops.
+    static let headsRow: CGFloat = 132
+    static let seatHead: CGFloat = ControlHeight.xl
+    static let seatWidth: CGFloat = 84
+    static let seatGhost: CGFloat = 30
+    static let seatThread: CGFloat = 92
+    static let headHop: CGFloat = 6
+    static let headDrop: CGFloat = 26
+    // The board as a branch graph. The trunk is the coordinator's lane, and each lane
+    // after it stands a step further in. The step tightens for a team too large for the
+    // usual one. The gutter keeps room past the last lane and is never narrower than the
+    // lanes of a team of five.
+    static let trunk: CGFloat = 24
+    static let laneStep: CGFloat = 20
+    static let laneStepTight: CGFloat = 14
+    static let lanesBeforeTight = 5
+    static let laneRoom: CGFloat = 20
+    // How far above a row's mark a lane starts to bend into or out of the trunk.
+    static let laneBend: CGFloat = 20
+    static let laneLine: CGFloat = 2
+    static let tailLine: CGFloat = 1.5
+    static let threadLine: CGFloat = 1.5
+    static let threadLit: CGFloat = 2.5
+    // The gap a thread leaves where it passes under a lane: how wide and how tall.
+    static let threadGap = CGSize(width: 6, height: 10)
+    // A post's node, the larger mark that carries a glyph (a problem, a sign-off, a
+    // merge), the ring where a post lands, the dot where a lane starts, the bar that
+    // caps a lane, the cap of a working lane, and the bead that runs down one.
+    static let node: CGFloat = 9
+    static let mark: CGFloat = 13
+    static let ring: CGFloat = 7
+    static let joinDot: CGFloat = 6
+    static let laneCap: CGFloat = 8
+    static let workingCap: CGFloat = 7
+    static let bead: CGFloat = 7
+    // How far up a lane a bead starts its run, and how far the dashes of a working lane
+    // reach above the present moment.
+    static let beadRun: CGFloat = 190
+    static let flowReach: CGFloat = 150
+    // A post's card on the board: the gap between two cards, the room its heading takes
+    // (a head tall), and the rail down its leading edge, at rest and under the pointer.
+    static let postGap: CGFloat = Space.sm
+    static let postHeading: CGFloat = ControlHeight.lg
+    static let postRail: CGFloat = 3
+    static let postRailLit: CGFloat = 4
+    // How much of its author's colour the card takes, on paper and on charcoal: at rest,
+    // under the pointer, and for its edge. Kept faint so the words on it stay readable.
+    static let postWash: (light: CGFloat, dark: CGFloat) = (0.08, 0.13)
+    static let postWashLit: (light: CGFloat, dark: CGFloat) = (0.13, 0.19)
+    static let postEdge: (light: CGFloat, dark: CGFloat) = (0.15, 0.24)
+    // The line that says what happened to a member, and the one that marks the present.
+    static let eventRow: CGFloat = 26
+    static let nowRow: CGFloat = 34
+    // The card a member's head opens, the head on it, and its pointer.
+    static let memberCard: CGFloat = 308
+    static let cardHead: CGFloat = 40
+    static let cardNotch = CGSize(width: 12, height: 6)
     // The crew strip in the foot of a coordinator's card in the sidebar: its height, the
     // swarm mark it starts with, and how far apart its tiles sit when there is room.
     static let crewStrip: CGFloat = ControlHeight.lg

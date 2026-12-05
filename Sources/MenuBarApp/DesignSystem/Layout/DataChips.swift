@@ -47,23 +47,58 @@ struct DiffBar: View {
 // kind of thing that qualifies the name beside it. Its room and corners grow with the
 // type, so the same chip carries a 13pt command part as well as a 9pt badge. A bordered
 // one reads as a value rather than a state, which is what a command or an argument is.
+// A chip holds its full width unless it `truncates`: then a value longer than the room it
+// is given, such as a package name in a command, loses its middle rather than pushing the
+// pane wider than the window. Only a chip that was cut offers its full text on hover, so
+// the pointer never brings up a tooltip that repeats what is already shown.
 struct MonoChip: View {
     let text: String
     var size: CGFloat = Typography.Size.micro
     var tint: Color? = nil
     var bordered = false
     var mono = true
+    var truncates = false
 
     var body: some View {
+        if truncates {
+            ViewThatFits(in: .horizontal) {
+                chip(fits: true)
+                chip(fits: false).appTooltip(text)
+            }
+        } else {
+            chip(fits: true)
+        }
+    }
+
+    private func chip(fits: Bool) -> some View {
         Text(text)
             .font(mono ? .mono(size, .semibold) : .system(size: size, weight: .semibold))
             .kerning(mono ? 0.6 : 0)
             .foregroundStyle(tint ?? Color.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
             .padding(.horizontal, size * 0.6)
             .padding(.vertical, size * 0.3)
             .surface(tint?.opacity(0.16) ?? Theme.field, cornerRadius: size * 0.5,
                      border: bordered ? Theme.border : .clear)
-            .fixedSize()
+            .fixedSize(horizontal: fits, vertical: true)
+    }
+}
+
+// A command and its arguments, one bordered chip per part. The parts wrap onto more lines,
+// and one too long for a line of its own is cut in the middle, so a long package name
+// cannot push the page wider than the window.
+struct CommandChips: View {
+    let parts: [String]
+    var size: CGFloat = Typography.Size.body
+
+    var body: some View {
+        FlowRow(spacing: Space.sm) {
+            // Keyed by place, since a command can repeat an argument.
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                MonoChip(text: part, size: size, bordered: true, truncates: true)
+            }
+        }
     }
 }
 

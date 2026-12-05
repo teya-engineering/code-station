@@ -54,9 +54,6 @@ final class SwarmStore {
     // Sessions whose Swarm pane the person closed. The pane is open by default, so the
     // board is in view from the moment a swarm starts.
     private(set) var hiddenPanes: Set<UUID> = []
-    // The newest post on the board when a session's pane was last closed, which is where
-    // the New line goes the next time it opens.
-    private(set) var seenPosts: [UUID: Int] = [:]
 
     @ObservationIgnored let store: ProjectStore
     @ObservationIgnored var hands: Hands
@@ -101,7 +98,6 @@ final class SwarmStore {
             hiddenPanes.remove(sessionID)
         } else {
             hiddenPanes.insert(sessionID)
-            seenPosts[sessionID] = membership(of: sessionID)?.swarm.posts.last?.number ?? 0
         }
     }
 
@@ -193,9 +189,10 @@ final class SwarmStore {
         let coordinator = Swarm.Member(name: Swarm.coordinatorName, role: .coordinator, sessionID: sessionID,
                                        agent: session.agent, model: session.settings?.model, token: Self.token())
         swarms.removeAll { $0.id == sessionID }
-        swarms.append(Swarm(id: sessionID, task: task, coordinator: coordinator))
+        var swarm = Swarm(id: sessionID, task: task, coordinator: coordinator)
+        swarm.wish = hints?.wish
+        swarms.append(swarm)
         hiddenPanes.remove(sessionID)
-        seenPosts[sessionID] = nil
         save()
         return .success(SwarmInstructions.coordinatorBrief(task: task, agents: installed, hints: hints))
     }
@@ -230,7 +227,7 @@ final class SwarmStore {
     }
 
     // How far each live worker's branch is ahead of the coordinator's checkout, for the
-    // Team page.
+    // member's card.
     func progress(in swarmID: UUID) async -> [String: SwarmGit.Progress] {
         guard let swarm = swarm(swarmID),
               let coordinator = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return [:] }
@@ -247,7 +244,7 @@ final class SwarmStore {
         return found
     }
 
-    // The branch a member works on, for the Team page.
+    // The branch a member works on, for the member's card.
     func branch(of member: Swarm.Member) -> String? {
         store.session(member.sessionID).flatMap { session in
             store.checkoutProjects(for: session).compactMap(\.worktreeBranch).first
@@ -257,10 +254,14 @@ final class SwarmStore {
     // Ends the swarm: every member's session and worktrees go, and so does the board.
     // The coordinator's session stays and goes back to being an ordinary session. A
     // member that cannot be removed keeps the swarm, so nothing is left without a board.
+    //
+    // The coordinator's turn is stopped too. Its agent was started with the board as a
+    // tool, so a turn left running would keep calling a board that is gone and carry on
+    // as if the swarm were still there.
     func end(_ swarmID: UUID) async -> Result<Void, Swarm.Failure> {
         guard let swarm = swarm(swarmID) else { return .success(()) }
         let team = swarm.team.filter { !$0.removed }
-        team.forEach { hands.stop($0.sessionID) }
+        swarm.live.forEach { hands.stop($0.sessionID) }
         var problems: [String] = []
         for member in team {
             if let session = store.session(member.sessionID) {
@@ -281,7 +282,6 @@ final class SwarmStore {
         }
         swarms.removeAll { $0.id == swarmID }
         hiddenPanes.remove(swarmID)
-        seenPosts[swarmID] = nil
         save()
         return .success(())
     }
@@ -762,12 +762,12 @@ enum SwarmTools {
         }
         let string: [String: Any] = ["type": "string"]
         var tools = [
-            tool(.post, "Post to the swarm's shared board. Address members with @name in the text or in to; @all reaches everyone and @group reaches a numbered group such as fix-1, fix-2.",
+            tool(.post, "Post to the swarm's shared board. Address members with @name in the text or in to; @all reaches everyone and @group reaches a numbered group such as fix-1, fix-2. Every member it reaches is woken for a full turn, so address only those who must act on it.",
                  ["text": string,
                   "to": ["type": "array", "items": string,
                          "description": "Member names to address, without the @."],
                   "kind": ["type": "string", "enum": [Swarm.Post.Kind.problem.rawValue, Swarm.Post.Kind.signOff.rawValue],
-                           "description": "Set it when the post reports a problem with someone's work, or signs work off. Leave it out for anything else."]],
+                           "description": "Set problem when the post reports something that blocks merging someone's work, or sign_off when it signs work off. Leave it out for anything else."]],
                  required: ["text"]),
             tool(.read, "Read the posts addressed to you that you have not seen, or the whole board with all set to true.",
                  ["all": ["type": "boolean"]]),

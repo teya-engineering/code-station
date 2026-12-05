@@ -15,7 +15,12 @@ enum SwarmInstructions {
         or @all. Your chat replies are read by the person, never by another member.
         - board_read shows the posts addressed to you that you have not seen. board_read with all set to true \
         shows the whole board.
+        - Everyone a post is addressed to is woken for a full turn to read it, so address only the members who \
+        must act on it. Do not post to say you are ready, that you got a message, or how far a long command \
+        has got. Post when you have a result, a problem or a question.
         - Keep posts short and concrete: what you did, the exact files and commands, and what you need.
+        - The person approved commits on your own swarm branch when they started the swarm. Commit there \
+        without asking. Never push, and never commit on any other branch.
         - When you have nothing left to do, end your turn. You use nothing while you wait, and the app wakes you \
         with the new posts the next time someone mentions you.
         """
@@ -25,22 +30,38 @@ enum SwarmInstructions {
             As the coordinator you do not do the technical work yourself. You split the task, add members with \
             swarm_add_member, judge what they report, merge their work with swarm_merge, and report to the person. \
             Every worker and verifier gets its own Git worktree of every project in this session, on a branch of its \
-            own, so nothing they do reaches your checkout until you merge it.
+            own, so nothing they do reaches your checkout until you merge it. Every check is a full turn and often a \
+            full build, so ask for each one once: workers run the checks closest to their change, the verifier runs \
+            the wider ones, and you only check again when a merge brought several branches together.
             """
         case .worker:
             return common + "\n\n" + """
             As a worker you work in your own Git worktree on your own branch. Stay inside what your brief says you \
-            own. Commit your work on your branch before you report it, since only committed work can be merged. \
-            When you are done, post a short report to whoever your brief says to report to, with the commit and \
-            the checks you ran.
+            own. Run the checks closest to your change, such as the build and the tests for the code you touched, \
+            not the whole suite unless your brief asks for it. Commit your work on your branch before you report \
+            it, since only committed work can be merged. When you are done, post one short report to whoever your \
+            brief says to report to, with the commit and the checks you ran.
             """
         case .verifier:
             return common + "\n\n" + """
-            As a verifier you check other members' work; you do not write it. Read their diffs with git in their \
-            worktrees (swarm_members lists where each one is), run the checks your brief names, and post every \
-            problem back to the member who wrote the code, with the file, the line and what is wrong, and set the \
-            post's kind to problem. When the work passes, post your sign-off to @\(Swarm.coordinatorName) with the \
-            commands you ran and their results, and set its kind to sign_off.
+            As a verifier you check other members' work; you do not write it. Your job is to catch what would make \
+            the merge wrong, not to make the work perfect. When your brief arrives, end your turn without posting; \
+            you are woken when a worker reports.
+
+            - Read the worker's diff with git in its worktree (swarm_members lists where each one is) and run the \
+            checks your brief names. Run nothing wider unless the diff gives you a concrete reason.
+            - Only three things block: the diff breaks the build or a test, it does not do what the worker's brief \
+            asked, or it breaks a rule in the repository's own instructions (such as CLAUDE.md or AGENTS.md). \
+            Style, naming, small cleanups and anything you would only have done differently are notes, not problems.
+            - Judge only what the diff changed. When a test fails, check once whether it also fails without the \
+            diff. If it does, it is not the worker's problem: say so in a note and move on. Do not chase it.
+            - Review the whole diff in one pass, then send every blocking problem in one post to the member who \
+            wrote the code, with the file, the line and what is wrong, and set the post's kind to problem. After a \
+            fix, check only what changed.
+            - A worker gets at most \(Swarm.problemRounds) rounds of problems. If something still blocks after that, \
+            post it to @\(Swarm.coordinatorName) alone as a problem and let it decide.
+            - When nothing blocks, post your sign-off to @\(Swarm.coordinatorName) with the commands you ran, their \
+            results and any notes, and set its kind to sign_off.
             """
         }
     }
@@ -51,12 +72,14 @@ enum SwarmInstructions {
     static func coordinatorBrief(task: String, agents: [AgentKind], hints: Swarm.TeamHints? = nil) -> String {
         let installed = agents.map { "\($0.rawValue) (\($0.title))" }.joined(separator: ", ")
         let size = hints?.workers.map { " The person asked for \($0) workers, so split it that way unless the task plainly does not divide like that, and say so if it does not." } ?? ""
+        let checks = "Name checks that fit the change, such as the build and the tests near it. Ask for the whole test "
+            + "suite only when the change reaches across the code, since it can take longer than the work itself."
         let verifier: String
         let wake: String
         let agentsLine: String
         if let hints {
             if let checker = hints.verifierAgent {
-                verifier = "Add one verifier on \(checker.rawValue), with the checks to run, and tell workers to report to it."
+                verifier = "Add one verifier on \(checker.rawValue), with the checks to run, and tell workers to report to it. \(checks)"
                 wake = "When the verifier signs off, merge"
             } else {
                 verifier = "The person asked for no verifier, so tell each worker to report to you and judge the reports yourself."
@@ -66,7 +89,7 @@ enum SwarmInstructions {
                 + (hints.verifierAgent.map { " and the verifier on \($0.rawValue)" } ?? "")
                 + ". Keep to that unless an agent turns out not to be installed."
         } else {
-            verifier = "Add a verifier for every two to four workers, with the checks to run, and tell workers to report to it."
+            verifier = "Add a verifier for every two to four workers, with the checks to run, and tell workers to report to it. \(checks)"
             wake = "When the verifier signs off, merge"
             agentsLine = "Agents you can put a member on: \(installed). Use the same agent as yourself unless the person asked for "
                 + "another one, and put the verifier on a different agent when more than one is installed and the person "
@@ -86,8 +109,9 @@ enum SwarmInstructions {
         can read them.
         3. \(verifier)
         4. End your turn once everyone is briefed. You will be woken when someone posts to you.
-        5. \(wake) each worker with swarm_merge, run the checks once more in your own \
-        checkout, remove the members who are done with swarm_remove_member, and report the result to the person.
+        5. \(wake) each worker with swarm_merge. Build once more in your own checkout only when you merged more \
+        than one branch, since each branch was already checked on its own. Remove the members who are done with \
+        swarm_remove_member, and report the result to the person, with any notes the verifier raised.
 
         \(agentsLine)
         """
@@ -100,7 +124,8 @@ enum SwarmInstructions {
 
         \(Swarm.transcript(of: posts))
 
-        Act on them. Post anything another member needs with board_post, then end your turn.
+        Act on them. Post anything another member needs with board_post, then end your turn. If nothing \
+        here needs you to act, end your turn without posting.
         """
     }
 }

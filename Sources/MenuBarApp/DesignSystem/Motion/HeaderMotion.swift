@@ -113,25 +113,53 @@ extension View {
 // A short line that drops from a button whose action happens outside the window, such as
 // opening Finder. Nothing in the window moves, so without it the click leaves no trace.
 struct HeaderNote: View {
+    // A way to take back what the note reports, offered for as long as the note shows.
+    struct Action {
+        let title: String
+        let handler: () -> Void
+    }
+
     let icon: String
     let text: String
+    var action: Action? = nil
+
+    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: Space.md) {
-            Image(systemName: icon)
-                .font(Typography.caption.weight(.semibold))
-                .foregroundStyle(Theme.brand)
-            Text(text)
-                .font(Typography.detail.weight(.medium))
-                .foregroundStyle(Theme.terminalText)
+            HStack(spacing: Space.md) {
+                Image(systemName: icon)
+                    .font(Typography.caption.weight(.semibold))
+                    .foregroundStyle(Theme.brand)
+                Text(text)
+                    .font(Typography.detail.weight(.medium))
+                    .foregroundStyle(Theme.terminalText)
+            }
+            .accessibilityHidden(true)
+            if let action {
+                Button(action: action.handler) {
+                    Text(action.title)
+                        .font(Typography.label)
+                        .foregroundStyle(Theme.terminalText)
+                        .padding(.horizontal, Space.md)
+                        .frame(height: ControlHeight.xs)
+                        .background(Theme.terminalText.opacity(hovering ? 0.3 : 0.18), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .hoverLift(hovering)
+                .onPointerHover { hovering = $0 }
+                .motion(Motion.hover, value: hovering)
+                .accessibilityLabel("\(action.title): \(text)")
+            }
         }
-        .padding(.horizontal, Space.lg)
-        .frame(height: 32)
+        .padding(.leading, Space.lg)
+        .padding(.trailing, action == nil ? Space.lg : Space.sm)
+        .frame(height: ControlHeight.lg)
         .background(Theme.terminal, in: RoundedRectangle(cornerRadius: Radius.card))
         .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
         .fixedSize()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .allowsHitTesting(action != nil)
     }
 }
 
@@ -141,6 +169,7 @@ struct HeaderNote: View {
 final class TransientNote {
     private(set) var text: String?
     private(set) var icon = ""
+    private(set) var action: HeaderNote.Action?
 
     private let duration: Duration
     private var timer: Task<Void, Never>?
@@ -149,9 +178,10 @@ final class TransientNote {
         self.duration = duration
     }
 
-    func show(_ text: String, icon: String) {
+    func show(_ text: String, icon: String, action: HeaderNote.Action? = nil) {
         timer?.cancel()
         self.icon = icon
+        self.action = action
         self.text = text
         timer = Task {
             try? await Task.sleep(for: duration)
@@ -172,7 +202,7 @@ private struct HeaderNoteOverlay: ViewModifier {
         content.overlay(alignment: alignment) {
             ZStack {
                 if let text = note.text {
-                    HeaderNote(icon: note.icon, text: text)
+                    HeaderNote(icon: note.icon, text: text, action: note.action)
                         .padding(.top, top).padding(.trailing, trailing)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
                 }

@@ -58,6 +58,12 @@ enum Theme {
     static let secondaryText = adaptive(
         light: NSColor(srgbRed: 106.0 / 255, green: 108.0 / 255, blue: 96.0 / 255, alpha: 1),
         dark: .secondaryLabelColor)
+    // The quieter text where it lies on a faint wash of colour, such as a post on a
+    // swarm's board. A wash darkens paper, so the grey is a step deeper there to stay
+    // readable.
+    static let secondaryTextOnWash = adaptive(
+        light: NSColor(srgbRed: 96.0 / 255, green: 98.0 / 255, blue: 87.0 / 255, alpha: 1),
+        dark: .secondaryLabelColor)
     static let field = adaptive(
         light: NSColor(srgbRed: 0.102, green: 0.102, blue: 0.082, alpha: 0.05),
         dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.05))
