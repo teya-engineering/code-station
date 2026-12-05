@@ -204,24 +204,9 @@ struct ConfigManagerView: View {
             Spacer(minLength: 0)
 
             VStack(spacing: Space.md) {
-                if claude.available {
-                    syncButton(needing: claude.serversNeedingSync(store.servers).count,
-                               busy: claude.bulkBusy, label: "Claude Code") {
-                        claude.syncAll(store.servers)
-                    }
-                }
-                if codex.available {
-                    syncButton(needing: codex.serversNeedingSync(store.servers).count,
-                               busy: codex.bulkBusy, label: "Codex") {
-                        codex.syncAll(store.servers)
-                    }
-                }
-                if copilot.available {
-                    syncButton(needing: copilot.serversNeedingSync(store.servers).count,
-                               busy: copilot.bulkBusy, label: "Copilot") {
-                        copilot.syncAll(store.servers)
-                    }
-                }
+                syncButton(for: claude)
+                syncButton(for: codex)
+                syncButton(for: copilot)
 
                 Text("+ Add server")
                     .font(Typography.body.weight(.semibold))
@@ -257,11 +242,12 @@ struct ConfigManagerView: View {
 
     // Offered only while an agent has something to catch up on, so the sidebar stays
     // quiet once both are in step with the app's own list.
-    @ViewBuilder private func syncButton(needing: Int, busy: Bool, label: String,
-                                         action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func syncButton(for registry: any AgentServerRegistry) -> some View {
+        let needing = registry.available ? registry.serversNeedingSync(store.servers).count : 0
+        let busy = registry.bulkBusy
         if needing > 0 {
-            Button(action: action) {
-                Text(busy ? "Syncing…" : "Sync \(needing) to \(label)")
+            Button { registry.syncAll(store.servers) } label: {
+                Text(busy ? "Syncing…" : "Sync \(needing) to \(registry.agentTitle)")
                     .font(Typography.body.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .frame(maxWidth: .infinity)

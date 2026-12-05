@@ -6,7 +6,10 @@ import Observation
 // through `claude mcp add/remove` so the CLI owns its config format.
 @MainActor
 @Observable
-final class ClaudeCodeManager {
+final class ClaudeCodeManager: AgentServerRegistry {
+    static let cliName = "claude"
+    static let agentTitle = "Claude Code"
+
     struct Entry: Equatable {
         var command: String?
         var args: [String] = []
@@ -17,8 +20,8 @@ final class ClaudeCodeManager {
     }
 
     private let configURL: URL
-    private let registrar = CLIRegistrar(command: "claude",
-                                         notFoundMessage: "Claude Code CLI not found on PATH.")
+    let registrar = CLIRegistrar(command: "claude",
+                                 notFoundMessage: "Claude Code CLI not found on PATH.")
     private(set) var entries: [String: Entry] = [:]
     let available: Bool
 
@@ -29,9 +32,6 @@ final class ClaudeCodeManager {
     private(set) var checkedAt: Date?
     let serverWork = AgentServerWork()
 
-    var bulkBusy: Bool { registrar.bulkBusy }
-    var errors: [String: String] { registrar.errors }
-
     init() {
         configURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
         available = ProcessManager.resolve("claude") != nil
@@ -39,7 +39,6 @@ final class ClaudeCodeManager {
     }
 
     func isRegistered(_ name: String) -> Bool { entries[name] != nil }
-    func isBusy(_ name: String) -> Bool { registrar.isBusy(name) }
 
     // A changed token or endpoint needs to replace the agent's saved registration.
     func isOutOfSync(_ server: Server) -> Bool {
@@ -48,14 +47,10 @@ final class ClaudeCodeManager {
             return !server.matchesRemote(command: entry.command, url: entry.url,
                                          type: entry.type, headers: entry.headers)
         }
-        if entry.command != resolvedCommand(server) { return true }
-        if entry.args != server.args { return true }
-        return entry.env != EnvVar.values(server.env)
+        return localDiffers(server, command: entry.command, args: entry.args, env: entry.env)
     }
 
-    func serversNeedingSync(_ servers: [Server]) -> [Server] {
-        servers.filter { $0.hasValidName && (!isRegistered($0.name) || isOutOfSync($0)) }
-    }
+    func reload() { refresh() }
 
     func refresh() {
         guard let data = try? Data(contentsOf: configURL),
@@ -203,66 +198,9 @@ final class ClaudeCodeManager {
         return nil
     }
 
-    // Pasteable shell command shown by "Copy command" (this one is quoted for a shell).
-    func addCommand(for server: Server) -> String? {
-        guard let args = addArgs(for: server) else { return nil }
-        return (["claude"] + args).map(\.shellQuoted).joined(separator: " ")
-    }
+    // MARK: - Arguments
 
-    func add(_ server: Server) {
-        guard let args = addArgs(for: server) else {
-            registrar.errors[server.name] = notFoundMessage(server)
-            return
-        }
-        runSteps([args], names: [server.name])
-    }
-
-    func remove(_ name: String) {
-        runSteps([removeArgs(name)], names: [name])
-    }
-
-    // Remove then add, so a changed token or URL replaces the old registration.
-    func reregister(_ server: Server) {
-        guard let args = addArgs(for: server) else {
-            registrar.errors[server.name] = notFoundMessage(server)
-            return
-        }
-        runSteps([removeArgs(server.name), args], names: [server.name])
-    }
-
-    // A renamed server takes the new name and then leaves its old registration, in one
-    // run so the two steps cannot race. The old entry goes only once the new one is in,
-    // so a failed add leaves the agent with the server it had. One that cannot be added
-    // at all keeps the old entry too, and says so.
-    func rename(_ oldName: String, to server: Server) {
-        guard isRegistered(oldName) else { return }
-        guard let args = addArgs(for: server) else {
-            registrar.errors[server.name] = CLIRegistrar.keptMessage(oldName, agent: "Claude Code")
-            return
-        }
-        runSteps([args, removeArgs(oldName)], names: [server.name], stoppingAtFailure: true)
-    }
-
-    // Register everything missing and re-register everything out of sync.
-    func syncAll(_ servers: [Server]) {
-        let plan = CLIRegistrar.plan(serversNeedingSync(servers),
-                                     add: addArgs(for:),
-                                     remove: removeArgs,
-                                     isRegistered: isRegistered)
-        guard !plan.steps.isEmpty else { return }
-        runSteps(plan.steps, names: plan.names)
-    }
-
-    // MARK: - Private
-
-    // Prefer the absolute path (a Finder-launched app has a minimal PATH), but fall
-    // back to the bare command so servers already on PATH still register.
-    private func resolvedCommand(_ server: Server) -> String? {
-        guard let command = server.command, !command.isEmpty else { return nil }
-        return ProcessManager.resolve(command) ?? command
-    }
-
-    private func addArgs(for server: Server) -> [String]? {
+    func registrationArguments(for server: Server) -> [String]? {
         if server.isRemote, let url = server.url {
             var args = ["mcp", "add", "--transport", server.transport, server.name, url, "-s", "user"]
             for header in server.headers where !header.key.isEmpty {
@@ -279,15 +217,9 @@ final class ClaudeCodeManager {
         return args
     }
 
-    private func removeArgs(_ name: String) -> [String] { ["mcp", "remove", name, "-s", "user"] }
+    func removalArguments(for name: String) -> [String] { ["mcp", "remove", name, "-s", "user"] }
 
-    private func notFoundMessage(_ server: Server) -> String {
+    func unsupportedMessage(_ server: Server) -> String {
         "\"\(server.name)\" needs a command or url to register."
-    }
-
-    private func runSteps(_ steps: [[String]], names: [String], stoppingAtFailure: Bool = false) {
-        registrar.run(steps, names: names, stoppingAtFailure: stoppingAtFailure) { [weak self] in
-            self?.refresh()
-        }
     }
 }
