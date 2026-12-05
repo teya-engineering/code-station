@@ -59,7 +59,7 @@ struct SiteConfigurationEditorView: View {
             SheetFooter(primary: SheetAction(title: "Save", enabled: draft != saved,
                                              shortcut: KeyboardShortcut("s", modifiers: .command),
                                              action: save),
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 if let failure {
                     Text(failure)
                         .font(Typography.caption)
@@ -76,15 +76,6 @@ struct SiteConfigurationEditorView: View {
         }
         .frame(width: 660)
         .background(Theme.background)
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var editorTitle: String {

@@ -142,6 +142,20 @@ struct SheetFooter<Leading: View>: View {
     }
 }
 
+// The way out of a sheet that keeps an explanation behind a `WhyButton`. Escape puts the
+// explanation away first, and closes the sheet only once nothing is open over it.
+@MainActor
+func sheetDismissal(puttingAway explanation: Binding<Bool>,
+                    then dismiss: @escaping () -> Void) -> () -> Void {
+    {
+        if explanation.wrappedValue {
+            explanation.wrappedValue = false
+        } else {
+            dismiss()
+        }
+    }
+}
+
 extension SheetFooter where Leading == EmptyView {
     init(title: String? = nil, primary: SheetAction? = nil, secondary: SheetAction? = nil,
          dismissTitle: String? = nil, dismiss: @escaping () -> Void) {

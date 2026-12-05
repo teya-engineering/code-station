@@ -62,7 +62,7 @@ struct CleanupCountdownView: View {
                                                tone: .dangerOutlined,
                                                action: confirmDelete),
                         dismissTitle: "Done",
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { if !isDeleting { dismiss() } }) {
                 waitingLink
             }
         }
@@ -70,15 +70,6 @@ struct CleanupCountdownView: View {
         .background(Theme.background)
         .interactiveDismissDisabled(isDeleting)
         .headerNote(note, alignment: .top, top: Space.md)
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else if !isDeleting {
-            dismiss()
-        }
     }
 
     // MARK: - Header

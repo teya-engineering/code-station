@@ -51,7 +51,7 @@ struct MCPPresetsEditorView: View {
                                              shortcut: KeyboardShortcut("s", modifiers: .command),
                                              action: save),
                         dismissTone: .outlined,
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 status
             }
         }
@@ -76,15 +76,6 @@ struct MCPPresetsEditorView: View {
         }
         .padding(.horizontal, Space.pane)
         .headerBand()
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var fileChip: some View {

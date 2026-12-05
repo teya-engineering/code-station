@@ -23,7 +23,7 @@ struct LogView: View {
             header
                 .zIndex(1)
             content
-            SheetFooter(dismiss: closeOrDismiss) {
+            SheetFooter(dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 InlineLink(title: "Reveal in Finder") {
                     SessionLog.revealInFinder()
                     showNote("Revealed the session log in Finder")
@@ -57,15 +57,6 @@ struct LogView: View {
         }
         .padding(.horizontal, Space.pane)
         .headerBand()
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     @ViewBuilder private var content: some View {

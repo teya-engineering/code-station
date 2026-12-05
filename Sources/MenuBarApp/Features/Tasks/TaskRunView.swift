@@ -43,20 +43,11 @@ struct TaskRunView: View {
 
             SheetFooter(primary: SheetAction(title: "Run task", icon: "play.fill", enabled: ready,
                                              shortcut: .defaultAction, action: run),
-                        dismiss: closeOrDismiss)
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() })
         }
         .frame(width: 500)
         .background(Theme.background)
         .task { start() }
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var header: some View {

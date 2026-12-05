@@ -54,7 +54,7 @@ struct SiteConfigurationJSONView: View {
             .padding(Space.pane)
             .smoothlyResizes(when: failure)
 
-            SheetFooter(dismiss: closeOrDismiss) {
+            SheetFooter(dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 HStack(spacing: Space.lg) {
                     CopyButton("Copy JSON", size: Typography.Size.detail) { text }
                     InlineLink(title: "Export…", action: export)
@@ -63,15 +63,6 @@ struct SiteConfigurationJSONView: View {
         }
         .frame(width: 700)
         .background(Theme.background)
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private func export() {

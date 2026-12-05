@@ -132,15 +132,6 @@ struct ShortcutsView: View {
         })
     }
 
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            guardChanges { dismiss() }
-        }
-    }
-
     private var library: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: Space.md) {
@@ -298,7 +289,7 @@ struct ShortcutsView: View {
                                          enabled: draft.canSave && !store.isRunningAnywhere(draft.value.id),
                                          shortcut: KeyboardShortcut("s"), hint: "⌘S",
                                          action: { _ = save() }),
-                    dismiss: closeOrDismiss) {
+                    dismiss: sheetDismissal(puttingAway: $showsWhy) { guardChanges { dismiss() } }) {
             ZStack(alignment: .leading) {
                 if draft.isDirty {
                     HStack(spacing: Space.sm) {

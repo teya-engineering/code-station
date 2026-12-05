@@ -78,7 +78,7 @@ struct NewWorkspaceView: View {
                                                  nameFocused = true
                                              },
                                              action: create),
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 CreateHint(gap: gap,
                            note: NewWorkspaceKind.note(kind, picked: picked.count, hasLead: lead != nil),
                            replay: blockedClicks)
@@ -184,15 +184,6 @@ struct NewWorkspaceView: View {
 
     private var gap: NewWorkspaceGap? {
         NewWorkspaceGap(name: name)
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else {
-            dismiss()
-        }
     }
 
     private var header: some View {

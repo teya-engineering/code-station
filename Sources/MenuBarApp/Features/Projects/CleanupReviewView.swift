@@ -81,7 +81,7 @@ struct CleanupReviewView: View {
                                              tone: .danger,
                                              action: { confirmDelete(pickedItems) }),
                         dismissTitle: "Cancel",
-                        dismiss: closeOrDismiss) {
+                        dismiss: sheetDismissal(puttingAway: $showsWhy) { if !isDeleting { dismiss() } }) {
                 countdownLink
             }
         }
@@ -90,15 +90,6 @@ struct CleanupReviewView: View {
         .interactiveDismissDisabled(isDeleting)
         .headerNote(note, alignment: .top, top: Space.md)
         .task { await load() }
-    }
-
-    // Escape puts the explanation away before it closes the sheet.
-    private func closeOrDismiss() {
-        if showsWhy {
-            showsWhy = false
-        } else if !isDeleting {
-            dismiss()
-        }
     }
 
     // MARK: - Header
