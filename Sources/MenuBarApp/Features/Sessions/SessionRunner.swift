@@ -1609,7 +1609,7 @@ final class SessionRunner {
         let name = ModelChoice.shortName(of: advisor)
         return switch refusal {
         case .advisor:
-            "\(agent.title) would not use \(name) as an advisor on this account. Pick it again from the advisor pill to try once more."
+            "\(agent.title) would not use \(name) as an advisor on this account. Pick it again from the model menu to try once more."
         case .mainModel:
             "This session's model does not take an advisor. Pick another model, or pick the advisor again to try once more."
         case .unknownFlag:

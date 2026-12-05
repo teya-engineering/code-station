@@ -4,7 +4,7 @@ import SwiftUI
 // view so a choice has the same meaning and follows the same app default in either mode.
 //
 // Each control shows its own state rather than only its name: the agent by its tile, the
-// model by name, the effort as a meter, and how much the agent asks before it acts as a
+// model by name with the advisor it consults beside it, the effort as a meter, and how much the agent asks before it acts as a
 // shield coloured by how far it is trusted. Design adds how far the look is pushed, which
 // means nothing to a Chat turn and so is only shown there.
 //
@@ -24,7 +24,7 @@ struct SessionRunSettingsControls: View {
     // Only one composer on screen answers the keys that open these menus.
     var takesShortcuts = false
 
-    enum Locked: Hashable { case agent, model, effort, advisor }
+    enum Locked: Hashable { case agent, model, effort }
 
     @State private var opens: [Locked: Int] = [:]
     @State private var unlockWave = 0
@@ -44,13 +44,6 @@ struct SessionRunSettingsControls: View {
                     effortControl(session, locked: locked)
                         .unlockWave(unlockWave, index: 2)
                 }
-                // Only an agent with an advisor gets the control, so it leaves the bar when
-                // the session moves to another agent and comes back with its choice.
-                if agent.takesAdvisor {
-                    advisorControl(session, locked: locked)
-                        .unlockWave(unlockWave, index: 3)
-                        .transition(.asymmetric(insertion: .fadeIn, removal: .fold))
-                }
                 switch agent {
                 case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
                 case .codex: codexAccessControl(agent: agent)
@@ -58,7 +51,6 @@ struct SessionRunSettingsControls: View {
                 }
                 if showsDesignAmbition { ambitionControl }
             }
-            .smoothlyResizes(when: agent.takesAdvisor)
             .background { if takesShortcuts { shortcutKeys } }
             .task(id: agent) { await runner.catalog.discoverModels(for: agent) }
             .onChange(of: locked) { wasLocked, nowLocked in
@@ -163,14 +155,24 @@ struct SessionRunSettingsControls: View {
 
     private func modelControl(_ session: ChatSession, lastRan: String?, locked: Bool) -> some View {
         let agent = session.agent
-        let model = runner.catalog.validModel(sessionSettings.model, for: agent)
+        let catalog = runner.catalog
+        let model = catalog.validModel(sessionSettings.model, for: agent)
         let choose = { (id: String?) in chooseModel(id, for: session) }
-        let title = model.map { runner.catalog.modelTitle($0) }
+        let title = model.map { catalog.modelTitle($0) }
             ?? lastRan.map { ModelChoice.shortName(of: $0) }
             ?? "Default"
-        let help = "The model this session will use for its next turn."
+        // Claude Code's advisor is a second model, so it is chosen in the same menu and
+        // named on the same pill.
+        let advisor = agent.takesAdvisor ? advisorState(session) : nil
+        let help = ["The model this session will use for its next turn.",
+                    advisor?.badge.map { "\($0) is its advisor." }]
+            .compactMap { $0 }.joined(separator: " ")
+        let overridden = model != nil || advisor?.override != nil
+        let fullHelp = [help, overridden ? "Overridden for this session." : nil, advisor?.problem]
+            .compactMap { $0 }.joined(separator: " ")
 
-        return ModelPill(title: title, locked: locked)
+        return ModelPill(title: title, advisor: advisor?.badge, advisorRollsOn: advisor?.rollsOn,
+                         locked: locked)
             .landingRings(flashes[.model], colour: Theme.brand, cornerRadius: ControlHeight.md, reach: 1.25)
             .appMenu(edge: .top, opens: opens[.model] ?? 0) {
                 if runner.state(sessionID).isBusy { return waitEntries() }
@@ -179,19 +181,37 @@ struct SessionRunSettingsControls: View {
                     .item("Use \(agent.title) default", checked: model == nil) { choose(nil) },
                     .separator,
                 ]
-                entries += runner.catalog.modelOptions(for: agent).compactMap { option in
+                entries += catalog.modelOptions(for: agent).compactMap { option in
                     option.id.map { id in
                         MenuEntry.item(option.title, checked: model == id,
                                        subtitle: option.detail) { choose(id) }
                     }
                 }
-                entries.append(.note("Used from your next prompt. The conversation carries on as it is, though a different model may not reuse the cached context."))
+                let modelNote = "Used from your next prompt. The conversation carries on as it is, though a different model may not reuse the cached context."
+                if let advisor {
+                    entries.append(.separator)
+                    entries += advisorEntries(session, advisor)
+                    // Set apart from the rows, so it does not read as one more choice.
+                    entries += [.separator,
+                                .note("\(modelNote) The advisor is a stronger model this one may consult when a step is worth a second opinion; a simple turn may never consult it. Each consultation is billed at the advisor's own rates.")]
+                } else {
+                    entries.append(.note(modelNote))
+                }
                 return entries
             }
-            .appTooltip(locked ? lockedHelp("model")
-                        : model == nil ? keyBindings.tooltip(help, for: .changeModel)
-                        : keyBindings.tooltip("\(help) Overridden for this session.", for: .changeModel))
-            .accessibilityLabel("Model: \(title)")
+            // Read when the pill first shows for this folder, so it can name the advisor
+            // Claude Code's own setting picks.
+            .task(id: advisor?.place) {
+                if let place = advisor?.place { await catalog.readClaudeAdvisor(at: place) }
+            }
+            // Resting on the pill while the advisor is greyed out checks again, in case
+            // Claude Code has been updated since.
+            .onPointerHover { inside in
+                guard inside, advisor?.tooOld != nil else { return }
+                Task { await catalog.readVersion(of: agent) }
+            }
+            .appTooltip(locked ? lockedHelp("model") : keyBindings.tooltip(fullHelp, for: .changeModel))
+            .accessibilityLabel("Model: \(title)\(advisor?.badge.map { ", advisor \($0)" } ?? "")")
             .accessibilityHint(locked ? lockedHelp("model") : "")
     }
 
@@ -290,7 +310,23 @@ struct SessionRunSettingsControls: View {
 
     // MARK: - Advisor
 
-    @ViewBuilder private func advisorControl(_ session: ChatSession, locked: Bool) -> some View {
+    // What the model pill needs to say about a Claude Code session's advisor.
+    private struct AdvisorState {
+        var override: String?
+        var appDefault: String?
+        var saved: AdvisorChoice.Saved
+        var place: AgentCatalog.ClaudeSettingsPlace?
+        // Set when the installed Claude Code is too old to take an advisor.
+        var tooOld: String?
+        // The advisor named on the pill, nil when none would run.
+        var badge: String?
+        // What the person picked, so only a new pick or model rolls the name.
+        var rollsOn: AnyHashable
+        // Why the advisor that was asked for does not run, for the tooltip.
+        var problem: String?
+    }
+
+    private func advisorState(_ session: ChatSession) -> AdvisorState {
         let agent = session.agent
         let catalog = runner.catalog
         let override = AdvisorChoice.valid(sessionSettings.advisorModel)
@@ -298,77 +334,53 @@ struct SessionRunSettingsControls: View {
         let chosen = AdvisorChoice.resolved(session: override, appDefault: appDefault, agent: agent)
         let refusal = chosen.model.flatMap { runner.advisorRefusal($0, in: session) }
         let tooOld = catalog.advisorTooOldNote(for: agent)
-        let place = runner.claudeSettingsPlace(for: session)
         let saved = runner.claudeSavedAdvisor(for: session)
         // The advisor the launch would name, picked here or saved in Claude's settings, and
         // whether it ranks below the session's model, which Claude Code leaves it out for.
         let advisor = chosen.model ?? (chosen == .claudeSetting ? saved.model : nil)
         let model = sessionSettings.model
         let unused = advisor.map { AdvisorChoice.isNeverAttached(advisor: $0, to: model) } ?? false
-        // Claude's own settings can switch the advisor off in a way no flag overrides.
-        let switchedOff = chosen.model != nil && saved == .disabled
-        let title = tooOld != nil ? "Advisor" : Self.advisorPillTitle(chosen, saved: saved, unused: unused)
-        let help = "A second, stronger model the session's model consults when it judges a step worth a second opinion. A simple turn may never consult it; ask in the prompt to be sure."
-
+        let problem: String?
         if let tooOld {
-            // Nothing to open, but the reason still shows under the pointer, and resting
-            // there checks again in case Claude Code has been updated since.
-            AdvisorPill(title: title)
-                .disabled(true)
-                .appTooltip(tooOld)
-                .onPointerHover { inside in
-                    guard inside else { return }
-                    Task { await catalog.readVersion(of: agent) }
-                }
-                .accessibilityLabel("Advisor unavailable")
-                .accessibilityHint(tooOld)
+            // Said only when an advisor was asked for, so the model's own tooltip is not
+            // taken over by a setting the person never touched.
+            problem = chosen.model != nil ? tooOld : nil
+        } else if chosen.model != nil && saved == .disabled {
+            // Claude's own settings can switch the advisor off in a way no flag overrides.
+            problem = Self.switchedOffHelp(agent: agent)
+        } else if refusal == .mainModel {
+            problem = "This model does not take an advisor, so turns run without one. Pick another model, or pick the advisor again to try once more."
+        } else if refusal != nil {
+            problem = "\(AdvisorChoice.title(of: chosen)) was refused as an advisor by \(agent.title), so turns run without it. Pick it again to try once more."
+        } else if unused {
+            problem = Self.unusedHelp(advisor: advisor ?? "", model: model ?? "", agent: agent)
         } else {
-            // A new pick or a new model rolls the words; a reading of Claude's settings
-            // swaps them in place.
-            AdvisorPill(title: title, locked: locked,
-                        rollsOn: AnyHashable([Self.advisorPillTitle(chosen), model ?? ""]))
-                .landingRings(flashes[.advisor], colour: Theme.brand, cornerRadius: ControlHeight.md, reach: 1.25)
-                .appMenu(edge: .top, opens: opens[.advisor] ?? 0) {
-                    if runner.state(sessionID).isBusy { return waitEntries() }
-                    return advisorEntries(session, override: override, appDefault: appDefault,
-                                          saved: saved)
-                }
-                // Read when the pill first shows for this folder, so the word on it can
-                // say what Claude Code's own setting names.
-                .task(id: place) {
-                    if let place { await catalog.readClaudeAdvisor(at: place) }
-                }
-                .appTooltip(locked ? lockedHelp("advisor")
-                            : switchedOff ? Self.switchedOffHelp(agent: agent)
-                            : refusal == .mainModel ? "This session's model does not take an advisor, so turns run without one. Pick another model, or pick the advisor again to try once more."
-                            : refusal != nil ? "\(AdvisorChoice.title(of: chosen)) was refused by \(agent.title), so turns run without it. Pick it again to try once more."
-                            : unused ? Self.unusedHelp(advisor: advisor ?? "", model: model ?? "", agent: agent)
-                            : override != nil ? "\(help) Overridden for this session." : help)
-                .accessibilityLabel("Advisor: \(title)")
-                .accessibilityHint(locked ? lockedHelp("advisor") : "")
+            problem = nil
         }
+        return AdvisorState(
+            override: override, appDefault: appDefault, saved: saved,
+            place: runner.claudeSettingsPlace(for: session), tooOld: tooOld,
+            badge: tooOld != nil ? nil : Self.advisorBadge(chosen, saved: saved, unused: unused),
+            rollsOn: AnyHashable([override ?? appDefault ?? "", model ?? ""]),
+            problem: problem)
     }
 
-    // The word on the pill, which has to say it is the advisor: a bare "Opus" beside the
-    // model pill would read as the session's own model. Following Claude Code's setting
-    // also says what that setting names once it is read, since the setting may name none.
-    // An advisor that ranks below the session's model is still the pick, so changing the
-    // model back brings it into use, but the pill says it is not in use now.
-    nonisolated static func advisorPillTitle(_ choice: AdvisorChoice.Resolved,
-                                             saved: AdvisorChoice.Saved = .unknown,
-                                             unused: Bool = false) -> String {
+    // The advisor's name on the model pill, beside the advisor glyph, or nil when no
+    // advisor would run. Following Claude Code's setting names what that setting picks
+    // once it is read. A pick that ranks below the session's model, or that Claude's
+    // settings switch off, is still the pick, so it stays named with what stops it.
+    nonisolated static func advisorBadge(_ choice: AdvisorChoice.Resolved,
+                                         saved: AdvisorChoice.Saved = .unknown,
+                                         unused: Bool = false) -> String? {
         switch choice {
+        case .off:
+            return nil
         case .claudeSetting:
-            switch saved {
-            case .unknown: "Claude's advisor"
-            case .none: "Claude's advisor · none"
-            case .disabled: "Claude's advisor · off"
-            case .model(let id): unused ? "Claude's advisor · unused"
-                : "Claude's advisor · \(ModelChoice.shortName(of: id))"
-            }
-        case .off: "No advisor"
+            guard let id = saved.model else { return nil }
+            return ModelChoice.shortName(of: id) + (unused ? " · unused" : "")
         case .model(let id):
-            "\(ModelChoice.shortName(of: id)) advisor\(saved == .disabled ? " · off" : unused ? " · unused" : "")"
+            let name = ModelChoice.shortName(of: id)
+            return saved == .disabled ? "\(name) · off" : unused ? "\(name) · unused" : name
         }
     }
 
@@ -395,9 +407,12 @@ struct SessionRunSettingsControls: View {
         }
     }
 
-    private func advisorEntries(_ session: ChatSession, override: String?,
-                                appDefault: String?, saved: AdvisorChoice.Saved) -> [MenuEntry] {
+    private func advisorEntries(_ session: ChatSession, _ state: AdvisorState) -> [MenuEntry] {
         let agent = session.agent
+        if let tooOld = state.tooOld { return [.heading("Advisor"), .note(tooOld)] }
+        let override = state.override
+        let saved = state.saved
+        let appDefault = state.appDefault
         // What Claude's setting names goes under the row rather than inside its brackets,
         // which would otherwise hold brackets of their own.
         let inherited = AdvisorChoice.resolved(appDefault)
@@ -435,9 +450,6 @@ struct SessionRunSettingsControls: View {
                 chooseAdvisor(id)
             })
         }
-        // Set apart from the rows, so it does not read as one more choice.
-        entries += [.separator,
-                    .note("Used from your next prompt. Each consultation is billed at the advisor's own rates.")]
         return entries
     }
 
@@ -447,7 +459,7 @@ struct SessionRunSettingsControls: View {
         guard !runner.state(sessionID).isBusy else { return }
         let retries = runner.catalog.hasAdvisorRefusals
         if runner.setAdvisor(value, sessionID: sessionID) || retries {
-            flashes[.advisor, default: 0] += 1
+            flashes[.model, default: 0] += 1
         }
     }
 

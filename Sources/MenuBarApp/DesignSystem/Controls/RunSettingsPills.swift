@@ -2,8 +2,15 @@ import SwiftUI
 
 // MARK: - Model
 
+// The model by name. A Claude Code session also names the advisor its model consults,
+// after an advisor glyph, so the two models read as one setting chosen in one menu. The
+// advisor's name fades in and out as one starts or stops being consulted.
 struct ModelPill: View {
     let title: String
+    var advisor: String?
+    // What the person picked, when the advisor's name also carries something read in
+    // the background. Only a new pick rolls the name.
+    var advisorRollsOn: AnyHashable?
     var locked = false
 
     var body: some View {
@@ -14,36 +21,18 @@ struct ModelPill: View {
                     .foregroundStyle(.secondary)
                 RollingText(title, font: Typography.label)
                     .foregroundStyle(locked ? .secondary : .primary)
+                if let advisor {
+                    HStack(spacing: Space.xs) {
+                        Image(systemName: "person.2.wave.2")
+                            .font(Typography.label)
+                        RollingText(advisor, font: Typography.label, rollsOn: advisorRollsOn)
+                    }
+                    .foregroundStyle(.secondary)
+                    .transition(.asymmetric(insertion: .fadeIn, removal: .fold))
+                }
                 LockChevron(locked: locked)
             }
-        }
-        .motion(Motion.reveal, value: locked)
-    }
-}
-
-// MARK: - Advisor
-
-// The second model a Claude Code session consults. Dimmed with no chevron when there is
-// nothing to open, as on a Claude Code too old to take one.
-struct AdvisorPill: View {
-    let title: String
-    var locked = false
-    // What the person picked, when the title also carries something read in the
-    // background. Only a new pick rolls the title.
-    var rollsOn: AnyHashable?
-
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        BarPill {
-            HStack(spacing: Space.sm) {
-                Image(systemName: "person.2.wave.2")
-                    .font(Typography.label)
-                    .foregroundStyle(.secondary)
-                RollingText(title, font: Typography.label, rollsOn: rollsOn)
-                    .foregroundStyle(locked ? .secondary : .primary)
-                if isEnabled || locked { LockChevron(locked: locked) }
-            }
+            .motion(Motion.reveal, value: advisor == nil)
         }
         .motion(Motion.reveal, value: locked)
     }

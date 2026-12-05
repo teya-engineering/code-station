@@ -653,27 +653,28 @@ struct ClaudeSavedAdvisorTests {
                                           lead: scratch.path("project").path) == .model("sonnet"))
     }
 
-    @Test func thePillSaysWhatClaudesSettingNames() {
-        #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting) == "Claude's advisor")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting, saved: .none) == "Claude's advisor · none")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting, saved: .model("opus"))
-                == "Claude's advisor · Opus")
+    @Test func theModelPillNamesWhatClaudesSettingPicks() {
+        typealias Controls = SessionRunSettingsControls
+        #expect(Controls.advisorBadge(.claudeSetting) == nil)
+        #expect(Controls.advisorBadge(.claudeSetting, saved: .none) == nil)
+        #expect(Controls.advisorBadge(.claudeSetting, saved: .model("opus")) == "Opus")
         // A named pick or Off does not depend on Claude's setting.
-        #expect(SessionRunSettingsControls.advisorPillTitle(.model("fable"), saved: .model("opus")) == "Fable advisor")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.off, saved: .model("opus")) == "No advisor")
+        #expect(Controls.advisorBadge(.model("fable"), saved: .model("opus")) == "Fable")
+        #expect(Controls.advisorBadge(.off, saved: .model("opus")) == nil)
     }
 
-    @Test func thePillSaysWhenClaudesSettingsSwitchItOff() {
-        #expect(SessionRunSettingsControls.advisorPillTitle(.model("opus"), saved: .disabled) == "Opus advisor · off")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting, saved: .disabled) == "Claude's advisor · off")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.off, saved: .disabled) == "No advisor")
+    @Test func theModelPillSaysWhenClaudesSettingsSwitchItOff() {
+        typealias Controls = SessionRunSettingsControls
+        #expect(Controls.advisorBadge(.model("opus"), saved: .disabled) == "Opus · off")
+        #expect(Controls.advisorBadge(.claudeSetting, saved: .disabled) == nil)
+        #expect(Controls.advisorBadge(.off, saved: .disabled) == nil)
     }
 
-    @Test func thePillSaysWhenItsAdvisorIsUnused() {
-        #expect(SessionRunSettingsControls.advisorPillTitle(.model("sonnet"), unused: true) == "Sonnet advisor · unused")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.claudeSetting, saved: .model("sonnet"), unused: true)
-                == "Claude's advisor · unused")
-        #expect(SessionRunSettingsControls.advisorPillTitle(.off, unused: true) == "No advisor")
+    @Test func theModelPillSaysWhenItsAdvisorIsUnused() {
+        typealias Controls = SessionRunSettingsControls
+        #expect(Controls.advisorBadge(.model("sonnet"), unused: true) == "Sonnet · unused")
+        #expect(Controls.advisorBadge(.claudeSetting, saved: .model("sonnet"), unused: true) == "Sonnet · unused")
+        #expect(Controls.advisorBadge(.off, unused: true) == nil)
     }
 
     @Test func aSentenceSpellsOutWhatClaudesSettingNames() {
