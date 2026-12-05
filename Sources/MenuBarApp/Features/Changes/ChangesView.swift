@@ -333,8 +333,7 @@ struct ChangesView: View {
     }
 
     func announce(_ text: String) {
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(text)
     }
 
     private func baseTitle(for file: GitChange) -> String {

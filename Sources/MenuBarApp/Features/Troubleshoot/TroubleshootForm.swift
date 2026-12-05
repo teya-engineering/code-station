@@ -256,9 +256,7 @@ struct TroubleshootProblemEditor: View {
                 added.isEmpty ? nil : "Evidence added: " + added.map { $0.url.lastPathComponent }.joined(separator: ", "),
                 removed.isEmpty ? nil : "Evidence removed: " + removed.map { $0.url.lastPathComponent }.joined(separator: ", ")
             ].compactMap { $0 }.joined(separator: ". ")
-            NSAccessibility.post(element: window, notification: .announcementRequested,
-                                 userInfo: [.announcement: message,
-                                            .priority: NSAccessibilityPriorityLevel.low.rawValue])
+            VoiceOver.announce(message, priority: .low, from: window)
         }
     }
 

@@ -116,8 +116,7 @@ struct MarketplaceManagementView: View {
                         let message = "\(source.label) removed. Installed skills kept."
                         status = message
                         if let window = NSApp.keyWindow {
-                            NSAccessibility.post(element: window, notification: .announcementRequested,
-                                                 userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                            VoiceOver.announce(message, from: window)
                         }
                     } catch {
                         removalFailure = error.localizedDescription

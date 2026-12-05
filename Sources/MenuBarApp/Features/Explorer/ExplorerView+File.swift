@@ -263,9 +263,7 @@ extension ExplorerView {
                 .contentTransition(.interpolate)
                 .accessibilityIdentifier("explorer.saveMessage")
                 .onChange(of: editStatusMessage) { _, message in
-                    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                         userInfo: [.announcement: message,
-                                                    .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                    VoiceOver.announce(message)
                 }
             HStack(spacing: Space.lg) {
                 if node.supportsMarkdownPreview && width >= 530 {

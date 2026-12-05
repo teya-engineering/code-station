@@ -74,9 +74,7 @@ struct TroubleshootTabView: View {
             }
             .onChange(of: readiness.spoken) { _, message in
                 guard let window = NSApp?.keyWindow else { return }
-                NSAccessibility.post(element: window, notification: .announcementRequested,
-                                     userInfo: [.announcement: message,
-                                                .priority: NSAccessibilityPriorityLevel.low.rawValue])
+                VoiceOver.announce(message, priority: .low, from: window)
             }
             .sheet(isPresented: $showingSkills, onDismiss: { problemFocused = true }) {
                 SkillsView(manager: skills).appOverlays()

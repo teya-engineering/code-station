@@ -128,9 +128,7 @@ struct ShortcutsView: View {
                              warning: "Own orders cannot be restored after they are cleared.",
                              action: "Follow this order") {
             guard withAnimation(reduceMotion ? nil : Motion.control, { store.clearOwnOrders() }) else { return }
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: "Every project and session now follows this order.",
-                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            VoiceOver.announce("Every project and session now follows this order.", priority: .high)
         })
     }
 
@@ -241,9 +239,7 @@ struct ShortcutsView: View {
         guard moved else { return }
         let message = "\(shortcut.name) moved to position \(target + 1) of \(count)."
             + (target == 0 ? " It is now on the button." : "")
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: message,
-                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        VoiceOver.announce(message, priority: .high)
     }
 
     private func filter(_ title: String, kind choice: ShortcutKind?) -> some View {

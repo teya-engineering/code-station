@@ -310,9 +310,7 @@ struct BotEditorView: View {
         } catch {
             imageError = error.localizedDescription
             if let window = NSApp?.keyWindow {
-                NSAccessibility.post(element: window, notification: .announcementRequested,
-                                     userInfo: [.announcement: error.localizedDescription,
-                                                .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+                VoiceOver.announce(error.localizedDescription, from: window)
             }
         }
     }

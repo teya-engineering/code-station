@@ -20,8 +20,7 @@ struct EditorSaveError: View {
 }
 
 @MainActor func announceEditorStatus(_ text: String) {
-    NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                         userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    VoiceOver.announce(text)
 }
 
 @MainActor func exportMarkdown(_ source: String, name: String, dialogs: DialogPresenter, notify: @escaping (String) -> Void) {

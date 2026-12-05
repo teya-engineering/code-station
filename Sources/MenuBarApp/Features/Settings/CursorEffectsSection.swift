@@ -71,8 +71,7 @@ struct CursorEffectsSection: View {
 
     private func announce(_ text: String) {
         guard let window = NSApp.keyWindow else { return }
-        NSAccessibility.post(element: window, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        VoiceOver.announce(text, from: window)
     }
 }
 
