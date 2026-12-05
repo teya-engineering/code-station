@@ -275,11 +275,44 @@ extension StreamEvent {
     // events. This is decoded by hand rather than with Codable: the payload is deeply
     // nested, most fields are optional, shapes differ between CLI versions, and a single
     // unexpected field must never take down the stream.
-    static func parse(_ line: String, projectPath: String = "") -> [StreamEvent] {
-        guard let data = line.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [] }
+    //
+    // `mainModel` is the model the main loop has been answering on, for a caller that has
+    // read the lines before this one. One line cannot say it: the result that reports
+    // what a turn spent names every model the turn touched and not which one led.
+    static func parse(_ line: String, projectPath: String = "",
+                      mainModel: String? = nil) -> [StreamEvent] {
+        guard let object = decoded(line) else { return [] }
+        return events(in: object, projectPath: projectPath, mainModel: mainModel)
+    }
 
+    static func decoded(_ line: String) -> [String: Any]? {
+        guard let data = line.data(using: .utf8) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    // Which model the main loop is on, where a line says. Every message the main loop
+    // writes names the model that wrote it, and the line that opens a turn names the one
+    // it was started with. A subagent's messages name its own model and are left out, and
+    // so is a message the CLI wrote itself, which it signs "<synthetic>".
+    static func mainModel(in object: [String: Any]) -> (name: String, answered: Bool)? {
+        switch object["type"] as? String {
+        case "assistant":
+            guard parentToolUseID(of: object) == nil,
+                  let message = object["message"] as? [String: Any],
+                  let name = message["model"] as? String,
+                  !name.isBlank, name != "<synthetic>" else { return nil }
+            return (name, true)
+        case "system":
+            guard object["subtype"] as? String == "init",
+                  let name = object["model"] as? String, !name.isBlank else { return nil }
+            return (name, false)
+        default:
+            return nil
+        }
+    }
+
+    static func events(in object: [String: Any], projectPath: String = "",
+                       mainModel: String? = nil) -> [StreamEvent] {
         switch object["type"] as? String {
         case "control_request":
             // Permission is the only one of these the app knows how to answer. The rest -
@@ -355,12 +388,16 @@ extension StreamEvent {
 
         case "assistant":
             let parent = parentToolUseID(of: object)
-            var events = contentBlocks(of: object).compactMap { assistantEvent($0, parentID: parent) }
+            var events = contentBlocks(of: object).compactMap {
+                assistantEvent($0, parentID: parent) ?? advisorResultEvent($0)
+            }
             if let tokens = promptSize(of: object) { events.append(.context(tokens: tokens)) }
             return events
 
         case "user":
-            var events = contentBlocks(of: object).compactMap(toolResultEvent)
+            var events = contentBlocks(of: object).compactMap {
+                toolResultEvent($0) ?? advisorResultEvent($0)
+            }
             if let wakeup = wakeupEvent(object) { events.append(wakeup) }
             if let cron = cronEvent(object) { events.append(cron) }
             return events
@@ -390,7 +427,7 @@ extension StreamEvent {
             let message = object["result"] as? String
                 ?? (errors.isEmpty ? nil : errors.joined(separator: "\n"))
             var events: [StreamEvent] = []
-            if var usage = turnUsage(of: object) {
+            if var usage = turnUsage(of: object, mainModel: mainModel) {
                 // A turn that failed before the model answered still reports what the
                 // CLI's own background calls spent, and those run on a small model with
                 // a window of its own. Taking the model or the window from a failed turn
@@ -444,7 +481,7 @@ extension StreamEvent {
     // The cost and token counts on a result event. `modelUsage` is keyed by the exact
     // model that ran and is the only place the context window is named, so it is read
     // for that even though the totals are easier to get from `usage`.
-    private static func turnUsage(of object: [String: Any]) -> TurnUsage? {
+    private static func turnUsage(of object: [String: Any], mainModel: String?) -> TurnUsage? {
         let counts = object["usage"] as? [String: Any]
         let perModel = object["modelUsage"] as? [String: Any]
         guard counts != nil || perModel != nil else { return nil }
@@ -456,17 +493,40 @@ extension StreamEvent {
         usage.cacheReadTokens = counts?["cache_read_input_tokens"] as? Int ?? 0
         usage.cacheWriteTokens = counts?["cache_creation_input_tokens"] as? Int ?? 0
 
-        // A turn can touch more than one model when subagents run, so the one with the
-        // most output is taken as the turn's model: it is the one that did the work.
+        // A turn can touch more than one model: subagents run on their own, and an advisor
+        // is a second model the main one consults. The turn belongs to the model its main
+        // loop answered on. Output does not say which that was, since an advisor can
+        // write more than the model that asked it, and on a resumed conversation the
+        // counts carry every earlier turn's models along with this one's. Only when
+        // nothing named the main loop's model is the one with the most output taken.
         let models = (perModel ?? [:]).compactMap { name, value -> (String, [String: Any])? in
             guard let detail = value as? [String: Any] else { return nil }
             return (name, detail)
-        }
-        if let main = models.max(by: { ($0.1["outputTokens"] as? Int ?? 0) < ($1.1["outputTokens"] as? Int ?? 0) }) {
+        }.sorted { $0.0 < $1.0 }
+        let main = mainModel.flatMap { entry(for: $0, in: models) }
+            ?? models.max(by: { ($0.1["outputTokens"] as? Int ?? 0) < ($1.1["outputTokens"] as? Int ?? 0) })
+        if let main {
             usage.model = main.1["canonicalModel"] as? String ?? main.0
             usage.contextWindow = main.1["contextWindow"] as? Int ?? 0
         }
         return usage
+    }
+
+    // The `modelUsage` entry for a model as a message named it. The key is usually that
+    // same name, but a window variant is keyed "claude-opus-5[1m]" under a canonical name
+    // without the suffix, so the plainer readings are tried once the exact one misses.
+    private static func entry(for model: String,
+                              in models: [(String, [String: Any])]) -> (String, [String: Any])? {
+        func bare(_ name: String) -> String {
+            guard name.hasSuffix("]"), let bracket = name.lastIndex(of: "[") else { return name }
+            return String(name[..<bracket])
+        }
+        return models.first { $0.0 == model }
+            ?? models.first { $0.1["canonicalModel"] as? String == model }
+            ?? models.first { entry in
+                bare(entry.0) == bare(model)
+                    || (entry.1["canonicalModel"] as? String).map(bare) == bare(model)
+            }
     }
 
     // Which agent a stream message came from, named by the call that started it. Absent
@@ -497,9 +557,76 @@ extension StreamEvent {
             guard let id = block["id"] as? String, let name = block["name"] as? String else { return nil }
             return .toolUse(ToolUse(id: id, name: name, input: pretty(block["input"]),
                                     parentID: parentID))
+        case "server_tool_use":
+            // A tool the API runs itself. The advisor is the only one worth a row: the
+            // CLI's own tools all arrive as plain `tool_use`. The block does not say
+            // which model was asked.
+            guard let id = block["id"] as? String,
+                  (block["name"] as? String)?.lowercased() == "advisor" else { return nil }
+            return .toolUse(ToolUse(id: id, name: ToolUse.advisorName,
+                                    input: pretty(block["input"]), parentID: parentID))
         default:
             return nil
         }
+    }
+
+    // What an advisor answered. Only the redacted shape has been seen on the stream; the
+    // API documents a readable one and an error beside it, and nothing promises the CLI
+    // passes any of them through unchanged. So this reads loosely: any block that says it
+    // is the advisor's and answers a call, with its content as an object, a list of
+    // objects or bare text. Content in a shape nobody has described is no event at all,
+    // which leaves the call for whatever the turn says next to close.
+    private static func advisorResultEvent(_ block: [String: Any]) -> StreamEvent? {
+        guard let type = (block["type"] as? String)?.lowercased(), type.contains("advisor"),
+              let id = block["tool_use_id"] as? String, !id.isEmpty else { return nil }
+
+        var parts: [[String: Any]] = [block]
+        var text: [String] = []
+        switch block["content"] {
+        case let fields as [String: Any]:
+            parts.append(fields)
+        case let list as [Any]:
+            for item in list {
+                if let fields = item as? [String: Any] {
+                    parts.append(fields)
+                } else if let words = item as? String {
+                    text.append(words)
+                } else {
+                    return nil
+                }
+            }
+        case let words as String:
+            text.append(words)
+        case nil, is NSNull:
+            break
+        default:
+            return nil
+        }
+
+        func result(_ output: String) -> StreamEvent {
+            // Neither ending below is the call failing in the way a command fails: the
+            // turn carries on without the advice. So none of them is marked an error.
+            .toolResult(id: id, output: output, isError: false, exitCode: nil)
+        }
+        // The block and its content are read alike, since nothing says which of the two a
+        // later CLI will hang an error or a refusal on.
+        let kinds = parts.map { ($0["type"] as? String)?.lowercased() ?? "" }
+        let codes = parts.compactMap { part -> String? in
+            switch part["error_code"] {
+            case let code as String: code
+            case let code as NSNumber: code.stringValue
+            default: nil
+            }
+        }
+        if !codes.isEmpty || kinds.contains(where: { $0.contains("error") }) {
+            return result(advisorUnavailable(code: codes.first { !$0.isBlank }))
+        }
+        if kinds.contains(where: { $0.contains("declin") || $0.contains("refus") }) {
+            return result(advisorDeclined)
+        }
+        // Encrypted guidance has no `text`, so it comes out the same as none at all.
+        text += parts.compactMap { $0["text"] as? String }
+        return result(truncated(text.filter { !$0.isBlank }.joined(separator: "\n")))
     }
 
     // ScheduleWakeup only says when it will fire in the structured result that travels
@@ -569,6 +696,27 @@ extension StreamEvent {
     // What a cut-down result ends with. Readers of a result's structure look for it to
     // know the end of the text is missing.
     static let truncationMarker = "\n… truncated"
+
+    // What a consultation's result holds when the advisor gave no guidance. A call keeps
+    // nothing but its result, so these sentences are also how the row tells the two
+    // endings apart when the conversation is read back.
+    static let advisorDeclined = "Advisor declined to advise on this request"
+    static let advisorUnavailable = "Advisor unavailable"
+    // Written by the app, not the CLI: the main loop moved on before any answer the app
+    // could read arrived.
+    static let advisorUnread = "Advisor answer not read"
+
+    // The API's own word for what went wrong goes in brackets after the sentence:
+    // "overloaded", "max_uses_exceeded".
+    static func advisorUnavailable(code: String?) -> String {
+        code.map { "\(advisorUnavailable) (\($0))" } ?? advisorUnavailable
+    }
+
+    static func saysAdvisorUnavailable(_ result: String) -> Bool {
+        result == advisorUnavailable
+            || (result.hasPrefix("\(advisorUnavailable) (") && result.hasSuffix(")")
+                && !result.contains("\n"))
+    }
 
     // Shared with the Codex parser, which cuts its command output the same way.
     static func truncated(_ text: String) -> String {

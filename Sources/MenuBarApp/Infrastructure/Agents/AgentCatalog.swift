@@ -10,15 +10,41 @@ final class AgentCatalog {
     private var defaultsByAgent: [AgentKind: SessionSettings]
     private(set) var discoveredModels: [AgentKind: [ModelChoice.Option]]
     private var paths: [AgentKind: String]
+    // What each installed CLI last said its version was. Read once the paths are found,
+    // and again only while the advisor is greyed out for it, since reading starts the CLI.
+    private var versions: [AgentKind: String]
+    // The advisors Claude Code has refused to start with, so later launches go without
+    // them instead of failing the same way. Kept for this run of the app only.
+    private var refusedAdvisors: Set<AdvisorChoice.Refused> = []
+    // The installed version, or the path when that is not known, of a CLI that did not
+    // know the advisor flag at all.
+    private var advisorUnknownTo: [AgentKind: String] = [:]
+    // What Claude Code's own settings named as the advisor, for each place a picker asked
+    // about. Read again when the app comes to the front, since they change outside it.
+    private var claudeAdvisors: [ClaudeSettingsPlace: AdvisorChoice.Saved] = [:]
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let discoversPaths: Bool
     @ObservationIgnored private var modelRefreshIDs: [AgentKind: UUID] = [:]
     @ObservationIgnored private var catalogsAsked: Set<AgentKind> = []
+    @ObservationIgnored private var versionReadAt: [AgentKind: Date] = [:]
+    @ObservationIgnored private let readsVersion: @Sendable (String, String) async -> String?
+    @ObservationIgnored private let readsClaudeAdvisor: @Sendable (ClaudeSettingsPlace) -> AdvisorChoice.Saved
 
     init(paths: [AgentKind: String]? = nil,
          discoveredModels: [AgentKind: [ModelChoice.Option]] = [:],
-         preferences: UserDefaults = .standard) {
+         versions: [AgentKind: String] = [:],
+         preferences: UserDefaults = .standard,
+         readsVersion: @escaping @Sendable (String, String) async -> String? = {
+             await cliVersion(at: $0, searchPath: $1)
+         },
+         readsClaudeAdvisor: @escaping @Sendable (ClaudeSettingsPlace) -> AdvisorChoice.Saved = {
+             AdvisorChoice.claudeSaved(configDirectory: URL(fileURLWithPath: $0.configDirectory),
+                                       lead: $0.lead)
+         }) {
         self.preferences = preferences
+        self.readsVersion = readsVersion
+        self.readsClaudeAdvisor = readsClaudeAdvisor
+        self.versions = versions
         agent = Preferences.agent.read(in: preferences)
         self.discoveredModels = discoveredModels
         defaultsByAgent = Dictionary(uniqueKeysWithValues: AgentKind.allCases.map {
@@ -54,6 +80,7 @@ final class AgentCatalog {
         for kind in AgentKind.allCases {
             paths[kind] = ProcessManager.resolve(kind.command)
         }
+        Task { [weak self] in await self?.readAdvisorVersions() }
     }
 
     // Reads the catalog the first time a picker for this agent is shown, and does nothing
@@ -135,5 +162,144 @@ final class AgentCatalog {
     }
 
     var available: Bool { isAvailable(agent) }
+
+    // MARK: - Installed versions
+
+    func installedVersion(of agent: AgentKind) -> String? { versions[agent] }
+
+    // Asks the CLI for its version again. Claude Code updates itself, so a version read
+    // once would leave the advisor greyed out after the update that makes it usable. A
+    // read within the last few seconds is not repeated unless `force` says so.
+    func readVersion(of agent: AgentKind, force: Bool = false) async {
+        guard let path = paths[agent] else { return }
+        if !force, let last = versionReadAt[agent], Date().timeIntervalSince(last) < 20 { return }
+        versionReadAt[agent] = Date()
+        let output = await readsVersion(path, ProcessManager.searchPath)
+        guard let version = output.flatMap({ AgentSwitch.versionNumber(from: $0, agent: agent) }),
+              versions[agent] != version else { return }
+        // A CLI that turned the flag down before its version was known was noted by its
+        // path. It is the same CLI, so the note moves to the version it turns out to be.
+        if versions[agent] == nil, let path = paths[agent], advisorUnknownTo[agent] == path {
+            advisorUnknownTo[agent] = version
+        }
+        versions[agent] = version
+        // What a different release refuses is not known yet.
+        forgetAdvisorRefusals()
+    }
+
+    // The versions the advisor depends on, read again. Called when the paths are looked up
+    // and when the app comes to the front, which is when an update is most likely to have
+    // landed. `onlyGreyedOut` skips a CLI whose advisor already works, so coming to the
+    // front does not start every CLI each time.
+    func readAdvisorVersions(onlyGreyedOut: Bool = false) async {
+        for agent in AgentKind.allCases where agent.takesAdvisor {
+            if onlyGreyedOut, versions[agent] != nil, advisorSupport(for: agent) == .supported { continue }
+            await readVersion(of: agent)
+        }
+    }
+
+    // MARK: - Advisor
+
+    // The folders whose settings files Claude reads for one session: its config folder,
+    // and the folder it runs in, which may hold project settings. Nil `lead` reads the
+    // person's own settings alone, which is what the app default follows.
+    struct ClaudeSettingsPlace: Hashable, Sendable {
+        var configDirectory: String
+        var lead: String?
+    }
+
+    func claudeSavedAdvisor(at place: ClaudeSettingsPlace) -> AdvisorChoice.Saved {
+        claudeAdvisors[place] ?? .unknown
+    }
+
+    // Read at once, for a launch about to start: a few small files, and the launch must
+    // not go by a reading from before the person last changed them.
+    @discardableResult
+    func readClaudeAdvisorNow(at place: ClaudeSettingsPlace) -> AdvisorChoice.Saved {
+        let saved = readsClaudeAdvisor(place)
+        if claudeAdvisors[place] != saved { claudeAdvisors[place] = saved }
+        return saved
+    }
+
+    // The files are read off the main thread, as a picker asks for them while it draws.
+    func readClaudeAdvisor(at place: ClaudeSettingsPlace) async {
+        let reads = readsClaudeAdvisor
+        let saved = await Task.detached { reads(place) }.value
+        if claudeAdvisors[place] != saved { claudeAdvisors[place] = saved }
+    }
+
+    // Every place read so far, read again.
+    func readClaudeAdvisors() async {
+        for place in claudeAdvisors.keys { await readClaudeAdvisor(at: place) }
+    }
+
+    enum AdvisorSupport: Equatable {
+        case supported
+        // The installed version when it is known.
+        case tooOld(installed: String?)
+    }
+
+    // A version that cannot be read counts as supported, so an unfamiliar version format
+    // never takes the advisor away from a CLI that may well have it.
+    func advisorSupport(for agent: AgentKind) -> AdvisorSupport {
+        guard agent.takesAdvisor else { return .tooOld(installed: nil) }
+        let version = versions[agent]
+        if let unknownTo = advisorUnknownTo[agent], unknownTo == version ?? paths[agent] {
+            return .tooOld(installed: version)
+        }
+        if let version, agent.isTooOldForAdvisor(version) == true {
+            return .tooOld(installed: version)
+        }
+        return .supported
+    }
+
+    // The sentence for a pill or a settings block that cannot offer an advisor.
+    func advisorTooOldNote(for agent: AgentKind) -> String? {
+        guard case .tooOld(let installed) = advisorSupport(for: agent) else { return nil }
+        let have = installed.map { " You have \($0)." } ?? ""
+        return "The advisor needs \(agent.title) \(AgentKind.advisorMinimumVersion) or newer.\(have) Update \(agent.title) to use it."
+    }
+
+    // How a launch that asks for this advisor would be refused, going by what Claude Code
+    // has already refused. Nil when nothing says it would be.
+    func advisorRefusal(_ advisor: String, mainModel: String?,
+                        configFolder: String?) -> AdvisorChoice.Refusal? {
+        if refusedAdvisors.contains(AdvisorChoice.Refused(mainModel: mainModel ?? "",
+                                                          configFolder: configFolder)) {
+            return .mainModel
+        }
+        if refusedAdvisors.contains(AdvisorChoice.Refused(advisor: advisor,
+                                                          configFolder: configFolder)) {
+            return .advisor
+        }
+        return nil
+    }
+
+    func noteAdvisorRefused(_ refusal: AdvisorChoice.Refusal, advisor: String, mainModel: String?,
+                            configFolder: String?, agent: AgentKind) {
+        switch refusal {
+        case .advisor:
+            refusedAdvisors.insert(AdvisorChoice.Refused(advisor: advisor, configFolder: configFolder))
+        case .mainModel:
+            refusedAdvisors.insert(AdvisorChoice.Refused(mainModel: mainModel ?? "",
+                                                         configFolder: configFolder))
+        case .unknownFlag:
+            // A CLI that does not know the flag refuses every advisor, so this is about
+            // the CLI and lasts until its version changes.
+            advisorUnknownTo[agent] = versions[agent] ?? paths[agent]
+        }
+    }
+
+    // Called whenever the person picks an advisor, the one already set included: that is
+    // how they say "try again" after fixing whatever caused the refusal.
+    // Returns whether there was anything to forget.
+    @discardableResult
+    func forgetAdvisorRefusals() -> Bool {
+        guard !refusedAdvisors.isEmpty else { return false }
+        refusedAdvisors = []
+        return true
+    }
+
+    var hasAdvisorRefusals: Bool { !refusedAdvisors.isEmpty }
 
 }

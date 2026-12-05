@@ -39,6 +39,8 @@ final class TreeSnapshots: @unchecked Sendable {
         // An agent's own calls arrive in the same stream and are measured one by one, so
         // the call that stands for the whole agent has nothing left to account for.
         "Task", "Agent", "Workflow",
+        // A consultation runs on the server and touches nothing on disk.
+        ToolUse.advisorName,
     ]
 
     static func measures(_ toolName: String) -> Bool { !readOnlyTools.contains(toolName) }

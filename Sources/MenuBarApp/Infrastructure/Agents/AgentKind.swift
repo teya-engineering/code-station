@@ -88,8 +88,27 @@ enum AgentKind: String, CaseIterable, Codable, Sendable, Identifiable {
     // Nil when the version cannot be read, so an unfamiliar format never raises a false
     // alarm about a CLI that may well be fine.
     func isOutdated(_ version: String) -> Bool? {
-        guard var installed = Self.versionNumbers(version),
-              var minimum = Self.versionNumbers(minimumVersion) else { return nil }
+        Self.precedes(version, minimumVersion)
+    }
+
+    // Whether a session on this agent can be given a second model to consult. Only
+    // Claude Code has one.
+    var takesAdvisor: Bool { self == .claudeCode }
+
+    // The oldest Claude Code that takes an advisor in a headless run. Kept apart from
+    // `minimumVersion` on purpose: the flag is only passed when someone picks an advisor,
+    // so an older CLI stays fully supported and simply has no advisor to offer.
+    static let advisorMinimumVersion = "2.1.260"
+
+    // Nil when the version cannot be read, like `isOutdated`.
+    func isTooOldForAdvisor(_ version: String) -> Bool? {
+        guard takesAdvisor else { return nil }
+        return Self.precedes(version, Self.advisorMinimumVersion)
+    }
+
+    private static func precedes(_ version: String, _ floor: String) -> Bool? {
+        guard var installed = versionNumbers(version),
+              var minimum = versionNumbers(floor) else { return nil }
         let length = max(installed.count, minimum.count)
         installed += Array(repeating: 0, count: length - installed.count)
         minimum += Array(repeating: 0, count: length - minimum.count)

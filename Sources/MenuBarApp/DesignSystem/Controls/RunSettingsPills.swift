@@ -2,8 +2,15 @@ import SwiftUI
 
 // MARK: - Model
 
+// The model by name. A Claude Code session also names the advisor its model consults,
+// after an advisor glyph, so the two models read as one setting chosen in one menu. The
+// advisor's name fades in and out as one starts or stops being consulted.
 struct ModelPill: View {
     let title: String
+    var advisor: String?
+    // What the person picked, when the advisor's name also carries something read in
+    // the background. Only a new pick rolls the name.
+    var advisorRollsOn: AnyHashable?
     var locked = false
 
     var body: some View {
@@ -14,8 +21,18 @@ struct ModelPill: View {
                     .foregroundStyle(.secondary)
                 RollingText(title, font: Typography.label)
                     .foregroundStyle(locked ? .secondary : .primary)
+                if let advisor {
+                    HStack(spacing: Space.xs) {
+                        Image(systemName: "person.2.wave.2")
+                            .font(Typography.label)
+                        RollingText(advisor, font: Typography.label, rollsOn: advisorRollsOn)
+                    }
+                    .foregroundStyle(.secondary)
+                    .transition(.asymmetric(insertion: .fadeIn, removal: .fold))
+                }
                 LockChevron(locked: locked)
             }
+            .motion(Motion.reveal, value: advisor == nil)
         }
         .motion(Motion.reveal, value: locked)
     }
@@ -272,22 +289,30 @@ struct BarPill<Content: View>: View {
             .hoverLift(hovering && isEnabled)
             .onPointerHover { hovering = $0 }
             .motion(Motion.hover, value: hovering)
+            // A pill can come back to life while it is on screen, as the advisor does once
+            // Claude Code has been updated, so the dimming eases rather than snaps.
+            .motion(Motion.control, value: isEnabled)
     }
 }
 
 // A word that changes rolls: the old one goes up and out, the new one comes in from
-// below, and the width follows. A level that falls rolls the other way.
+// below, and the width follows. A level that falls rolls the other way. Pass `rollsOn`
+// when only part of what the words say is the person's doing: the words roll when that
+// value changes and swap in place when anything else changes them, such as a setting
+// read in the background.
 struct RollingText: View {
     let text: String
     var rising = true
     let font: Font
+    var rollsOn: AnyHashable?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(_ text: String, rising: Bool = true, font: Font) {
+    init(_ text: String, rising: Bool = true, font: Font, rollsOn: AnyHashable? = nil) {
         self.text = text
         self.rising = rising
         self.font = font
+        self.rollsOn = rollsOn
     }
 
     var body: some View {
@@ -303,6 +328,6 @@ struct RollingText: View {
         .clipped()
         // Not `.motion`, which would stand still under Reduce Motion: there the words
         // still cross-fade, they only stop rolling.
-        .animation(reduceMotion ? Motion.reveal : Motion.control, value: text)
+        .animation(reduceMotion ? Motion.reveal : Motion.control, value: rollsOn ?? AnyHashable(text))
     }
 }

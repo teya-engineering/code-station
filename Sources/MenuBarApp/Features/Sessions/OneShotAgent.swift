@@ -72,6 +72,9 @@ enum OneShotAgent {
         }
         defer { kiroProfile?.remove() }
         var environment = environment
+        // A one-off question has nowhere to show a second model's advice, and would
+        // otherwise pick up whichever advisor the person saved in Claude Code.
+        if agent.takesAdvisor { environment[AdvisorChoice.disablingVariable] = "1" }
         if agent == .opencode {
             environment[OpenCodeConfig.environmentVariable] = OpenCodeConfig.oneShot(readsFiles: false)
             environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1"

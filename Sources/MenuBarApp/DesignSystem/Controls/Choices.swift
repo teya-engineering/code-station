@@ -135,10 +135,13 @@ struct OptionRow: View {
     }
 
     @State private var hovering = false
+    // A row that cannot be picked is dimmed and does not answer the pointer, the way a
+    // bar pill is.
+    @Environment(\.isEnabled) private var isEnabled
 
     private var background: Color {
         if selected { return selectedBackground }
-        return hovering ? Theme.field.opacity(0.5) : .clear
+        return hovering && isEnabled ? Theme.field.opacity(0.5) : .clear
     }
 
     var body: some View {
@@ -182,8 +185,10 @@ struct OptionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
         .onPointerHover { hovering = $0 }
         .motion(Motion.control, value: selected)
+        .motion(Motion.control, value: isEnabled)
         .motion(Motion.hover, value: hovering)
     }
 }

@@ -138,6 +138,20 @@ struct ActivitySpine: View {
         let named = verbs.prefix(3).joined(separator: ", ") + (verbs.count > 3 ? "…" : "")
         return "\(count) · \(named)"
     }
+
+    // What a finished row says about how its call went, when there is anything to say.
+    nonisolated static func outcomeNote(node: ToolNode,
+                                        presentation: ToolPresentation) -> String? {
+        let tool = node.tool
+        // A consultation comes first: its result is guidance, or a sentence standing in
+        // for it, and neither is worth counting the lines of.
+        if let outcome = tool.advisorOutcome { return outcome.note }
+        if tool.isError { return tool.exitCode.map { "exit \($0)" } ?? "failed" }
+        if node.callCount > 0 { return counted(node.callCount, "call") }
+        if presentation.resultUnavailable { return "results unavailable" }
+        guard presentation.notesResultLineCount, let result = tool.result else { return nil }
+        return counted(CallReceipt.lineCount(result), "line")
+    }
 }
 
 enum TranscriptActivityEntry: Identifiable {
@@ -434,11 +448,7 @@ private struct CallReceipt: View {
     }
 
     private var outcomeNote: String? {
-        if tool.isError { return tool.exitCode.map { "exit \($0)" } ?? "failed" }
-        if node.callCount > 0 { return counted(node.callCount, "call") }
-        if presentation.resultUnavailable { return "results unavailable" }
-        guard presentation.notesResultLineCount, let result = tool.result else { return nil }
-        return counted(Self.lineCount(result), "line")
+        ActivitySpine.outcomeNote(node: node, presentation: presentation)
     }
 
     private var accessibilityLabel: String {
@@ -457,7 +467,20 @@ private struct CallReceipt: View {
     }
 }
 
-private struct CallDetail: View {
+extension ToolUse.AdvisorOutcome {
+    // The word a consultation's row ends on. An advisor that could not be reached is not
+    // a call that failed: the turn went on without it, so the row keeps its plain look.
+    var note: String {
+        switch self {
+        case .reviewed: "reviewed"
+        case .declined: "declined"
+        case .unavailable: "unavailable"
+        case .unread: "answer not read"
+        }
+    }
+}
+
+struct CallDetail: View {
     let node: ToolNode
     let presentation: ToolPresentation
     let openChange: ((String) -> Void)?
@@ -472,7 +495,12 @@ private struct CallDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.md) {
-            if isCommand {
+            if case .reviewed(nil) = tool.advisorOutcome {
+                ToolOutputCard(label: Self.resultLabel(for: tool),
+                               text: Self.privateGuidanceNote(advisor: presentation.argument),
+                               isFailure: false,
+                               runInShell: nil)
+            } else if isCommand {
                 ToolOutputCard(label: "OUTPUT",
                                text: tool.result ?? "",
                                isFailure: tool.isError,
@@ -498,7 +526,7 @@ private struct CallDetail: View {
                     isFailure: false,
                     runInShell: nil)
             } else if !isCommand, let result = tool.result {
-                ToolOutputCard(label: tool.startsAgents ? "AGENT REPORT" : "OUTPUT",
+                ToolOutputCard(label: Self.resultLabel(for: tool),
                                text: result,
                                isFailure: tool.isError,
                                runInShell: nil)
@@ -516,8 +544,30 @@ private struct CallDetail: View {
         return { runInShell(command) }
     }
 
+    // What the card holding a call's result is headed. An agent and an advisor answer in
+    // prose of their own, which is not the output of anything that ran here.
+    nonisolated static func resultLabel(for tool: ToolUse) -> String {
+        if tool.isAdvisor { return "GUIDANCE" }
+        return tool.startsAgents ? "AGENT REPORT" : "OUTPUT"
+    }
+
+    // What an advisor's row opens to when its guidance came back encrypted, which is how
+    // most advisors answer. Without it the row reads "reviewed" over nothing, which looks
+    // like advice the app lost.
+    nonisolated static func privateGuidanceNote(advisor: String) -> String {
+        let who = advisor.isBlank ? "The advisor" : advisor
+        return "\(who) reviewed the work and answered the session's model directly. The answer arrives encrypted, readable only by that model, so it cannot be shown here. Its effect shows in what the model does next."
+    }
+
     nonisolated static func hasContent(node: ToolNode,
                                         presentation: ToolPresentation) -> Bool {
+        // A consultation that answered always opens: to its guidance when that came back
+        // readable, or to a note saying why it cannot be shown. The sentence that stands
+        // for a refusal or an outage is already the whole of what the row says.
+        if node.tool.isAdvisor {
+            if case .reviewed = node.tool.advisorOutcome { return true }
+            return false
+        }
         if !presentation.changes.isEmpty && !node.tool.isError { return true }
         if presentation.resultUnavailable { return true }
         if node.tool.name == "Bash" { return node.tool.result != nil }

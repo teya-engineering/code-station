@@ -57,6 +57,20 @@ struct SecondOpinionLaunchTests {
         #expect(try String(contentsOf: existing, encoding: .utf8) == personal)
     }
 
+    @Test func aClaudeReviewRunsWithTheAdvisorOff() async throws {
+        let scratch = ScratchDirectory(prefix: "claude-review")
+        defer { try? FileManager.default.removeItem(at: scratch.url) }
+        let executable = scratch.path("claude")
+        try FixtureCLI.write("""
+        printf '%s' "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL-unset}"
+        """, to: executable)
+        let result = await SecondOpinion.run(
+            agent: .claudeCode, executable: executable.path, searchPath: "/usr/bin:/bin",
+            directory: scratch.url.path, timeout: .seconds(20), writing: "Reviewing",
+            environment: [:], activity: { _ in }) { _, _ in [] }
+        #expect(result == .success("1"))
+    }
+
     @Test func kiroDoesNotStartWhenItsReadOnlyProfileCannotBeCreated() async throws {
         let scratch = ScratchDirectory(prefix: "kiro-review")
         let blocked = scratch.path("agents")
