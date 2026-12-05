@@ -20,11 +20,11 @@ struct PushReviewTests {
         }
     }
 
-    @Test func dismissedPreviewCannotPublishItsResult() async {
+    @Test func dismissedPreviewCannotPublishItsResult() async throws {
         let reads = PushPreviewReads()
         let model = PushReviewModel(read: { await reads.read() }, pull: { .upToDate }, push: { _ in nil })
         let task = Task { await model.load() }
-        #expect(await waitUntil { reads.pending.count == 1 })
+        try #require(await waitUntil { reads.pending.count == 1 })
         model.invalidate()
         reads.pending[0].resume(returning: .commits([commit]))
         await task.value
@@ -32,13 +32,13 @@ struct PushReviewTests {
         #expect(model.commits.isEmpty)
     }
 
-    @Test func aNewPreviewWinsOverAnOlderRead() async {
+    @Test func aNewPreviewWinsOverAnOlderRead() async throws {
         let reads = PushPreviewReads()
         let model = PushReviewModel(read: { await reads.read() }, pull: { .upToDate }, push: { _ in nil })
         let first = Task { await model.load() }
-        #expect(await waitUntil { reads.pending.count == 1 })
+        try #require(await waitUntil { reads.pending.count == 1 })
         let second = Task { await model.load() }
-        #expect(await waitUntil { reads.pending.count == 2 })
+        try #require(await waitUntil { reads.pending.count == 2 })
         reads.pending[1].resume(returning: .behindUpstream(incoming: [incomingCommit, incomingCommit2], outgoing: [commit]))
         await second.value
         reads.pending[0].resume(returning: .commits([]))
@@ -48,11 +48,11 @@ struct PushReviewTests {
         #expect(model.behind == 2)
     }
 
-    @Test func cancelledReadCannotEnablePush() async {
+    @Test func cancelledReadCannotEnablePush() async throws {
         let reads = PushPreviewReads()
         let model = PushReviewModel(read: { await reads.read() }, pull: { .upToDate }, push: { _ in nil })
         let task = Task { await model.load() }
-        #expect(await waitUntil { reads.pending.count == 1 })
+        try #require(await waitUntil { reads.pending.count == 1 })
         task.cancel()
         reads.pending[0].resume(returning: .commits([commit]))
         await task.value

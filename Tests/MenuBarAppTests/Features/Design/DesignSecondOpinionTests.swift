@@ -196,6 +196,7 @@ struct DesignSecondOpinionWebTests {
         #expect(closed.urls.isSuperset(of: [scratch.path("index.html").resolvingSymlinksInPath(),
                                           scratch.path("printing.html").resolvingSymlinksInPath()]))
         #expect(shots.map(\.screen.id) == ["approved", "printing"])
+        try #require(shots.count == 2)
         #expect(shots[0].dark != nil)
         #expect(shots[1].dark == nil)
         let light = try #require(NSImage(contentsOfFile: shots[0].light))

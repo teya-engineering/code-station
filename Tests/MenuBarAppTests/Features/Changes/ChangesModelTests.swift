@@ -14,15 +14,15 @@ struct ChangesModelTests {
         #expect(!models.model(for: "/session", comparingToRemote: true).comparesToRemote)
     }
 
-    @Test func aLateRefreshCannotReplaceTheNewerSnapshot() async {
+    @Test func aLateRefreshCannotReplaceTheNewerSnapshot() async throws {
         let reads = SnapshotReads()
         let model = ChangesModel(root: "/repo", navigation: ChangesNavigationMemory(),
                                  readSnapshot: { root, _, _ in await reads.read(root) })
         let screen = ChangesScreen(gitStats: GitStatsCache())
         let first = Task { await model.reload(for: screen) }
-        #expect(await waitUntil { reads.pending.count == 1 })
+        try #require(await waitUntil { reads.pending.count == 1 })
         let second = Task { await model.reload(for: screen) }
-        #expect(await waitUntil { reads.pending.count == 2 })
+        try #require(await waitUntil { reads.pending.count == 2 })
         reads.pending[1].resume(returning: GitSnapshot(state: .ready, root: "/repo", branch: "newer", hasCommits: false))
         await second.value
         reads.pending[0].resume(returning: GitSnapshot(state: .ready, root: "/repo", branch: "older", hasCommits: false))
@@ -31,12 +31,12 @@ struct ChangesModelTests {
         #expect(!model.loading)
     }
 
-    @Test func cancellationClearsLoadingWithoutPublishingTheResult() async {
+    @Test func cancellationClearsLoadingWithoutPublishingTheResult() async throws {
         let reads = SnapshotReads()
         let model = ChangesModel(root: "/repo", navigation: ChangesNavigationMemory(),
                                  readSnapshot: { root, _, _ in await reads.read(root) })
         let task = Task { await model.reload(for: ChangesScreen(gitStats: GitStatsCache())) }
-        #expect(await waitUntil { reads.pending.count == 1 })
+        try #require(await waitUntil { reads.pending.count == 1 })
         task.cancel()
         reads.pending[0].resume(returning: GitSnapshot(state: .ready, root: "/repo", hasCommits: false))
         await task.value
@@ -268,7 +268,7 @@ struct ChangesModelTests {
         #expect(model.remembered(cached: GitSnapshot(state: .notARepo))?.state == .notARepo)
     }
 
-    @Test func theReadSaysWhatItIsDoingAndStopsWhenItLands() async {
+    @Test func theReadSaysWhatItIsDoingAndStopsWhenItLands() async throws {
         let reads = SnapshotReads()
         let navigation = ChangesNavigationMemory()
         navigation.compareRefs["/repo"] = "origin/release"
@@ -277,7 +277,7 @@ struct ChangesModelTests {
         model.comparesToRemote = true
         #expect(model.readStage == nil)
         let task = Task { await model.reload(for: ChangesScreen(gitStats: GitStatsCache())) }
-        #expect(await waitUntil { reads.pending.count == 1 })
+        try #require(await waitUntil { reads.pending.count == 1 })
         #expect(model.readStage == .comparing)
         #expect(model.comparisonTarget == "origin/release")
         reads.pending[0].resume(returning: GitSnapshot(state: .ready, root: "/repo", hasCommits: false))

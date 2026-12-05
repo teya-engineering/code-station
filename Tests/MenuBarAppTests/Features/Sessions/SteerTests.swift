@@ -86,6 +86,7 @@ struct SteerTests {
         // prompt under it, and a fresh bubble for what the agent says next.
         let transcript = store.transcript(of: id)
         #expect(transcript.map(\.role) == [.user, .assistant, .user, .assistant])
+        try #require(transcript.count == 4)
         #expect(transcript[2].text == "Also check the tests")
         #expect(transcript[3].isEmpty)
         #expect(runner.state(id).isBusy)
