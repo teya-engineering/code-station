@@ -147,6 +147,19 @@ enum AdvisorChoice {
         return ranks.firstIndex { id.contains($0) }
     }
 
+    // Strongest family first, the order both columns of the model menu share, so a model
+    // sits level with the advisors that may advise it. A choice with no id stays first,
+    // a model of no known family goes last, and equals keep the order they came in.
+    nonisolated static func strongestFirst(_ options: [ModelChoice.Option]) -> [ModelChoice.Option] {
+        func place(_ option: ModelChoice.Option) -> Int {
+            guard let id = option.id else { return -1 }
+            return rank(of: id).map { ranks.count - 1 - $0 } ?? ranks.count
+        }
+        return options.enumerated()
+            .sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }
+            .map(\.element)
+    }
+
     // Why a pairing is never attached, in the words the menu, the pill and the
     // transcript share.
     nonisolated static func cannotAdvise(_ advisor: String, _ model: String) -> String {

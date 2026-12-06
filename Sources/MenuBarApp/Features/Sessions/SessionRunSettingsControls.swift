@@ -157,7 +157,6 @@ struct SessionRunSettingsControls: View {
         let agent = session.agent
         let catalog = runner.catalog
         let model = catalog.validModel(sessionSettings.model, for: agent)
-        let choose = { (id: String?) in chooseModel(id, for: session) }
         let title = model.map { catalog.modelTitle($0) }
             ?? lastRan.map { ModelChoice.shortName(of: $0) }
             ?? "Default"
@@ -177,28 +176,8 @@ struct SessionRunSettingsControls: View {
             .landingRings(flashes[.model], colour: Theme.brand, cornerRadius: ControlHeight.md, reach: 1.25)
             .appMenu(edge: .top, opens: opens[.model] ?? 0) {
                 if runner.state(sessionID).isBusy { return waitEntries() }
-                var entries: [MenuEntry] = [
-                    .heading("\(agent.title) model"),
-                    .item("Use \(agent.title) default", checked: model == nil) { choose(nil) },
-                    .separator,
-                ]
-                entries += catalog.modelOptions(for: agent).compactMap { option in
-                    option.id.map { id in
-                        MenuEntry.item(option.title, checked: model == id,
-                                       subtitle: option.detail) { choose(id) }
-                    }
-                }
-                let modelNote = "Used from your next prompt. The conversation carries on as it is, though a different model may not reuse the cached context."
-                if let advisor {
-                    entries.append(.separator)
-                    entries += advisorEntries(session, advisor)
-                    // Set apart from the rows, so it does not read as one more choice.
-                    entries += [.separator,
-                                .note("\(modelNote) The advisor is a stronger model this one may consult when a step is worth a second opinion; a simple turn may never consult it. Each consultation is billed at the advisor's own rates.")]
-                } else {
-                    entries.append(.note(modelNote))
-                }
-                return entries
+                // Read again on every change, since the menu stays open after a pick.
+                return [.paired { modelMenu() }]
             }
             // Read when the pill first shows for this folder, so it can name the advisor
             // Claude Code's own setting picks.
@@ -214,6 +193,30 @@ struct SessionRunSettingsControls: View {
             .appTooltip(locked ? lockedHelp("model") : keyBindings.tooltip(fullHelp, for: .changeModel))
             .accessibilityLabel("Model: \(title)\(advisor?.badge.map { ", advisor \($0)" } ?? "")")
             .accessibilityHint(locked ? lockedHelp("model") : "")
+    }
+
+    // The models down one column and, for an agent that takes one, the advisors down the
+    // other, as the session stands right now.
+    private func modelMenu() -> PairedMenu {
+        guard let session = store.session(sessionID) else {
+            return PairedMenu(lead: PairedMenu.Column(icon: "cpu", title: "Model", role: "", hint: ""),
+                              summary: PairedMenu.Line(""))
+        }
+        let agent = session.agent
+        let catalog = runner.catalog
+        var menu = ModelMenu(agent: agent, options: catalog.modelOptions(for: agent),
+                             model: catalog.validModel(sessionSettings.model, for: agent),
+                             hasTurns: !store.transcript(of: sessionID).isEmpty)
+        if agent.takesAdvisor {
+            let state = advisorState(session)
+            let refused = AdvisorChoice.models.compactMap(\.id).filter {
+                runner.advisorRefusal($0, in: session) == .advisor
+            }
+            menu.advisor = ModelMenu.Advisor(override: state.override, appDefault: state.appDefault,
+                                             saved: state.saved, refusal: state.refusal,
+                                             refused: Set(refused), tooOld: state.tooOld)
+        }
+        return menu.menu(pickModel: { chooseModel($0, for: session) }, pickAdvisor: chooseAdvisor)
     }
 
     private func chooseModel(_ model: String?, for session: ChatSession) {
@@ -325,6 +328,8 @@ struct SessionRunSettingsControls: View {
         var rollsOn: AnyHashable
         // Why the advisor that was asked for does not run, for the tooltip.
         var problem: String?
+        // How the agent refused the picked advisor, when it did.
+        var refusal: AdvisorChoice.Refusal?
     }
 
     private func advisorState(_ session: ChatSession) -> AdvisorState {
@@ -363,7 +368,7 @@ struct SessionRunSettingsControls: View {
             place: runner.claudeSettingsPlace(for: session), tooOld: tooOld,
             badge: tooOld != nil ? nil : Self.advisorBadge(chosen, saved: saved, unused: unused),
             rollsOn: AnyHashable([override ?? appDefault ?? "", model ?? ""]),
-            problem: problem)
+            problem: problem, refusal: refusal)
     }
 
     // The advisor's name on the model pill, beside the advisor glyph, or nil when no
@@ -406,52 +411,6 @@ struct SessionRunSettingsControls: View {
         case .model(let id):
             "\(agent.title)'s settings name \(ModelChoice.title(of: id))."
         }
-    }
-
-    private func advisorEntries(_ session: ChatSession, _ state: AdvisorState) -> [MenuEntry] {
-        let agent = session.agent
-        if let tooOld = state.tooOld { return [.heading("Advisor"), .note(tooOld)] }
-        let override = state.override
-        let saved = state.saved
-        let appDefault = state.appDefault
-        // What Claude's setting names goes under the row rather than inside its brackets,
-        // which would otherwise hold brackets of their own.
-        let inherited = AdvisorChoice.resolved(appDefault)
-        var entries: [MenuEntry] = [
-            .heading("Advisor"),
-            .item("Use Code Station default (\(AdvisorChoice.title(of: inherited)))", checked: override == nil,
-                  subtitle: inherited == .claudeSetting ? Self.claudeSettingSubtitle(saved, agent: agent) : nil) {
-                chooseAdvisor(nil)
-            },
-            .separator,
-            .item(AdvisorChoice.title(of: .claudeSetting),
-                  checked: override == AdvisorChoice.claudeSetting,
-                  subtitle: Self.claudeSettingSubtitle(saved, agent: agent)) {
-                chooseAdvisor(AdvisorChoice.claudeSetting)
-            },
-            .item(AdvisorChoice.title(of: .off), checked: override == AdvisorChoice.off,
-                  subtitle: "No second model is consulted.") {
-                chooseAdvisor(AdvisorChoice.off)
-            },
-        ]
-        let model = sessionSettings.model
-        for option in AdvisorChoice.models {
-            guard let id = option.id else { continue }
-            // One that ranks below the session's model cannot be picked: Claude Code would
-            // start without it. A pick made before the model changed stays checked.
-            let ranksBelow = AdvisorChoice.isNeverAttached(advisor: id, to: model)
-            let subtitle = ranksBelow
-                ? "\(AdvisorChoice.cannotAdvise(id, model ?? "")), which outranks it."
-                : runner.advisorRefusal(id, in: session) == .advisor
-                ? "\(agent.title) refused this advisor earlier. Pick it to try again."
-                : option.detail
-            entries.append(.item(option.title, checked: override == id, subtitle: subtitle,
-                                 disabled: ranksBelow,
-                                 help: ranksBelow ? Self.unusedHelp(advisor: id, model: model ?? "", agent: agent) : nil) {
-                chooseAdvisor(id)
-            })
-        }
-        return entries
     }
 
     // Every pick goes to the runner, the one already set included: picking it again is

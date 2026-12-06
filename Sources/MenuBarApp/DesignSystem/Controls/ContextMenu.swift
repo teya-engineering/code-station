@@ -22,6 +22,10 @@ enum MenuEntry {
     case heading(String)
     // A quiet line of text that says what the rows around it do. It cannot be picked.
     case note(String)
+    // Two choices made as a pair, each in its own column. It is the whole menu, and it
+    // is read again whenever what it shows changes, since the menu stays open after a
+    // pick.
+    case paired(() -> PairedMenu)
 
     static func item(_ label: String,
                      kind: MenuItem.Kind = .plain,
@@ -168,6 +172,13 @@ final class MenuPresenter {
     private(set) var subjectAnchor = FrameAnchor()
 
     var hasFileSubject: Bool { entries.contains { if case .fileSubject = $0 { true } else { false } } }
+
+    var paired: (() -> PairedMenu)? {
+        for entry in entries {
+            if case .paired(let menu) = entry { return menu }
+        }
+        return nil
+    }
 
     var isOpen: Bool { !entries.isEmpty }
 
@@ -459,7 +470,16 @@ struct ContextMenuHost: View {
                            removal: .opacity.animation(Motion.leave))
     }
 
-    private func card(maxHeight: CGFloat) -> some View {
+    @ViewBuilder private func card(maxHeight: CGFloat) -> some View {
+        if let paired = presenter.paired {
+            PairedMenuView(menu: paired(), maxHeight: maxHeight, dismiss: presenter.dismiss)
+                .floatingCard(cornerRadius: Radius.floating)
+        } else {
+            list(maxHeight: maxHeight)
+        }
+    }
+
+    private func list(maxHeight: CGFloat) -> some View {
         // Rows only make room for a checkmark when the menu has one, so a plain menu is
         // not indented for a mark that never appears.
         let items = presenter.entries.flatMap { entry -> [MenuItem] in
@@ -467,7 +487,7 @@ struct ContextMenuHost: View {
             case .item(let item): [item]
             case .searchable(let searchable): searchable.items
             case .icons(let icons): icons
-            case .cards, .separator, .fileSubject, .heading, .note: []
+            case .cards, .separator, .fileSubject, .heading, .note, .paired: []
             }
         }
         let hasChecks = items.contains(where: \.checked)
@@ -560,6 +580,9 @@ struct ContextMenuHost: View {
                         .padding(.horizontal, Space.lg)
                         .padding(.vertical, Space.xs)
                         .transition(.fadeIn)
+                case .paired:
+                    // Drawn as the whole card, never as one row of a list.
+                    EmptyView()
                 }
             }
         }

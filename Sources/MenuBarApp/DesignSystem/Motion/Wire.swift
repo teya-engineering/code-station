@@ -2,7 +2,9 @@ import SwiftUI
 
 // A wire between two marks that stand one above the other, such as a lead and a member
 // of its team. It leaves the first straight down and meets the second straight down,
-// bending in between. Its points are in the space of the view it is drawn in.
+// bending in between. Its points are in the space of the view it is drawn in. Two marks
+// that stand side by side, such as the picks in two columns, take `axis: .horizontal`:
+// the wire then leaves and arrives level.
 struct Wire: Shape, Equatable {
     static let lineWidth: CGFloat = 1.25
     // How far along the drop each end holds its direction before it bends.
@@ -10,8 +12,13 @@ struct Wire: Shape, Equatable {
 
     let from: CGPoint
     let to: CGPoint
+    var axis: Axis = .vertical
 
     private var bends: (CGPoint, CGPoint) {
+        if axis == .horizontal {
+            let run = (to.x - from.x) * Self.hold
+            return (CGPoint(x: from.x + run, y: from.y), CGPoint(x: to.x - run, y: to.y))
+        }
         let drop = (to.y - from.y) * Self.hold
         return (CGPoint(x: from.x, y: from.y + drop), CGPoint(x: to.x, y: to.y - drop))
     }

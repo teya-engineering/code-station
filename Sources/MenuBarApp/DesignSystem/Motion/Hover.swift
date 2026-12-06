@@ -46,20 +46,23 @@ private struct HoverLift: ViewModifier {
 // The row's answer to the pointer, for a line in a list or a stack of choices: the
 // surface warms rather than the line growing, so the rows either side of it stay put.
 // A wash over the top rather than a fill behind, since most rows already draw a
-// background of their own that a fill would end up hidden under.
+// background of their own that a fill would end up hidden under. Pass `active: false`
+// for a row that stays in the list but has nothing to offer the pointer, such as the
+// one already picked.
 extension View {
-    func hoverFill(cornerRadius: CGFloat = Radius.control) -> some View {
-        modifier(HoverFill(cornerRadius: cornerRadius))
+    func hoverFill(cornerRadius: CGFloat = Radius.control, active: Bool = true) -> some View {
+        modifier(HoverFill(cornerRadius: cornerRadius, active: active))
     }
 }
 
 private struct HoverFill: ViewModifier {
     let cornerRadius: CGFloat
+    let active: Bool
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
-    private var lit: Bool { hovering && isEnabled }
+    private var lit: Bool { hovering && isEnabled && active }
 
     func body(content: Content) -> some View {
         content

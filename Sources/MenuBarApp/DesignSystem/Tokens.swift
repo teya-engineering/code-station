@@ -406,6 +406,24 @@ enum ScratchMetrics {
     static let memberRow: CGFloat = 62
 }
 
+// A menu of two choices made as a pair: its width, the gap the wire crosses between the
+// two columns, a column's heading, the marks at the wire's ends, and the room kept for
+// the foot under a list long enough to scroll.
+enum PairedMenuMetrics {
+    static let width: CGFloat = 456
+    static let wireGap: CGFloat = 40
+    static let heading: CGFloat = 26
+    static let tick: CGFloat = 14
+    static let tickLine: CGFloat = 2
+    static let edge: CGFloat = 1.5
+    static let nub: CGFloat = 5
+    static let port: CGFloat = 7
+    static let comet: CGFloat = 6
+    static let dot: CGFloat = 6
+    static let footRoom: CGFloat = 96
+    static let dimmed: Double = 0.4
+}
+
 enum SkillsMetrics {
     // One column per agent, narrow enough that four leave the package names room.
     static let hostColumnWidth: CGFloat = 160
