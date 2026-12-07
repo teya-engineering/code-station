@@ -32,8 +32,12 @@ final class SwarmFixture {
         (store, scratch) = TestStore.make()
         runner = SessionRunner(store: store, preferences: scratch.preferences.store,
                                persistentAgentSessions: false)
-        swarms = SwarmStore(store: store, hands: hands(), worktrees: worktrees(), url: url)
+        swarms = SwarmStore(store: store, hands: hands(), worktrees: worktrees(), url: url,
+                            scratchRoot: scratchRoot)
     }
+
+    // Each fixture keeps its own, since a store clears every folder it does not know of.
+    var scratchRoot: URL { scratch.path("swarm-scratch") }
 
     func hands() -> SwarmStore.Hands {
         SwarmStore.Hands(
@@ -666,6 +670,42 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.membership(of: worker.id) == nil)
     }
 
+    // A verifier that builds a worker's change outside its own worktree needs room for a
+    // copy, logs and caches. Those go in a folder the app owns and clears with the member,
+    // not in one the agent picks and nothing ever removes.
+    @Test func aMemberKeepsItsTemporaryFilesInAFolderThatGoesWithIt() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let verifier = try await fixture.add("verifier", role: .verifier, agent: .codex, to: lead.id)
+        let launch = try #require(fixture.swarms.launch(for: verifier.id))
+        let scratch = try #require(launch.scratchDirectory)
+        #expect(scratch == fixture.swarms.scratchDirectory(for: verifier.id).path)
+        #expect(launch.systemPrompt.contains(scratch))
+        try "log\n".write(toFile: scratch + "/build.log", atomically: true, encoding: .utf8)
+
+        _ = try await fixture.swarms.removeMember("verifier", from: lead.id).get()
+        #expect(await waitUntil { !FileManager.default.fileExists(atPath: scratch) })
+    }
+
+    // A folder left by a member whose session went while the app was closed is cleared
+    // on the next launch, and a live member's folder is kept.
+    @Test func leftoverScratchIsClearedOnLaunch() async throws {
+        let index = ScratchDirectory(prefix: "swarm-index")
+        let url = index.path("swarms.json")
+        let fixture = SwarmFixture(url: url)
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let kept = try #require(fixture.swarms.launch(for: worker.id)?.scratchDirectory)
+        let leftover = fixture.scratchRoot.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+
+        _ = SwarmStore(store: fixture.store, hands: fixture.hands(), url: url, scratchRoot: fixture.scratchRoot)
+        #expect(await waitUntil { !FileManager.default.fileExists(atPath: leftover.path) })
+        #expect(FileManager.default.fileExists(atPath: kept))
+    }
+
     @Test func aMergedMemberIsRemovedWithItsWorktrees() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
@@ -701,7 +741,8 @@ struct SwarmStoreTests {
         _ = try await fixture.add("parser", to: lead.id)
         try fixture.swarms.post(from: "parser", in: lead.id, text: "@coordinator done").get()
 
-        let reloaded = SwarmStore(store: fixture.store, hands: fixture.hands(), url: url)
+        let reloaded = SwarmStore(store: fixture.store, hands: fixture.hands(), url: url,
+                                  scratchRoot: fixture.scratchRoot)
         let swarm = try #require(reloaded.swarm(lead.id))
         #expect(swarm.posts.map(\.number) == [1, 2])
         #expect(swarm.member(named: "parser")?.readThrough == 1)

@@ -4,8 +4,16 @@ import Foundation
 // what the member's role is; it goes with every launch, so a member that is woken many
 // turns later still knows. The coordinator's brief is the prompt its first turn runs with.
 enum SwarmInstructions {
-    static func systemPrompt(for member: Swarm.Member, in swarm: Swarm) -> String {
+    static func systemPrompt(for member: Swarm.Member, in swarm: Swarm, scratch: String? = nil) -> String {
         let tools = "The board's tools come from the MCP server \"\(SwarmBoardServer.serverName)\"."
+        // Said here because an agent with nowhere named picks a temporary folder of its
+        // own, which nothing ever clears.
+        let scratchRule = scratch.map { "\n" + """
+        - Anything you make outside your worktree, such as a copy of the source, a log, a cache or build \
+        output, goes in \($0). It is also your TMPDIR. The app deletes it when you leave the swarm, so never \
+        put such files anywhere else, such as /tmp, where nothing would remove them. Read shared caches such as \
+        ~/.m2 or ~/.gradle where they are rather than copying them, since a copy can run to many gigabytes.
+        """ } ?? ""
         let common = """
         You are @\(member.name), the \(member.role.rawValue) of a swarm: a team of coding agents in Code Station \
         working one task together. Every member is a separate session, and the members talk only on one shared \
@@ -22,7 +30,7 @@ enum SwarmInstructions {
         - The person approved commits on your own swarm branch when they started the swarm. Commit there \
         without asking. Never push, and never commit on any other branch.
         - When you have nothing left to do, end your turn. You use nothing while you wait, and the app wakes you \
-        with the new posts the next time someone mentions you.
+        with the new posts the next time someone mentions you.\(scratchRule)
         """
         switch member.role {
         case .coordinator:

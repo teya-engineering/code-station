@@ -3,11 +3,12 @@ import Observation
 
 // What a member's launch is handed on top of its session's own settings: the address of
 // its board tools, the instructions that say how the swarm works, and the folders outside
-// its worktree it may read.
+// its worktree it may read, and the scratch folder it keeps its own temporary files in.
 struct SwarmLaunch: Equatable, Sendable {
     var url: String
     var systemPrompt: String
     var readableDirectories: [String] = []
+    var scratchDirectory: String?
 }
 
 // Every swarm the app runs, and what makes them work: each member's session, the board
@@ -59,17 +60,25 @@ final class SwarmStore {
     @ObservationIgnored var hands: Hands
     @ObservationIgnored private let worktrees: WorktreeOperations
     @ObservationIgnored private let url: URL?
+    // One folder per member, named by its session. A member that checks work outside its
+    // own worktree, such as a verifier building a worker's change, needs somewhere to put
+    // copies, logs and caches. Left to choose, an agent picks a folder the app never hears
+    // of, and a copied build cache there can run to many gigabytes that outlive the swarm.
+    @ObservationIgnored private let scratchRoot: URL
     @ObservationIgnored private var server: SwarmBoardServer?
     // Names being added right now, so two calls racing for the same name cannot both win
     // while the first one's worktrees are still being cut.
     @ObservationIgnored private var adding: Set<String> = []
 
-    init(store: ProjectStore, hands: Hands, worktrees: WorktreeOperations = .live, url: URL? = nil) {
+    init(store: ProjectStore, hands: Hands, worktrees: WorktreeOperations = .live, url: URL? = nil,
+         scratchRoot: URL = AppPaths.scratch.appendingPathComponent("swarm")) {
         self.store = store
         self.hands = hands
         self.worktrees = worktrees
         self.url = url
+        self.scratchRoot = scratchRoot
         load()
+        clearScratch()
     }
 
     // MARK: - Reading
@@ -158,8 +167,17 @@ final class SwarmStore {
               let url = try? boardServer().url(for: member.token) else { return nil }
         // A screenshot pasted for the coordinator is passed on to workers by its path, so
         // every member can read the folder pasted files are kept in.
-        return SwarmLaunch(url: url, systemPrompt: SwarmInstructions.systemPrompt(for: member, in: swarm),
-                           readableDirectories: [Attachments.folder.path])
+        let scratch = scratchDirectory(for: sessionID)
+        let hasScratch = (try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)) != nil
+        return SwarmLaunch(url: url,
+                           systemPrompt: SwarmInstructions.systemPrompt(for: member, in: swarm,
+                                                                        scratch: hasScratch ? scratch.path : nil),
+                           readableDirectories: [Attachments.folder.path],
+                           scratchDirectory: hasScratch ? scratch.path : nil)
+    }
+
+    func scratchDirectory(for sessionID: UUID) -> URL {
+        scratchRoot.appendingPathComponent(sessionID.uuidString)
     }
 
     // MARK: - Starting
@@ -276,6 +294,7 @@ final class SwarmStore {
             }
             update(swarmID) { $0.remove(member.name) }
         }
+        clearScratch()
         guard problems.isEmpty else {
             save()
             return .failure(Swarm.Failure(problems.joined(separator: "\n")))
@@ -431,6 +450,7 @@ final class SwarmStore {
         }
         update(swarmID) { $0.remove(name) }
         save()
+        clearScratch()
         return .success("Removed @\(name). Its session and worktrees are gone, and its posts stay on the board.")
     }
 
@@ -690,7 +710,23 @@ final class SwarmStore {
                 changed = true
             }
         }
-        if changed { save() }
+        guard changed else { return }
+        save()
+        clearScratch()
+    }
+
+    // A member's scratch folder goes when the member does. Any folder no live member owns
+    // was left by one that has gone, perhaps while the app was not running. The delete
+    // runs off the main thread, since a folder can hold gigabytes.
+    private func clearScratch() {
+        let owners = Set(swarms.flatMap(\.live).map(\.sessionID.uuidString))
+        let root = scratchRoot
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
+        let leftovers = names.filter { !owners.contains($0) }.map { root.appendingPathComponent($0) }
+        guard !leftovers.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for folder in leftovers { try? FileManager.default.removeItem(at: folder) }
+        }
     }
 
     // A board saved before bots were dealt has every member wearing the coordinator's

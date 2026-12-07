@@ -256,6 +256,7 @@ struct SwarmACPPermissionTests {
 struct SwarmCommandTests {
     private static let script = """
     printf '%s\\n' "$@" > "$folder/arguments"
+    printf '%s' "$TMPDIR" > "$folder/tmpdir"
     IFS= read -r line
     printf '%s' "$line" > "$folder/prompt"
     printf '%s\\n' '{"type":"system","subtype":"init","session_id":"abc"}'
@@ -317,14 +318,16 @@ struct SwarmCommandTests {
 
     // A worker runs in a worktree of its own, so the folder pasted files are kept in is
     // named to it up front, or it could not open a screenshot the coordinator passes on.
+    // Its scratch folder is named too, and is where its temporary files go.
     @Test func aMemberMayReadTheFoldersItsSwarmNames() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: Self.script)
         defer { harness.tearDown() }
         let id = harness.session.id
         let pasted = harness.scratch.path("pasted").path
+        let own = harness.scratch.path("member-scratch").path
         harness.runner.swarmLaunch = { sessionID in
             sessionID == id ? SwarmLaunch(url: "http://127.0.0.1:9/swarm/tok", systemPrompt: "You are @fix-1",
-                                          readableDirectories: [pasted]) : nil
+                                          readableDirectories: [pasted], scratchDirectory: own) : nil
         }
 
         harness.runner.send("look at the screenshot", sessionID: id)
@@ -334,6 +337,8 @@ struct SwarmCommandTests {
             .split(separator: "\n").map(String.init)
         let flag = try #require(arguments.firstIndex(of: "--add-dir"))
         #expect(arguments[(flag + 1)...].contains(pasted))
+        #expect(arguments[(flag + 1)...].contains(own))
+        #expect(try String(contentsOf: harness.scratch.path("tmpdir"), encoding: .utf8) == own)
     }
 
     @Test func aRefusedSwarmSaysWhyAndRunsNothing() async throws {

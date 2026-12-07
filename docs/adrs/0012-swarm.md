@@ -30,13 +30,15 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 **A verifier guards the merge, not polish, and gets a fixed number of rounds.** Every round of problems costs a worker turn and often a full build, and a verifier left alone keeps finding one more thing. So a verifier blocks only on a broken build or test, work that misses its brief, or a broken repository rule. Everything else goes into its sign-off as notes. A failure that also happens without the diff is not the worker's to fix. The board refuses a verifier's third problem post to the same worker. Past that point the verifier signs off with notes or raises the problem with the coordinator, who decides. Checks are asked for once: workers run the ones nearest their change, the verifier the wider ones, and the coordinator builds again only after merging more than one branch.
 
+**Each member has a scratch folder the app owns.** A member that checks work outside its own worktree, such as a verifier building a worker's change, needs somewhere to put copies, logs and caches. Left to choose, an agent picks a temporary folder the app never hears of, and a copied build cache there can run to many gigabytes that outlive the swarm. So each member is told the folder, it is the member's temporary folder for its whole launch, and an agent with a sandbox may write there. It sits in the system's temporary folder and goes when the member does. Any folder no live member owns is cleared, including on the next launch.
+
 **A member's question can be answered from the board.** A member's risky step still waits for the person. The seat, the sidebar and the pane all show which member is waiting, and the pane takes the answer, so the person does not have to open the member's session.
 
 **The swarm tells the person it is done through its coordinator, and only once the whole team has stopped.** The coordinator's turn often ends while it waits for reports, but the swarm is still at work, so the coordinator reads as running while any member has a turn running. A member's turn ending, or the coordinator's while its team still works, plays no sound and leaves nothing to come back to. A member whose turn fails still says so, since nobody else will. The finish is told once: when the coordinator's last turn ends, or when the last member stops without waking it.
 
 **The board is kept with the app's other data.** A swarm outlives a relaunch, and its posts stay after their members are removed.
 
-**Ending a swarm removes it whole.** The person ends a swarm from its pane. The members' sessions, their worktrees and the board all go, and the coordinator goes back to being an ordinary session with its conversation. The app warns first about any member whose work was never merged, since that work cannot be had back. A swarm that has only finished is not ended: its board stays to be read until the person ends it.
+**Ending a swarm removes it whole.** The person ends a swarm from its pane. The members' sessions, their worktrees, their scratch folders and the board all go, and the coordinator goes back to being an ordinary session with its conversation. The app warns first about any member whose work was never merged, since that work cannot be had back. A swarm that has only finished is not ended: its board stays to be read until the person ends it.
 
 ## Consequences
 

@@ -113,6 +113,14 @@ enum AppPaths {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
     }
 
+    // Short-lived files that agents make while they work. It sits in the system's own
+    // temporary folder, so anything the app fails to clear is still cleared by macOS in
+    // time, and it is never backed up.
+    static var scratch: URL {
+        if isTestProcess { return testRoot.appendingPathComponent("Scratch") }
+        return FileManager.default.temporaryDirectory.appendingPathComponent("\(bundleID)-scratch")
+    }
+
     // Creates an app-owned folder and optionally keeps reproducible or short-lived data
     // out of backups. The caller chooses whether that folder belongs under support or in
     // another app-owned location.

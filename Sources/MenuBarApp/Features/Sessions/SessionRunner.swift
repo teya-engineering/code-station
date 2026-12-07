@@ -1505,7 +1505,8 @@ final class SessionRunner {
         let swarm = swarmLaunch(session.id)
         let additionalDirectories = (
             projectDirectories + attachmentDirectories + designDirectories
-                + referenceDirectories + (swarm?.readableDirectories ?? []) + session.grantedDirectories
+                + referenceDirectories + (swarm?.readableDirectories ?? [])
+                + (swarm?.scratchDirectory.map { [$0] } ?? []) + session.grantedDirectories
         ).uniqued()
         let writableRoots = (additionalDirectories + store.gitMetadataDirectories(for: session)).uniqued()
         var acpServers = agent.speaksACP
@@ -1543,6 +1544,10 @@ final class SessionRunner {
             withoutAdvisor: withoutAdvisor)
         // Kiro and OpenCode have no one-shot streaming mode, so they always run as a
         // session server.
+        // A member's temporary files go to its scratch folder, which the app clears when
+        // the member leaves the swarm.
+        var environmentChanges = configuration.environmentChanges
+        if let scratch = swarm?.scratchDirectory { environmentChanges.set["TMPDIR"] = scratch }
         let serverLaunch = (persistentAgentSessions || agent.speaksACP) && agent != .claudeCode
             ? try AgentServerLaunch(configuration: configuration, directory: workingDirectories[0]) : nil
         return TurnPlan(agent: agent, arguments: serverLaunch?.arguments ?? configuration.arguments, prompt: promptForAgent,
@@ -1551,7 +1556,7 @@ final class SessionRunner {
                         historyDirectory: historyDirectory(for: session),
                         advisor: configuration.advisor,
                         droppedAdvisor: configuration.droppedAdvisor,
-                        environmentChanges: configuration.environmentChanges,
+                        environmentChanges: environmentChanges,
                         mainModel: configuration.model)
     }
 
