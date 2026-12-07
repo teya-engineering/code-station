@@ -62,12 +62,7 @@ struct RemoveWhenEmptyBand: View {
             DayField(days: $days, accessibilityLabel: "Days the workspace may sit empty")
             Text("with no session in it.")
             if days == oldSessionDays {
-                Text("Same as old sessions")
-                    .font(Typography.caption.weight(.semibold))
-                    .foregroundStyle(Theme.workspaceTint.ink)
-                    .padding(.horizontal, Space.sm)
-                    .padding(.vertical, Space.xxs)
-                    .background(Theme.workspaceTint.fill, in: Capsule())
+                SameAsOldSessionsPill()
                     .transition(.fadeIn)
             }
             Spacer(minLength: 0)
@@ -81,6 +76,173 @@ struct RemoveWhenEmptyBand: View {
         .motion(Motion.control, value: days == oldSessionDays)
         .padding(.leading, WorkspaceLifeGlyph.side + Space.lg)
         .padding(.top, Space.md)
+    }
+}
+
+// The same setting on the workspace's own page, where the rule is live. The sentence ends
+// in a reading of what the clock is doing now, and the final hour offers the way to keep
+// the workspace.
+struct WorkspaceLifeCard: View {
+    let workspaceName: String
+    let offNote: String
+    let onNote: String
+    let isOn: Bool
+    let days: Int
+    let oldSessionDays: Int
+    // Nil while the rule is off.
+    let line: EmptyWorkspaceSweep.LifeLine?
+    // Said under the sentence when a change of days has started the warning hour.
+    let caution: String?
+    var switchFocus: FocusState<Bool>.Binding
+    let onToggle: (Bool) -> Void
+    let onDays: (Int) -> Void
+    let onKeepForGood: () -> Void
+
+    @State private var detailHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var finalHour: Bool { line?.isFinalHour == true }
+    private var note: String { isOn ? onNote : offNote }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Toggle(isOn: Binding(get: { isOn }, set: onToggle)) {
+                HStack(spacing: Space.lg) {
+                    WorkspaceLifeGlyph(isOn: isOn, warns: finalHour)
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text("Remove it when it sits empty")
+                            .font(Typography.body.weight(.semibold))
+                        Text(note)
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .toggleStyle(.appSwitch)
+            .focused(switchFocus)
+            .accessibilityLabel("Remove \(workspaceName) when it sits empty")
+            .accessibilityHint(note)
+
+            // Always laid out and measured, so the card grows by the real height of what
+            // it opens, whichever of its two layouts the width allows.
+            detail
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
+                .opacity(isOn ? 1 : 0)
+                .offset(y: isOn || reduceMotion ? 0 : -3)
+                .modifier(AnimatedHeight(height: isOn ? detailHeight : 0, alignment: .top))
+                .clipped()
+                .allowsHitTesting(isOn)
+                .accessibilityHidden(!isOn)
+        }
+        .motion(Motion.control, value: finalHour)
+    }
+
+    private var detail: some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            // The reading sits at the end of the sentence while the card is wide enough
+            // for one line, and drops under it when it is not.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xl) {
+                    sentence
+                    Spacer(minLength: 0)
+                    reading
+                }
+                VStack(alignment: .leading, spacing: Space.md) {
+                    sentence
+                    reading
+                }
+            }
+            if let caution {
+                Text(caution)
+                    .font(Typography.detail)
+                    .foregroundStyle(Theme.warningText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.fadeIn)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, WorkspaceLifeGlyph.side + Space.lg)
+        .padding(.top, Space.lg)
+    }
+
+    private var sentence: some View {
+        HStack(spacing: Space.md) {
+            Text("Remove after")
+            DayField(days: Binding(get: { days }, set: onDays),
+                     accessibilityLabel: "Days the workspace may sit empty",
+                     warns: finalHour)
+            Text("with no session in it.")
+            if days == oldSessionDays {
+                SameAsOldSessionsPill()
+                    .transition(.fadeIn)
+            }
+        }
+        .font(Typography.body)
+        .foregroundStyle(.secondary)
+        .motion(Motion.control, value: days == oldSessionDays)
+    }
+
+    @ViewBuilder private var reading: some View {
+        if let line {
+            let ink = finalHour ? Theme.attentionText : Theme.workspaceTint.ink
+            HStack(spacing: Space.md) {
+                HStack(spacing: Space.md) {
+                    TurningHourglass(colour: ink, size: Typography.Size.body, turning: finalHour)
+                    Text(line.when)
+                        .font(Typography.body.weight(.semibold))
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                    if let why = line.why {
+                        Text(why)
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText())
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel([line.when, line.why].compactMap { $0 }.joined(separator: ". "))
+                if finalHour {
+                    ActionButton(title: "Keep for good", tone: .green, height: ControlHeight.sm,
+                                 action: onKeepForGood)
+                        .fixedSize()
+                        .accessibilityLabel("Keep \(workspaceName) for good")
+                        .transition(.fadeIn)
+                }
+            }
+            .padding(.leading, Space.lg)
+            .padding(.trailing, finalHour ? Space.xs : Space.lg)
+            .frame(minHeight: ControlHeight.lg)
+            .background {
+                // The wash is laid over the quiet fill, so the reading keeps one shape
+                // while its colour changes.
+                RoundedRectangle(cornerRadius: Radius.control)
+                    .fill(Theme.sunken)
+                    .opacity(finalHour ? 0 : 1)
+                Color.clear
+                    .washSurface(tint: Theme.attention)
+                    .opacity(finalHour ? 1 : 0)
+            }
+            .motion(Motion.control, value: line.when)
+            .motion(Motion.control, value: line.why)
+        }
+    }
+}
+
+// Shown beside the days when they match the age at which old sessions are cleaned up.
+private struct SameAsOldSessionsPill: View {
+    var body: some View {
+        Text("Same as old sessions")
+            .font(Typography.caption.weight(.semibold))
+            .foregroundStyle(Theme.workspaceTint.ink)
+            .lineLimit(1)
+            .padding(.horizontal, Space.sm)
+            .padding(.vertical, Space.xxs)
+            .background(Theme.workspaceTint.fill, in: Capsule())
     }
 }
 
@@ -113,19 +275,24 @@ struct WorkspaceRemovalNotice: View {
     }
 }
 
-// The glyph that heads each band, filled with the workspace colour while its setting is on.
+// The glyph that heads each band, filled with the workspace colour while its setting is on,
+// and with the attention colour while the workspace is in its final hour.
 private struct WorkspaceLifeGlyph: View {
     let isOn: Bool
+    var warns = false
 
     static let side = ControlHeight.md
 
     var body: some View {
         Image(systemName: "hourglass")
             .font(Typography.body.weight(.semibold))
-            .foregroundStyle(isOn ? Theme.workspaceTint.ink : Color.secondary)
+            .foregroundStyle(!isOn ? Color.secondary
+                             : warns ? Theme.attentionText : Theme.workspaceTint.ink)
             .frame(width: Self.side, height: Self.side)
-            .background(isOn ? Theme.workspaceTint.fill : Theme.field,
+            .background(!isOn ? Theme.field
+                        : warns ? Theme.attention.opacity(0.16) : Theme.workspaceTint.fill,
                         in: RoundedRectangle(cornerRadius: Radius.control))
+            .motion(Motion.control, value: isOn)
             .accessibilityHidden(true)
     }
 }

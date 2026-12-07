@@ -30,9 +30,11 @@ struct WorkspaceDetailLayoutTests {
         // the strip at once.
         try GitRepo.run(["switch", "-q", "-c", "update-secrets-for-the-deploy-pipeline"],
                         in: projects[0].url)
+        // The removal rule adds a reading to the strip and opens the sentence in its card.
         let workspace = try #require(store.addWorkspace(name: "Developer Portal",
                                                         projectIDs: projects.map(\.id),
-                                                        leadProjectID: projects[0].id))
+                                                        leadProjectID: projects[0].id,
+                                                        removeWhenEmptyAfterDays: 3))
 
         let view = WorkspaceDetailView(workspaceID: workspace.id)
             .environment(store)

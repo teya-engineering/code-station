@@ -12,6 +12,9 @@ struct WorkspaceDetailView: View {
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(TerminalStore.self) private var terminals
     @Environment(WorkingTreeWatch.self) private var workingTrees
+    @Environment(AppSettings.self) private var settings
+    // Only the final hour is read from here, so the page still draws without one.
+    @Environment(CleanupCoordinator.self) private var cleanup: CleanupCoordinator?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var creatingSession: ProjectWorkspace?
@@ -27,6 +30,22 @@ struct WorkspaceDetailView: View {
     // enough and each row does not need state of its own.
     @State private var hoveredProjectID: UUID?
     @State private var note = TransientNote()
+    // Moved on twice a minute while the workspace removes itself, which is as fine as
+    // its countdown speaks.
+    @State private var tick = Date()
+    // Set while the header tile wears its ring, so the ring can close when the workspace
+    // is kept for good rather than vanish with the rule.
+    @State private var ringed = false
+    // Off until the page has been drawn once with the rule on, so the ring's arc draws
+    // itself out rather than appearing whole.
+    @State private var ringDrawn = false
+    // The days the rule had when it was last turned off here, so turning it back on
+    // picks up where the person left it.
+    @State private var lastRemovalDays: Int?
+    // Set when a change of days made here put the workspace past its wait.
+    @State private var shortenedPastWait = false
+    @State private var lifeCardWashes = 0
+    @FocusState private var lifeSwitchFocused: Bool
     private var terminalScope: TerminalScope { .workspace(workspaceID) }
 
     // The folder a shell opens in: the lead project, or a workspace's own folder while it
@@ -63,6 +82,27 @@ struct WorkspaceDetailView: View {
             .environment(\.showExternalNote, ExternalNote { text, _ in showNote(text) })
             .task(id: workspace.projectIDs) { await checkFreshness(workspace) }
             .task(id: workspace.projectIDs) { await watchWorkingTrees(workspace) }
+            .onChange(of: workspace.removeWhenEmptyAfterDays != nil, initial: true) { _, temporary in
+                // With no motion there is no closing to wait for.
+                if temporary { ringed = true } else if reduceMotion { ringed = false }
+                if !temporary { ringDrawn = false }
+            }
+            .task(id: workspace.removeWhenEmptyAfterDays != nil) {
+                guard workspace.removeWhenEmptyAfterDays != nil else { return }
+                ringDrawn = true
+                while !Task.isCancelled {
+                    tick = Date()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
+            // Long enough for the ring to close and its rings to spread before it goes.
+            .task(id: justKept(workspace)) {
+                guard ringed, workspace.removeWhenEmptyAfterDays == nil else { return }
+                if justKept(workspace) {
+                    try? await Task.sleep(for: .seconds(Motion.ringDuration + Motion.ringGap + Motion.controlDuration))
+                }
+                ringed = false
+            }
             .sheet(item: $creatingSession) { workspace in
                 NewWorkspaceSessionView(workspace: workspace) { choice in
                     startSession(choice, in: workspace)
@@ -82,15 +122,35 @@ struct WorkspaceDetailView: View {
     // workspace is in - which folder the agent runs in, how its checkouts are doing -
     // on the strip under it.
     private func header(_ workspace: ProjectWorkspace) -> some View {
-        HStack(spacing: Space.lg) {
+        let line = lifeLine(workspace)
+        let temporary = workspace.removeWhenEmptyAfterDays != nil
+        let justKept = justKept(workspace)
+        return HStack(spacing: Space.lg) {
             Button { store.changeSidebarAvatar(forWorkspace: workspace.id) } label: {
                 SidebarIdentityTile(
                     avatar: workspace.sidebarAvatar,
                     name: workspace.name,
                     tint: Theme.workspaceTint,
                     stacked: true,
-                    ghostBack: workspace.projectIDs.isEmpty)
+                    ghostBack: workspace.projectIDs.isEmpty,
+                    stackShift: temporary || justKept ? ProjectTileBack.ringedShift : ProjectTileBack.shift)
                     .contentShape(RoundedRectangle(cornerRadius: Radius.control))
+                    // The same ring the sidebar row wears: a dashed edge while sessions
+                    // keep the workspace, the time left once it sits empty, and a green
+                    // close when it is kept for good.
+                    .background {
+                        if temporary || justKept {
+                            TileRing(share: justKept ? 1
+                                         : line?.timeLeft == nil ? nil
+                                         : ringDrawn || reduceMotion ? line?.share : 0,
+                                     colour: justKept ? Theme.dotOnText
+                                         : line?.isFinalHour == true ? Theme.attention : Theme.workspaceTint.ink,
+                                     ghost: !justKept,
+                                     landing: justKept ? 1 : nil)
+                                .transition(.fold)
+                        }
+                    }
+                    .motion(Motion.leave, value: temporary || justKept)
             }
             .buttonStyle(.plain)
             .hoverLift(amount: Motion.smallLift)
@@ -144,6 +204,7 @@ struct WorkspaceDetailView: View {
     private func statusStrip(_ workspace: ProjectWorkspace) -> some View {
         let lead = store.lead(of: workspace)
         return ViewThatFits(in: .horizontal) {
+            statusReadings(workspace, lead: lead, verdicts: true, revealLink: true, life: true)
             statusReadings(workspace, lead: lead, verdicts: true, revealLink: true)
             statusReadings(workspace, lead: lead, verdicts: true, revealLink: false)
             statusReadings(workspace, lead: lead, verdicts: false, revealLink: false)
@@ -151,8 +212,11 @@ struct WorkspaceDetailView: View {
         .statusBand(padding: 24)
     }
 
+    // The life reading is the first to go when the strip runs out of room: the card at
+    // the end of the page and the sidebar row both say the same.
     private func statusReadings(_ workspace: ProjectWorkspace, lead: Project?,
-                                verdicts: Bool, revealLink: Bool) -> some View {
+                                verdicts: Bool, revealLink: Bool,
+                                life: Bool = false) -> some View {
         HStack(spacing: Space.lg) {
             StatusCaps(text: "WORKSPACE · \(memberTally(workspace))",
                        tint: Theme.workspaceTint.ink)
@@ -176,6 +240,10 @@ struct WorkspaceDetailView: View {
                 freshnessVerdict(workspace)
                 uncommittedVerdict(workspace)
             }
+            if life, let line = lifeLine(workspace) {
+                lifeReading(line)
+                    .transition(.fadeIn)
+            }
 
             Spacer(minLength: 12)
 
@@ -191,6 +259,32 @@ struct WorkspaceDetailView: View {
                 .fixedSize()
                 .layoutPriority(1)
             }
+        }
+    }
+
+    // When the workspace removes itself, in a few capitals. It is a way to the card that
+    // sets the rule, which sits at the far end of a page that can be long.
+    private func lifeReading(_ line: EmptyWorkspaceSweep.LifeLine) -> some View {
+        let tint = line.isFinalHour ? Theme.attentionText : Theme.workspaceTint.ink
+        let text = line.timeLeft == nil ? "REMOVES ITSELF WHEN EMPTY" : line.when.uppercased()
+        return HStack(spacing: Space.lg) {
+            StatusRule()
+            Button { lifeCardWashes += 1 } label: {
+                HStack(spacing: Space.xs) {
+                    Image(systemName: "hourglass")
+                        .font(.system(size: Typography.Size.micro, weight: .semibold))
+                        .foregroundStyle(tint)
+                    StatusCaps(text: text, tint: tint)
+                        .contentTransition(.numericText())
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverLift()
+            .motion(Motion.control, value: text)
+            .accessibilityLabel(line.text)
+            .accessibilityHint("Shows the setting at the end of the page.")
+            .appTooltip("Show when this workspace removes itself")
         }
     }
 
@@ -274,16 +368,30 @@ struct WorkspaceDetailView: View {
     private func content(_ workspace: ProjectWorkspace) -> some View {
         let sessions = store.sessions(in: workspace.id)
 
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Space.xxl) {
-                if hasMissingProjects(workspace) { missingFolders(workspace) }
-                projects(workspace)
-                sessionList(workspace, sessions: sessions)
-                removal(workspace, sessions: sessions)
+        return ScrollViewReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xxl) {
+                    if hasMissingProjects(workspace) { missingFolders(workspace) }
+                    projects(workspace)
+                    sessionList(workspace, sessions: sessions)
+                    lifetime(workspace, sessions: sessions)
+                        .id(Self.lifetimeSection)
+                }
+                .padding(Space.xxxl)
             }
-            .padding(Space.xxxl)
+            // Asked for from the strip: bring the card into view and hand it the keyboard.
+            .onChange(of: lifeCardWashes) {
+                if reduceMotion {
+                    page.scrollTo(Self.lifetimeSection, anchor: .bottom)
+                } else {
+                    withAnimation(Motion.reveal) { page.scrollTo(Self.lifetimeSection, anchor: .bottom) }
+                }
+                lifeSwitchFocused = true
+            }
         }
     }
+
+    private static let lifetimeSection = "lifetime"
 
     private func projects(_ workspace: ProjectWorkspace) -> some View {
         let lead = store.lead(of: workspace)
@@ -785,7 +893,110 @@ struct WorkspaceDetailView: View {
                                workingTrees: workingTrees, dialogs: dialogs)
     }
 
-    // MARK: - Footer
+    // MARK: - Lifetime
+
+    // The two ways a workspace ends, together at the end of the page: it removes itself
+    // once it sits empty, or it is deleted by hand.
+    private func lifetime(_ workspace: ProjectWorkspace,
+                          sessions: [ChatSession]) -> some View {
+        let line = lifeLine(workspace)
+        let days = workspace.removeWhenEmptyAfterDays
+        return VStack(alignment: .leading, spacing: Space.lg) {
+            SectionRule("LIFETIME")
+            VStack(spacing: Space.md) {
+                WorkspaceLifeCard(
+                    workspaceName: workspace.name,
+                    offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
+                    onNote: workspace.projectIDs.isEmpty
+                        ? "On: it goes once it has had no session for a while. Its folder goes with it."
+                        : "On: it goes once it has had no session for a while. Its projects stay.",
+                    isOn: days != nil,
+                    days: days ?? lastRemovalDays ?? EmptyWorkspaceSweep.defaultDays,
+                    oldSessionDays: settings.oldSessionDays,
+                    line: line,
+                    caution: caution(workspace, line: line),
+                    switchFocus: $lifeSwitchFocused,
+                    onToggle: { on in
+                        if on { removeWhenEmpty(workspace) } else { keepForGood(workspace) }
+                    },
+                    onDays: { setRemovalDays($0, for: workspace) },
+                    onKeepForGood: { keepForGood(workspace) })
+                    .padding(Space.xl)
+                    .washes(on: lifeCardWashes, strength: 0.3, cornerRadius: Radius.floating, outset: 0)
+                    .cardSurface(cornerRadius: Radius.floating)
+                removal(workspace, sessions: sessions)
+            }
+        }
+    }
+
+    // The life line as the sidebar row reads it, so the page and the row never disagree.
+    private func lifeLine(_ workspace: ProjectWorkspace) -> EmptyWorkspaceSweep.LifeLine? {
+        guard workspace.removeWhenEmptyAfterDays != nil else { return nil }
+        let removal = cleanup?.workspaceRemoval
+        // The store can change between ticks, so the line is never read at a time before
+        // the change it reports.
+        return EmptyWorkspaceSweep.lifeLine(
+            for: workspace, holdsSessions: store.holdsSessions(workspace: workspace.id),
+            removalAt: removal?.goes(workspace.id) == true ? removal?.at : nil,
+            now: max(tick, Date()))
+    }
+
+    private func justKept(_ workspace: ProjectWorkspace) -> Bool {
+        ringed && workspace.removeWhenEmptyAfterDays == nil && !reduceMotion
+    }
+
+    // Lowering the days below the time already spent empty starts the warning hour at
+    // once. The card says why, since the countdown would otherwise seem to come from nowhere.
+    private func caution(_ workspace: ProjectWorkspace,
+                         line: EmptyWorkspaceSweep.LifeLine?) -> String? {
+        guard shortenedPastWait, line != nil, let since = workspace.emptySince,
+              pastWait(workspace) else { return nil }
+        let quietDays = Int(max(0, Date().timeIntervalSince(since)) / 86_400)
+        return "It has already sat empty for \(counted(quietDays, "day")), so its one hour warning has started."
+    }
+
+    private func pastWait(_ workspace: ProjectWorkspace) -> Bool {
+        EmptyWorkspaceSweep.turnsOldAt(workspace,
+                                       holdsSessions: store.holdsSessions(workspace: workspace.id))
+            .map { $0 <= Date() } ?? false
+    }
+
+    private func removeWhenEmpty(_ workspace: ProjectWorkspace) {
+        note.dismiss()
+        shortenedPastWait = false
+        withAnimation(reduceMotion ? nil : Motion.reveal) {
+            store.removeWhenEmpty(workspace: workspace.id,
+                                  afterDays: lastRemovalDays ?? EmptyWorkspaceSweep.defaultDays)
+        }
+    }
+
+    private func setRemovalDays(_ days: Int, for workspace: ProjectWorkspace) {
+        let wasPastWait = pastWait(workspace)
+        withAnimation(reduceMotion ? nil : Motion.control) {
+            store.removeWhenEmpty(workspace: workspace.id, afterDays: days)
+            let isPastWait = store.workspace(workspace.id).map(pastWait) ?? false
+            shortenedPastWait = isPastWait && (!wasPastWait || shortenedPastWait)
+        }
+    }
+
+    // Ends the rule and says so, with a way back that puts the same days and the same
+    // wait in place again.
+    private func keepForGood(_ workspace: ProjectWorkspace) {
+        guard let days = workspace.removeWhenEmptyAfterDays else { return }
+        lastRemovalDays = days
+        withAnimation(reduceMotion ? nil : Motion.leave) {
+            store.keepForGood(workspace: workspace.id)
+        }
+        note.show("Kept for good. It stays until you delete it.", icon: "checkmark",
+                  action: HeaderNote.Action(title: "Undo") {
+                      withAnimation(reduceMotion ? nil : Motion.reveal) {
+                          store.removeWhenEmpty(workspace: workspace.id, afterDays: days,
+                                                keepingClock: true)
+                      }
+                      note.dismiss()
+                  },
+                  staysFor: .seconds(5))
+    }
 
     // The way out of a workspace, at the end of the page rather than in the header, so it
     // is never the button next to the one that starts work.

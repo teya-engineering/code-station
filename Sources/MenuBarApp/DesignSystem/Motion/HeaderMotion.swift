@@ -178,15 +178,24 @@ final class TransientNote {
         self.duration = duration
     }
 
-    func show(_ text: String, icon: String, action: HeaderNote.Action? = nil) {
+    // `staysFor` holds this one note longer or shorter than the rest, such as one that
+    // offers a way back and needs time to be read and clicked.
+    func show(_ text: String, icon: String, action: HeaderNote.Action? = nil,
+              staysFor: Duration? = nil) {
         timer?.cancel()
         self.icon = icon
         self.action = action
         self.text = text
+        let duration = staysFor ?? duration
         timer = Task {
             try? await Task.sleep(for: duration)
             if !Task.isCancelled { self.text = nil }
         }
+    }
+
+    func dismiss() {
+        timer?.cancel()
+        text = nil
     }
 }
 

@@ -146,6 +146,93 @@ struct EmptyWorkspaceSweepTests {
         #expect(workspace.removeWhenEmptyAfterDays == OldSessions.dayRange.upperBound)
     }
 
+    // A workspace that sat empty for months before the rule was turned on gets the
+    // full wait, never the warning hour.
+    @Test func turningTheRuleOnStartsTheWaitFromThatMoment() throws {
+        let (workspace, _) = try makeWorkspace(removeAfter: nil)
+        let later = start.addingTimeInterval(200 * day)
+
+        store.removeWhenEmpty(workspace: workspace.id, afterDays: 7, now: later)
+
+        let changed = try #require(store.workspace(workspace.id))
+        #expect(changed.removeWhenEmptyAfterDays == 7)
+        #expect(changed.emptySince == later)
+        let line = try #require(EmptyWorkspaceSweep.lifeLine(
+            for: changed, holdsSessions: false, removalAt: nil, now: later))
+        #expect(line.when == "Goes in 7 days")
+        #expect(!line.isFinalHour)
+        #expect(sweepThroughTheWarningHour(at: later.addingTimeInterval(6 * day)).isEmpty)
+        #expect(store.workspace(workspace.id) != nil)
+    }
+
+    @Test func changingTheDaysKeepsTheTimeAlreadySpentEmpty() throws {
+        let (workspace, _) = try makeWorkspace(removeAfter: 7)
+
+        store.removeWhenEmpty(workspace: workspace.id, afterDays: 90,
+                              now: start.addingTimeInterval(2 * day))
+        #expect(store.workspace(workspace.id)?.removeWhenEmptyAfterDays == OldSessions.dayRange.upperBound)
+        #expect(store.workspace(workspace.id)?.emptySince == start)
+
+        // Fewer days than it has already sat empty: the warning hour starts at once.
+        store.removeWhenEmpty(workspace: workspace.id, afterDays: 1,
+                              now: start.addingTimeInterval(2 * day))
+        var buffer = EmptyWorkspaceSweep.Buffer()
+        EmptyWorkspaceSweep.run(store: store, buffer: &buffer, now: start.addingTimeInterval(2 * day))
+        #expect(buffer.removal?.goes(workspace.id) == true)
+    }
+
+    @Test func takingBackAKeepForGoodRestoresTheSameWait() throws {
+        let (workspace, _) = try makeWorkspace(removeAfter: 5)
+        let before = try #require(store.workspace(workspace.id))
+
+        store.keepForGood(workspace: workspace.id)
+        store.removeWhenEmpty(workspace: workspace.id, afterDays: 5, keepingClock: true,
+                              now: start.addingTimeInterval(3 * day))
+
+        let after = try #require(store.workspace(workspace.id))
+        #expect(after.removeWhenEmptyAfterDays == 5)
+        #expect(after.emptySince == start)
+        #expect(EmptyWorkspaceSweep.turnsOldAt(after, holdsSessions: false)
+                == EmptyWorkspaceSweep.turnsOldAt(before, holdsSessions: false))
+    }
+
+    @Test func aChangedRuleSurvivesAReload() throws {
+        let (workspace, _) = try makeWorkspace(removeAfter: nil)
+        store.removeWhenEmpty(workspace: workspace.id, afterDays: 4, now: start.addingTimeInterval(day))
+
+        let reopened = ProjectStore(preferences: testPreferences.store, storeURL: store.storeURL)
+
+        #expect(reopened.workspace(workspace.id)?.removeWhenEmptyAfterDays == 4)
+        #expect(reopened.workspace(workspace.id)?.emptySince == start.addingTimeInterval(day))
+    }
+
+    @Test func theLineSplitsIntoWhatHappensAndWhy() throws {
+        let workspace = ProjectWorkspace(name: "Fix", projectIDs: [UUID()], leadProjectID: nil,
+                                         removeWhenEmptyAfterDays: 7, emptySince: start)
+        func line(holdsSessions: Bool = false, removalAt: Date? = nil,
+                  at now: Date) throws -> EmptyWorkspaceSweep.LifeLine {
+            try #require(EmptyWorkspaceSweep.lifeLine(for: workspace, holdsSessions: holdsSessions,
+                                                      removalAt: removalAt, now: now))
+        }
+
+        let justEmptied = try line(at: start)
+        #expect(justEmptied.when == "Goes in 7 days")
+        #expect(justEmptied.why == "If no session starts.")
+
+        let quiet = try line(at: start.addingTimeInterval(2 * day))
+        #expect(quiet.when == "Goes in 5 days")
+        #expect(quiet.why == "No session for 2 days.")
+
+        let kept = try line(holdsSessions: true, at: start)
+        #expect(kept.when == "Kept while it has sessions")
+        #expect(kept.why == "The 7 days start when its last session goes.")
+
+        let now = start.addingTimeInterval(7 * day)
+        let finalHour = try line(removalAt: now.addingTimeInterval(42 * 60), at: now)
+        #expect(finalHour.when == "Goes in 42 min")
+        #expect(finalHour.why == nil)
+    }
+
     @Test func theSidebarLineSaysWhenItGoes() throws {
         var workspace = ProjectWorkspace(name: "Fix", projectIDs: [UUID(), UUID()], leadProjectID: UUID(),
                                          removeWhenEmptyAfterDays: 3, emptySince: start)
