@@ -911,6 +911,22 @@ final class ProjectStore {
         saveIndex()
     }
 
+    // Sets how many days the workspace may sit empty before it removes itself. Turning
+    // the rule on starts the wait from now: time spent empty before the rule existed is
+    // never counted, so nothing goes within the hour by surprise. `keepingClock` is for
+    // taking back a keep for good, which puts the rule back with the wait it had.
+    func removeWhenEmpty(workspace id: UUID, afterDays days: Int, keepingClock: Bool = false,
+                         now: Date = Date()) {
+        guard let i = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        let days = OldSessions.resolvedDays(days)
+        guard workspaces[i].removeWhenEmptyAfterDays != days else { return }
+        if workspaces[i].removeWhenEmptyAfterDays == nil, !keepingClock {
+            workspaces[i].emptySince = now
+        }
+        workspaces[i].removeWhenEmptyAfterDays = days
+        saveIndex()
+    }
+
     // Any session keeps a workspace, design sessions included, since removing the
     // workspace would take them with it.
     func holdsSessions(workspace id: UUID) -> Bool {

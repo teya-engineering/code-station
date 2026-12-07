@@ -105,6 +105,10 @@ enum EmptyWorkspaceSweep {
         let text: String
         // The time left on its own, such as "3 days". Nil while sessions keep the workspace.
         let timeLeft: String?
+        // The line as two parts, for a place with room to set them apart: what happens
+        // ("Goes in 3 days"), and the sentence that says why. Nil when there is no more to say.
+        let when: String
+        let why: String?
         // The sentence for the row's hint, which has room to explain the rule.
         let hint: String
         // How much of the wait is left, from 1 down to 0. The final hour is counted on
@@ -126,6 +130,8 @@ enum EmptyWorkspaceSweep {
         if holdsSessions {
             return LifeLine(
                 text: "Kept while it has sessions", timeLeft: nil,
+                when: "Kept while it has sessions",
+                why: "The \(counted(days, "day")) start when its last session goes.",
                 hint: "Removes itself after \(counted(days, "day")) with no session. Kept while it has sessions.",
                 share: 1, isFinalHour: false)
         }
@@ -133,6 +139,7 @@ enum EmptyWorkspaceSweep {
             let left = removalAt.timeIntervalSince(now)
             let minutes = max(1, Int(ceil(left / 60)))
             return LifeLine(text: "Goes in \(minutes) min", timeLeft: "\(minutes) min",
+                            when: "Goes in \(minutes) min", why: nil,
                             hint: "Goes in \(minutes) min. \(stay)",
                             share: min(1, max(leastShare, left / OldSessionSweep.gracePeriod)),
                             isFinalHour: true)
@@ -152,6 +159,9 @@ enum EmptyWorkspaceSweep {
             ? " · no session for \(counted(quietDays, "day"))"
             : " if no session starts"
         return LifeLine(text: when + why, timeLeft: timeLeft,
+                        when: when,
+                        why: quietDays > 0 ? "No session for \(counted(quietDays, "day"))."
+                                           : "If no session starts.",
                         hint: "\(when) if no session starts. \(stay)",
                         share: min(1, max(leastShare, left / (Double(days) * 86_400))),
                         isFinalHour: false)
