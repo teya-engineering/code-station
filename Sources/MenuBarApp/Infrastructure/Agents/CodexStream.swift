@@ -72,10 +72,10 @@ extension StreamEvent {
     // Codex sends an edit as fields rather than as JSON, while the app reads every call's
     // input as the JSON object Claude Code sends. Encoding it here is what lets one
     // presentation cover both agents.
-    private static func json(_ fields: [String: String]) -> String {
+    private static func json(_ fields: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: fields),
               let text = String(data: data, encoding: .utf8)
-        else { return fields["file_path"] ?? "" }
+        else { return fields["file_path"] as? String ?? "" }
         return text
     }
 
@@ -161,6 +161,11 @@ extension StreamEvent {
             let name = [item["server"] as? String, item["tool"] as? String]
                 .compactMap { $0 }.joined(separator: ".")
             guard completed else {
+                if item["server"] as? String == "cua_repl",
+                   let action = item["tool"] as? String, ["js", "js_reset"].contains(action),
+                   let arguments = item["arguments"] as? [String: Any] {
+                    return [.toolUse(ToolUse(id: id, name: "mcp__cua_repl__\(action)", input: json(arguments)))]
+                }
                 return [.toolUse(ToolUse(id: id, name: "MCP", input: name))]
             }
             return [.toolResult(id: id, output: "", isError: failed, exitCode: nil)]

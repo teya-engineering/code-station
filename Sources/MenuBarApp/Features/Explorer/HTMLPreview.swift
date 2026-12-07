@@ -197,6 +197,7 @@ struct HTMLPreview: View {
 
 struct HTMLPreviewWebContent: NSViewRepresentable {
     let html: String
+    var background: Color = Theme.background
     var onHeight: (CGFloat) -> Void = { _ in }
     var onFailure: (String) -> Void = { _ in }
     var onOpen: ((URL) -> Void)?
@@ -234,6 +235,11 @@ struct HTMLPreviewWebContent: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        let appearance: NSAppearance.Name = context.environment.colorScheme == .dark ? .darkAqua : .aqua
+        if webView.appearance?.name != appearance {
+            webView.appearance = NSAppearance(named: appearance)
+        }
+        webView.underPageBackgroundColor = NSColor(cgColor: background.resolve(in: context.environment).cgColor)
         context.coordinator.onHeight = onHeight
         context.coordinator.onFailure = onFailure
         context.coordinator.onOpen = onOpen

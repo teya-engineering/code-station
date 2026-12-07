@@ -623,8 +623,9 @@ struct MessageSegment: Identifiable, Equatable {
     var isChart: Bool { isCode && language == TranscriptChartSpec.fenceLanguage }
     var isTrace: Bool { isCode && language == TranscriptTraceSpec.fenceLanguage }
     var isLogs: Bool { isCode && language == TranscriptLogsSpec.fenceLanguage }
+    var isMermaid: Bool { isCode && language?.lowercased() == "mermaid" }
     // A block the app draws rather than prints.
-    var isDrawn: Bool { isChart || isTrace || isLogs }
+    var isDrawn: Bool { isChart || isTrace || isLogs || isMermaid }
 
     // Where reading a text can pick up again: just past the line that closed its last
     // fence, with what was read up to there. A streaming reply only grows at its end, so
@@ -674,7 +675,8 @@ struct MessageSegment: Identifiable, Equatable {
                 if let fence = Fence(body), block.fence.isClosed(by: fence) {
                     let code = lines.joined(separator: "\n").trimmingCharacters(in: .newlines)
                     // An empty suggestion is how a GitHub review comment asks to delete the lines.
-                    if !code.isEmpty || block.language == suggestionLanguage {
+                    if !code.isEmpty || block.language == suggestionLanguage
+                        || block.language?.lowercased() == "mermaid" {
                         segments.append(MessageSegment(id: fences, text: code, isCode: true,
                                                        language: block.language))
                     }
@@ -713,7 +715,7 @@ struct MessageSegment: Identifiable, Equatable {
 
         if let block = opened {
             let code = lines.joined(separator: "\n").trimmingCharacters(in: .newlines)
-            if !code.isEmpty {
+            if !code.isEmpty || block.language?.lowercased() == "mermaid" {
                 segments.append(MessageSegment(id: fences, text: code, isCode: true,
                                                language: block.language, isOpen: true))
             }

@@ -17,6 +17,8 @@ struct MarkdownBlock: Identifiable, Equatable, Sendable {
         case quote(String)
         case rule
         case htmlPreview(HTMLPreviewReference)
+        case browserActivity(title: String)
+        case artifactTemplate(ArtifactTemplate)
         // A paragraph or heading that HTML asked to be centred.
         indirect case centered(Kind)
     }
@@ -114,8 +116,8 @@ struct MarkdownBlock: Identifiable, Equatable, Sendable {
             return listKinds(list, in: source)
         case is BlockQuote:
             return [.quote(source.content(of: block))]
-        case is Paragraph:
-            return paragraphs(source.content(of: block))
+        case let paragraph as Paragraph:
+            return paragraphs(paragraph, in: source)
         default:
             break
         }
@@ -124,10 +126,14 @@ struct MarkdownBlock: Identifiable, Equatable, Sendable {
         return text.isEmpty ? [] : [.paragraph(text)]
     }
 
-    // A line that asks for an HTML preview stands as a block of its own, even when
-    // Markdown reads it as part of the paragraph around it.
-    private static func paragraphs(_ text: String) -> [Kind] {
-        guard text.contains(TranscriptMarker.open) else { return [.paragraph(text)] }
+    // A directive stands as a block of its own, even when Markdown reads it as part
+    // of the paragraph around it. Fenced and quoted examples never come through here.
+    private static func paragraphs(_ paragraph: Paragraph, in source: MarkdownSource) -> [Kind] {
+        let text = source.content(of: paragraph)
+        guard text.contains(TranscriptMarker.open) || text.contains("::browser-")
+                || text.contains("::artifact-") else {
+            return [.paragraph(text)]
+        }
         var kinds: [Kind] = []
         var lines: [String] = []
         func flush() {
@@ -135,8 +141,35 @@ struct MarkdownBlock: Identifiable, Equatable, Sendable {
             if !joined.isEmpty { kinds.append(.paragraph(joined)) }
             lines = []
         }
-        for line in text.lines {
-            if let reference = HTMLPreviewReference.parse(line.trimmedSpaces) {
+        func codeRanges(in markup: Markup) -> [SourceRange] {
+            if let code = markup as? InlineCode { return code.range.map { [$0] } ?? [] }
+            return markup.children.flatMap { codeRanges(in: $0) }
+        }
+        let inlineCodeRanges = codeRanges(in: paragraph)
+        let firstLine = paragraph.range?.lowerBound.line ?? 1
+        let reachesEnd = paragraph.range.map {
+            source.text[source.index($0.upperBound)...].allSatisfy(\.isWhitespace)
+        } ?? false
+        let sourceLines = text.lines
+        for (index, line) in sourceLines.enumerated() {
+            if inlineCodeRanges.contains(where: {
+                $0.lowerBound.line < firstLine + index && $0.upperBound.line >= firstLine + index
+            }) {
+                lines.append(line)
+                continue
+            }
+            let trimmed = line.trimmedSpaces
+            if let title = BrowserActivityDirective.title(in: trimmed) {
+                flush()
+                kinds.append(.browserActivity(title: title))
+            } else if let template = ArtifactTemplate.parse(trimmed) {
+                flush()
+                kinds.append(.artifactTemplate(template))
+            } else if reachesEnd, index == sourceLines.count - 1,
+                      BrowserActivityDirective.isIncomplete(trimmed)
+                        || TranscriptDirective.read(trimmed, named: "artifact-template") == .incomplete {
+                flush()
+            } else if let reference = HTMLPreviewReference.parse(trimmed) {
                 flush()
                 kinds.append(.htmlPreview(reference))
             } else {

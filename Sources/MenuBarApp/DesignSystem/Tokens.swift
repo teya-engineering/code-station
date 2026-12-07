@@ -120,7 +120,19 @@ enum ControlHeight {
     static let xl: CGFloat = 36
 }
 
-// MARK: - Chart
+// MARK: - Transcript
+
+enum ActivityMetrics {
+    static let verbWidth: CGFloat = 40
+}
+
+enum DiagramMetrics {
+    static let initialHeight: CGFloat = 180
+    static let minimumHeight: CGFloat = 96
+    static let maximumHeight: CGFloat = 560
+    static let expandedHeight: CGFloat = 720
+    static let expandedWidth: CGFloat = 960
+}
 
 // The sizes a chart in a reply is built from. A chart is drawn by hand, so its lanes,
 // rail and marks take their sizes from here the way a form takes its from `FormMetrics`.

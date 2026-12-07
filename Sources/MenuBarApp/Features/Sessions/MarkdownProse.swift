@@ -55,6 +55,10 @@ struct MarkdownBlockView: View, Equatable {
                               projectPath: projectPath, textScale: textScale, centered: true)
         case .htmlPreview(let reference):
             HTMLPreview(reference: reference, projectPath: projectPath)
+        case .browserActivity(let title):
+            BrowserActivityRow(title: title)
+        case .artifactTemplate(let template):
+            ArtifactTemplateCard(template: template)
         case .heading(let level, let text):
             let heading = headingSpec(level)
             SelectableText(MarkdownBlock.displayText(text),
@@ -298,6 +302,9 @@ struct MarkdownProse<Code: View>: View {
             } else if segment.isLogs {
                 TranscriptLogsBlock(segment: segment)
                     .equatable()
+                    .transition(.fadeIn)
+            } else if segment.isMermaid {
+                TranscriptMermaidBlock(segment: segment)
                     .transition(.fadeIn)
             } else if segment.isCode {
                 codeBlock(segment)

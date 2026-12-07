@@ -130,7 +130,7 @@ struct ActivitySpine: View {
     nonisolated static func summary(_ calls: [ToolNode]) -> String {
         var verbs: [String] = []
         for call in calls {
-            let verb = call.tool.name.uppercased()
+            let verb = (BrowserToolCall(tool: call.tool) == nil ? call.tool.name : "Browser").uppercased()
             if !verbs.contains(verb) { verbs.append(verb) }
         }
         let count = "\(calls.count) \(calls.count == 1 ? "CALL" : "CALLS")"
@@ -307,22 +307,28 @@ private struct CallReceipt: View {
     private var row: some View {
         HStack(spacing: Space.md) {
             statusDot
+            if let icon = presentation.icon {
+                Image(systemName: icon)
+                    .scaledText(Typography.Size.caption, .semibold)
+                    .foregroundStyle(verbColour)
+                    .accessibilityHidden(true)
+            }
             // An MCP verb can be longer than the row, so the name gives way like the
             // subject does. Held at its natural width it would draw over the subject.
-            Text(tool.name.uppercased())
-                .kerning(1)
-                .scaledMono(Typography.Size.micro, .bold)
+            Text((presentation.icon == nil ? tool.name : presentation.verb).uppercased())
+                .kerning(Typography.capsKerning)
+                .scaledMono(Typography.Size.micro, .semibold)
                 .foregroundStyle(verbColour)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(minWidth: 40 * textScale, alignment: .leading)
+                .frame(minWidth: ActivityMetrics.verbWidth * textScale, alignment: .leading)
                 .layoutPriority(1)
             Text(subject)
                 .scaledMono(Typography.Size.detail)
                 .foregroundStyle(isWorking ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.md)
             outcome
             if canExpand {
                 Image(systemName: "chevron.right")
@@ -331,12 +337,12 @@ private struct CallReceipt: View {
                                                  : AnyShapeStyle(.tertiary))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .motion(Motion.control, value: isExpanded)
-                    .frame(width: 8 * textScale)
+                    .frame(width: Space.md * textScale)
                     .accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 26 * textScale)
+        .frame(height: ControlHeight.md * textScale)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -452,7 +458,7 @@ private struct CallReceipt: View {
     }
 
     private var accessibilityLabel: String {
-        var parts = [state.word.lowercased(), tool.name]
+        var parts = [state.word.lowercased(), presentation.icon == nil ? tool.name : presentation.verb]
         if !subject.isEmpty { parts.append(subject) }
         if let outcomeNote { parts.append(outcomeNote) }
         if let duration = tool.duration { parts.append(ElapsedTime.duration(duration)) }

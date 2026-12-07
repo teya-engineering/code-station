@@ -44,6 +44,7 @@ struct ToolPresentation: Sendable {
     }
 
     let verb: String
+    var icon: String?
     var argument = ""
 
     // The shell command a Bash call ran, as it was written. `argument` is the same
@@ -81,7 +82,11 @@ struct ToolPresentation: Sendable {
         let grafana = GrafanaToolCall(tool: tool)
         let trace = grafana == nil ? TraceToolCall(tool: tool) : nil
         let swarm = grafana == nil && trace == nil ? SwarmToolCall(tool: tool) : nil
-        verb = grafana?.title ?? (trace == nil ? (swarm == nil ? tool.name : SwarmToolCall.verb) : TraceToolCall.title)
+        let browser = BrowserToolCall(tool: tool)
+        verb = browser == nil
+            ? grafana?.title ?? (trace == nil ? (swarm == nil ? tool.name : SwarmToolCall.verb) : TraceToolCall.title)
+            : "Browser"
+        icon = browser == nil ? nil : "globe"
         let input = Self.object(from: tool.input)
 
         if let path = input["file_path"] as? String ?? input["notebook_path"] as? String {
@@ -153,7 +158,9 @@ struct ToolPresentation: Sendable {
                 argument = counted(todos.count, "item")
             }
         default:
-            if let grafana {
+            if let browser {
+                argument = browser.title
+            } else if let grafana {
                 argument = grafana.argument
             } else if let trace {
                 argument = trace.argument
