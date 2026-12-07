@@ -9,6 +9,9 @@ struct WaitingNotice: View {
 
     let since: Date
     let tasks: [BackgroundTask]
+    // Past the runner's deadline the session reads NEEDS YOU, so the card has to say that
+    // it is the thing asking, not go on reading like calm progress.
+    let isStale: Bool
     let agentTitle: String
     // Looked up rather than passed in already resolved: the answer costs a walk back
     // through the transcript, and the card is only on screen after minutes of waiting.
@@ -30,8 +33,13 @@ struct WaitingNotice: View {
         }
     }
 
+    // Read while the card draws, so the stale title counts up with the five second tick.
     private var title: String {
-        tasks.count == 1 ? "Waiting on a background task" : "Waiting on \(tasks.count) background tasks"
+        if isStale {
+            let quiet = RelativeTime.duration(since: since)
+            return tasks.count == 1 ? "Task quiet for \(quiet)" : "\(tasks.count) tasks quiet for \(quiet)"
+        }
+        return tasks.count == 1 ? "Waiting on a background task" : "Waiting on \(tasks.count) background tasks"
     }
 
     private var consequence: String {
@@ -39,7 +47,12 @@ struct WaitingNotice: View {
     }
 
     private var explainer: String {
-        tasks.count == 1
+        if isStale {
+            return tasks.count == 1
+                ? "It may be stuck. Keep waiting to check again later, or end the turn to stop it."
+                : "They may be stuck. Keep waiting to check again later, or end the turn to stop them."
+        }
+        return tasks.count == 1
             ? "\(agentTitle) has replied and will resume when this finishes. Ending the turn stops it. You can also send a message."
             : "\(agentTitle) has replied and will resume when these finish. Ending the turn stops them. You can also send a message."
     }
@@ -54,20 +67,20 @@ struct WaitingNotice: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.md) {
                     heading
-                    elapsed.fixedSize()
-                    Spacer(minLength: 12)
+                    if !isStale { elapsed.fixedSize() }
+                    Spacer(minLength: Space.lg)
                     actions
                 }
                 VStack(alignment: .leading, spacing: Space.md) {
                     HStack(spacing: Space.md) {
                         heading
-                        elapsed.fixedSize()
+                        if !isStale { elapsed.fixedSize() }
                     }
                     actions.padding(.leading, indent)
                 }
                 VStack(alignment: .leading, spacing: Space.md) {
                     heading
-                    elapsed.padding(.leading, indent)
+                    if !isStale { elapsed.padding(.leading, indent) }
                     actions.padding(.leading, indent)
                 }
             }
@@ -83,13 +96,18 @@ struct WaitingNotice: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, indent)
+                .contentTransition(.opacity)
         }
         .padding(.vertical, Space.md)
         .padding(.leading, Space.lg)
         .padding(.trailing, Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+        .motion(Motion.reveal, value: isStale)
         .onAppear { AccessibilityNotification.Announcement(title).post() }
+        .onChange(of: isStale) { _, stale in
+            if stale { AccessibilityNotification.Announcement(title).post() }
+        }
     }
 
     private var heading: some View {
@@ -101,6 +119,7 @@ struct WaitingNotice: View {
                 .accessibilityHidden(true)
             Text(title)
                 .font(.system(size: Typography.Size.body * textScale, weight: .semibold))
+                .contentTransition(.opacity)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         }

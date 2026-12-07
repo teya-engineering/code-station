@@ -632,6 +632,7 @@ struct DesignConversation: View {
             if let waitingSince = waiting {
                 WaitingNotice(since: waitingSince,
                               tasks: runner.backgroundTasks(sessionID),
+                              isStale: runner.waitIsStale(sessionID),
                               agentTitle: session.agent.title,
                               command: { session.shellCommand(for: $0) },
                               onKeepWaiting: {

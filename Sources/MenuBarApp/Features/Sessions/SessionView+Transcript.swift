@@ -361,6 +361,7 @@ extension SessionView {
                let waitingSince = runner.waitingSince(sessionID) {
                 WaitingNotice(since: waitingSince,
                               tasks: runner.backgroundTasks(sessionID),
+                              isStale: runner.waitIsStale(sessionID),
                               agentTitle: session.agent.title,
                               command: { session.shellCommand(for: $0) },
                               onKeepWaiting: {
