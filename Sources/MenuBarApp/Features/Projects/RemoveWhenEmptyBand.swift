@@ -106,7 +106,7 @@ struct WorkspaceLifeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Toggle(isOn: Binding(get: { isOn }, set: onToggle)) {
+            Toggle(isOn: Binding(get: { isOn }, set: { onToggle($0) })) {
                 HStack(spacing: Space.lg) {
                     WorkspaceLifeGlyph(isOn: isOn, warns: finalHour)
                     VStack(alignment: .leading, spacing: Space.xxs) {
@@ -172,7 +172,7 @@ struct WorkspaceLifeCard: View {
     private var sentence: some View {
         HStack(spacing: Space.md) {
             Text("Remove after")
-            DayField(days: Binding(get: { days }, set: onDays),
+            DayField(days: Binding(get: { days }, set: { onDays($0) }),
                      accessibilityLabel: "Days the workspace may sit empty",
                      warns: finalHour)
             Text("with no session in it.")
