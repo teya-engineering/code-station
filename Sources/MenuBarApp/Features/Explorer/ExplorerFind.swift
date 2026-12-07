@@ -206,12 +206,11 @@ struct ExplorerFindDialog: View {
                 .font(Typography.body)
                 .focused($fieldFocused)
                 .onSubmit { if let selected = model.selected { open(selected) } }
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .up: model.moveSelection(by: -1)
-                    case .down: model.moveSelection(by: 1)
-                    default: break
-                    }
+                // The field's own editor takes the arrows to move the cursor before a move
+                // command is sent, so they are caught as key presses first.
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    model.moveSelection(by: press.key == .upArrow ? -1 : 1)
+                    return .handled
                 }
                 .onExitCommand(perform: close)
                 .accessibilityLabel(placeholder)
