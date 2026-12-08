@@ -1181,7 +1181,8 @@ final class ProjectStore {
         }
         // A repository lets the agent and the person commit, diff and branch scratch work
         // the same way as in a project. A folder without git still works, so a failed
-        // init is not an error.
+        // init is not an error. It runs before the folder is handed out, because a session
+        // can start in the folder straight away and has to find the repository there.
         if !FileManager.default.fileExists(atPath: directory.appendingPathComponent(".git").path),
            let git = Git.tool() {
             _ = Git.run(git, ["init", "-q"], in: directory, timeout: 10)
@@ -2414,9 +2415,16 @@ final class ProjectStore {
 
     // The index carries what the sidebar reads, so anything that changes a title, a
     // number or where a session runs goes through one of these.
+    //
+    // Only the index is written here. A conversation that is still streaming keeps its
+    // place in the debounced write, so a click that renames or adds something does not
+    // stop to encode every reply in flight.
     private func saveIndex() {
         markIndexDirty()
-        save()
+        if canSave(), let batch = nextBatch(indexOnly: true) {
+            finishWrite(persistence.writeAndWait(batch), asynchronous: false)
+        }
+        if !dirtyTranscripts.isEmpty { scheduleSave() }
     }
 
     private func scheduleIndexSave() {
@@ -2487,7 +2495,7 @@ final class ProjectStore {
     }
 
     // What has changed since the last write, or nil when none of it can be written.
-    private func nextBatch() -> ProjectPersistence.Batch? {
+    private func nextBatch(indexOnly: Bool = false) -> ProjectPersistence.Batch? {
         var transcripts: [ProjectPersistence.PendingTranscript] = []
         var blockedFailures: [String] = []
         for sessionID in dirtyTranscripts {
@@ -2500,6 +2508,7 @@ final class ProjectStore {
                 blockedFailures.append("The transcript for session \(sessionID) is not loaded and could not be saved.")
                 continue
             }
+            guard !indexOnly else { continue }
             let root = workingDirectory(for: sessions[i]) ?? ""
             transcripts.append(ProjectPersistence.PendingTranscript(
                 sessionID: sessionID, revision: transcriptRevisions[sessionID] ?? 0,

@@ -104,7 +104,7 @@ enum GitWorktree {
             URL(fileURLWithPath: $0).standardizedFileURL.path
         })
 
-        return await Git.offMain {
+        return await Git.offMain(lane: .slow) {
             let output = Git.run(
                 tool, ["-C", projectPath, "worktree", "list", "--porcelain", "-z"])
             guard output.ok else { return [] }

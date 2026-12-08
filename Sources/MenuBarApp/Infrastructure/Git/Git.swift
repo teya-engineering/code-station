@@ -106,7 +106,11 @@ enum Git {
     static func offMain<T: Sendable>(lane: Lane = .background,
                                      _ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { continuation in
-            let queue = lane == .interactive ? interactiveQueue : backgroundQueue
+            let queue = switch lane {
+            case .interactive: interactiveQueue
+            case .background: backgroundQueue
+            case .slow: slowQueue
+            }
             queue.async {
                 continuation.resume(returning: work())
             }
@@ -116,11 +120,14 @@ enum Git {
     // Git commands use blocking process and pipe calls. Serial queues keep those calls
     // from exhausting the shared dispatch pool when many folders need inspection.
     //
-    // There are two: reads a person is watching for must not wait behind the periodic
-    // sweep over every repository in the sidebar. Both lanes only read, and
-    // GIT_OPTIONAL_LOCKS=0 means two lanes in the same repository cannot fight over
-    // the index, so running them side by side is safe.
-    enum Lane: Sendable { case interactive, background }
+    // There are three. Reads a person is watching for must not wait behind the periodic
+    // sweep over every repository in the sidebar, and neither may wait behind work that
+    // can take many seconds: a fetch, a call to GitHub, sizing a folder on disk. The
+    // interactive and slow lanes never change the index or the working tree, and
+    // GIT_OPTIONAL_LOCKS=0 means lanes in the same repository cannot fight over the
+    // index, so running them side by side is safe. Anything that changes a checkout
+    // stays on the background lane, where it runs one at a time.
+    enum Lane: Sendable { case interactive, background, slow }
 
     private static let backgroundQueue = DispatchQueue(
         label: "com.teya.code-station.git",
@@ -128,6 +135,10 @@ enum Git {
     )
     private static let interactiveQueue = DispatchQueue(
         label: "com.teya.code-station.git.interactive",
+        qos: .userInitiated
+    )
+    private static let slowQueue = DispatchQueue(
+        label: "com.teya.code-station.git.slow",
         qos: .userInitiated
     )
 

@@ -66,7 +66,7 @@ enum GitActions {
             return Git.notFoundMessage
         }
         let url = URL(fileURLWithPath: root)
-        return await Git.offMain {
+        return await Git.offMain(lane: .slow) {
             let origin = Git.run(tool, ["remote", "get-url", "origin"], in: url)
             guard origin.ok else { return nil }
             let fetch = Git.run(tool, ["fetch", "--quiet", "origin"], in: url,
@@ -274,7 +274,7 @@ enum GitActions {
             return .failed(Git.notFoundMessage)
         }
         let url = URL(fileURLWithPath: root)
-        return await Git.offMain {
+        return await Git.offMain(lane: .slow) {
             if hasUpstream {
                 _ = Git.run(tool, ["fetch", "--quiet", "origin"], in: url,
                             timeout: networkTimeout)

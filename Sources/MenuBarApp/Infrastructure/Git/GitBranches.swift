@@ -81,14 +81,22 @@ enum GitBranches {
 
     static func catalog(at root: String) async -> Result<GitBranchCatalog, Error> {
         guard let tool = Git.tool() else { return .failure(GitFailure(message: Git.unavailableMessage)) }
-        return await Git.offMain {
+        let url = URL(fileURLWithPath: root)
+        // What GitHub says can take many seconds, so it is asked for apart from the local
+        // read, which waits its turn behind any change to the checkout.
+        async let policy = Git.offMain(lane: .slow) { readPolicy(tool, url) }
+        let local = await Git.offMain {
             Result {
-                let url = URL(fileURLWithPath: root)
-                let branches = try readBranches(tool, url)
-                return GitBranchCatalog(branches: branches,
+                GitBranchCatalog(branches: try readBranches(tool, url),
                     current: Git.currentBranch(tool, in: url).trimmedText,
-                    policy: readPolicy(tool, url), recovery: try recovery(tool, url), stashes: try stashes(tool, url))
+                    policy: GitBranchPolicy(), recovery: try recovery(tool, url), stashes: try stashes(tool, url))
             }
+        }
+        let checked = await policy
+        return local.map { catalog in
+            var catalog = catalog
+            catalog.policy = checked
+            return catalog
         }
     }
 
