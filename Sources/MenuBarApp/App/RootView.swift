@@ -11,6 +11,7 @@ struct RootView: View {
     @Environment(DispatchAuthStore.self) private var dispatchAuth
     @Environment(AppSettings.self) private var settings
     @Environment(ShortcutStore.self) private var shortcuts
+    @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(SessionRunner.self) private var runner
     @Environment(MobileAccessController.self) private var mobileAccess
     @Environment(CleanupCoordinator.self) private var cleanup
@@ -318,7 +319,8 @@ struct RootView: View {
          runner.reviews.viewed.loadError, runner.reviews.viewed.saveError,
          dispatch.loadError, dispatch.saveError,
          dispatchAuth.loadError, dispatchAuth.saveError,
-         shortcuts.loadError, shortcuts.saveError]
+         shortcuts.loadError, shortcuts.saveError,
+         swarms?.loadError, swarms?.saveError]
             .compactMap { $0 }
             .first
     }

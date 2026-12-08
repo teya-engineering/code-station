@@ -55,6 +55,8 @@ final class SwarmStore {
     // Sessions whose Swarm pane the person closed. The pane is open by default, so the
     // board is in view from the moment a swarm starts.
     private(set) var hiddenPanes: Set<UUID> = []
+    private(set) var loadError: String?
+    private(set) var saveError: String?
 
     @ObservationIgnored let store: ProjectStore
     @ObservationIgnored var hands: Hands
@@ -719,6 +721,8 @@ final class SwarmStore {
     // was left by one that has gone, perhaps while the app was not running. The delete
     // runs off the main thread, since a folder can hold gigabytes.
     private func clearScratch() {
+        // With the board unread there is no telling which folders are still in use.
+        guard loadError == nil else { return }
         let owners = Set(swarms.flatMap(\.live).map(\.sessionID.uuidString))
         let root = scratchRoot
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
@@ -777,13 +781,30 @@ final class SwarmStore {
     }
 
     private func load() {
-        guard let url, let loaded = try? PersistentFile.loadJSON([Swarm].self, from: url) else { return }
-        swarms = loaded
+        guard let url else { return }
+        do {
+            swarms = try PersistentFile.loadJSON([Swarm].self, from: url) ?? []
+        } catch is DecodingError {
+            loadError = "The swarm file at \(url.path) could not be parsed. Fix or remove it before starting a swarm."
+        } catch {
+            loadError = PersistentFile.loadMessage(for: url, error: error)
+        }
     }
 
+    // A board that could not be read is never written over, since the file may still
+    // hold swarms that a fix would bring back.
     private func save() {
         guard let url else { return }
-        try? PersistentFile.saveJSON(swarms, to: url)
+        guard loadError == nil else {
+            saveError = "Swarm changes were not saved because the existing swarm file could not be loaded."
+            return
+        }
+        do {
+            try PersistentFile.saveJSON(swarms, to: url)
+            saveError = nil
+        } catch {
+            saveError = PersistentFile.saveMessage(for: url, error: error)
+        }
     }
 }
 

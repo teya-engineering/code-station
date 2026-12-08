@@ -706,6 +706,31 @@ struct SwarmStoreTests {
         #expect(FileManager.default.fileExists(atPath: kept))
     }
 
+    // A board that cannot be read may still hold swarms. It is left as it is, the folders
+    // its members may be using stay, and the store says what went wrong.
+    @Test func anUnreadableBoardIsKeptAndReported() async throws {
+        let index = ScratchDirectory(prefix: "swarm-index")
+        let url = index.path("swarms.json")
+        let damaged = Data("not a board".utf8)
+        try damaged.write(to: url)
+        let fixture = SwarmFixture(url: url)
+        defer { fixture.tearDown() }
+        let folder = fixture.scratchRoot.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let reopened = SwarmStore(store: fixture.store, hands: fixture.hands(), url: url,
+                                  scratchRoot: fixture.scratchRoot)
+        #expect(reopened.loadError != nil)
+
+        let (_, lead) = try fixture.repository(named: "app")
+        let session = try fixture.store.insertSession(in: lead.id, seed: .init(agent: .claudeCode)).get()
+        _ = reopened.start(task: "Add tests", coordinator: session.id)
+        #expect(reopened.saveError != nil)
+        #expect(try Data(contentsOf: url) == damaged)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(FileManager.default.fileExists(atPath: folder.path))
+    }
+
     @Test func aMergedMemberIsRemovedWithItsWorktrees() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
