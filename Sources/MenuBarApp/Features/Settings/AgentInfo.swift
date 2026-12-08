@@ -23,7 +23,9 @@ final class ClaudeAgentInfo {
     private(set) var versionCheckFailed = false
     @ObservationIgnored private var versionTask: Task<Void, Never>?
 
-    init() { refresh() }
+    // Making one costs nothing, since a view makes a spare each time it is redrawn.
+    // Whoever keeps it calls refresh to look the agent up.
+    init() {}
 
     func refresh() {
         versionTask?.cancel()
@@ -99,7 +101,7 @@ final class CodexAgentInfo {
     @ObservationIgnored private var versionTask: Task<Void, Never>?
     @ObservationIgnored private var usageTask: Task<Void, Never>?
 
-    init() { refresh() }
+    init() {}
 
     func refresh() {
         versionTask?.cancel()
@@ -203,7 +205,7 @@ final class CopilotAgentInfo {
     @ObservationIgnored private var versionTask: Task<Void, Never>?
     @ObservationIgnored private var accountTask: Task<Void, Never>?
 
-    init() { refresh() }
+    init() {}
 
     func refresh() {
         versionTask?.cancel()
@@ -267,7 +269,7 @@ final class KiroAgentInfo {
     @ObservationIgnored private var versionTask: Task<Void, Never>?
     @ObservationIgnored private var accountTask: Task<Void, Never>?
 
-    init() { refresh() }
+    init() {}
 
     func refresh() {
         versionTask?.cancel()
@@ -335,7 +337,7 @@ final class OpenCodeAgentInfo {
     @ObservationIgnored private var versionTask: Task<Void, Never>?
     @ObservationIgnored private var accountTask: Task<Void, Never>?
 
-    init() { refresh() }
+    init() {}
 
     func refresh() {
         versionTask?.cancel()
@@ -400,6 +402,7 @@ enum AgentAccount {
         case .kiro: self = .kiro(KiroAgentInfo())
         case .opencode: self = .opencode(OpenCodeAgentInfo())
         }
+        refresh()
     }
 
     func refresh() {

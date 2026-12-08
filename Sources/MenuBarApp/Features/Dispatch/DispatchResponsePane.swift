@@ -23,7 +23,6 @@ struct DispatchResponsePane: View {
     @State private var collapsed = false
     @State private var highlighted = AttributedString("")
     private typealias Tab = DispatchWorkbenchState.ResponseTab
-    private static let foldLink = URL(string: "dispatch://fold")!
     private static let skeleton: [CGFloat] = [0.38, 0.62, 0.54, 0.7, 0.46, 0.58, 0.3]
 
     private var tabs: [Tab] {
@@ -51,12 +50,23 @@ struct DispatchResponsePane: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.card)
         .overlay(alignment: .top) { Theme.hairline.frame(height: 1) }
-        .onChange(of: result, initial: true) { _, result in
-            document = DispatchResponseDocument(body: result?.body ?? "", truncated: result?.isTruncated ?? false)
+        // Reading a large answer takes long enough to drop frames, so it is done away
+        // from the window and the body is shown once it is ready.
+        .task(id: result) {
+            let body = result?.body ?? ""
+            let truncated = result?.isTruncated ?? false
+            let read = await Task.detached(priority: .userInitiated) {
+                let document = DispatchResponseDocument(body: body, truncated: truncated)
+                return (document: document, text: document.highlighted(body, collapsed: false))
+            }.value
+            guard !Task.isCancelled else { return }
+            document = read.document
+            highlighted = read.text
             collapsed = false
-            highlight()
         }
-        .onChange(of: collapsed) { _, _ in highlight() }
+        .onChange(of: collapsed) { _, collapsed in
+            highlighted = document.highlighted(result?.body ?? "", collapsed: collapsed)
+        }
         .motion(Motion.reveal, value: running)
         .motion(Motion.reveal, value: shown)
         .motion(Motion.reveal, value: environment)
@@ -162,7 +172,7 @@ struct DispatchResponsePane: View {
         if result.isTruncated {
             note("Response truncated at the download limit. Only the received portion is shown and copied.")
         } else if document.structuredLimitReached {
-            note("Large response shown as text. Structured views are available up to 1 MB.")
+            note("Large response. Its first 1 MB is shown as text, and Copy takes all of it.")
         }
     }
 
@@ -244,7 +254,7 @@ struct DispatchResponsePane: View {
         .background(ResponseStyle.background)
         // The fold sits in the body, beside the array it folds, as a link in the text.
         .environment(\.openURL, OpenURLAction { url in
-            guard url == Self.foldLink else { return .systemAction }
+            guard url == DispatchResponseDocument.foldLink else { return .systemAction }
             collapsed.toggle()
             return .handled
         })
@@ -306,23 +316,6 @@ struct DispatchResponsePane: View {
         guard let result else { return nil }
         if let failure = result.failure { return failure }
         return shown == .headers ? result.headers.map { "\($0.key): \($0.value)" }.joined(separator: "\n") : result.body
-    }
-
-    private func highlight() {
-        let body = result?.body ?? ""
-        guard let fold = document.fold, !document.structuredLimitReached else {
-            highlighted = document.structuredLimitReached ? AttributedString(body) : ResponseStyle.highlight(body)
-            return
-        }
-        let items = counted(fold.count, "item")
-        var link = AttributedString(collapsed ? "\(items), show all" : "fold \(items)")
-        link.link = Self.foldLink
-        link.foregroundColor = ResponseStyle.dim
-        link.underlineStyle = .single
-        let space = AttributedString(" ")
-        highlighted = ResponseStyle.highlight(fold.head, isJSON: true) + space + link
-            + (collapsed ? space : AttributedString(""))
-            + ResponseStyle.highlight(collapsed ? fold.tail : fold.inner + fold.tail, isJSON: true)
     }
 
     private func byteText(_ count: Int) -> String {

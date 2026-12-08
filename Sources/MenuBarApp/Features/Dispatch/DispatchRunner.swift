@@ -26,7 +26,7 @@ final class DispatchRunner {
     @ObservationIgnored private let maxResponseBytes: Int
     @ObservationIgnored private let maxRetainedResultBytes: Int
     @ObservationIgnored private let session: URLSession
-    @ObservationIgnored private var transfers: [Key: Task<Downloaded, Error>] = [:]
+    @ObservationIgnored private var transfers: [Key: Task<(downloaded: Downloaded, body: String), Error>] = [:]
     @ObservationIgnored private var resultOrder: [Key] = []
     @ObservationIgnored private var resultCosts: [Key: Int] = [:]
     @ObservationIgnored private var retainedResultBytes = 0
@@ -107,7 +107,12 @@ final class DispatchRunner {
         // The transfer is a task of its own so a cancel from the pane can reach it while
         // this call keeps waiting to store whatever comes of it.
         let transfer = Task { [session, limit = maxResponseBytes] in
-            try await Self.download(urlRequest, upTo: limit, using: session)
+            let downloaded = try await Self.download(urlRequest, upTo: limit, using: session)
+            // Decoding and laying out a large body is slow, so it stays out here with
+            // the transfer rather than running where the window is drawn.
+            let contentType = (downloaded.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")
+            let body = Self.readable(downloaded.data, contentType: contentType, isTruncated: downloaded.isTruncated)
+            return (downloaded: downloaded, body: body)
         }
         transfers[key] = transfer
         defer {
@@ -117,7 +122,7 @@ final class DispatchRunner {
 
         let started = Date()
         do {
-            let downloaded = try await transfer.value
+            let (downloaded, body) = try await transfer.value
             let elapsed = Date().timeIntervalSince(started)
             let http = downloaded.response as? HTTPURLResponse
             let headers = (http?.allHeaderFields as? [String: String] ?? [:])
@@ -126,9 +131,7 @@ final class DispatchRunner {
             store(HTTPResult(
                 status: http?.statusCode ?? 0,
                 headers: headers,
-                body: Self.readable(downloaded.data,
-                                    contentType: http?.value(forHTTPHeaderField: "Content-Type"),
-                                    isTruncated: downloaded.isTruncated),
+                body: body,
                 duration: elapsed,
                 byteCount: downloaded.byteCount,
                 isTruncated: downloaded.isTruncated), for: key)
@@ -348,7 +351,7 @@ final class DispatchRunner {
                           byteCount: max(received, expected), isTruncated: isTruncated)
     }
 
-    private static func readable(_ data: Data, contentType: String?, isTruncated: Bool) -> String {
+    private nonisolated static func readable(_ data: Data, contentType: String?, isTruncated: Bool) -> String {
         guard !data.isEmpty else { return "" }
         let text: String
         if isTruncated {

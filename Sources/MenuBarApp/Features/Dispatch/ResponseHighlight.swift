@@ -92,3 +92,28 @@ enum ResponseStyle {
         return next < text.endIndex && text[next].isNumber
     }
 }
+
+extension DispatchResponseDocument {
+    static let foldLink = URL(string: "dispatch://fold")!
+
+    // The body as the pane shows it: coloured, with the fold link beside the array it
+    // folds. An answer too large for the structured views is cut to that same size,
+    // since one run of text much longer than that is slow to lay out and to scroll.
+    func highlighted(_ body: String, collapsed: Bool) -> AttributedString {
+        if structuredLimitReached {
+            let end = body.utf8.index(body.utf8.startIndex, offsetBy: Self.structuredByteLimit)
+            return AttributedString(body[..<end])
+        }
+        guard let fold else { return ResponseStyle.highlight(body) }
+
+        let items = "\(fold.count) item\(fold.count == 1 ? "" : "s")"
+        var link = AttributedString(collapsed ? "\(items), show all" : "fold \(items)")
+        link.link = Self.foldLink
+        link.foregroundColor = ResponseStyle.dim
+        link.underlineStyle = .single
+        let space = AttributedString(" ")
+        return ResponseStyle.highlight(fold.head, isJSON: true) + space + link
+            + (collapsed ? space : AttributedString(""))
+            + ResponseStyle.highlight(collapsed ? fold.tail : fold.inner + fold.tail, isJSON: true)
+    }
+}

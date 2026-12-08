@@ -50,4 +50,23 @@ struct ResponseHighlightTests {
         let awkward = #"{"a": "unterminated, "b": -1.5e3, "c": tru"#
         #expect(String(ResponseStyle.highlight(awkward).characters) == awkward)
     }
+
+    // The cut falls between whole characters, so a two-byte letter astride the limit is
+    // dropped rather than broken.
+    @Test func anAnswerPastTheLimitShowsOnlyItsFirstPart() {
+        let limit = DispatchResponseDocument.structuredByteLimit
+        let body = String(repeating: "a", count: limit - 1) + "é" + String(repeating: "b", count: 100)
+        let document = DispatchResponseDocument(body: body)
+        let shown = String(document.highlighted(body, collapsed: false).characters)
+        #expect(shown == String(repeating: "a", count: limit - 1))
+    }
+
+    @Test func aFoldedArrayKeepsEverythingAroundIt() {
+        let body = #"{"data":[1,2,3],"next":null}"#
+        let document = DispatchResponseDocument(body: body)
+        #expect(String(document.highlighted(body, collapsed: false).characters)
+            == #"{"data":[ fold 3 items1,2,3],"next":null}"#)
+        #expect(String(document.highlighted(body, collapsed: true).characters)
+            == #"{"data":[ 3 items, show all ],"next":null}"#)
+    }
 }

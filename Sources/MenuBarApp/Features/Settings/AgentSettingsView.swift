@@ -40,16 +40,21 @@ struct AgentSettingsView: View {
         .onChange(of: requestedAgent) { _, agent in
             if let agent { selectedAgent = agent }
         }
+        .onAppear { refreshAgentInfo() }
     }
 
     private func refresh() {
         runner.catalog.refreshAvailableAgents()
+        refreshAgentInfo()
+        Task { await runner.catalog.refreshDiscoveredModels() }
+    }
+
+    private func refreshAgentInfo() {
         claude.refresh()
         codex.refresh()
         copilot.refresh()
         kiro.refresh()
         opencode.refresh()
-        Task { await runner.catalog.refreshDiscoveredModels() }
     }
 
     // MARK: - Agent tabs

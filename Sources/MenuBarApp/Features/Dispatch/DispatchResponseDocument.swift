@@ -1,7 +1,7 @@
 import Foundation
 
-struct DispatchResponseDocument {
-    struct Table {
+struct DispatchResponseDocument: Sendable {
+    struct Table: Sendable {
         let columns: [String]
         let rows: [[String]]
         let totalRows: Int

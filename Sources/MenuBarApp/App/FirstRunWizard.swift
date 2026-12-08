@@ -79,6 +79,13 @@ struct FirstRunWizard: View {
                 AgentCommandSheet(title: action.title, note: action.note, command: action.command)
                     .appOverlays()
             }
+            .onAppear {
+                claude.refresh()
+                codex.refresh()
+                copilot.refresh()
+                kiro.refresh()
+                opencode.refresh()
+            }
     }
 
     private func refresh(_ agent: AgentKind?) {
