@@ -42,8 +42,7 @@ struct TraceWaterfallView: View {
     @State private var asked: Set<String> = []
     @State private var copiedValue: String?
     @State private var copiedID = false
-    @State private var hoverFraction: CGFloat?
-    @State private var listWidth: CGFloat = 0
+    @State private var hover = TraceHover()
     // Set once the waterfall is on screen. The bars grow into place the first time, and
     // a row scrolled in later is simply there.
     @State private var arrived = false
@@ -396,16 +395,8 @@ struct TraceWaterfallView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize()
                 .frame(width: width, alignment: .trailing)
-            if let hoverFraction {
-                Text(Trace.offsetText(view.lowerBound - trace.startNanos
-                    + Int64(Double(hoverFraction) * Double(view.upperBound - view.lowerBound))))
-                    .scaledMono(Typography.Size.micro, .semibold)
-                    .foregroundStyle(Theme.accent)
-                    .fixedSize()
-                    .padding(.horizontal, Space.xs)
-                    .background(RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.card))
-                    .offset(x: min(hoverFraction * width + 3, max(width - 70, 0)))
-            }
+            TraceHoverLabel(hover: hover, start: view.lowerBound - trace.startNanos,
+                            length: view.upperBound - view.lowerBound, width: width)
         }
         .frame(width: width, height: height, alignment: .leading)
     }
@@ -461,16 +452,17 @@ struct TraceWaterfallView: View {
             }
         }
         .background { gridlines }
-        .overlay(alignment: .topLeading) { crosshair }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+        .overlay(alignment: .topLeading) { TraceCrosshair(hover: hover, labelWidth: labelWidth, trailingInset: Self.trailingInset)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hover.listWidth = $0 }
         .onContinuousHover { phase in
             switch phase {
             case .active(let point):
-                let trackWidth = listWidth - labelWidth - Self.trailingInset
+                let trackWidth = hover.listWidth - labelWidth - Self.trailingInset
                 let x = point.x - labelWidth
-                hoverFraction = trackWidth > 0 && x >= 0 && x <= trackWidth ? x / trackWidth : nil
+                hover.fraction = trackWidth > 0 && x >= 0 && x <= trackWidth ? x / trackWidth : nil
             case .ended:
-                hoverFraction = nil
+                hover.fraction = nil
             }
         }
         .focusable()
@@ -501,20 +493,6 @@ struct TraceWaterfallView: View {
             .padding(.trailing, Self.trailingInset)
         }
         .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private var crosshair: some View {
-        if let hoverFraction {
-            let trackWidth = listWidth - labelWidth - Self.trailingInset
-            Rectangle()
-                .fill(Theme.accent.opacity(0.4))
-                .frame(width: 1)
-                .frame(maxHeight: .infinity)
-                .offset(x: labelWidth + hoverFraction * trackWidth)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
     }
 
     private func key(_ key: KeyEquivalent, rows: [Trace.DisplayRow]) -> KeyPress.Result {
@@ -1347,6 +1325,53 @@ private struct Diamond: Shape {
             path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
             path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
             path.closeSubpath()
+        }
+    }
+}
+
+// Where the pointer is along the time axis. It is kept apart from the waterfall's own
+// state, so a moving pointer redraws the crosshair and its label and not every row.
+@MainActor
+@Observable
+private final class TraceHover {
+    var fraction: CGFloat?
+    var listWidth: CGFloat = 0
+}
+
+private struct TraceCrosshair: View {
+    let hover: TraceHover
+    let labelWidth: CGFloat
+    let trailingInset: CGFloat
+
+    var body: some View {
+        if let fraction = hover.fraction {
+            Rectangle()
+                .fill(Theme.accent.opacity(0.4))
+                .frame(width: 1)
+                .frame(maxHeight: .infinity)
+                .offset(x: labelWidth + fraction * (hover.listWidth - labelWidth - trailingInset))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+// The time under the pointer, written on the axis.
+private struct TraceHoverLabel: View {
+    let hover: TraceHover
+    let start: Int64
+    let length: Int64
+    let width: CGFloat
+
+    var body: some View {
+        if let fraction = hover.fraction {
+            Text(Trace.offsetText(start + Int64(Double(fraction) * Double(length))))
+                .scaledMono(Typography.Size.micro, .semibold)
+                .foregroundStyle(Theme.accent)
+                .fixedSize()
+                .padding(.horizontal, Space.xs)
+                .background(RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.card))
+                .offset(x: min(fraction * width + 3, max(width - 70, 0)))
         }
     }
 }

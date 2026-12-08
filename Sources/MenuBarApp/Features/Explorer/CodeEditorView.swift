@@ -62,6 +62,10 @@ struct CodeEditorView: NSViewRepresentable {
         // Where the earliest change since the last pass landed. The caret is not enough:
         // a paste or an undo moves it to the end of what changed.
         private var changedFrom: Int?
+        // The text the view holds. Comparing the pane's text with this copy is instant
+        // while they are the same string, where reading it back from the view after
+        // every keystroke walks the whole file.
+        private var shown = ""
 
         // Colouring writes attributes, which comes back round as another change to react
         // to. One pass at a time keeps that from feeding itself.
@@ -160,7 +164,7 @@ struct CodeEditorView: NSViewRepresentable {
                 language = parent.language
                 load(parent.text, into: textView)
                 textView.scrollToTop()
-            } else if textView.string != parent.text || scaleChanged {
+            } else if shown != parent.text || scaleChanged {
                 // The pane's own text moved under the view, which means a revert. The same
                 // file is still open, so it is left where the reader had it.
                 load(parent.text, into: textView)
@@ -213,6 +217,7 @@ struct CodeEditorView: NSViewRepresentable {
 
         private func load(_ text: String, into textView: CodeDocumentView) {
             textView.string = text
+            shown = text
             textView.typingAttributes = CodeEditorStyle.attributes(scale: parent.textScale)
             // The one place the type and the spacing are set. Everything typed afterwards
             // arrives carrying them, so colouring never has to put them back.
@@ -247,6 +252,7 @@ struct CodeEditorView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
             let text = textView.string
+            shown = text
             reindex(text)
 
             let line = lineIndex.line(at: changedFrom ?? 0)

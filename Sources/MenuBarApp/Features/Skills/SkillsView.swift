@@ -32,7 +32,7 @@ struct SkillsView: View {
     @State private var filter = RepertoireFilter.all
     @State private var showingMarketplaces = false
     @State private var sourceFilter: String?
-    @State private var hoveredControl: String?
+    @State private var hover = HoveredControl()
     @FocusState private var focusedUninstall: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -323,20 +323,20 @@ struct SkillsView: View {
                 .accessibilityLabel("Install \(plugin.name) in \(host.title)")
             }
             if installation != nil, !working, !outdated {
-                Button { confirmUninstall(plugin, host: host) } label: {
-                    // The lift sits on the glyph, since the button carries a tooltip
-                    // that AppKit cannot lay out under a scale.
-                    Image(systemName: "minus.circle").foregroundStyle(Theme.deletion)
-                        .contentShape(Rectangle())
-                        .hoverLift(amount: Motion.smallLift)
+                ShownOnHover(hover: hover, id: controlID, focused: focusedUninstall == controlID) {
+                    Button { confirmUninstall(plugin, host: host) } label: {
+                        // The lift sits on the glyph, since the button carries a tooltip
+                        // that AppKit cannot lay out under a scale.
+                        Image(systemName: "minus.circle").foregroundStyle(Theme.deletion)
+                            .contentShape(Rectangle())
+                            .hoverLift(amount: Motion.smallLift)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!manageable || manager.isUpdatingAll || manager.isRefreshing)
+                    .accessibilityLabel("Uninstall \(plugin.name) from \(host.title)")
+                    .appTooltip("Uninstall from \(host.title)")
+                    .focused($focusedUninstall, equals: controlID)
                 }
-                .buttonStyle(.plain)
-                .disabled(!manageable || manager.isUpdatingAll || manager.isRefreshing)
-                .accessibilityLabel("Uninstall \(plugin.name) from \(host.title)")
-                .appTooltip("Uninstall from \(host.title)")
-                .focused($focusedUninstall, equals: controlID)
-                .opacity(hoveredControl == controlID || focusedUninstall == controlID ? 1 : 0)
-                .motion(Motion.hover, value: hoveredControl == controlID || focusedUninstall == controlID)
             }
 
             if outdated, progress == nil, let latest = plugin.version {
@@ -364,9 +364,9 @@ struct SkillsView: View {
         .contentShape(Rectangle())
         .onPointerHover { hovering in
             if hovering {
-                hoveredControl = controlID
-            } else if hoveredControl == controlID {
-                hoveredControl = nil
+                hover.id = controlID
+            } else if hover.id == controlID {
+                hover.id = nil
             }
         }
         .opacity(!manageable && installation == nil ? 0.58 : 1)
@@ -506,5 +506,27 @@ private struct SkillDescriptionButton: View {
         .focused($isFocused)
         .appTooltip(plugin.description, isFocused: isFocused,
                     persistsOnHover: true, activation: activation)
+    }
+}
+
+// Which host cell the pointer is over. It is kept apart from the sheet's own state, so
+// moving between cells redraws the buttons that show and hide and not the whole sheet.
+@MainActor
+@Observable
+private final class HoveredControl {
+    var id: String?
+}
+
+private struct ShownOnHover<Content: View>: View {
+    let hover: HoveredControl
+    let id: String
+    let focused: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let shown = hover.id == id || focused
+        content
+            .opacity(shown ? 1 : 0)
+            .motion(Motion.hover, value: shown)
     }
 }

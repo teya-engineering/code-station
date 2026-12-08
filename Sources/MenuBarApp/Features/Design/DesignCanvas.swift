@@ -35,9 +35,11 @@ final class DesignCanvas {
     }
 
     func refresh(_ directory: URL) {
-        let next = DesignArtifactRevision.read(directory)
-        if next != revision { revision = next }
-        let nextManifest = DesignManifest.read(from: directory)
+        show(DesignArtifactRevision.read(directory), DesignManifest.read(from: directory))
+    }
+
+    private func show(_ nextRevision: DesignArtifactRevision?, _ nextManifest: DesignManifest) {
+        if nextRevision != revision { revision = nextRevision }
         if nextManifest != manifest {
             manifest = nextManifest
             if !manifest.screens.contains(where: { $0.id == selectedScreenID }) {
@@ -47,9 +49,16 @@ final class DesignCanvas {
     }
 
     // Runs until it is cancelled, so it belongs in a task keyed on the directory.
+    // Each look walks the whole folder, so it is done away from the window and only
+    // what it found comes back.
     func watch(_ directory: URL) async {
         while !Task.isCancelled {
-            refresh(directory)
+            let found = await Task.detached(priority: .utility) {
+                (revision: DesignArtifactRevision.read(directory),
+                 manifest: DesignManifest.read(from: directory))
+            }.value
+            guard !Task.isCancelled else { return }
+            show(found.revision, found.manifest)
             do {
                 try await Task.sleep(for: .milliseconds(400))
             } catch {

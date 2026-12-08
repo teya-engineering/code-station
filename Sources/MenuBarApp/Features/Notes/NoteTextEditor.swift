@@ -206,7 +206,8 @@ struct NoteTextEditor: NSViewRepresentable {
 
     func updateNSView(_ view: NoteTextView, context: Context) {
         context.coordinator.parent = self
-        if NoteDocument(view.attributedString()) != document {
+        if context.coordinator.shown != document {
+            context.coordinator.shown = document
             let selection = view.selectedRange()
             view.textStorage?.setAttributedString(document.attributed)
             view.setSelectedRange(NSRange(location: min(selection.location, (view.string as NSString).length), length: 0))
@@ -234,11 +235,16 @@ struct NoteTextEditor: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: NoteTextEditor
+        // What the text view holds, as a document. Remembering it saves reading the
+        // whole text back just to see whether a redraw brought anything new.
+        var shown: NoteDocument?
         init(_ parent: NoteTextEditor) { self.parent = parent }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
-            parent.onChange(NoteDocument(view.attributedString()))
+            let document = NoteDocument(view.attributedString())
+            shown = document
+            parent.onChange(document)
             measure()
         }
 
