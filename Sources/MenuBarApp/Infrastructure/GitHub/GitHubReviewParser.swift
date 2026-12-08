@@ -1,33 +1,37 @@
 import Foundation
 
-// Reads the JSON that `gh api` returns for the pull request endpoints. String and
-// dictionary work over documented fields, kept apart from the process that fetches it.
+// Reads the JSON that `gh api` returns for the pull request endpoints, kept apart from
+// the process that fetches it. Nearly every field is optional, so a pull request GitHub
+// describes only in part still shows what it can.
 enum GitHubReviewParser {
-    typealias Object = [String: Any]
-
     static func status(from data: Data) -> PullRequestStatus? {
-        guard let object = json(data) as? Object, let state = object["state"] as? String else { return nil }
-        let merged = object["merged"] as? Bool ?? false
+        guard let pull = try? decoder.decode(PullRequest.self, from: data) else { return nil }
         return PullRequestStatus(
-            state: merged ? .merged : (state == "open" ? .open : .closed),
-            title: object["title"] as? String ?? "",
-            headBranch: (object["head"] as? Object)?["ref"] as? String ?? "",
-            headRepositoryURL: ((object["head"] as? Object)?["repo"] as? Object)?["html_url"] as? String,
-            baseBranch: (object["base"] as? Object)?["ref"] as? String ?? "",
-            isDraft: object["draft"] as? Bool ?? false,
-            createdAt: date(object["created_at"]))
+            state: pull.merged == true ? .merged : (pull.state == "open" ? .open : .closed),
+            title: pull.title ?? "",
+            headBranch: pull.head?.ref ?? "",
+            headRepositoryURL: pull.head?.repo?.htmlUrl,
+            baseBranch: pull.base?.ref ?? "",
+            isDraft: pull.draft ?? false,
+            createdAt: date(pull.createdAt))
     }
 
     // `/pulls/{n}/reviews` lists the submissions; `/pulls/{n}/comments` lists every line
     // comment with the review it belongs to. The two are joined here: threads under their
     // review, and a thread whose review GitHub did not list standing as a review of its own.
     static func reviews(reviews reviewsData: Data, comments commentsData: Data) -> [PullRequestReview] {
-        var threadsByReview = threads(from: commentsData)
+        var threadsByReview = threads(from: list(commentsData))
         var result: [PullRequestReview] = []
-        for case let object as Object in (json(reviewsData) as? [Any]) ?? [] {
-            guard let id = object["id"] as? Int,
-                  let review = review(object, threads: threadsByReview.removeValue(forKey: id) ?? []) else { continue }
-            result.append(review)
+        for review: Review in list(reviewsData) {
+            guard let id = review.id else { continue }
+            let threads = threadsByReview.removeValue(forKey: id) ?? []
+            // PENDING is a draft nobody has sent; DISMISSED has been withdrawn.
+            guard let kind = kind(review.state), let author = reviewer(review.user) else { continue }
+            result.append(PullRequestReview(
+                id: id, kind: kind, author: author,
+                body: (review.body ?? "").trimmed,
+                submittedAt: date(review.submittedAt) ?? .distantPast,
+                threads: threads.sorted { $0.id < $1.id }))
         }
         result += threadsByReview.values.flatMap { $0 }.compactMap(standalone)
         return result.filter { !$0.isEmptyComment }.sorted { $0.submittedAt < $1.submittedAt }
@@ -41,20 +45,12 @@ enum GitHubReviewParser {
     // What GraphQL knows about each thread, keyed by the REST id of its first comment,
     // which is the one id both APIs share.
     static func threadStates(from data: Data) -> [Int: ThreadState] {
-        let value = json(data)
-        let pages = value as? [Object] ?? (value as? Object).map { [$0] } ?? []
-        let nodes = pages.flatMap { page in
-            (page["data"] as? Object)
-                .flatMap { $0["repository"] as? Object }
-                .flatMap { $0["pullRequest"] as? Object }
-                .flatMap { $0["reviewThreads"] as? Object }
-                .flatMap { $0["nodes"] as? [Object] } ?? []
-        }
         var states: [Int: ThreadState] = [:]
-        for node in nodes {
-            let comments = (node["comments"] as? Object)?["nodes"] as? [Object]
-            guard let first = comments?.first?["databaseId"] as? Int, let id = node["id"] as? String else { continue }
-            states[first] = ThreadState(nodeID: id, isResolved: node["isResolved"] as? Bool ?? false)
+        for page in pages(data) {
+            for case let thread? in page.pullRequest?.reviewThreads?.nodes ?? [] {
+                guard let first = thread.comments?.nodes?.first?.databaseId, let id = thread.id else { continue }
+                states[first] = ThreadState(nodeID: id, isResolved: thread.isResolved ?? false)
+            }
         }
         return states
     }
@@ -62,14 +58,8 @@ enum GitHubReviewParser {
     // GitHub's own summary of the reviews. Nil when the repository requires no reviewers,
     // since GitHub then has nothing to sum up.
     static func reviewDecision(from data: Data) -> PullRequestStatus.ReviewDecision? {
-        let value = json(data)
-        let pages = value as? [Object] ?? (value as? Object).map { [$0] } ?? []
-        for page in pages {
-            let decision = (page["data"] as? Object)
-                .flatMap { $0["repository"] as? Object }
-                .flatMap { $0["pullRequest"] as? Object }
-                .flatMap { $0["reviewDecision"] as? String }
-            switch decision {
+        for page in pages(data) {
+            switch page.pullRequest?.reviewDecision {
             case "APPROVED": return .approved
             case "CHANGES_REQUESTED": return .changesRequested
             case "REVIEW_REQUIRED": return .reviewRequired
@@ -86,13 +76,13 @@ enum GitHubReviewParser {
     // changes requested outweighs any approval.
     static func reviewDecision(reviews data: Data) -> PullRequestStatus.ReviewDecision {
         var latest: [String: (at: Date, state: String)] = [:]
-        for case let object as Object in (json(data) as? [Any]) ?? [] {
-            guard let state = object["state"] as? String,
+        for review: Review in list(data) {
+            guard let state = review.state,
                   ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].contains(state),
-                  let association = object["author_association"] as? String,
+                  let association = review.authorAssociation,
                   ["OWNER", "MEMBER", "COLLABORATOR"].contains(association),
-                  let login = (object["user"] as? Object)?["login"] as? String else { continue }
-            let at = date(object["submitted_at"]) ?? .distantPast
+                  let login = review.user?.login else { continue }
+            let at = date(review.submittedAt) ?? .distantPast
             if let previous = latest[login], previous.at > at { continue }
             latest[login] = (at, state)
         }
@@ -104,61 +94,38 @@ enum GitHubReviewParser {
 
     // MARK: - Pieces
 
-    private static func review(_ object: Object, threads: [PullRequestReviewThread]) -> PullRequestReview? {
-        guard let id = object["id"] as? Int, let kind = kind(object["state"] as? String),
-              let author = reviewer(object["user"]) else { return nil }
-        return PullRequestReview(
-            id: id, kind: kind, author: author,
-            body: (object["body"] as? String ?? "").trimmed,
-            submittedAt: date(object["submitted_at"]) ?? .distantPast,
-            threads: threads.sorted { $0.id < $1.id })
-    }
-
     // Threads grouped by the review they belong to; nil for a comment made outside one.
     // Each line comment names the comment it replies to: the first in a chain is the
-    // thread, and its replies are folded in under it.
-    private static func threads(from data: Data) -> [Int?: [PullRequestReviewThread]] {
-        let objects = (json(data) as? [Object]) ?? []
+    // thread, and its replies are folded in under it, in the order they were written.
+    private static func threads(from comments: [LineComment]) -> [Int?: [PullRequestReviewThread]] {
         var roots: [Int: (reviewID: Int?, thread: PullRequestReviewThread)] = [:]
-        for object in objects where !(object["in_reply_to_id"] is Int) {
-            guard let comment = comment(object) else { continue }
-            roots[comment.id] = (object["pull_request_review_id"] as? Int, thread(object, first: comment))
+        var replies: [(parent: Int, comment: PullRequestReviewComment)] = []
+        for line in comments {
+            guard let author = reviewer(line.user) else { continue }
+            let comment = PullRequestReviewComment(
+                id: line.id, author: author,
+                body: (line.body ?? "").trimmed,
+                createdAt: date(line.createdAt) ?? .distantPast,
+                url: line.htmlUrl ?? "")
+            if let parent = line.inReplyToId {
+                replies.append((parent, comment))
+            } else {
+                roots[line.id] = (line.pullRequestReviewId, PullRequestReviewThread(
+                    id: line.id,
+                    path: line.path ?? "",
+                    line: line.line ?? line.originalLine,
+                    diffHunk: line.diffHunk ?? "",
+                    comments: [comment]))
+            }
         }
-        for (parent, reply) in replies(in: objects) {
-            roots[parent]?.thread.comments.append(reply)
+        for reply in replies.sorted(by: { $0.comment.createdAt < $1.comment.createdAt }) {
+            roots[reply.parent]?.thread.comments.append(reply.comment)
         }
         var grouped: [Int?: [PullRequestReviewThread]] = [:]
         for root in roots.values.sorted(by: { $0.thread.id < $1.thread.id }) {
             grouped[root.reviewID, default: []].append(root.thread)
         }
         return grouped
-    }
-
-    // Replies in the order they were written, each with the comment it answers.
-    private static func replies(in objects: [Object]) -> [(parent: Int, PullRequestReviewComment)] {
-        objects.compactMap { object in
-            guard let parent = object["in_reply_to_id"] as? Int, let comment = comment(object) else { return nil }
-            return (parent, comment)
-        }
-        .sorted { $0.1.createdAt < $1.1.createdAt }
-    }
-
-    private static func comment(_ object: Object) -> PullRequestReviewComment? {
-        guard let id = object["id"] as? Int, let author = reviewer(object["user"]) else { return nil }
-        return PullRequestReviewComment(
-            id: id, author: author,
-            body: (object["body"] as? String ?? "").trimmed,
-            createdAt: date(object["created_at"]) ?? .distantPast,
-            url: object["html_url"] as? String ?? "")
-    }
-
-    private static func thread(_ object: Object, first: PullRequestReviewComment) -> PullRequestReviewThread {
-        PullRequestReviewThread(
-            id: first.id,
-            path: object["path"] as? String ?? "",
-            line: object["line"] as? Int ?? object["original_line"] as? Int,
-            diffHunk: object["diff_hunk"] as? String ?? "",
-            comments: [first])
     }
 
     private static func standalone(_ thread: PullRequestReviewThread) -> PullRequestReview? {
@@ -172,23 +139,132 @@ enum GitHubReviewParser {
         case "APPROVED": .approved
         case "CHANGES_REQUESTED": .changesRequested
         case "COMMENTED": .commented
-        // PENDING is a draft nobody has sent; DISMISSED has been withdrawn.
         default: nil
         }
     }
 
-    private static func reviewer(_ value: Any?) -> Reviewer? {
-        guard let user = value as? Object, let login = user["login"] as? String else { return nil }
-        return Reviewer(login: login, avatarURL: user["avatar_url"] as? String,
-                        isAutomated: user["type"] as? String == "Bot" || login.hasSuffix("[bot]"))
+    private static func reviewer(_ user: User?) -> Reviewer? {
+        guard let user, let login = user.login else { return nil }
+        return Reviewer(login: login, avatarURL: user.avatarUrl,
+                        isAutomated: user.type == "Bot" || login.hasSuffix("[bot]"))
     }
 
-    private static func date(_ value: Any?) -> Date? {
-        guard let text = value as? String else { return nil }
-        return ISO8601DateFormatter().date(from: text)
+    private static func date(_ text: String?) -> Date? {
+        text.flatMap { try? Date($0, strategy: .iso8601) }
     }
 
-    private static func json(_ data: Data) -> Any? {
-        try? JSONSerialization.jsonObject(with: data)
+    // MARK: - Decoding
+
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }
+
+    // A list with the items that could not be read left out, so one odd entry does not
+    // cost the rest.
+    private static func list<Item: Decodable>(_ data: Data) -> [Item] {
+        (try? decoder.decode([Lenient<Item>].self, from: data))?.compactMap(\.value) ?? []
+    }
+
+    // `gh api --paginate --slurp` hands back a list of pages; a single call hands back one.
+    private static func pages(_ data: Data) -> [GraphPage] {
+        let many: [GraphPage] = list(data)
+        if !many.isEmpty { return many }
+        return (try? decoder.decode(GraphPage.self, from: data)).map { [$0] } ?? []
+    }
+
+    private struct Lenient<Value: Decodable>: Decodable {
+        var value: Value?
+
+        init(from decoder: Decoder) {
+            value = try? Value(from: decoder)
+        }
+    }
+
+    private struct PullRequest: Decodable {
+        struct Branch: Decodable {
+            struct Repository: Decodable {
+                var htmlUrl: String?
+            }
+
+            var ref: String?
+            // Null once the fork a pull request came from has been deleted.
+            var repo: Repository?
+        }
+
+        var state: String
+        var merged: Bool?
+        var title: String?
+        var head: Branch?
+        var base: Branch?
+        var draft: Bool?
+        var createdAt: String?
+    }
+
+    private struct User: Decodable {
+        var login: String?
+        var avatarUrl: String?
+        var type: String?
+    }
+
+    private struct Review: Decodable {
+        var id: Int?
+        var state: String?
+        var user: User?
+        var body: String?
+        var submittedAt: String?
+        var authorAssociation: String?
+    }
+
+    private struct LineComment: Decodable {
+        var id: Int
+        var user: User?
+        var body: String?
+        var createdAt: String?
+        var htmlUrl: String?
+        var path: String?
+        var line: Int?
+        var originalLine: Int?
+        var diffHunk: String?
+        var inReplyToId: Int?
+        var pullRequestReviewId: Int?
+    }
+
+    private struct GraphPage: Decodable {
+        struct Root: Decodable {
+            var repository: Repository?
+        }
+
+        struct Repository: Decodable {
+            var pullRequest: PullRequest?
+        }
+
+        struct PullRequest: Decodable {
+            var reviewDecision: String?
+            var reviewThreads: Threads?
+        }
+
+        struct Threads: Decodable {
+            var nodes: [Thread?]?
+        }
+
+        struct Thread: Decodable {
+            struct Comments: Decodable {
+                struct Comment: Decodable {
+                    var databaseId: Int?
+                }
+
+                var nodes: [Comment]?
+            }
+
+            var id: String?
+            var isResolved: Bool?
+            var comments: Comments?
+        }
+
+        var data: Root?
+
+        var pullRequest: PullRequest? { data?.repository?.pullRequest }
     }
 }
