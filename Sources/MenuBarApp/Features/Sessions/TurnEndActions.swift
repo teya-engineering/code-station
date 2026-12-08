@@ -16,27 +16,29 @@ struct TurnEndActions: View {
 
     // Read again after every failed turn, because a CLI does not always say in words that
     // its login has lapsed, and once more when the sign-in sheet closes.
-    @State private var account: AgentAccount?
+    @State private var info: AgentInfo?
     @State private var signingIn = false
     @State private var checkedAfterSignIn = false
 
     var body: some View {
         if case .failed(let message) = state {
             Group {
-                if checkedAfterSignIn, account?.signedIn == true {
+                if checkedAfterSignIn, info?.signedIn == true {
                     signedInCard
                 } else {
                     failedCard(message,
                                offersSignIn: SessionRunner.signedOut(agent, message: message)
-                                   || account?.signedIn == false)
+                                   || info?.signedIn == false)
                 }
             }
             .task(id: message) {
                 checkedAfterSignIn = false
-                account = AgentAccount(agent)
+                let asked = AgentInfo(agent)
+                asked.refresh()
+                info = asked
             }
             .sheet(isPresented: $signingIn, onDismiss: {
-                account?.refresh()
+                info?.refresh()
                 checkedAfterSignIn = true
             }) {
                 AgentLoginSheet(agent: agent).appOverlays()
@@ -97,7 +99,7 @@ extension TurnEndActions {
             Circle()
                 .fill(Theme.dotOn)
                 .frame(width: 7, height: 7)
-            Text("\(Text("Signed in to \(agent.title)").fontWeight(.semibold)) \(Text(account?.summary.map { "· \($0)" } ?? "").foregroundStyle(.secondary))")
+            Text("\(Text("Signed in to \(agent.title)").fontWeight(.semibold)) \(Text(info?.account?.summary.map { "· \($0)" } ?? "").foregroundStyle(.secondary))")
                 .font(Typography.body)
                 .lineLimit(1)
                 .truncationMode(.middle)

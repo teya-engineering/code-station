@@ -38,11 +38,7 @@ struct FirstRunWizard: View {
     @Environment(SessionRunner.self) private var runner
     @Environment(ProjectStore.self) private var store
     @State private var setup: FirstRunSetup
-    @State private var claude = ClaudeAgentInfo()
-    @State private var codex = CodexAgentInfo()
-    @State private var copilot = CopilotAgentInfo()
-    @State private var kiro = KiroAgentInfo()
-    @State private var opencode = OpenCodeAgentInfo()
+    @State private var agents = AgentInfoSet()
     @State private var terminalAction: TerminalAction?
     @State private var terminalAgent: AgentKind?
     @State private var terminalReturn = 0
@@ -61,9 +57,7 @@ struct FirstRunWizard: View {
     var body: some View {
         FirstRunWizardContent(
             setup: setup,
-            readiness: [.claudeCode: claude.readiness, .codex: codex.readiness,
-                        .copilot: copilot.readiness, .kiro: kiro.readiness,
-                        .opencode: opencode.readiness],
+            readiness: agents.readiness,
             terminalReturn: terminalReturn,
             refresh: refresh,
             openTerminal: {
@@ -79,22 +73,12 @@ struct FirstRunWizard: View {
                 AgentCommandSheet(title: action.title, note: action.note, command: action.command)
                     .appOverlays()
             }
-            .onAppear {
-                claude.refresh()
-                codex.refresh()
-                copilot.refresh()
-                kiro.refresh()
-                opencode.refresh()
-            }
+            .onAppear { agents.refresh() }
     }
 
     private func refresh(_ agent: AgentKind?) {
         runner.catalog.refreshAvailableAgents()
-        if agent == nil || agent == .claudeCode { claude.refresh() }
-        if agent == nil || agent == .codex { codex.refresh() }
-        if agent == nil || agent == .copilot { copilot.refresh() }
-        if agent == nil || agent == .kiro { kiro.refresh() }
-        if agent == nil || agent == .opencode { opencode.refresh() }
+        if let agent { agents[agent].refresh() } else { agents.refresh() }
     }
 
     private func finish(openProject: Bool) {

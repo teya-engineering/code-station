@@ -976,26 +976,24 @@ struct CodexTests {
             "https://api.openai.com/auth": ["chatgpt_plan_type": "plus"],
         ]
         let payload = try JSONSerialization.data(withJSONObject: claims).base64URLEncoded
-        let account = CodexAgentInfo.account(from: [
+        let account = AgentInfo.codexAccount(from: [
             "tokens": ["id_token": "head.\(payload).signature"],
         ])
-        #expect(account?.method == "ChatGPT login")
-        #expect(account?.email == "worldtiki@gmail.com")
+        #expect(account?.summary == "ChatGPT login · worldtiki@gmail.com")
         #expect(account?.plan == "ChatGPT Plus")
     }
 
     @MainActor @Test func anAPIKeyCountsAsSignedInWithoutAnAccount() {
-        let account = CodexAgentInfo.account(from: ["OPENAI_API_KEY": "sk-test"])
-        #expect(account?.method == "API key")
-        #expect(account?.email == nil)
+        let account = AgentInfo.codexAccount(from: ["OPENAI_API_KEY": "sk-test"])
+        #expect(account?.summary == "API key")
         #expect(account?.plan == nil)
     }
 
     @MainActor @Test func anEmptyAuthFileReadsAsSignedOut() {
-        #expect(CodexAgentInfo.account(from: [:]) == nil)
-        #expect(CodexAgentInfo.account(from: ["OPENAI_API_KEY": ""]) == nil)
+        #expect(AgentInfo.codexAccount(from: [:]) == nil)
+        #expect(AgentInfo.codexAccount(from: ["OPENAI_API_KEY": ""]) == nil)
         // A token that is not a JWT falls back to the key, and failing that, to nothing.
-        #expect(CodexAgentInfo.account(from: ["tokens": ["id_token": "garbage"]]) == nil)
+        #expect(AgentInfo.codexAccount(from: ["tokens": ["id_token": "garbage"]]) == nil)
     }
 }
 

@@ -8,11 +8,7 @@ struct AgentSettingsView: View {
     @Environment(AccountUsageMonitor.self) private var usageMonitor: AccountUsageMonitor?
     @Environment(\.settingsNote) private var settingsNote
     @State private var selectedAgent: AgentKind
-    @State private var claude = ClaudeAgentInfo()
-    @State private var codex = CodexAgentInfo()
-    @State private var copilot = CopilotAgentInfo()
-    @State private var kiro = KiroAgentInfo()
-    @State private var opencode = OpenCodeAgentInfo()
+    @State private var agents = AgentInfoSet()
     @State private var loggingIn: AgentKind?
 
     let requestedAgent: AgentKind?
@@ -40,21 +36,13 @@ struct AgentSettingsView: View {
         .onChange(of: requestedAgent) { _, agent in
             if let agent { selectedAgent = agent }
         }
-        .onAppear { refreshAgentInfo() }
+        .onAppear { agents.refresh(readingUsage: true) }
     }
 
     private func refresh() {
         runner.catalog.refreshAvailableAgents()
-        refreshAgentInfo()
+        agents.refresh(readingUsage: true)
         Task { await runner.catalog.refreshDiscoveredModels() }
-    }
-
-    private func refreshAgentInfo() {
-        claude.refresh()
-        codex.refresh()
-        copilot.refresh()
-        kiro.refresh()
-        opencode.refresh()
     }
 
     // MARK: - Agent tabs
@@ -118,13 +106,6 @@ struct AgentSettingsView: View {
     // the screen itself is drawn once for all of them.
     private struct AgentProfile {
         let heading: String
-        let path: String?
-        let version: String?
-        let account: String?
-        // Kept apart from the account text: a check still under way has words on the
-        // row but no sign-in to show for them yet.
-        let signedIn: Bool
-        let plan: String?
         let usage: [AccountUsageWindow]
         let usageCheckedAt: Date?
         let usageLoading: Bool
@@ -136,15 +117,11 @@ struct AgentSettingsView: View {
     }
 
     private func profile(for agent: AgentKind) -> AgentProfile {
-        switch agent {
+        let info = agents[agent]
+        return switch agent {
         case .claudeCode:
             AgentProfile(
                 heading: "CLAUDE CODE",
-                path: claude.path,
-                version: claude.version,
-                account: AgentAccount.claudeCode(claude).summary,
-                signedIn: claude.account != nil,
-                plan: claude.account?.plan,
                 usage: usageMonitor?.usage[.claudeCode]?.windows
                     ?? runner.latestRateLimit[.claudeCode].map(AccountUsageMonitor.liveWindows) ?? [],
                 usageCheckedAt: usageMonitor?.usage[.claudeCode]?.checkedAt
@@ -157,39 +134,28 @@ struct AgentSettingsView: View {
                 fileTitle: "Claude Code settings",
                 configFile: ".claude/settings.json",
                 refresh: {
-                    claude.refresh()
+                    info.refresh(readingUsage: true)
                     Task { await usageMonitor?.refresh(.claudeCode) }
                 })
         case .codex:
             AgentProfile(
                 heading: "CODEX",
-                path: codex.path,
-                version: codex.version,
-                account: AgentAccount.codex(codex).summary,
-                signedIn: codex.account != nil,
-                plan: codex.account?.plan,
-                usage: codex.usage?.windows ?? usageMonitor?.usage[.codex]?.windows ?? [],
-                usageCheckedAt: codex.usage?.checkedAt ?? usageMonitor?.usage[.codex]?.checkedAt,
-                usageLoading: codex.isRefreshingUsage,
-                usageEmptyMessage: codex.account == nil
+                usage: info.usage?.windows ?? usageMonitor?.usage[.codex]?.windows ?? [],
+                usageCheckedAt: info.usage?.checkedAt ?? usageMonitor?.usage[.codex]?.checkedAt,
+                usageLoading: info.isRefreshingUsage,
+                usageEmptyMessage: info.account == nil
                     ? "Sign in to Codex to view account usage."
                     : "Codex did not return account usage details.",
                 usageNote: "Read directly from your Codex account when this page opens or refreshes.",
                 fileTitle: "Codex config",
                 configFile: ".codex/config.toml",
                 refresh: {
-                    codex.refresh()
+                    info.refresh(readingUsage: true)
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         case .copilot:
             AgentProfile(
                 heading: "COPILOT",
-                path: copilot.path,
-                version: copilot.version,
-                account: copilot.account?.summary
-                    ?? (copilot.isCheckingAccount ? "Checking…" : nil),
-                signedIn: copilot.account != nil,
-                plan: nil,
                 usage: usageMonitor?.usage[.copilot]?.windows ?? [],
                 usageCheckedAt: usageMonitor?.usage[.copilot]?.checkedAt,
                 usageLoading: usageMonitor?.usage[.copilot] == nil
@@ -200,19 +166,13 @@ struct AgentSettingsView: View {
                 fileTitle: "Copilot config",
                 configFile: ".copilot/config.json",
                 refresh: {
-                    copilot.refresh()
+                    info.refresh(readingUsage: true)
                     Task { await usageMonitor?.refresh(.copilot) }
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         case .kiro:
             AgentProfile(
                 heading: "KIRO",
-                path: kiro.path,
-                version: kiro.version,
-                account: kiro.account?.summary
-                    ?? (kiro.isCheckingAccount ? "Checking…" : kiro.accountProblem),
-                signedIn: kiro.account != nil,
-                plan: nil,
                 usage: [],
                 usageCheckedAt: nil,
                 usageLoading: false,
@@ -221,18 +181,12 @@ struct AgentSettingsView: View {
                 fileTitle: "Kiro settings",
                 configFile: ".kiro/settings/cli.json",
                 refresh: {
-                    kiro.refresh()
+                    info.refresh(readingUsage: true)
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         case .opencode:
             AgentProfile(
                 heading: "OPENCODE",
-                path: opencode.path,
-                version: opencode.version,
-                account: opencode.account?.summary
-                    ?? (opencode.isCheckingAccount ? "Checking…" : opencode.accountProblem),
-                signedIn: opencode.account != nil,
-                plan: nil,
                 usage: [],
                 usageCheckedAt: nil,
                 usageLoading: false,
@@ -241,7 +195,7 @@ struct AgentSettingsView: View {
                 fileTitle: "OpenCode config",
                 configFile: ".config/opencode/opencode.json",
                 refresh: {
-                    opencode.refresh()
+                    info.refresh(readingUsage: true)
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         }
@@ -249,16 +203,17 @@ struct AgentSettingsView: View {
 
     private func agentSection(for agent: AgentKind) -> some View {
         let profile = profile(for: agent)
+        let info = agents[agent]
         return VStack(alignment: .leading, spacing: Space.xxl) {
             ChoiceBlock(profile.heading, note: agent.betaNote, badge: agent.isBeta ? "BETA" : nil) {
                 SettingsCard {
-                    statusRow(installed: profile.path != nil,
-                              signedIn: profile.signedIn,
+                    statusRow(installed: info.path != nil,
+                              signedIn: info.account != nil,
                               refresh: profile.refresh)
                         .padding(.horizontal, Space.lg)
                         .padding(.vertical, Space.lg)
                     SettingsRowDivider()
-                    if profile.path == nil {
+                    if info.path == nil {
                         missingCard(agent)
                     } else {
                         details(profile, agent: agent)
@@ -283,11 +238,14 @@ struct AgentSettingsView: View {
     }
 
     private func details(_ profile: AgentProfile, agent: AgentKind) -> some View {
-        Group {
-            detailRow("Version", profile.version ?? "…")
+        let info = agents[agent]
+        // A check still under way has words for the row but no sign-in to show yet.
+        let account = info.account?.summary ?? (info.isCheckingAccount ? "Checking…" : info.accountProblem)
+        return Group {
+            detailRow("Version", info.version ?? "…")
             // A warning, not a block: the minimum is the app's best reading of each CLI's
             // history, and most of an older CLI may still work.
-            if let version = profile.version, agent.isOutdated(version) == true {
+            if let version = info.version, agent.isOutdated(version) == true {
                 Text("The app needs \(agent.title) \(agent.minimumVersion) or newer. Some sessions may fail until the CLI is updated.")
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -296,13 +254,13 @@ struct AgentSettingsView: View {
                     .padding(.bottom, Space.md)
             }
             SettingsRowDivider()
-            detailRow("Account", profile.account ?? "Signed out.")
-            if let plan = profile.plan {
+            detailRow("Account", account ?? "Signed out.")
+            if let plan = info.account?.plan {
                 SettingsRowDivider()
                 detailRow("Plan", plan)
             }
             SettingsRowDivider()
-            detailRow("Path", profile.path ?? "", mono: true)
+            detailRow("Path", info.path ?? "", mono: true)
         }
     }
 
