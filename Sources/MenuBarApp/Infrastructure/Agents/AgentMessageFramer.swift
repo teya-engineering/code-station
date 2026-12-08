@@ -5,6 +5,7 @@ struct AgentMessageFramer {
     enum Failure: Error { case invalidLength }
 
     let format: Format
+    private var lines = LineFramer()
     private var buffer = Data()
 
     init(format: Format) { self.format = format }
@@ -19,15 +20,15 @@ struct AgentMessageFramer {
         }
     }
 
-    mutating func append(_ data: Data) { buffer.append(data) }
+    mutating func append(_ data: Data) {
+        switch format {
+        case .jsonLines: lines.append(data)
+        case .contentLength: buffer.append(data)
+        }
+    }
 
     mutating func next() throws -> Data? {
-        if format == .jsonLines {
-            guard let end = buffer.firstIndex(of: 0x0A) else { return nil }
-            let body = Data(buffer[..<end])
-            buffer.removeSubrange(...end)
-            return body
-        }
+        if format == .jsonLines { return lines.next() }
         guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let header = String(decoding: buffer[..<end.lowerBound], as: UTF8.self)
         guard let line = header.components(separatedBy: "\r\n").first(where: {

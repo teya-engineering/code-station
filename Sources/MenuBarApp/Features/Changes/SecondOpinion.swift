@@ -568,7 +568,7 @@ enum SecondOpinion {
         private let writing: String
         private let report: @Sendable (String) -> Void
         private let lock = NSLock()
-        private var partial = Data()
+        private var framer = LineFramer()
 
         init(agent: AgentKind, writing: String, report: @escaping @Sendable (String) -> Void) {
             parser = AgentStreamParser(agent: agent)
@@ -578,11 +578,10 @@ enum SecondOpinion {
 
         func take(_ chunk: Data) {
             lock.lock()
-            partial.append(chunk)
+            framer.append(chunk)
             var lines: [String] = []
-            while let end = partial.firstIndex(of: UInt8(ascii: "\n")) {
-                lines.append(String(decoding: partial[partial.startIndex..<end], as: UTF8.self))
-                partial.removeSubrange(partial.startIndex...end)
+            while let line = framer.next() {
+                lines.append(String(decoding: line, as: UTF8.self))
             }
             lock.unlock()
             for line in lines where !line.isBlank {

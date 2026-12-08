@@ -735,33 +735,26 @@ extension StreamEvent {
     }
 }
 
-// Newline framing for the CLI's stdout. Reads off a pipe do not line up with JSON lines,
-// so a partial tail is held back until the rest of it arrives. The pipe's read handler
-// runs on a background queue, hence the lock.
+// The lines of the CLI's stdout, as text. The pipe's read handler runs on a background
+// queue, hence the lock.
 final class LineBuffer: Sendable {
-    private let pending = Mutex(Data())
+    private let framer = Mutex(LineFramer())
 
-    // Split on bytes rather than on a decoded string: a chunk boundary can land in the
-    // middle of a multi-byte character, which would decode as garbage.
     func lines(from data: Data) -> [String] {
-        pending.withLock { pending in
-            pending.append(data)
+        framer.withLock { framer in
+            framer.append(data)
             var lines: [String] = []
-            while let newline = pending.firstIndex(of: 0x0A) {
-                lines.append(String(decoding: pending[pending.startIndex..<newline], as: UTF8.self))
-                pending = pending[pending.index(after: newline)...]
+            while let line = framer.next() {
+                lines.append(String(decoding: line, as: UTF8.self))
             }
-            // Re-base the slice so its dropped prefix is not carried around forever.
-            pending = Data(pending)
             return lines
         }
     }
 
     // Whatever is left when the pipe closes: the last line may have no newline.
     func flush() -> [String] {
-        pending.withLock { pending in
-            let rest = String(decoding: pending, as: UTF8.self)
-            pending = Data()
+        framer.withLock { framer in
+            let rest = String(decoding: framer.rest(), as: UTF8.self)
             return rest.isEmpty ? [] : [rest]
         }
     }
