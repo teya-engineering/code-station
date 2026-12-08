@@ -75,7 +75,7 @@ struct WorkspaceChangesView: View {
                                 return ReviewConversation(
                                     directory: store.workingDirectories(for: current).first ?? initialRoot,
                                     claudeSessionID: current.agentSessionID(for: .claudeCode),
-                                    recentChat: SideQuestion.recentChat(current.messages))
+                                    recentChat: SideQuestion.recentChat(store.messages(of: sessionID)))
                             })
     }
 

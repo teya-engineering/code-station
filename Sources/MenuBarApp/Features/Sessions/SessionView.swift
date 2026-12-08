@@ -118,6 +118,8 @@ struct SessionView: View {
     @State var previewFocused = false
     @State var previewAddressFocused = false
     @State var linkedApp = LinkedApp()
+    // Whether the conversation holds a finished answer a second opinion could judge.
+    @State var hasJudgeableAnswer = false
     // False until this session's transcript has been scrolled to its end. The pane is
     // rebuilt per session, so it starts false on every switch without being reset.
     @State var opened = false
@@ -404,18 +406,9 @@ struct SessionView: View {
                 // A closed page stops following its loads, so it cannot be shown again.
                 previews.closeAll()
             }
-            .onChange(of: transcriptFind.isPresented ? session.messages : []) {
-                transcriptFind.refresh(in: session.messages)
-            }
+            .background { transcriptWatch(workingDirectories) }
             .onChange(of: terminalFocused) { _, focused in
                 if focused { composerFocused = false }
-            }
-            // The reply is found by role, as a note the app adds can land below it.
-            .onChange(of: session.messages.last?.id, initial: true) {
-                linkedApp.read(session.messages)
-            }
-            .onChange(of: session.messages.last(where: { $0.role == .assistant })?.text) {
-                linkedApp.read(session.messages)
             }
             .onChange(of: tab, initial: true) {
                 store.noteSessionTab(openedDestination, for: sessionID)
@@ -450,9 +443,6 @@ struct SessionView: View {
                 for: NSApplication.didBecomeActiveNotification)) { _ in
                 sampleMissingFolders()
                 store.clearFinished(sessionID)
-            }
-            .onChange(of: completedToolCount) {
-                refreshStats(workingDirectories, after: .milliseconds(350))
             }
             .onChange(of: recap) { previous, current in
                 let lifts = current != nil && recapState.arrivalLifts
@@ -539,7 +529,7 @@ struct SessionView: View {
     private func showInConversation(_ messageID: UUID, toolID: String?, in session: ChatSession) {
         tab = .conversation
         previews.hide()
-        transcriptWindow.reveal(messageID, in: session.messages)
+        transcriptWindow.reveal(messageID, in: store.messages(of: session.id))
         transcriptPinnedToBottom = false
         agentFocus = AgentTranscriptFocus(messageID: messageID, toolID: toolID ?? "")
     }
@@ -728,7 +718,7 @@ struct SessionView: View {
     // MARK: - Find in chat
 
     var currentMessages: [ChatMessage] {
-        store.session(sessionID)?.messages ?? []
+        store.messages(of: sessionID)
     }
 
     // Only the conversation is searched: the other tabs are either a file view with a
@@ -884,12 +874,14 @@ struct SessionView: View {
         case .running: runner.turnStarted(conversation.id)
         default: waitingSince ?? conversation.lastActivity
         }
+        // Nothing has been said until the first message is dated.
+        let isNew = conversation.summary.lastMessageAt == nil
         return SessionStateReading(tone: tone,
-                            since: conversation.messages.isEmpty && tone != .running ? nil : since,
+                            since: isNew && tone != .running ? nil : since,
                             ticks: tone == .running || waitingSince != nil,
                             diagnosing: isTroubleshooting,
                             completionActivity: runner.rowActivity(sessionID, live: conversation.id),
-                            isNew: conversation.messages.isEmpty)
+                            isNew: isNew)
     }
 
     // MARK: - Disk and git
@@ -917,11 +909,26 @@ struct SessionView: View {
         SessionFacts.Changes(snapshots: treeSnapshots(session).compactMap { $0 }, summary: session.summary)
     }
 
-    // Completed tool calls in the turn that is streaming right now. Each one may have
-    // touched the working tree, so each is a moment to refresh the header stats.
-    private var completedToolCount: Int {
-        guard let last = store.session(sessionID)?.messages.last, last.role == .assistant else { return 0 }
-        return last.tools.count { !$0.isRunning }
+    // The pane's side jobs that follow the conversation as it grows. They sit behind a
+    // reader of their own so that a streaming reply runs them without redrawing the pane.
+    private func transcriptWatch(_ workingDirectories: [String]) -> some View {
+        TranscriptReader(sessionID: sessionID) { messages in
+            // Completed tool calls in the turn that is streaming right now. Each one may
+            // have touched the working tree, so each is a moment to refresh the header stats.
+            let completedTools = messages.last.map { $0.role == .assistant ? $0.tools.count { !$0.isRunning } : 0 } ?? 0
+            let hasAnswer = SessionSecondOpinion.latestAnswer(in: messages, state: runner.state(sessionID)) != nil
+            Color.clear
+                .onChange(of: transcriptFind.isPresented ? messages : []) {
+                    transcriptFind.refresh(in: messages)
+                }
+                // The reply is found by role, as a note the app adds can land below it.
+                .onChange(of: messages.last?.id, initial: true) { linkedApp.read(messages) }
+                .onChange(of: messages.last(where: { $0.role == .assistant })?.text) { linkedApp.read(messages) }
+                .onChange(of: completedTools) {
+                    refreshStats(workingDirectories, after: .milliseconds(350))
+                }
+                .onChange(of: hasAnswer, initial: true) { hasJudgeableAnswer = hasAnswer }
+        }
     }
 
     // `reusingRecent` is for opening a session, where the trees are usually the ones just

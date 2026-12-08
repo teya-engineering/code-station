@@ -132,7 +132,7 @@ extension SessionView {
             SessionAgentIndicator(session: session) { target in
                 tab = .conversation
                 previews.hide()
-                transcriptWindow.reveal(target.messageID, in: session.messages)
+                transcriptWindow.reveal(target.messageID, in: store.messages(of: session.id))
                 transcriptPinnedToBottom = false
                 agentFocus = target
             }
@@ -734,7 +734,7 @@ extension SessionView {
     private func evidenceTab(_ session: ChatSession) -> HeaderTab {
         var evidence = destination("Evidence", icon: "point.3.connected.trianglepath.dotted",
                                    value: .evidence)
-        evidence.hasContent = TroubleshootEvidence.count(in: session.messages) > 0
+        evidence.hasContent = TroubleshootEvidence.count(in: store.messages(of: session.id)) > 0
         return evidence
     }
 

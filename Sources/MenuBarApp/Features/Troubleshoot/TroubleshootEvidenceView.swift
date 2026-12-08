@@ -8,10 +8,11 @@ struct TroubleshootEvidenceView: View {
     @Environment(\.askAgent) private var askAgent
     @State private var note = TransientNote()
 
+    @Environment(ProjectStore.self) private var store
     let session: ChatSession
     let showInConversation: (UUID, String?) -> Void
 
-    private var items: [TroubleshootEvidence.Item] { TroubleshootEvidence.items(in: session.messages) }
+    private var items: [TroubleshootEvidence.Item] { TroubleshootEvidence.items(in: store.messages(of: session.id)) }
 
     var body: some View {
         let items = items

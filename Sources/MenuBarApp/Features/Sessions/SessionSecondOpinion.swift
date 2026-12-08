@@ -48,24 +48,24 @@ final class SessionSecondOpinion {
     static func planID(_ request: PermissionRequest) -> String { "plan:" + request.id }
 
     // The plan waiting on an answer, judged against the request that led to it.
-    static func planSubject(_ request: PermissionRequest, in session: ChatSession) -> ChatSecondOpinion.Subject {
+    static func planSubject(_ request: PermissionRequest, in messages: [ChatMessage]) -> ChatSecondOpinion.Subject {
         ChatSecondOpinion.Subject(kind: .plan, id: planID(request), text: request.subject,
-                                  request: session.messages.last(where: { $0.role == .user })?.text ?? "")
+                                  request: messages.last(where: { $0.role == .user })?.text ?? "")
     }
 
-    static func answerSubject(_ message: ChatMessage, in session: ChatSession) -> ChatSecondOpinion.Subject {
-        let index = session.messages.firstIndex { $0.id == message.id } ?? session.messages.endIndex
-        let asked = session.messages[..<index].last { $0.role == .user }?.text ?? ""
+    static func answerSubject(_ message: ChatMessage, in messages: [ChatMessage]) -> ChatSecondOpinion.Subject {
+        let index = messages.firstIndex { $0.id == message.id } ?? messages.endIndex
+        let asked = messages[..<index].last { $0.role == .user }?.text ?? ""
         return ChatSecondOpinion.Subject(kind: .answer, id: "answer:" + message.id.uuidString,
                                          text: message.text, request: asked)
     }
 
     // The whole conversation as one subject, judged against everything the person asked.
-    static func conversationSubject(_ session: ChatSession, state: SessionState) -> ChatSecondOpinion.Subject? {
-        guard let latest = latestAnswer(in: session, state: state) else { return nil }
-        let asked = session.messages.filter { $0.role == .user && !$0.text.isBlank }.map(\.text.trimmed)
+    static func conversationSubject(_ messages: [ChatMessage], state: SessionState) -> ChatSecondOpinion.Subject? {
+        guard let latest = latestAnswer(in: messages, state: state) else { return nil }
+        let asked = messages.filter { $0.role == .user && !$0.text.isBlank }.map(\.text.trimmed)
         return ChatSecondOpinion.Subject(kind: .conversation, id: "conversation:" + latest.id.uuidString,
-                                         text: conversationText(session.messages),
+                                         text: conversationText(messages),
                                          request: asked.joined(separator: "\n\n"))
     }
 
@@ -76,22 +76,22 @@ final class SessionSecondOpinion {
         }.joined(separator: "\n\n")
     }
 
-    static func earlierConversation(for subject: ChatSecondOpinion.Subject, in session: ChatSession) -> String {
-        let answerIndex = session.messages.firstIndex { "answer:" + $0.id.uuidString == subject.id }
-            ?? session.messages.endIndex
-        let before = session.messages[..<answerIndex]
+    static func earlierConversation(for subject: ChatSecondOpinion.Subject, in messages: [ChatMessage]) -> String {
+        let answerIndex = messages.firstIndex { "answer:" + $0.id.uuidString == subject.id }
+            ?? messages.endIndex
+        let before = messages[..<answerIndex]
         let requestIndex = before.lastIndex { $0.role == .user } ?? answerIndex
-        return conversationText(Array(session.messages[..<requestIndex]))
+        return conversationText(Array(messages[..<requestIndex]))
     }
 
     // An answer can be judged once it is whole: not while its turn is still writing it.
-    static func canJudge(_ message: ChatMessage, in session: ChatSession, state: SessionState) -> Bool {
+    static func canJudge(_ message: ChatMessage, in messages: [ChatMessage], state: SessionState) -> Bool {
         guard message.role == .assistant, !message.text.isBlank else { return false }
-        return !(state.isBusy && session.messages.last?.id == message.id)
+        return !(state.isBusy && messages.last?.id == message.id)
     }
 
-    static func latestAnswer(in session: ChatSession, state: SessionState) -> ChatMessage? {
-        session.messages.last { canJudge($0, in: session, state: state) }
+    static func latestAnswer(in messages: [ChatMessage], state: SessionState) -> ChatMessage? {
+        messages.last { canJudge($0, in: messages, state: state) }
     }
 
     // MARK: - The ask card
@@ -102,11 +102,12 @@ final class SessionSecondOpinion {
                       screen: Screen, runner: SessionRunner, gitStats: GitStatsCache)
         -> (facts: SecondOpinionAskFacts, chatSubject: ChatSecondOpinion.Subject?) {
         let store = runner.store
+        let messages = store.messages(of: session.id)
         // A plan waiting on an answer comes before the last answer.
-        let latest = picked == nil ? latestAnswer(in: session, state: runner.state(session.id)) : nil
+        let latest = picked == nil ? latestAnswer(in: messages, state: runner.state(session.id)) : nil
         let pendingPlan = picked == nil && origin == .header
-            ? runner.question(session.id).map { planSubject($0, in: session) } : nil
-        let chatSubject = picked ?? pendingPlan ?? latest.map { answerSubject($0, in: session) }
+            ? runner.question(session.id).map { planSubject($0, in: messages) } : nil
+        let chatSubject = picked ?? pendingPlan ?? latest.map { answerSubject($0, in: messages) }
 
         var facts = SecondOpinionAskFacts(origin: origin)
         facts.repositories = store.workingDirectories(for: session).map {
@@ -154,7 +155,7 @@ final class SessionSecondOpinion {
            let directory = store.designArtifactURL(for: design)?.deletingLastPathComponent() {
             facts.designScreens = DesignManifest.read(from: directory).screens.map(\.title)
         }
-        facts.turns = session.messages.compactMap { message in
+        facts.turns = messages.compactMap { message in
             guard message.role == .user || message.role == .assistant, !message.text.isBlank else { return nil }
             return .init(fromPerson: message.role == .user, text: message.text)
         }
@@ -196,7 +197,8 @@ final class SessionSecondOpinion {
         ask = Ask(facts: built.facts, stop: stop, anchor: pressed,
                   chatSubject: built.chatSubject,
                   chatAnchor: picked != nil
-                      ? anchor : Self.latestAnswer(in: session, state: runner.state(session.id))?.id)
+                      ? anchor : Self.latestAnswer(in: runner.store.messages(of: session.id),
+                                                  state: runner.state(session.id))?.id)
         return true
     }
 
@@ -235,20 +237,21 @@ final class SessionSecondOpinion {
         switch choice.stop {
         case .answer, .conversation:
             let state = runner.state(session.id)
+            let messages = store.messages(of: session.id)
             let subject: ChatSecondOpinion.Subject? = choice.stop == .conversation
-                ? conversationSubject(session, state: state)
+                ? conversationSubject(messages, state: state)
                 : ask.chatSubject
             guard let subject else { return false }
             runner.opinions.ask(
                 ChatSecondOpinion.Request(subject: subject, focus: choice.chatFocus, note: choice.note,
                                           reading: choice.chatReading,
                                           conversation: choice.chatReading.conversation
-                                            ? earlierConversation(for: subject, in: session) : "",
+                                            ? earlierConversation(for: subject, in: messages) : "",
                                           directories: store.workingDirectories(for: session),
                                           executable: "", servers: servers),
                 reviewers: choice.lineup, executables: executables,
                 anchor: choice.stop == .conversation
-                    ? latestAnswer(in: session, state: state)?.id : ask.chatAnchor,
+                    ? latestAnswer(in: messages, state: state)?.id : ask.chatAnchor,
                 in: session.id)
         case .file, .sinceReview, .uncommitted, .branch:
             navigation.secondOpinionFocus = choice.changesFocus
@@ -269,14 +272,15 @@ final class SessionSecondOpinion {
             let screens = DesignManifest.read(from: designDirectory).screens
             let shots = FileManager.default.temporaryDirectory
                 .appendingPathComponent("code-station-design-review-\(UUID().uuidString)", isDirectory: true)
-            let asked = design.messages.filter { $0.role == .user }.suffix(3).reversed()
+            let said = store.transcript(of: design.id)
+            let asked = said.filter { $0.role == .user }.suffix(3).reversed()
                 .map(\.text).joined(separator: "\n\n")
             runner.designOpinions.ask(
                 DesignSecondOpinion.Request(focus: choice.designFocus, note: choice.note, reading: choice.designReading,
                                             designDirectory: designDirectory.path, shotsDirectory: shots.path,
                                             shots: [], asked: asked,
                                             conversation: choice.designReading.conversation
-                                                ? SideQuestion.recentChat(design.messages) : "",
+                                                ? SideQuestion.recentChat(said) : "",
                                             executable: "", servers: servers),
                 screens: screens, reviewers: choice.lineup, executables: executables, in: design.id)
         }

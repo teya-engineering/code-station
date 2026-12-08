@@ -2885,7 +2885,7 @@ final class SessionRunner {
         // and what the agent wrote is split into answers to its comments.
         if turn.summary == nil {
             let prompt = turn.prompt
-            let reply = ReviewAnswers.reply(to: prompt, in: store.session(sessionID)?.messages ?? [])
+            let reply = ReviewAnswers.reply(to: prompt, in: store.transcript(of: sessionID))
             Task { await reviews.turnEnded(sessionID, prompt: prompt, reply: reply) }
         }
 

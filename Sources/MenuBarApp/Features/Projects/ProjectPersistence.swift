@@ -22,6 +22,25 @@ struct ProjectPersistence: Sendable {
         var selectedProjectID: UUID?
     }
 
+    // The conversations an index from before transcript files carries inside its
+    // sessions, by session. An index without any is not decoded a second time.
+    static func inlineTranscripts(in index: Data) throws -> [UUID: [ChatMessage]] {
+        struct Legacy: Decodable {
+            struct Session: Decodable {
+                let id: UUID
+                let messages: [ChatMessage]?
+            }
+            let sessions: [Session]
+        }
+        guard index.range(of: Data(#""messages""#.utf8)) != nil else { return [:] }
+        let legacy = try PersistentFile.makeDecoder().decode(Legacy.self, from: index)
+        var found: [UUID: [ChatMessage]] = [:]
+        for session in legacy.sessions {
+            if let messages = session.messages, !messages.isEmpty { found[session.id] = messages }
+        }
+        return found
+    }
+
     struct PendingTranscript: Sendable {
         let sessionID: UUID
         let revision: Int

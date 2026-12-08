@@ -799,10 +799,8 @@ struct BackgroundTaskTests {
 
     // MARK: - Naming the command behind a held-open wait
 
-    private func session(with tools: [ToolUse]) -> ChatSession {
-        var session = ChatSession(projectID: UUID())
-        session.messages = [ChatMessage(role: .assistant, tools: tools)]
-        return session
+    private func session(with tools: [ToolUse]) -> [ChatMessage] {
+        [ChatMessage(role: .assistant, tools: tools)]
     }
 
     private func shellTask(id: String? = nil, description: String? = nil) -> BackgroundTask {

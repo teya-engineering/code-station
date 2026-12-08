@@ -84,7 +84,7 @@ extension SessionView {
     }
 
     private func hasOpinionSubject(_ session: ChatSession) -> Bool {
-        SessionSecondOpinion.latestAnswer(in: session, state: runner.state(session.id)) != nil
+        hasJudgeableAnswer
             || workingTreeChanges(session) != nil || reviewableDesign(session) != nil
             || (tab == .changes && !store.workingDirectories(for: session).isEmpty)
             || store.workingDirectories(for: session).contains { root in

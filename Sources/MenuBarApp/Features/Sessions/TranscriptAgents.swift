@@ -42,14 +42,14 @@ struct SessionAgentIndicator: View {
 
     var body: some View {
         let agents = AgentActivitySummary.activities(
-            in: session.messages, activeTools: runner.runningTools(session.id),
+            in: store.messages(of: session.id), activeTools: runner.runningTools(session.id),
             runningAgentIDs: runner.runningAgents(session.id),
             projectPath: store.workingDirectory(for: session) ?? "")
         let running = agents.filter { $0.state == .running }
-        let latestPrompt = session.messages.last(where: { $0.role == .user })?.date ?? .distantPast
+        let latestPrompt = store.messages(of: session.id).last(where: { $0.role == .user })?.date ?? .distantPast
         let failed = agents.filter { $0.state == .failed && ($0.startedAt ?? .distantPast) >= latestPrompt }
         if let first = running.first ?? failed.first,
-           let target = TranscriptAgents.target(for: first, in: session.messages) {
+           let target = TranscriptAgents.target(for: first, in: store.messages(of: session.id)) {
             let label = running.isEmpty
                 ? "\(counted(failed.count, "agent")) failed"
                 : "\(counted(running.count, "agent")) running"

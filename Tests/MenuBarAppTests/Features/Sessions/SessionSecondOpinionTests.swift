@@ -10,7 +10,7 @@ struct SessionSecondOpinionTests {
     private let scratch: ScratchDirectory
     private let runner: SessionRunner
     private let gitStats = GitStatsCache()
-    private var session: ChatSession
+    private let session: ChatSession
 
     private let asked = ChatMessage(role: .user, text: "Retry timed-out calls.")
     private let answer = ChatMessage(role: .assistant, text: "Retries are in.")
@@ -20,12 +20,14 @@ struct SessionSecondOpinionTests {
     init() throws {
         (store, scratch) = TestStore.make()
         runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
-        session = ChatSession(projectID: UUID())
-        session.messages = [asked, answer, followUp, latest]
+        session = store.newSession(in: try TestStore.project(in: store).id)
+        for message in messages { store.append(message, to: session.id) }
     }
 
+    private var messages: [ChatMessage] { [asked, answer, followUp, latest] }
+
     @Test func anAnswerIsJudgedAgainstThePromptBeforeIt() {
-        let subject = SessionSecondOpinion.answerSubject(answer, in: session)
+        let subject = SessionSecondOpinion.answerSubject(answer, in: messages)
         #expect(subject.kind == .answer)
         #expect(subject.id == "answer:" + answer.id.uuidString)
         #expect(subject.text == "Retries are in.")
@@ -33,37 +35,35 @@ struct SessionSecondOpinionTests {
     }
 
     @Test func supportingConversationExcludesTheSubjectItsRequestAndLaterTurns() {
-        let picked = SessionSecondOpinion.answerSubject(answer, in: session)
-        #expect(SessionSecondOpinion.earlierConversation(for: picked, in: session).isEmpty)
-        let last = SessionSecondOpinion.answerSubject(latest, in: session)
-        #expect(SessionSecondOpinion.earlierConversation(for: last, in: session)
+        let picked = SessionSecondOpinion.answerSubject(answer, in: messages)
+        #expect(SessionSecondOpinion.earlierConversation(for: picked, in: messages).isEmpty)
+        let last = SessionSecondOpinion.answerSubject(latest, in: messages)
+        #expect(SessionSecondOpinion.earlierConversation(for: last, in: messages)
                 == "User: Retry timed-out calls.\n\nAgent: Retries are in.")
     }
 
     @Test func theAnswerStillBeingWrittenCannotBeJudged() {
-        #expect(SessionSecondOpinion.canJudge(latest, in: session, state: .idle))
-        #expect(!SessionSecondOpinion.canJudge(latest, in: session, state: .streaming))
-        #expect(SessionSecondOpinion.canJudge(answer, in: session, state: .streaming))
-        #expect(!SessionSecondOpinion.canJudge(asked, in: session, state: .idle))
-        #expect(SessionSecondOpinion.latestAnswer(in: session, state: .idle)?.id == latest.id)
-        #expect(SessionSecondOpinion.latestAnswer(in: session, state: .streaming)?.id == answer.id)
+        #expect(SessionSecondOpinion.canJudge(latest, in: messages, state: .idle))
+        #expect(!SessionSecondOpinion.canJudge(latest, in: messages, state: .streaming))
+        #expect(SessionSecondOpinion.canJudge(answer, in: messages, state: .streaming))
+        #expect(!SessionSecondOpinion.canJudge(asked, in: messages, state: .idle))
+        #expect(SessionSecondOpinion.latestAnswer(in: messages, state: .idle)?.id == latest.id)
+        #expect(SessionSecondOpinion.latestAnswer(in: messages, state: .streaming)?.id == answer.id)
     }
 
     @Test func theWholeConversationIsJudgedAgainstEverythingAsked() throws {
-        let subject = try #require(SessionSecondOpinion.conversationSubject(session, state: .idle))
+        let subject = try #require(SessionSecondOpinion.conversationSubject(messages, state: .idle))
         #expect(subject.kind == .conversation)
         #expect(subject.id == "conversation:" + latest.id.uuidString)
         #expect(subject.request == "Retry timed-out calls.\n\nAnd back off?")
 
-        var empty = session
-        empty.messages = [asked]
-        #expect(SessionSecondOpinion.conversationSubject(empty, state: .idle) == nil)
+        #expect(SessionSecondOpinion.conversationSubject([asked], state: .idle) == nil)
     }
 
     @Test func wholeChatKeepsEveryTurnEvenBeyondTheSideQuestionBudget() throws {
-        var session = session
-        session.messages.insert(ChatMessage(role: .assistant, text: String(repeating: "Context. ", count: 6000)), at: 2)
-        let subject = try #require(SessionSecondOpinion.conversationSubject(session, state: .idle))
+        var messages = messages
+        messages.insert(ChatMessage(role: .assistant, text: String(repeating: "Context. ", count: 6000)), at: 2)
+        let subject = try #require(SessionSecondOpinion.conversationSubject(messages, state: .idle))
         #expect(subject.text.hasPrefix("User: Retry timed-out calls."))
         #expect(subject.text.contains(String(repeating: "Context. ", count: 5999)))
         #expect(subject.text.hasSuffix("Agent: Backing off now."))
@@ -96,7 +96,7 @@ struct SessionSecondOpinionTests {
         let opinion = SessionSecondOpinion()
         let pressed = CGRect(x: 10, y: 20, width: 30, height: 40)
         opinion.anchor = pressed
-        #expect(opinion.open(session, on: SessionSecondOpinion.answerSubject(answer, in: session),
+        #expect(opinion.open(session, on: SessionSecondOpinion.answerSubject(answer, in: messages),
                              anchor: answer.id,
                              screen: .init(), runner: runner, gitStats: gitStats))
 
@@ -108,8 +108,8 @@ struct SessionSecondOpinionTests {
     }
 
     @Test func aSessionWithNothingToJudgeOpensNoCard() {
-        var empty = session
-        empty.messages = []
+        // In no project, so there is no working tree to offer in place of an answer.
+        let empty = ChatSession(projectID: UUID())
         let opinion = SessionSecondOpinion()
         #expect(!opinion.open(empty, on: nil, anchor: nil,
                               screen: .init(), runner: runner, gitStats: gitStats))

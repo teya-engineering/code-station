@@ -7,7 +7,7 @@ extension SessionView {
     private func revealFindMatch(in session: ChatSession, proxy: ScrollViewProxy) async {
         guard let match = transcriptFind.currentMatch else { return }
         transcriptPinnedToBottom = false
-        transcriptWindow.reveal(match.messageID, in: session.messages)
+        transcriptWindow.reveal(match.messageID, in: store.messages(of: session.id))
         await Task.yield()
         guard !Task.isCancelled else { return }
         proxy.scrollTo(match.messageID, anchor: .center)
@@ -56,7 +56,7 @@ extension SessionView {
             if transcriptFind.isPresented {
                 FindBar(placeholder: "Find in chat",
                         query: Binding(get: { transcriptFind.query },
-                                       set: { transcriptFind.search($0, in: session.messages) }),
+                                       set: { transcriptFind.search($0, in: store.messages(of: session.id)) }),
                         summary: transcriptFind.summary,
                         hasMatches: !transcriptFind.result.matches.isEmpty,
                         focused: $findFocused,
@@ -80,20 +80,22 @@ extension SessionView {
     private func transcript(_ session: ChatSession, replies: Bool) -> some View {
         let state = runner.state(sessionID)
         let projectPath = store.workingDirectory(for: session) ?? ""
-        let shape = transcriptShape(session, state: state)
         let replyAction = replies ? TranscriptReply(sessionID: sessionID) { reply($0) } : nil
 
+        // Everything that reads the messages is built inside the reader, which is what
+        // keeps the rest of the pane still while a reply streams.
         return ScrollViewReader { proxy in
+            let shape = transcriptShape(session, state: state)
             ScrollView {
-                let visibleMessages = transcriptWindow.visibleMessages(in: session.messages)
+                let visibleMessages = transcriptWindow.visibleMessages(in: store.messages(of: session.id))
                 transcriptContent(session, messages: visibleMessages, state: state,
                                   projectPath: projectPath) {
-                    transcriptWindow.loadEarlier(totalCount: session.messages.count)
+                    transcriptWindow.loadEarlier(totalCount: store.messages(of: session.id).count)
                     // Land on the oldest message the page just added, so the reader
                     // starts at the beginning of what they asked for and reads forward
                     // into what they had already.
                     guard let earliestID = transcriptWindow
-                        .visibleMessages(in: session.messages).first?.id else { return }
+                        .visibleMessages(in: store.messages(of: session.id)).first?.id else { return }
                     Task {
                         await Task.yield()
                         proxy.scrollTo(earliestID, anchor: .top)
@@ -162,7 +164,7 @@ extension SessionView {
             .onChange(of: runner.lastTurnEnding(sessionID)) { _, ending in
                 guard handoffArrival.observe(ending, visible: opened && transcriptPinnedToBottom),
                       let ending, !runner.state(sessionID).isBusy,
-                      let receipt = TurnReceipt(lastTurnIn: session.messages, projectPath: projectPath)
+                      let receipt = TurnReceipt(lastTurnIn: store.messages(of: session.id), projectPath: projectPath)
                 else { return }
                 arrivingEnding = ending.ended
                 VoiceOver.announce(receipt.spokenSummary(ending))
@@ -179,7 +181,7 @@ extension SessionView {
                 await store.transcriptReady(sessionID)
                 await Task.yield()
                 if let agentFocus {
-                    transcriptWindow.reveal(agentFocus.messageID, in: session.messages)
+                    transcriptWindow.reveal(agentFocus.messageID, in: store.messages(of: session.id))
                     await Task.yield()
                     proxy.scrollTo(agentFocus.anchor, anchor: .top)
                 } else {
@@ -247,13 +249,13 @@ extension SessionView {
                                    state: SessionState, projectPath: String,
                                    loadEarlier: @escaping () -> Void) -> some View {
         let bubble = appSettings.userMessageStyle(for: session, in: store)
-        let reviewRounds = runner.reviews.sentReviews(in: session.messages, sessionID: sessionID)
+        let reviewRounds = runner.reviews.sentReviews(in: store.messages(of: session.id), sessionID: sessionID)
         let lineup = SecondOpinionLineup.reviewers(installed: runner.catalog.availableAgents,
                                                    author: session.agent)
         return VStack(alignment: .leading, spacing: Space.xl) {
             // Only for a session that has nothing to say yet, never for one whose
             // conversation is still being read in.
-            if session.messages.isEmpty, !store.isTranscriptLoading(sessionID) {
+            if store.messages(of: session.id).isEmpty, !store.isTranscriptLoading(sessionID) {
                 if worksWithNoProject(session) {
                     ScratchGreeting(agent: session.agent) { starter in
                         runner.composer.insert(Shortcut(name: "Starter prompt", text: starter,
@@ -269,7 +271,7 @@ extension SessionView {
                 }
             }
 
-            let hiddenCount = transcriptWindow.hiddenCount(totalCount: session.messages.count)
+            let hiddenCount = transcriptWindow.hiddenCount(totalCount: store.messages(of: session.id).count)
             if hiddenCount > 0 {
                 LoadEarlierMessages(hiddenCount: hiddenCount, action: loadEarlier)
             }
@@ -295,9 +297,9 @@ extension SessionView {
                             bubble: bubble,
                             timestamps: appSettings.transcriptTimestamps,
                             secondOpinion: appSettings.secondOpinionPlacement.showsInMessages
-                                && SessionSecondOpinion.canJudge(message, in: session, state: state) ? { @MainActor in
+                                && SessionSecondOpinion.canJudge(message, in: store.messages(of: session.id), state: state) ? { @MainActor in
                                 askForSecondOpinion(session,
-                                                    on: SessionSecondOpinion.answerSubject(message, in: session),
+                                                    on: SessionSecondOpinion.answerSubject(message, in: store.messages(of: session.id)),
                                                     anchor: message.id)
                             } : nil,
                             showsFileReferences: !(state.isBusy && message.id == messages.last?.id))
@@ -321,7 +323,7 @@ extension SessionView {
             }
 
             if !state.isBusy, let ending = runner.lastTurnEnding(sessionID),
-               let receipt = TurnReceipt(lastTurnIn: session.messages, projectPath: projectPath) {
+               let receipt = TurnReceipt(lastTurnIn: store.messages(of: session.id), projectPath: projectPath) {
                 TurnSeal(ending: ending, receipt: receipt,
                          reviewed: reviewedEnding == ending.ended,
                          arriving: arrivingEnding == ending.ended,
@@ -363,7 +365,7 @@ extension SessionView {
                               tasks: runner.backgroundTasks(sessionID),
                               isStale: runner.waitIsStale(sessionID),
                               agentTitle: session.agent.title,
-                              command: { session.shellCommand(for: $0) },
+                              command: { store.messages(of: session.id).shellCommand(for: $0) },
                               onKeepWaiting: {
                                   withAnimation(reduceMotion ? nil : Motion.leave) {
                                       waitNoticeDismissed = true
@@ -423,7 +425,7 @@ extension SessionView {
         .environment(\.secondOpinionLineup, lineup)
         .modifier(SentPromptCommands(agent: session.agent,
                                      workingDirectories: store.workingDirectories(for: session),
-                                     latestPromptID: session.messages.last(where: { $0.role == .user })?.id))
+                                     latestPromptID: store.messages(of: session.id).last(where: { $0.role == .user })?.id))
     }
 
     // What to do with what the turn left behind. It sits at the end of the conversation
@@ -492,7 +494,7 @@ extension SessionView {
             // last quit, is settled as soon as it is seen.
             .task(id: "\(round.id)-\(working)") {
                 guard !working, !round.isSettled else { return }
-                let reply = store.session(sessionID).flatMap { ReviewAnswers.reply(to: round.prompt, in: $0.messages) }
+                let reply = store.session(sessionID).flatMap { _ in ReviewAnswers.reply(to: round.prompt, in: store.messages(of: sessionID)) }
                 await reviews.turnEnded(sessionID, prompt: round.prompt, reply: reply)
             }
     }
@@ -594,8 +596,8 @@ extension SessionView {
                            projectPath: projectPath,
                            secondOpinion: appSettings.secondOpinionPlacement.showsInMessages
                                ? session.map { session in
-                                   { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: session),
-                                                         anchor: session.messages.last(where: { !$0.isEmpty })?.id) }
+                                   { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: store.messages(of: session.id)),
+                                                         anchor: store.messages(of: session.id).last(where: { !$0.isEmpty })?.id) }
                                } : nil) { answer in
                 runner.answer(request, with: answer, sessionID: sessionID)
             }
@@ -665,10 +667,10 @@ extension SessionView {
     }
 
     private func transcriptShape(_ session: ChatSession, state: SessionState) -> TranscriptShape {
-        let text = session.messages.last?.text ?? ""
-        return TranscriptShape(messages: session.messages.count,
-                               tools: session.messages.last?.tools.count ?? 0,
-                               thoughts: session.messages.last?.thinking?.count ?? 0,
+        let text = store.messages(of: session.id).last?.text ?? ""
+        return TranscriptShape(messages: store.messages(of: session.id).count,
+                               tools: store.messages(of: session.id).last?.tools.count ?? 0,
+                               thoughts: store.messages(of: session.id).last?.thinking?.count ?? 0,
                                lines: newlineCount(text),
                                state: state,
                                question: runner.question(sessionID)?.id,

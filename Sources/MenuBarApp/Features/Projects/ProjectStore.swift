@@ -67,9 +67,10 @@ final class ProjectStore {
     // workspace holds, and the folder made for a workspace that has no project.
     private(set) var folders: [Project] = []
     private(set) var workspaces: [ProjectWorkspace] = []
-    // Session records without their transcripts. `messages` on one of these is only the
-    // conversation while something holds it - see `hold(_:for:)`.
+    // Session records. The conversations are kept apart, one object each, so a reply
+    // streaming into one session redraws only what shows that conversation.
     private(set) var sessions: [ChatSession] = []
+    @ObservationIgnored private var transcripts: [UUID: Transcript] = [:]
     @ObservationIgnored private var sidebarSessionCache: [ChatSession] = []
     private var sidebarSessionRevision = 0
     // The Design conversation behind a session, keyed by the session it belongs to. A
@@ -312,9 +313,8 @@ final class ProjectStore {
         folders.filter { $0.kind == .folder }
     }
 
-    // The rail needs session metadata, but observing the main array would also make it
-    // observe every transcript write because ChatSession is a value. This copy is
-    // published only when card metadata changes and never carries message payloads.
+    // The rail's cards: every session that has a row of its own, with what its Design
+    // companion has done folded in.
     var sidebarSessions: [ChatSession] {
         _ = sidebarSessionRevision
         return sidebarSessionCache
@@ -1072,9 +1072,9 @@ final class ProjectStore {
         design.grantedDirectories = source.grantedDirectories
         design.settings = source.settings
         design.agentAvatarName = source.agentAvatarName
-        design.transcriptLoaded = true
 
         sessions.append(design)
+        transcript(for: design.id).isLoaded = true
         publishSidebarSessions()
         markIndexDirty()
         return saveOrRollBack(design, failure: "The Design session could not be saved.") {
@@ -1204,7 +1204,7 @@ final class ProjectStore {
         session.isTroubleshooting = seed.isTroubleshooting
         session.troubleshootEnvironment = seed.isTroubleshooting ? seed.troubleshootEnvironment : nil
         // Nothing has been said yet, and there is no file to go looking for.
-        session.transcriptLoaded = true
+        transcript(for: session.id).isLoaded = true
         return session
     }
 
@@ -1513,7 +1513,7 @@ final class ProjectStore {
 
         // The visible session becomes Build while Design moves behind its tab. Keeping two
         // conversations preserves each agent's context without creating another sidebar row.
-        loadTranscript(i)
+        let conversation = transcript(of: sessionID)
         let original = sessions[i]
         var design = original
         design.id = UUID()
@@ -1542,8 +1542,6 @@ final class ProjectStore {
         implementation.opencodeSessionID = nil
         implementation.usage = nil
         implementation.summary = SessionSummary()
-        implementation.messages = []
-        implementation.transcriptLoaded = true
 
         let sourceDirectory = designDirectory(for: original)
         let designStorageDirectory = designDirectory(for: design)
@@ -1570,6 +1568,8 @@ final class ProjectStore {
 
         sessions[i] = implementation
         sessions.append(design)
+        transcript(for: design.id).fill(conversation)
+        transcript(for: implementation.id).fill([])
         dirtyTranscripts.insert(implementation.id)
         dirtyTranscripts.insert(design.id)
         transcriptRevisions[implementation.id, default: 0] &+= 1
@@ -1580,6 +1580,8 @@ final class ProjectStore {
                               failure: "The implementation handoff could not be saved.") {
             sessions[i] = original
             sessions.removeAll { $0.id == design.id }
+            transcript(for: original.id).fill(conversation)
+            transcripts[design.id] = nil
             dirtyTranscripts.remove(design.id)
             transcriptRevisions[design.id] = nil
             dirtyTranscripts.insert(original.id)
@@ -1598,7 +1600,7 @@ final class ProjectStore {
         }
         let original = sessions[implementationIndex]
         if let settings, settings.agent != original.agent,
-           original.hasStarted || !original.messages.isEmpty {
+           original.hasStarted || !transcript(for: original.id).messages.isEmpty {
             return .failure(PersistenceFailure(message:
                 "This Design returns to an existing \(original.agent.title) conversation. Choose \(original.agent.title), or start a separate Design session to implement with another agent."))
         }
@@ -1776,8 +1778,8 @@ final class ProjectStore {
     // One found for the checkout's branch has no line in the transcript, so what is on
     // the record is kept and the transcript's are added in front of it.
     func findPullRequests(in sessionID: UUID) {
-        guard let session = session(sessionID), session.transcriptLoaded else { return }
-        let merged = (PullRequestScanner.find(in: session) + session.pullRequests).deduplicatedByURL()
+        guard let session = session(sessionID), let messages = loadedTranscript(of: sessionID) else { return }
+        let merged = (PullRequestScanner.find(in: messages) + session.pullRequests).deduplicatedByURL()
         update(sessionID) { $0.pullRequests = merged }
     }
 
@@ -1803,7 +1805,7 @@ final class ProjectStore {
         if let pending = pendingSessionRemovals.first(where: { $0.id == sessionID }) {
             return .success(pending)
         }
-        guard var session = session(sessionID) else {
+        guard let session = session(sessionID) else {
             return .failure(PersistenceFailure(message: "The session is no longer in the app."))
         }
         guard save() else {
@@ -1819,8 +1821,6 @@ final class ProjectStore {
                     branch: checkout.worktreeBranch)
             }
         }
-        session.messages = []
-        session.transcriptLoaded = false
         let pending = PendingSessionRemoval(session: session, worktrees: worktrees)
         let updated = pendingSessionRemovals + [pending]
         switch persistRemovalJournal(updated) {
@@ -1877,7 +1877,7 @@ final class ProjectStore {
     // session, such as a running shell, is told to go too.
     private func removeSessionFromMemory(_ sessionID: UUID) {
         guard let i = index(sessionID) else { return }
-        ToolPresentationCache.forget(sessions[i].messages.flatMap(\.tools).map(\.id))
+        ToolPresentationCache.forget(transcript(for: sessionID).messages.flatMap(\.tools).map(\.id))
         let workspaceID = sessions[i].workspaceID
         sessions.remove(at: i)
         publishSidebarSessions()
@@ -1900,6 +1900,7 @@ final class ProjectStore {
         attention.finished.remove(sessionID)
         attention.markedUnread.remove(sessionID)
         holds[sessionID] = nil
+        transcripts[sessionID] = nil
         transcriptLoads[sessionID]?.cancel()
         transcriptLoads[sessionID] = nil
         evictWhenWritten.remove(sessionID)
@@ -1940,7 +1941,7 @@ final class ProjectStore {
     // turn and the remote both write into the conversation as soon as they have it, so
     // they read it in on the spot.
     func hold(_ sessionID: UUID, for reason: TranscriptHold) {
-        guard let i = index(sessionID) else { return }
+        guard index(sessionID) != nil else { return }
         if reason == .open || reason == .remote {
             attention.finished.remove(userFacingSessionID(for: sessionID))
         }
@@ -1949,7 +1950,7 @@ final class ProjectStore {
         if reason == .open {
             startTranscriptLoad(sessionID)
         } else {
-            loadTranscript(i)
+            loadTranscript(sessionID)
         }
     }
 
@@ -1960,7 +1961,7 @@ final class ProjectStore {
         // A read that nothing is waiting for any more has nowhere to land.
         transcriptLoads[sessionID]?.cancel()
         transcriptLoads[sessionID] = nil
-        guard let i = index(sessionID), sessions[i].transcriptLoaded else { return }
+        guard transcripts[sessionID]?.isLoaded == true else { return }
         // Nothing may be dropped that is not on disk yet, and waiting here for the write
         // would put encoding a whole conversation inside the click that closed it. The
         // messages stay until the write that is already owed lands.
@@ -1969,22 +1970,21 @@ final class ProjectStore {
             startSave()
             return
         }
-        evict(sessionID, at: i)
+        evict(sessionID)
     }
 
     // Drops the messages of a session nothing is holding. Their presentations are left in
     // the cache: they are keyed by call id and a call never changes, so the same session
     // opened again reads them back instead of building every diff a second time.
-    private func evict(_ sessionID: UUID, at i: Int) {
+    private func evict(_ sessionID: UUID) {
         evictWhenWritten.remove(sessionID)
-        sessions[i].messages = []
-        sessions[i].transcriptLoaded = false
+        transcripts[sessionID]?.empty()
     }
 
     // Whether this session's conversation is in memory. Only worth asking in tests and
     // when deciding what to drop - everything else goes through a hold.
     func isTranscriptLoaded(_ sessionID: UUID) -> Bool {
-        index(sessionID).map { sessions[$0].transcriptLoaded } ?? false
+        transcripts[sessionID]?.isLoaded ?? false
     }
 
     // Whether the conversation is on its way in. What is on screen reads this to tell an
@@ -2001,7 +2001,7 @@ final class ProjectStore {
     // Reads the conversation on the writer queue, which keeps it behind any write of the
     // same file, and hands the messages back on the main actor.
     private func startTranscriptLoad(_ sessionID: UUID) {
-        guard let i = index(sessionID), !sessions[i].transcriptLoaded,
+        guard index(sessionID) != nil, !isTranscriptLoaded(sessionID),
               transcriptLoads[sessionID] == nil else { return }
         let url = transcriptURL(sessionID)
         let persistence = persistence
@@ -2016,25 +2016,40 @@ final class ProjectStore {
         transcriptLoads[sessionID] = nil
         // Something needing the messages sooner will have read them in on the spot, and
         // whatever it found is the answer rather than this one.
-        guard holds[sessionID] != nil, let i = index(sessionID),
-              !sessions[i].transcriptLoaded else { return }
-        transcriptLoadErrors[sessionID] = outcome.error
-        sessions[i].messages = outcome.messages
-        sessions[i].transcriptLoaded = true
+        guard holds[sessionID] != nil, index(sessionID) != nil,
+              !isTranscriptLoaded(sessionID) else { return }
+        noteTranscriptLoadError(outcome.error, for: sessionID)
+        transcript(for: sessionID).fill(outcome.messages)
     }
 
     // A transcript nobody asked for still has to be read before it can be changed, so
     // every mutation below goes through here first. A missing file is an empty
     // conversation. A file that cannot be read stays protected from later writes.
-    private func loadTranscript(_ i: Int) {
-        guard !sessions[i].transcriptLoaded else { return }
-        let sessionID = sessions[i].id
+    @discardableResult
+    private func loadTranscript(_ sessionID: UUID) -> Transcript {
+        let transcript = transcript(for: sessionID)
+        guard !transcript.isLoaded else { return transcript }
         transcriptLoads[sessionID]?.cancel()
         transcriptLoads[sessionID] = nil
         let outcome = persistence.readTranscriptAndWait(at: transcriptURL(sessionID))
-        transcriptLoadErrors[sessionID] = outcome.error
-        sessions[i].messages = outcome.messages
-        sessions[i].transcriptLoaded = true
+        noteTranscriptLoadError(outcome.error, for: sessionID)
+        transcript.fill(outcome.messages)
+        return transcript
+    }
+
+    // The one conversation object a session has for as long as it is in the app. It is
+    // made on first ask, loaded or not, so a view can watch it before the file is read.
+    private func transcript(for sessionID: UUID) -> Transcript {
+        if let transcript = transcripts[sessionID] { return transcript }
+        let transcript = Transcript()
+        transcripts[sessionID] = transcript
+        return transcript
+    }
+
+    // Everything that shows a banner reads the errors, so they are only written when
+    // one comes or goes.
+    private func noteTranscriptLoadError(_ error: String?, for sessionID: UUID) {
+        if transcriptLoadErrors[sessionID] != error { transcriptLoadErrors[sessionID] = error }
     }
 
     private func transcriptURL(_ sessionID: UUID) -> URL {
@@ -2048,8 +2063,7 @@ final class ProjectStore {
 
     func append(_ message: ChatMessage, to sessionID: UUID) {
         guard let i = index(sessionID) else { return }
-        loadTranscript(i)
-        sessions[i].messages.append(message)
+        loadTranscript(sessionID).messages.append(message)
         if let checkpoint = message.checkpoint {
             for (agent, id) in [(AgentKind.claudeCode, checkpoint.claudeSessionID), (.codex, checkpoint.codexSessionID), (.copilot, checkpoint.copilotSessionID), (.kiro, checkpoint.kiroSessionID), (.opencode, checkpoint.opencodeSessionID)] {
                 if let id { sessions[i].knownAgentSessionIDs?.insert(ImportedSessionOrigin.key(agent: agent, sessionID: id)) }
@@ -2068,15 +2082,16 @@ final class ProjectStore {
         // The sidebar has its own lightweight copy, so activity must be published here
         // rather than waiting for the deferred transcript summary write.
         publishSidebarSessions()
-        transcriptChanged(i)
+        transcriptChanged(sessionID)
     }
 
     func updateMessage(_ messageID: UUID, in sessionID: UUID, _ change: (inout ChatMessage) -> Void) {
-        guard let i = index(sessionID) else { return }
-        loadTranscript(i)
-        guard let m = sessions[i].messages.firstIndex(where: { $0.id == messageID }) else { return }
-        change(&sessions[i].messages[m])
-        transcriptChanged(i)
+        guard index(sessionID) != nil else { return }
+        let transcript = loadTranscript(sessionID)
+        // A turn writes into the message it started last, so the search runs from the end.
+        guard let m = transcript.messages.lastIndex(where: { $0.id == messageID }) else { return }
+        change(&transcript.messages[m])
+        transcriptChanged(sessionID)
     }
 
     // An answer given in the middle of a turn, written into the conversation between the
@@ -2085,17 +2100,17 @@ final class ProjectStore {
     // work that only happened because of it. Hands back the message the turn carries on
     // in, or nil if the session is gone.
     func recordAnswer(_ text: String, in sessionID: UUID, continuing messageID: UUID) -> UUID? {
-        guard let i = index(sessionID) else { return nil }
-        loadTranscript(i)
+        guard index(sessionID) != nil else { return nil }
+        let transcript = loadTranscript(sessionID)
         // The question can come before the turn has said anything at all, and an empty
         // half of a reply is not worth keeping either side of the answer.
-        if sessions[i].messages.first(where: { $0.id == messageID })?.isEmpty ?? false {
-            sessions[i].messages.removeAll { $0.id == messageID }
+        if transcript.messages.first(where: { $0.id == messageID })?.isEmpty ?? false {
+            transcript.messages.removeAll { $0.id == messageID }
         }
-        sessions[i].messages.append(ChatMessage(role: .user, text: text))
+        transcript.messages.append(ChatMessage(role: .user, text: text))
         let carriesOn = ChatMessage(role: .assistant)
-        sessions[i].messages.append(carriesOn)
-        transcriptChanged(i)
+        transcript.messages.append(carriesOn)
+        transcriptChanged(sessionID)
         return carriesOn.id
     }
 
@@ -2103,17 +2118,23 @@ final class ProjectStore {
     // that needs the messages themselves rather than what the sidebar says about them
     // comes through here.
     func transcript(of sessionID: UUID) -> [ChatMessage] {
-        guard let i = index(sessionID) else { return [] }
-        loadTranscript(i)
-        return sessions[i].messages
+        guard index(sessionID) != nil else { return [] }
+        return loadTranscript(sessionID).messages
+    }
+
+    // The conversation as a view shows it: whatever is in memory now, empty until a hold
+    // has brought it in. Reading it watches this one conversation and no other.
+    func messages(of sessionID: UUID) -> [ChatMessage] {
+        guard index(sessionID) != nil else { return [] }
+        return transcript(for: sessionID).messages
     }
 
     // The conversation as it already stands in memory, or nil when it is not held there.
     // Unlike `transcript(of:)` this never pulls the file in, so a caller that only wants
     // to read what is already there is not the reason a hundred of them are held.
     func loadedTranscript(of sessionID: UUID) -> [ChatMessage]? {
-        guard let i = index(sessionID), sessions[i].transcriptLoaded else { return nil }
-        return sessions[i].messages
+        guard let transcript = transcripts[sessionID], transcript.isLoaded else { return nil }
+        return transcript.messages
     }
 
     // Mobile access compares this cheap number before building a full snapshot. A live
@@ -2126,8 +2147,7 @@ final class ProjectStore {
     // The summary the sidebar reads is rebuilt when the write lands rather than here:
     // a streaming reply changes the transcript many times a second, and deriving the
     // summary walks every call in the conversation.
-    private func transcriptChanged(_ i: Int) {
-        let sessionID = sessions[i].id
+    private func transcriptChanged(_ sessionID: UUID) {
         dirtyTranscripts.insert(sessionID)
         transcriptRevisions[sessionID, default: 0] &+= 1
         markIndexDirty()
@@ -2187,13 +2207,13 @@ final class ProjectStore {
     // stays spent; only the words go.
     func truncateTranscript(from messageID: UUID, in sessionID: UUID) {
         guard let i = index(sessionID) else { return }
-        loadTranscript(i)
-        guard let m = sessions[i].messages.firstIndex(where: { $0.id == messageID }) else { return }
-        ToolPresentationCache.forget(sessions[i].messages[m...].flatMap(\.tools).map(\.id))
-        sessions[i].messages.removeSubrange(m...)
-        sessions[i].summary.lastMessageAt = sessions[i].messages.last?.date
+        let transcript = loadTranscript(sessionID)
+        guard let m = transcript.messages.firstIndex(where: { $0.id == messageID }) else { return }
+        ToolPresentationCache.forget(transcript.messages[m...].flatMap(\.tools).map(\.id))
+        transcript.messages.removeSubrange(m...)
+        sessions[i].summary.lastMessageAt = transcript.messages.last?.date
         publishSidebarSessions()
-        transcriptChanged(i)
+        transcriptChanged(sessionID)
     }
 
     // Puts every resume id back the way a checkpoint recorded them. Unlike
@@ -2248,12 +2268,11 @@ final class ProjectStore {
         fork.importedAt = source.importedAt
         fork.knownAgentSessionIDs = source.knownAgentSessionIDs
         fork.claudeSessionID = checkpoint.claudeSessionID
-        fork.messages = Array(messages[..<m])
-        fork.messages.append(ChatMessage(
-            role: .system, text: "Forked from \"\(source.title)\" at this point."))
-        fork.transcriptLoaded = true
-        fork.summary.lastMessageAt = fork.messages.last?.date
+        let forked = messages[..<m] + [ChatMessage(
+            role: .system, text: "Forked from \"\(source.title)\" at this point.")]
+        fork.summary.lastMessageAt = forked.last?.date
         sessions.append(fork)
+        transcript(for: fork.id).fill(Array(forked))
         dirtyTranscripts.insert(fork.id)
         transcriptRevisions[fork.id, default: 0] &+= 1
         publishSidebarSessions()
@@ -2368,10 +2387,9 @@ final class ProjectStore {
     // A turn that fails before the agent produces anything leaves an empty assistant
     // message behind; without this it would sit in the transcript forever.
     func removeMessage(_ messageID: UUID, from sessionID: UUID) {
-        guard let i = index(sessionID) else { return }
-        loadTranscript(i)
-        sessions[i].messages.removeAll { $0.id == messageID }
-        transcriptChanged(i)
+        guard index(sessionID) != nil else { return }
+        loadTranscript(sessionID).messages.removeAll { $0.id == messageID }
+        transcriptChanged(sessionID)
     }
 
     private func index(_ sessionID: UUID) -> Int? {
@@ -2379,18 +2397,13 @@ final class ProjectStore {
     }
 
     // The one way to change what the app knows about a session, so the rail's copy and the
-    // index file can never be left behind. The change works on a copy without the
-    // conversation: the test for "nothing changed" never walks the messages, and a change
-    // made here cannot reach them. Says whether anything changed.
+    // index file can never be left behind. Says whether anything changed.
     @discardableResult
     private func update(_ sessionID: UUID, _ change: (inout ChatSession) -> Void) -> Bool {
         guard let i = index(sessionID) else { return false }
         var edited = sessions[i]
-        edited.messages = []
-        let before = edited
         change(&edited)
-        guard edited != before else { return false }
-        edited.messages = sessions[i].messages
+        guard edited != sessions[i] else { return false }
         sessions[i] = edited
         publishSidebarSessions()
         scheduleIndexSave()
@@ -2483,14 +2496,14 @@ final class ProjectStore {
                 continue
             }
             // A session removed before its last write landed has nothing to write to.
-            guard let i = index(sessionID), sessions[i].transcriptLoaded else {
+            guard let i = index(sessionID), let messages = loadedTranscript(of: sessionID) else {
                 blockedFailures.append("The transcript for session \(sessionID) is not loaded and could not be saved.")
                 continue
             }
             let root = workingDirectory(for: sessions[i]) ?? ""
             transcripts.append(ProjectPersistence.PendingTranscript(
                 sessionID: sessionID, revision: transcriptRevisions[sessionID] ?? 0,
-                messages: sessions[i].messages, projectPath: root, url: transcriptURL(sessionID)))
+                messages: messages, projectPath: root, url: transcriptURL(sessionID)))
         }
 
         var persisted: ProjectPersistence.PendingIndex?
@@ -2540,11 +2553,7 @@ final class ProjectStore {
         // A closed conversation whose write has landed. One that failed to write stays in
         // memory, where it is the only copy there is.
         for sessionID in evictWhenWritten where !dirtyTranscripts.contains(sessionID) {
-            guard let i = index(sessionID), sessions[i].transcriptLoaded else {
-                evictWhenWritten.remove(sessionID)
-                continue
-            }
-            evict(sessionID, at: i)
+            evict(sessionID)
         }
         if asynchronous {
             asynchronousWriteInFlight = false
@@ -2649,8 +2658,12 @@ final class ProjectStore {
             return
         }
         let saved: ProjectPersistence.Index
+        // Conversations an older index carries inside it. One that cannot be read fails
+        // the load like the rest of the file, so the next save cannot write over it.
+        let inline: [UUID: [ChatMessage]]
         do {
             saved = try PersistentFile.makeDecoder().decode(ProjectPersistence.Index.self, from: data)
+            inline = try ProjectPersistence.inlineTranscripts(in: data)
         } catch {
             indexLoadError = PersistentFile.decodeMessage(for: storeURL, error: error)
             refreshLoadError()
@@ -2664,7 +2677,7 @@ final class ProjectStore {
         let pendingIDs = Set(pendingSessionRemovals.map(\.id))
         sessions = saved.sessions.filter { !pendingIDs.contains($0.id) }
         forgetUnusedFolders()
-        moveTranscriptsOutOfTheIndex()
+        moveTranscriptsOutOfTheIndex(inline)
         dateImportsMadeBeforeTheirDateWasKept()
         selectedProjectID = navigation.savedProjectID ?? saved.selectedProjectID ?? projects.first?.id
         if let id = navigation.savedSessionID ?? saved.selectedSessionID,
@@ -2686,9 +2699,7 @@ final class ProjectStore {
         var cards: [ChatSession] = []
         var companions: [UUID: ChatSession] = [:]
         for session in sessions {
-            var card = session
-            card.messages = []
-            card.transcriptLoaded = false
+            let card = session
             if let sourceID = session.designSourceSessionID {
                 companions[sourceID] = card
             } else {
@@ -2709,24 +2720,22 @@ final class ProjectStore {
         sidebarSessionRevision &+= 1
     }
 
-    // An index written before conversations had files of their own carries them inline,
-    // and decoding one is the only time a session arrives already loaded. Each is written
-    // out once and dropped, which is also what fills in the summaries that version never
-    // had. Runs once: from here on the index holds no messages to find.
-    private func moveTranscriptsOutOfTheIndex() {
-        let inline = sessions.indices.filter { sessions[$0].transcriptLoaded }
+    // An index written before conversations had files of their own carries them inline.
+    // Each is written out to its own file once, which is also what fills in the summaries
+    // that version never had. The next index written holds no messages to find.
+    private func moveTranscriptsOutOfTheIndex(_ inline: [UUID: [ChatMessage]]) {
+        let inline = inline.filter { sessionID, _ in index(sessionID) != nil }
         guard !inline.isEmpty else { return }
-        for i in inline {
-            let sessionID = sessions[i].id
+        for (sessionID, messages) in inline {
+            transcript(for: sessionID).fill(messages)
             dirtyTranscripts.insert(sessionID)
             transcriptRevisions[sessionID, default: 0] &+= 1
         }
         markIndexDirty()
         save()
-        for i in inline where !dirtyTranscripts.contains(sessions[i].id) {
-            ToolPresentationCache.forget(sessions[i].messages.flatMap(\.tools).map(\.id))
-            sessions[i].messages = []
-            sessions[i].transcriptLoaded = false
+        for (sessionID, messages) in inline where !dirtyTranscripts.contains(sessionID) {
+            ToolPresentationCache.forget(messages.flatMap(\.tools).map(\.id))
+            evict(sessionID)
         }
     }
 
@@ -2760,5 +2769,26 @@ final class ProjectStore {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: project.path, isDirectory: &isDirectory)
         return !(exists && isDirectory.boolValue)
+    }
+}
+
+// One conversation in memory. A session keeps the same one for as long as it is in the
+// app, so whatever shows the conversation watches this and not the list of sessions.
+// Only the store writes to it.
+@MainActor
+@Observable
+final class Transcript {
+    fileprivate(set) var messages: [ChatMessage] = []
+    // False while the conversation is still on disk, which is not the same as empty.
+    fileprivate(set) var isLoaded = false
+
+    fileprivate func fill(_ messages: [ChatMessage]) {
+        self.messages = messages
+        isLoaded = true
+    }
+
+    fileprivate func empty() {
+        messages = []
+        isLoaded = false
     }
 }

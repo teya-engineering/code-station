@@ -209,7 +209,7 @@ struct DesignConversation: View {
     }
 
     private var latestPromptID: UUID? {
-        store.session(sessionID)?.messages.last(where: { $0.role == .user })?.id
+        store.messages(of: sessionID).last(where: { $0.role == .user })?.id
     }
 
     // MARK: - Conversation
@@ -398,12 +398,12 @@ struct DesignConversation: View {
         let projectPath = store.workingDirectory(for: session) ?? ""
         let bubble = appSettings.userMessageStyle(for: session, in: store)
         let messages = pagesTranscript
-            ? transcriptWindow.visibleMessages(in: session.messages) : session.messages[...]
-        let hiddenCount = session.messages.count - messages.count
+            ? transcriptWindow.visibleMessages(in: store.messages(of: session.id)) : store.messages(of: session.id)[...]
+        let hiddenCount = store.messages(of: session.id).count - messages.count
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
-                    if session.messages.isEmpty, showsDesignAmbition {
+                    if store.messages(of: session.id).isEmpty, showsDesignAmbition {
                         VStack(alignment: .leading, spacing: Space.sm) {
                             Text("What would you like to design?")
                                 .font(Typography.body.weight(.medium))
@@ -415,9 +415,9 @@ struct DesignConversation: View {
                     }
                     if hiddenCount > 0 {
                         LoadEarlierMessages(hiddenCount: hiddenCount) {
-                            transcriptWindow.loadEarlier(totalCount: session.messages.count)
+                            transcriptWindow.loadEarlier(totalCount: store.messages(of: session.id).count)
                             guard let earliestID = transcriptWindow
-                                .visibleMessages(in: session.messages).first?.id else { return }
+                                .visibleMessages(in: store.messages(of: session.id)).first?.id else { return }
                             Task {
                                 await Task.yield()
                                 proxy.scrollTo(earliestID, anchor: .top)
@@ -445,7 +445,7 @@ struct DesignConversation: View {
 
                     if !runner.state(sessionID).isBusy,
                        let ending = runner.lastTurnEnding(sessionID),
-                       let receipt = TurnReceipt(lastTurnIn: session.messages,
+                       let receipt = TurnReceipt(lastTurnIn: store.messages(of: session.id),
                                                  projectPath: projectPath) {
                         TurnSeal(ending: ending, receipt: receipt, arriving: ending.isFresh())
                             .id(ending.ended)
@@ -546,9 +546,9 @@ struct DesignConversation: View {
     }
 
     private func transcriptShape(_ session: ChatSession) -> TranscriptShape {
-        TranscriptShape(messages: session.messages.count,
-                        characters: session.messages.last?.text.count ?? 0,
-                        tools: session.messages.last?.tools.count ?? 0,
+        TranscriptShape(messages: store.messages(of: session.id).count,
+                        characters: store.messages(of: session.id).last?.text.count ?? 0,
+                        tools: store.messages(of: session.id).last?.tools.count ?? 0,
                         question: runner.question(sessionID)?.id,
                         state: runner.state(sessionID))
     }
@@ -634,7 +634,7 @@ struct DesignConversation: View {
                               tasks: runner.backgroundTasks(sessionID),
                               isStale: runner.waitIsStale(sessionID),
                               agentTitle: session.agent.title,
-                              command: { session.shellCommand(for: $0) },
+                              command: { store.messages(of: session.id).shellCommand(for: $0) },
                               onKeepWaiting: {
                                   waitNoticeDismissed = true
                                   runner.keepWaiting(sessionID)

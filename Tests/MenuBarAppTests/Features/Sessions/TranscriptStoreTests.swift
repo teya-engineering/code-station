@@ -106,7 +106,7 @@ struct TranscriptStoreTests {
         #expect(store.save())
 
         #expect(!store.isTranscriptLoaded(first.id))
-        #expect(store.session(first.id)?.messages.isEmpty == true)
+        #expect(store.messages(of: first.id).isEmpty)
         // Gone from memory, not lost: asking for it reads it back.
         #expect(store.transcript(of: first.id).first?.text == "hello there")
     }
@@ -164,12 +164,12 @@ struct TranscriptStoreTests {
         store.selection = .session(session.id)
 
         #expect(store.isTranscriptLoading(session.id))
-        #expect(store.session(session.id)?.messages.isEmpty == true)
+        #expect(store.messages(of: session.id).isEmpty)
 
         await store.transcriptReady(session.id)
 
         #expect(!store.isTranscriptLoading(session.id))
-        #expect(store.session(session.id)?.messages.first?.text == "hello there")
+        #expect(store.messages(of: session.id).first?.text == "hello there")
     }
 
     // The sidebar draws every session, including the ones whose conversation is not in
@@ -221,8 +221,6 @@ struct TranscriptStoreTests {
         let sidebarSession = try #require(store.sidebarSession(session.id))
         #expect(sidebarSession.title == "Investigate CPU usage")
         #expect(sidebarSession.summary.added == 1)
-        #expect(sidebarSession.messages.isEmpty)
-        #expect(!sidebarSession.transcriptLoaded)
     }
 
     @Test func askingInAnOlderSessionMovesItAheadOfNewerSessions() throws {
@@ -490,6 +488,57 @@ struct TranscriptStoreTests {
         let messages = store.transcript(of: session.id)
         #expect(messages.map(\.role) == [.user, .assistant])
         #expect(!messages.contains { $0.id == opened.id })
+    }
+
+    // MARK: - Who is told when a reply streams
+
+    private final class Flag: @unchecked Sendable { var raised = false }
+
+    // Whether anything read inside `reads` changes while `change` runs.
+    private func invalidates(_ reads: () -> Void, when change: () -> Void) -> Bool {
+        let flag = Flag()
+        withObservationTracking(reads) { flag.raised = true }
+        change()
+        return flag.raised
+    }
+
+    // A reply grows many times a second. Only what shows that conversation may be told,
+    // or every pane that lists or looks up a session is redrawn with each chunk.
+    @Test func aStreamingReplyTellsOnlyReadersOfThatConversation() throws {
+        let project = try project()
+        let streaming = store.newSession(in: project.id)
+        let other = store.newSession(in: project.id)
+        let reply = ChatMessage(role: .assistant, text: "one")
+        store.append(reply, to: streaming.id)
+        let grow = { self.store.updateMessage(reply.id, in: streaming.id) { $0.text += " two" } }
+
+        #expect(invalidates({ _ = store.messages(of: streaming.id) }, when: grow))
+        #expect(store.messages(of: streaming.id).last?.text == "one two")
+
+        #expect(!invalidates({ _ = store.session(streaming.id) }, when: grow))
+        #expect(!invalidates({ _ = store.sessions }, when: grow))
+        #expect(!invalidates({ _ = store.sidebarSessions }, when: grow))
+        #expect(!invalidates({ _ = store.messages(of: other.id) }, when: grow))
+    }
+
+    // A pane can be on screen before its conversation has been read in, so it has to be
+    // told when the messages arrive.
+    @Test func readingAConversationInTellsWhoeverIsWatchingIt() async throws {
+        let project = try project()
+        let session = store.newSession(in: project.id)
+        store.append(ChatMessage(role: .user, text: "hello there"), to: session.id)
+        store.selection = .session(store.newSession(in: project.id).id)
+        #expect(store.save())
+        #expect(!store.isTranscriptLoaded(session.id))
+        #expect(store.messages(of: session.id).isEmpty)
+
+        let flag = Flag()
+        withObservationTracking({ _ = store.messages(of: session.id) }) { flag.raised = true }
+        store.selection = .session(session.id)
+        await store.transcriptReady(session.id)
+
+        #expect(flag.raised)
+        #expect(store.messages(of: session.id).first?.text == "hello there")
     }
 
     // MARK: - Legacy inline transcripts

@@ -55,9 +55,9 @@ enum PullRequestScanner {
     // they are all kept, in the order they were opened. A pull request the person
     // pointed the session at by its link is the session's work too: that is what they
     // sat down to deal with.
-    static func find(in session: ChatSession) -> [PullRequest] {
+    static func find(in messages: [ChatMessage]) -> [PullRequest] {
         var found: [PullRequest] = []
-        for message in session.messages {
+        for message in messages {
             if message.role == .user, let pointed = scan(message.text) {
                 found.append(pointed)
             }

@@ -6,6 +6,7 @@ import SwiftUI
 // transcript, so nothing on the strip can disagree with the conversation under it, and
 // the counts say whether Evidence is worth opening before it is.
 struct TroubleshootDiagnosisStrip: View {
+    @Environment(ProjectStore.self) private var store
     let session: ChatSession
     let state: SessionStateReading
     // "Claude Code · claude-opus-5-5", worked out by the pane that knows the defaults.
@@ -13,7 +14,7 @@ struct TroubleshootDiagnosisStrip: View {
     let openEvidence: () -> Void
 
     var body: some View {
-        let tally = TroubleshootEvidenceTally(messages: session.messages)
+        let tally = TroubleshootEvidenceTally(messages: store.messages(of: session.id))
         let environment = environment
         ViewThatFits(in: .horizontal) {
             readings(tally: tally, environment: environment, showsAgent: true, showsWindow: true)

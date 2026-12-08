@@ -144,12 +144,6 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     var summary = SessionSummary()
     var sidebarPlacement: SidebarPlacement?
 
-    // Empty until the store loads it, and empty again once nothing holds this session,
-    // so nothing outside ProjectStore should reach for it: ask the store instead, which
-    // is what guarantees there is a transcript here to read.
-    var messages: [ChatMessage] = []
-    var transcriptLoaded = false
-
     // When something last happened here, used for the sidebar's relative times.
     var lastActivity: Date { summary.lastMessageAt ?? createdAt }
 
@@ -182,38 +176,6 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     var hasStarted: Bool {
         summary.lastMessageAt != nil || claudeSessionID != nil || codexSessionID != nil
             || copilotSessionID != nil || kiroSessionID != nil || opencodeSessionID != nil
-    }
-
-    // The shell command behind a running task. A task is reported by its description,
-    // which says what the call was for rather than what it runs, so a wait that can never
-    // end reads exactly like a wait on a build until the command itself is on screen.
-    // The id is the sure way back to the call, but it only arrives when the CLI sends one
-    // with the task. The description is the fallback: a task is named after the very line
-    // the call was given, so the newest shell call carrying that line is the one meant.
-    func shellCommand(for task: BackgroundTask) -> String? {
-        if let command = task.command, !command.isBlank { return command }
-        if let toolUseID = task.toolUseID,
-           let command = shellCommand(matching: { $0.id == toolUseID }) {
-            return command
-        }
-        guard let description = task.description?.trimmed, !description.isEmpty else { return nil }
-        return shellCommand(matching: {
-            ToolPresentation.shellDescription(in: $0.input)?.trimmed == description
-        })
-    }
-
-    private func shellCommand(matching isWanted: (ToolUse) -> Bool) -> String? {
-        for message in messages.reversed() {
-            guard let tool = message.tools.last(where: isWanted),
-                  let command = ToolPresentation.shellCommand(in: tool.input),
-                  !command.isBlank else { continue }
-            // A command written over several lines would push the buttons off the card.
-            return command.split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-        }
-        return nil
     }
 
     func agentSessionID(for agent: AgentKind) -> String? {
@@ -292,7 +254,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case settings, designAmbitionRan, usage, agentAvatarName
         // `pullRequest` is only read: a file written when a session could hold one
         // pull request keeps it under that key.
-        case pullRequest, pullRequests, taskValues, isScheduledRun, recap, summary, messages
+        case pullRequest, pullRequests, taskValues, isScheduledRun, recap, summary
         case sidebarPlacement
     }
 
@@ -363,8 +325,6 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         summary = try container.decodeIfPresent(SessionSummary.self, forKey: .summary) ?? SessionSummary()
         sidebarPlacement = try container.decodeIfPresent(SidebarPlacement.self,
                                                          forKey: .sidebarPlacement)
-        messages = try container.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
-        transcriptLoaded = !messages.isEmpty
         agentSwitches = try container.decodeIfPresent([AgentSwitchRecord].self,
                                                       forKey: .agentSwitches) ?? []
         agent = try container.decodeIfPresent(AgentKind.self, forKey: .agent)
@@ -441,5 +401,39 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         if let inferred = ModelChoice.inferredAgent(of: settings?.model) { return inferred }
         if codexSessionID != nil, claudeSessionID == nil { return .codex }
         return .claudeCode
+    }
+}
+
+extension [ChatMessage] {
+    // The shell command behind a running task. A task is reported by its description,
+    // which says what the call was for rather than what it runs, so a wait that can never
+    // end reads exactly like a wait on a build until the command itself is on screen.
+    // The id is the sure way back to the call, but it only arrives when the CLI sends one
+    // with the task. The description is the fallback: a task is named after the very line
+    // the call was given, so the newest shell call carrying that line is the one meant.
+    func shellCommand(for task: BackgroundTask) -> String? {
+        if let command = task.command, !command.isBlank { return command }
+        if let toolUseID = task.toolUseID,
+           let command = shellCommand(matching: { $0.id == toolUseID }) {
+            return command
+        }
+        guard let description = task.description?.trimmed, !description.isEmpty else { return nil }
+        return shellCommand(matching: {
+            ToolPresentation.shellDescription(in: $0.input)?.trimmed == description
+        })
+    }
+
+    private func shellCommand(matching isWanted: (ToolUse) -> Bool) -> String? {
+        for message in reversed() {
+            guard let tool = message.tools.last(where: isWanted),
+                  let command = ToolPresentation.shellCommand(in: tool.input),
+                  !command.isBlank else { continue }
+            // A command written over several lines would push the buttons off the card.
+            return command.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+        }
+        return nil
     }
 }

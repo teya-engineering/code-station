@@ -173,7 +173,7 @@ struct PromptShortcutTests {
         })
         #expect(field.selectedRange() == NSRange(location: (prompt.text as NSString).length, length: 0))
         #expect(runner.queued(session.id).isEmpty)
-        #expect(store.session(session.id)?.messages.isEmpty == true)
+        #expect(store.messages(of: session.id).isEmpty)
 
         runner.composer.undoInsertion(session.id)
         #expect(await waitUntil { field.string.isEmpty })

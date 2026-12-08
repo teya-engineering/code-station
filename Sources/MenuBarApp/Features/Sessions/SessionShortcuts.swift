@@ -469,7 +469,7 @@ struct SessionRunButton: View {
     }
 
     private func saveLastCommand(_ entries: [Entry]) -> String? {
-        guard let last = SessionShortcuts.lastAgentCommand(in: session),
+        guard let last = SessionShortcuts.lastAgentCommand(in: store.messages(of: session.id)),
               !entries.contains(where: { $0.shortcut.kind == .command && $0.shortcut.text == last })
         else { return nil }
         return last
@@ -1313,8 +1313,8 @@ enum SessionShortcuts {
     // The last shell command the agent ran in this session, for the menu entry that
     // turns it into a saved shortcut. Only single-line commands are offered: a saved
     // command names one thing, and a heredoc pasted into one is not that.
-    static func lastAgentCommand(in session: ChatSession) -> String? {
-        for message in session.messages.reversed() where message.role == .assistant {
+    static func lastAgentCommand(in messages: [ChatMessage]) -> String? {
+        for message in messages.reversed() where message.role == .assistant {
             for tool in message.tools.reversed() where tool.name == "Bash" {
                 guard let command = ToolPresentation.shellCommand(in: tool.input)?.trimmed,
                       !command.isEmpty, !command.contains("\n") else { continue }

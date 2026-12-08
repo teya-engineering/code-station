@@ -40,12 +40,10 @@ struct SessionShortcutsTests {
         #expect(SessionShortcuts.lastAgentCommand(in: session(with: [])) == nil)
     }
 
-    private func session(with tools: [ToolUse]) -> ChatSession {
-        var session = ChatSession(projectID: UUID(), agent: .claudeCode)
-        session.messages = [
+    private func session(with tools: [ToolUse]) -> [ChatMessage] {
+        [
             ChatMessage(role: .user, text: "Split the billing worker."),
             ChatMessage(role: .assistant, text: "Working on it.", tools: tools)
         ]
-        return session
     }
 }

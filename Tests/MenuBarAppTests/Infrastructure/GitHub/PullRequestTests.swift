@@ -54,8 +54,7 @@ struct PullRequestTests {
     // A session that works across checkouts opens one in each, and all of them are its
     // work, oldest first.
     @Test func keepsEveryPullRequestTheSessionOpened() {
-        var session = ChatSession(projectID: UUID())
-        session.messages = [
+        let session = [
             message(command: "gh pr create --fill", result: "https://github.com/example/depart-uk/pull/8"),
             message(command: "gh pr view 8", result: "https://github.com/example/depart-uk/pull/8"),
             message(command: "gh pr create --fill", result: "https://github.com/example/depart-uk-ios/pull/3")
@@ -66,8 +65,7 @@ struct PullRequestTests {
     // Running the command again for a branch that already has one prints the same link,
     // which is the same pull request rather than a second.
     @Test func listsAPullRequestAnnouncedTwiceOnce() {
-        var session = ChatSession(projectID: UUID())
-        session.messages = [
+        let session = [
             message(command: "gh pr create --fill", result: "https://github.com/example/code-station/pull/1"),
             message(command: "gh pr create --fill",
                     result: "a pull request for branch \"session-4\" already exists:\nhttps://github.com/example/code-station/pull/1")
@@ -78,8 +76,7 @@ struct PullRequestTests {
     // A call still in flight has no output to read, and must not be mistaken for one that
     // came back empty.
     @Test func ignoresACallThatHasNotFinished() {
-        var session = ChatSession(projectID: UUID())
-        session.messages = [message(command: "gh pr create --fill", result: nil)]
+        let session = [message(command: "gh pr create --fill", result: nil)]
         #expect(PullRequestScanner.find(in: session).isEmpty)
     }
 
@@ -95,8 +92,7 @@ struct PullRequestTests {
     // is for.
     @Test func keepsAPullRequestThePersonPointedTheSessionAt() {
         // Arrange
-        var session = ChatSession(projectID: UUID())
-        session.messages = [
+        let session = [
             ChatMessage(role: .user, text: "Address the review on https://github.com/example/api/pull/226 please"),
             ChatMessage(role: .assistant, text: "Looking at https://github.com/example/api/pull/999 first.")
         ]

@@ -74,7 +74,7 @@ struct DesignView: View {
     }
 
     private var latestPromptID: UUID? {
-        store.session(sessionID)?.messages.last(where: { $0.role == .user })?.id
+        store.messages(of: sessionID).last(where: { $0.role == .user })?.id
     }
 
     // MARK: - Composer
@@ -84,7 +84,7 @@ struct DesignView: View {
             return runner.canSteer(sessionID) && appSettings.midTurnPromptDelivery == .now
                 ? "Steer the running turn…" : "Queue what comes next…"
         }
-        return session.messages.isEmpty ? "Describe what to design…" : "Refine this design…"
+        return store.messages(of: session.id).isEmpty ? "Describe what to design…" : "Refine this design…"
     }
 
     // MARK: - Canvas
