@@ -597,7 +597,7 @@ struct ChangesView: View {
                 .accessibilityLabel("Committed locally. Ready to push.")
                 .transition(.opacity)
             }
-            pushButton(snapshot, compact: compact)
+            remoteButton(snapshot, compact: compact)
             Button {
                 fetches += 1
                 washesNextRead = true
@@ -640,26 +640,26 @@ struct ChangesView: View {
         }
     }
 
-    private func pushButton(_ snapshot: GitSnapshot, compact: Bool) -> some View {
-        let action = snapshot.remoteActions.first {
-            switch $0 {
-            case .push, .publish: true
-            case .pull: false
-            }
-        }
+    // Push wins when there is both something to push and something to pull, since the push
+    // review pulls first. The button only pulls when there is nothing of ours to send.
+    private func remoteButton(_ snapshot: GitSnapshot, compact: Bool) -> some View {
+        let actions = snapshot.remoteActions
+        let action = actions.first { !$0.isPull } ?? actions.first
         let title: String
         switch action {
         case .push(let count): title = compact ? "Push \(count)" : "Push \(counted(count, "commit"))"
         case .publish: title = compact ? "Publish" : "Publish branch"
-        default:
+        case .pull(let count): title = compact ? "Pull \(count)" : "Pull \(counted(count, "commit"))"
+        case nil:
             if !snapshot.hasCommits { title = "No commits" }
             else if snapshot.upstream != nil && !snapshot.trackingKnown { title = "Status unknown" }
             else { title = "Up to date" }
         }
         return ActionButton(title: title, tone: .outlined,
-                            height: ControlHeight.md, size: Typography.Size.detail, icon: action == nil ? "checkmark" : "arrow.up") {
+                            height: ControlHeight.md, size: Typography.Size.detail,
+                            icon: action == nil ? "checkmark" : action?.isPull == true ? "arrow.down" : "arrow.up") {
             pushFocused = true
-            confirmPush(snapshot)
+            if action?.isPull == true { pull() } else { confirmPush(snapshot) }
         }
         .focused($pushFocused)
         .overlay(RoundedRectangle(cornerRadius: Radius.control)

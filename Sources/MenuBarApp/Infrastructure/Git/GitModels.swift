@@ -205,6 +205,10 @@ enum GitRemoteAction: Sendable, Equatable, Hashable {
     case pull(Int)
     case push(Int)
     case publish
+
+    var isPull: Bool {
+        if case .pull = self { true } else { false }
+    }
 }
 
 // Which version of a file a diff put on its new side, so the lines it left out can be
