@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // How one tool call reads in the UI: a verb, the one argument that matters, and,
 // for an edit, the line changes it is making. All of it comes from the call's input,
@@ -484,7 +485,7 @@ enum ToolPresentationCache {
         storage.forget(toolIDs)
     }
 
-    private final class Storage: @unchecked Sendable {
+    private final class Storage: Sendable {
         // The input is left out of the key and checked on the entry instead. A write
         // carries a whole file, and hashing that for every row on every redraw costs far
         // more than comparing it, which is instant for the same stored text.
@@ -511,37 +512,67 @@ enum ToolPresentationCache {
             var lastUsed: Int
         }
 
-        private let lock = NSLock()
-        private var values: [Key: Entry] = [:]
-        private var lines = 0
-        private var clock = 0
+        // The cache and its running totals, which only ever change together.
+        private struct Contents {
+            var values: [Key: Entry] = [:]
+            var lines = 0
+            var clock = 0
+
+            mutating func used(_ key: Key, tool: ToolUse) -> ToolPresentation? {
+                guard let entry = values[key], entry.startLine == tool.editStartLine,
+                      entry.writtenSize == Storage.writtenSize(tool),
+                      entry.name == tool.name, entry.input == tool.input
+                else { return nil }
+                clock += 1
+                values[key]?.lastUsed = clock
+                return entry.presentation
+            }
+
+            mutating func drop(_ key: Key) {
+                guard let entry = values.removeValue(forKey: key) else { return }
+                lines -= entry.lines
+            }
+
+            // Over budget, the calls nobody has looked at for longest go first. A whole
+            // conversation is usually drawn in one go, so this drops the sessions that have
+            // been closed longest rather than picking rows out of the one on screen.
+            mutating func trim() {
+                guard lines > ToolPresentationCache.lineBudget else { return }
+                for key in values.sorted(by: { $0.value.lastUsed < $1.value.lastUsed }).map(\.key) {
+                    drop(key)
+                    if lines <= ToolPresentationCache.lineBudget { return }
+                }
+            }
+        }
+
+        private let contents = Mutex(Contents())
 
         func presentation(for tool: ToolUse, projectPath: String) -> ToolPresentation {
             let key = Key(tool: tool, projectPath: projectPath)
-            if let cached = withLock({ used(key, tool: tool) }) { return cached }
+            if let cached = contents.withLock({ $0.used(key, tool: tool) }) { return cached }
+            // Built outside the lock, since it is the slow part.
             let fresh = ToolPresentation(tool: tool, projectPath: projectPath)
-            return withLock {
-                if let cached = used(key, tool: tool) { return cached }
-                drop(key)
-                clock += 1
+            return contents.withLock { contents in
+                if let cached = contents.used(key, tool: tool) { return cached }
+                contents.drop(key)
+                contents.clock += 1
                 let entry = Entry(presentation: fresh,
                                   name: tool.name, input: tool.input,
                                   startLine: tool.editStartLine,
                                   writtenSize: Self.writtenSize(tool),
                                   lines: 1 + fresh.changes.reduce(0) { $0 + $1.lines.count },
-                                  lastUsed: clock)
-                values[key] = entry
-                lines += entry.lines
-                trim()
+                                  lastUsed: contents.clock)
+                contents.values[key] = entry
+                contents.lines += entry.lines
+                contents.trim()
                 return fresh
             }
         }
 
         func forget(_ toolIDs: some Sequence<String>) {
-            withLock {
-                let ids = Set(toolIDs)
-                let keys = values.keys.filter { ids.contains($0.toolID) }
-                for key in keys { drop(key) }
+            let ids = Set(toolIDs)
+            contents.withLock { contents in
+                for key in contents.values.keys.filter({ ids.contains($0.toolID) }) { contents.drop(key) }
             }
         }
 
@@ -550,39 +581,6 @@ enum ToolPresentationCache {
         // to read differently here.
         private static func writtenSize(_ tool: ToolUse) -> Int? {
             tool.written.map { $0.patch?.utf8.count ?? 0 }
-        }
-
-        // Called holding the lock.
-        private func used(_ key: Key, tool: ToolUse) -> ToolPresentation? {
-            guard let entry = values[key], entry.startLine == tool.editStartLine,
-                  entry.writtenSize == Self.writtenSize(tool),
-                  entry.name == tool.name, entry.input == tool.input
-            else { return nil }
-            clock += 1
-            values[key]?.lastUsed = clock
-            return entry.presentation
-        }
-
-        private func drop(_ key: Key) {
-            guard let entry = values.removeValue(forKey: key) else { return }
-            lines -= entry.lines
-        }
-
-        // Over budget, the calls nobody has looked at for longest go first. A whole
-        // conversation is usually drawn in one go, so this drops the sessions that have
-        // been closed longest rather than picking rows out of the one on screen.
-        private func trim() {
-            guard lines > ToolPresentationCache.lineBudget else { return }
-            for key in values.sorted(by: { $0.value.lastUsed < $1.value.lastUsed }).map(\.key) {
-                drop(key)
-                if lines <= ToolPresentationCache.lineBudget { return }
-            }
-        }
-
-        private func withLock<T>(_ operation: () -> T) -> T {
-            lock.lock()
-            defer { lock.unlock() }
-            return operation()
         }
     }
 }

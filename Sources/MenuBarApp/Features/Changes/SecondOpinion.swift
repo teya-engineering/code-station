@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Another agent reads a session's changes and leaves review comments on them. It runs on
 // its own, read-only, outside the session's conversation: what it finds lands in the
@@ -563,12 +564,11 @@ enum SecondOpinion {
 
     // Reads the reviewer's output as it streams and reports each call it makes. It only
     // ever sees chunks, so it keeps the part of a line that has not ended yet.
-    private final class ActivityReader: @unchecked Sendable {
+    private final class ActivityReader: Sendable {
         private let parser: AgentStreamParser
         private let writing: String
         private let report: @Sendable (String) -> Void
-        private let lock = NSLock()
-        private var framer = LineFramer()
+        private let framer = Mutex(LineFramer())
 
         init(agent: AgentKind, writing: String, report: @escaping @Sendable (String) -> Void) {
             parser = AgentStreamParser(agent: agent)
@@ -577,13 +577,14 @@ enum SecondOpinion {
         }
 
         func take(_ chunk: Data) {
-            lock.lock()
-            framer.append(chunk)
-            var lines: [String] = []
-            while let line = framer.next() {
-                lines.append(String(decoding: line, as: UTF8.self))
+            let lines = framer.withLock { framer in
+                framer.append(chunk)
+                var lines: [String] = []
+                while let line = framer.next() {
+                    lines.append(String(decoding: line, as: UTF8.self))
+                }
+                return lines
             }
-            lock.unlock()
             for line in lines where !line.isBlank {
                 for event in parser.parse(line) {
                     switch event {

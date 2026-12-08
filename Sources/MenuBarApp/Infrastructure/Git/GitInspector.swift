@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Git inspection for a project folder.
 //
@@ -613,12 +614,11 @@ enum GitInspector {
         return collected.data
     }
 
-    private final class ByteCollector: @unchecked Sendable {
-        private let lock = NSLock()
-        private var storage = Data()
+    private final class ByteCollector: Sendable {
+        private let storage = Mutex(Data())
 
-        var data: Data { lock.withLock { storage } }
-        func append(_ chunk: Data) { lock.withLock { storage.append(chunk) } }
+        var data: Data { storage.withLock { $0 } }
+        func append(_ chunk: Data) { storage.withLock { $0.append(chunk) } }
     }
 
     private static func untrackedDiff(at url: URL, limit: Int) -> FileDiff {

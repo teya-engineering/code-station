@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Reads one line of an agent's output as the events every agent shares. Copilot reports
 // usage and errors across several lines, and Claude Code says which model led a turn on
@@ -48,31 +49,34 @@ struct AgentStreamParser: Sendable {
 // that closes a turn lists every model the turn touched, subagents and the advisor
 // included, and not which of them led. The lines before it do say, so this remembers
 // them for the result to be read against.
-final class ClaudeStream: @unchecked Sendable {
-    private let lock = NSLock()
-    // The model on the main loop's newest message. A turn can change model part way
-    // through, and the one it ended on is the one the conversation now sits in.
-    private var answered: String?
-    // The model the turn was opened with, which is all there is to go by when the turn
-    // ended before its main loop wrote anything.
-    private var opened: String?
+final class ClaudeStream: Sendable {
+    private struct Models {
+        // The model on the main loop's newest message. A turn can change model part way
+        // through, and the one it ended on is the one the conversation now sits in.
+        var answered: String?
+        // The model the turn was opened with, which is all there is to go by when the
+        // turn ended before its main loop wrote anything.
+        var opened: String?
+    }
+
+    private let models = Mutex(Models())
 
     func parse(_ line: String, projectPath: String) -> [StreamEvent] {
         guard let object = StreamEvent.decoded(line) else { return [] }
+        let type = object["type"] as? String
+        let model = StreamEvent.mainModel(in: object)
 
-        lock.lock()
-        defer { lock.unlock() }
-
-        if let model = StreamEvent.mainModel(in: object) {
-            if model.answered { answered = model.name } else { opened = model.name }
+        // Held across the read of the events too, so two lines cannot be reported under
+        // each other's model.
+        return models.withLock { models in
+            if let model {
+                if model.answered { models.answered = model.name } else { models.opened = model.name }
+            }
+            let events = StreamEvent.events(in: object, projectPath: projectPath,
+                                            mainModel: models.answered ?? models.opened)
+            // One process can run turn after turn, and each is reported under its own model.
+            if type == "result" { models = Models() }
+            return events
         }
-        let events = StreamEvent.events(in: object, projectPath: projectPath,
-                                        mainModel: answered ?? opened)
-        // One process can run turn after turn, and each is reported under its own model.
-        if object["type"] as? String == "result" {
-            answered = nil
-            opened = nil
-        }
-        return events
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Observation
 import SwiftUI
 
@@ -231,15 +232,14 @@ final class ProcessManager {
 }
 
 // Reached from any thread, so it carries its own lock rather than relying on the caller.
-private final class ResolvedCommands: @unchecked Sendable {
-    private let lock = NSLock()
-    private var paths: [String: String] = [:]
+private final class ResolvedCommands: Sendable {
+    private let paths = Mutex<[String: String]>([:])
 
     func value(for command: String) -> String? {
-        lock.withLock { paths[command] }
+        paths.withLock { $0[command] }
     }
 
     func store(_ path: String, for command: String) {
-        lock.withLock { paths[command] = path }
+        paths.withLock { $0[command] = path }
     }
 }

@@ -607,51 +607,54 @@ enum CommandRunner {
         }
     }
 
-    private final class ProcessController: @unchecked Sendable {
-        private let lock = NSLock()
-        private var processGroup: pid_t?
-        private var failure: RunError?
-        private var readersStopped = false
+    private final class ProcessController: Sendable {
+        private struct State {
+            var processGroup: pid_t?
+            var failure: RunError?
+            var readersStopped = false
+        }
 
-        var error: RunError? { lock.withLock { failure } }
-        var readingStopped: Bool { lock.withLock { readersStopped } }
+        private let state = Mutex(State())
+
+        var error: RunError? { state.withLock { $0.failure } }
+        var readingStopped: Bool { state.withLock { $0.readersStopped } }
 
         // Unlike a stop, this is not a failure and sends no signal: the command is over.
         func stopReading() {
-            lock.withLock { readersStopped = true }
+            state.withLock { $0.readersStopped = true }
         }
 
         func started(processGroup: pid_t) {
-            let shouldStop = lock.withLock {
-                self.processGroup = processGroup
-                return failure != nil
+            let shouldStop = state.withLock { state in
+                state.processGroup = processGroup
+                return state.failure != nil
             }
             if shouldStop { terminate(processGroup) }
         }
 
         func stop(because error: RunError) {
-            let group = lock.withLock { () -> pid_t? in
-                guard failure == nil else { return nil }
-                failure = error
-                return processGroup
+            let group = state.withLock { state -> pid_t? in
+                guard state.failure == nil else { return nil }
+                state.failure = error
+                return state.processGroup
             }
             if let group { terminate(group) }
         }
 
         func finished(processGroup: pid_t) -> RunError? {
-            lock.withLock {
-                if self.processGroup == processGroup { self.processGroup = nil }
-                return failure
+            state.withLock { state in
+                if state.processGroup == processGroup { state.processGroup = nil }
+                return state.failure
             }
         }
 
         func finish() {
-            let group = lock.withLock { processGroup }
+            let group = state.withLock { $0.processGroup }
             if let group { terminate(group) }
         }
 
         func ensureGroupStopped() -> Bool {
-            guard let group = lock.withLock({ processGroup }) else { return true }
+            guard let group = state.withLock({ $0.processGroup }) else { return true }
             return CommandRunner.ensureProcessGroupStopped(group)
         }
 
@@ -668,7 +671,7 @@ enum CommandRunner {
             Darwin.kill(-group, CommandRunner.stopSignals[step])
             DispatchQueue.global(qos: .utility)
                 .asyncAfter(deadline: .now() + CommandRunner.stopGrace) {
-                    let stillOwned = self.lock.withLock { self.processGroup == group }
+                    let stillOwned = self.state.withLock { $0.processGroup == group }
                     if stillOwned { self.escalate(group, from: step + 1) }
                 }
         }
