@@ -6,8 +6,8 @@ import SwiftUI
 struct ActivitySpine: View {
     let projectPath: String
     var messageID: UUID?
-    var openChange: ((String) -> Void)? = nil
-    var runInShell: ((String) -> Void)? = nil
+    var openChange: (@MainActor (String) -> Void)? = nil
+    var runInShell: (@MainActor (String) -> Void)? = nil
 
     @State private var expanded: Set<String> = []
     @State private var showsEarlierCalls = false
@@ -18,8 +18,8 @@ struct ActivitySpine: View {
     private let entries: [TranscriptActivityEntry]
 
     init(nodes: [ToolNode], projectPath: String, messageID: UUID? = nil,
-         openChange: ((String) -> Void)? = nil,
-         runInShell: ((String) -> Void)? = nil) {
+         openChange: (@MainActor (String) -> Void)? = nil,
+         runInShell: (@MainActor (String) -> Void)? = nil) {
         self.entries = TranscriptActivityEntry.grouped(nodes)
         self.calls = entries.compactMap { entry in
             if case .call(let node) = entry { return node }
@@ -269,8 +269,8 @@ private struct CallReceipt: View, Equatable {
     let presentation: ToolPresentation
     let isExpanded: Bool
     let onToggle: () -> Void
-    let openChange: ((String) -> Void)?
-    let runInShell: ((String) -> Void)?
+    let openChange: (@MainActor (String) -> Void)?
+    let runInShell: (@MainActor (String) -> Void)?
 
     // The call and whether it is open, and nothing else. What a row shows follows from
     // its call, and the callbacks are fresh closures on every redraw, so comparing those
@@ -502,8 +502,8 @@ extension ToolUse.AdvisorOutcome {
 struct CallDetail: View {
     let node: ToolNode
     let presentation: ToolPresentation
-    let openChange: ((String) -> Void)?
-    let runInShell: ((String) -> Void)?
+    let openChange: (@MainActor (String) -> Void)?
+    let runInShell: (@MainActor (String) -> Void)?
 
     private var tool: ToolUse { node.tool }
     private var isCommand: Bool { tool.name == "Bash" }
@@ -662,7 +662,7 @@ private struct EditDiffCard: View {
 
     let change: ToolPresentation.FileChange
     let targetPath: String
-    let openChange: ((String) -> Void)?
+    let openChange: (@MainActor (String) -> Void)?
 
     private static let visibleLines = 120
 

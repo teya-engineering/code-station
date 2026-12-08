@@ -8,8 +8,8 @@ struct MessageView: View, Equatable {
     let message: ChatMessage
     let projectPath: String
     let textScale: CGFloat
-    var openChange: (String) -> Void = { _ in }
-    var runInShell: (String) -> Void = { _ in }
+    var openChange: @MainActor (String) -> Void = { _ in }
+    var runInShell: @MainActor (String) -> Void = { _ in }
     // Answers whether the file was taken into this session's Explorer.
     var showInExplorer: (URL) -> Bool = { _ in false }
     // Answers whether a link to a server on this machine was opened in the session's

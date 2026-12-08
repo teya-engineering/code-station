@@ -280,8 +280,8 @@ struct LocalServerPreviewPage: View {
     let session: ChatSession
     let placeholder: String
     let openPreview: (URL) -> Bool
-    var openChange: (String) -> Void = { _ in }
-    var runInShell: (String) -> Void = { _ in }
+    var openChange: @MainActor (String) -> Void = { _ in }
+    var runInShell: @MainActor (String) -> Void = { _ in }
     var showInExplorer: (URL) -> Bool = { _ in false }
     @Binding var pageFocused: Bool
     @Binding var addressFocused: Bool

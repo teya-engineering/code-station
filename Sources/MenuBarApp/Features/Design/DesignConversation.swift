@@ -181,8 +181,8 @@ struct DesignConversation: View {
     var openPreview: ((URL) -> Bool)? = nil
     // Nil for a design, as openPreview is: SwiftUI cannot compare closures, so it would
     // draw a design's panel again on every update.
-    var openChange: ((String) -> Void)? = nil
-    var runInShell: ((String) -> Void)? = nil
+    var openChange: (@MainActor (String) -> Void)? = nil
+    var runInShell: (@MainActor (String) -> Void)? = nil
     var showInExplorer: ((URL) -> Bool)? = nil
     // Every row here is built at once, so a long chat is paged as the chat itself is.
     var pagesTranscript = false

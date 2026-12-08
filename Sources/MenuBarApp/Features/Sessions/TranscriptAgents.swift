@@ -85,8 +85,8 @@ struct TranscriptAgentGroup: View {
     let nodes: [ToolNode]
     let messageID: UUID?
     let projectPath: String
-    let openChange: ((String) -> Void)?
-    let runInShell: ((String) -> Void)?
+    let openChange: (@MainActor (String) -> Void)?
+    let runInShell: (@MainActor (String) -> Void)?
 
     private var anchor: String {
         "agents:\(messageID?.uuidString ?? "preview"):\(nodes[0].id)"
@@ -184,8 +184,8 @@ private struct TranscriptAgentRow: View {
     let children: [ToolNode]
     let messageID: UUID?
     let projectPath: String
-    let openChange: ((String) -> Void)?
-    let runInShell: ((String) -> Void)?
+    let openChange: (@MainActor (String) -> Void)?
+    let runInShell: (@MainActor (String) -> Void)?
     let onExpand: () -> Void
 
     private var identity: (task: String, name: String?) {
