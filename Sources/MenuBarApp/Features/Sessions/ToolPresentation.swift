@@ -485,22 +485,23 @@ enum ToolPresentationCache {
     }
 
     private final class Storage: @unchecked Sendable {
+        // The input is left out of the key and checked on the entry instead. A write
+        // carries a whole file, and hashing that for every row on every redraw costs far
+        // more than comparing it, which is instant for the same stored text.
         private struct Key: Hashable {
             let toolID: String
-            let name: String
-            let input: String
             let projectPath: String
 
             init(tool: ToolUse, projectPath: String) {
                 toolID = tool.id
-                name = tool.name
-                input = tool.input
                 self.projectPath = projectPath
             }
         }
 
         private struct Entry {
             let presentation: ToolPresentation
+            let name: String
+            let input: String
             let startLine: Int?
             // What git saw the call write, which lands later still. Held as its size
             // rather than itself, since a patch only ever appears once and comparing whole
@@ -524,6 +525,7 @@ enum ToolPresentationCache {
                 drop(key)
                 clock += 1
                 let entry = Entry(presentation: fresh,
+                                  name: tool.name, input: tool.input,
                                   startLine: tool.editStartLine,
                                   writtenSize: Self.writtenSize(tool),
                                   lines: 1 + fresh.changes.reduce(0) { $0 + $1.lines.count },
@@ -547,13 +549,14 @@ enum ToolPresentationCache {
         // app knows something new about, so "nothing written" and "written, no patch" have
         // to read differently here.
         private static func writtenSize(_ tool: ToolUse) -> Int? {
-            tool.written.map { $0.patch?.count ?? 0 }
+            tool.written.map { $0.patch?.utf8.count ?? 0 }
         }
 
         // Called holding the lock.
         private func used(_ key: Key, tool: ToolUse) -> ToolPresentation? {
             guard let entry = values[key], entry.startLine == tool.editStartLine,
-                  entry.writtenSize == Self.writtenSize(tool)
+                  entry.writtenSize == Self.writtenSize(tool),
+                  entry.name == tool.name, entry.input == tool.input
             else { return nil }
             clock += 1
             values[key]?.lastUsed = clock

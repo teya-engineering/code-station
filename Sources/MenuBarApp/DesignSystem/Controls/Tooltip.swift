@@ -247,8 +247,10 @@ extension View {
     }
 
     // For a control that only needs a hint in some states, such as one that is locked.
-    @ViewBuilder func appTooltip(_ text: String?) -> some View {
-        if let text { appTooltip(text) } else { self }
+    // The control is the same view with or without its hint, so it keeps its hover and
+    // any motion under way when the hint comes or goes. An empty hint shows nothing.
+    func appTooltip(_ text: String?) -> some View {
+        appTooltip(text ?? "")
     }
 }
 

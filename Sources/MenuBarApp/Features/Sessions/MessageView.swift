@@ -34,6 +34,7 @@ struct MessageView: View, Equatable {
     @Environment(MenuPresenter.self) private var menus: MenuPresenter?
     @Environment(\.explorerRoots) private var explorerRoots
     @State private var referenceAnchor = FrameAnchor()
+    @State private var links = MessageLinks()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.showExternalNote) private var showExternalNote
 
@@ -51,8 +52,12 @@ struct MessageView: View, Equatable {
     }
 
     var body: some View {
+        // The handlers follow this redraw, while the actions handed down stay the same.
+        let _ = links.follow(open: openLink, acceptsFile: {
+            TranscriptLink.fileReference(for: $0, relativeTo: projectPath) != nil
+        }, showFile: showFileMenu)
         content
-            .environment(\.fileReferenceAction, fileReferenceAction)
+            .environment(\.fileReferenceAction, dialogs != nil && menus != nil ? links.fileReference : nil)
             .background(FrameAnchorView(anchor: referenceAnchor))
             .environment(\.transcriptMessageID, message.id)
             .environment(\.transcriptTimestamps, timestamps)
@@ -167,7 +172,7 @@ struct MessageView: View, Equatable {
             // every size.
             .frame(maxWidth: userBubbleWidth, alignment: .trailing)
         }
-        .environment(\.openURL, transcriptOpenURL)
+        .environment(\.openURL, links.openURL)
     }
 
     private static let edgeWidth: CGFloat = 4
@@ -308,7 +313,7 @@ struct MessageView: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.openURL, transcriptOpenURL)
+        .environment(\.openURL, links.openURL)
     }
 
     private var referencedFiles: [FileReference] {
@@ -321,13 +326,6 @@ struct MessageView: View, Equatable {
                 return reference
             }
         }
-    }
-
-    private var fileReferenceAction: FileReferenceAction? {
-        guard dialogs != nil, menus != nil else { return nil }
-        return FileReferenceAction(
-            accepts: { TranscriptLink.fileReference(for: $0, relativeTo: projectPath) != nil },
-            perform: showFileMenu)
     }
 
     private func fileActions(_ reference: FileReference) -> FileReferenceActions? {
@@ -347,22 +345,46 @@ struct MessageView: View, Equatable {
                    verticalAttachment: .control(edge: .bottom, oppositeY: anchor.minY - Space.sm))
     }
 
-    private var transcriptOpenURL: OpenURLAction {
+    private func openLink(_ url: URL) -> OpenURLAction.Result {
         let note = showExternalNote.show
-        return OpenURLAction { url in
-            if TranscriptLink.isLocalServer(url), openPreview(url) { return .handled }
-            guard let reference = TranscriptLink.fileReference(for: url, relativeTo: projectPath) else {
-                let web = ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-                note?(web ? "Opened the link in your browser" : "Opened the link", "arrow.up.forward.app")
-                return .systemAction
-            }
-            if dialogs != nil, menus != nil {
-                showFileMenu(url, nil)
-            } else if !showInExplorer(reference.destination) {
-                reference.reveal(note: { note?($0, $1) })
-            }
-            return .handled
+        if TranscriptLink.isLocalServer(url), openPreview(url) { return .handled }
+        guard let reference = TranscriptLink.fileReference(for: url, relativeTo: projectPath) else {
+            let web = ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+            note?(web ? "Opened the link in your browser" : "Opened the link", "arrow.up.forward.app")
+            return .systemAction
         }
+        if dialogs != nil, menus != nil {
+            showFileMenu(url, nil)
+        } else if !showInExplorer(reference.destination) {
+            reference.reveal(note: { note?($0, $1) })
+        }
+        return .handled
+    }
+}
+
+// What a link in one message does, behind actions that are made once. A redraw makes
+// fresh closures, and handing those down as new actions would redraw every piece of text
+// in the message each time a reply grows. These stay the same and call whatever the
+// latest redraw left here.
+@MainActor
+private final class MessageLinks {
+    private var open: @MainActor (URL) -> OpenURLAction.Result = { _ in .systemAction }
+    private var acceptsFile: @MainActor (URL) -> Bool = { _ in false }
+    private var showFile: @MainActor (URL, CGRect?) -> Void = { _, _ in }
+
+    private(set) lazy var openURL = OpenURLAction { [weak self] url in
+        MainActor.assumeIsolated { self?.open(url) ?? .systemAction }
+    }
+    private(set) lazy var fileReference = FileReferenceAction(
+        accepts: { [weak self] url in MainActor.assumeIsolated { self?.acceptsFile(url) ?? false } },
+        perform: { [weak self] url, frame in MainActor.assumeIsolated { self?.showFile(url, frame) } })
+
+    func follow(open: @escaping @MainActor (URL) -> OpenURLAction.Result,
+                acceptsFile: @escaping @MainActor (URL) -> Bool,
+                showFile: @escaping @MainActor (URL, CGRect?) -> Void) {
+        self.open = open
+        self.acceptsFile = acceptsFile
+        self.showFile = showFile
     }
 }
 

@@ -83,6 +83,7 @@ struct ActivitySpine: View {
         case .call(let node):
             CallReceipt(
                 node: node,
+                projectPath: projectPath,
                 presentation: ToolPresentationCache.presentation(
                     for: node.tool, projectPath: projectPath),
                 isExpanded: expanded.contains(node.id),
@@ -95,6 +96,7 @@ struct ActivitySpine: View {
                 },
                 openChange: openChange,
                 runInShell: runInShell)
+                .equatable()
                 .transition(.fadeIn)
         }
     }
@@ -255,18 +257,29 @@ enum SpineCardState: Equatable {
     }
 }
 
-private struct CallReceipt: View {
+private struct CallReceipt: View, Equatable {
     @Environment(\.textScale) private var textScale
     @Environment(\.runningAgents) private var runningAgents
     @Environment(\.activeTranscriptTools) private var activeTools
     @Environment(\.transcriptTimestamps) private var stamps
 
     let node: ToolNode
+    // Paths in a row are shown relative to this, so it is part of what the row shows.
+    let projectPath: String
     let presentation: ToolPresentation
     let isExpanded: Bool
     let onToggle: () -> Void
     let openChange: ((String) -> Void)?
     let runInShell: ((String) -> Void)?
+
+    // The call and whether it is open, and nothing else. What a row shows follows from
+    // its call, and the callbacks are fresh closures on every redraw, so comparing those
+    // would redraw every finished row of a turn each time its reply grows.
+    nonisolated static func == (a: CallReceipt, b: CallReceipt) -> Bool {
+        a.node == b.node && a.projectPath == b.projectPath && a.isExpanded == b.isExpanded
+            && (a.openChange == nil) == (b.openChange == nil)
+            && (a.runInShell == nil) == (b.runInShell == nil)
+    }
 
     private var tool: ToolUse { node.tool }
     private var isWorking: Bool {
@@ -469,7 +482,7 @@ private struct CallReceipt: View {
     }
 
     nonisolated static func lineCount(_ text: String) -> Int {
-        text.isEmpty ? 0 : text.components(separatedBy: "\n").count
+        text.isEmpty ? 0 : 1 + text.utf8.count { $0 == UInt8(ascii: "\n") }
     }
 }
 

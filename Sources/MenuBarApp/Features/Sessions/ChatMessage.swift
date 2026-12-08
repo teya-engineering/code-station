@@ -6,7 +6,7 @@ enum MessageRole: String, Codable, Sendable {
 
 // One call and everything that ran inside it. A turn's calls are stored flat, in the
 // order the stream gave them, and this is that list read as what it really is.
-struct ToolNode: Identifiable {
+struct ToolNode: Identifiable, Equatable {
     let tool: ToolUse
     var children: [ToolNode] = []
     // Where the call sat in the turn's flat list, which is the order it happened in.
