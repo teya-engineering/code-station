@@ -225,7 +225,7 @@ struct SwarmACPPermissionTests {
     @Test func onlyAnExactBoardToolSkipsAsking() {
         let server = SwarmBoardServer.serverName
         func isBoard(_ call: ACPStream.Call?, _ toolCall: [String: Any] = [:]) -> Bool {
-            AgentSessionConnection.isSwarmBoardCall(call, toolCall: toolCall)
+            ACPSessionDriver.isSwarmBoardCall(call, toolCall: toolCall)
         }
         #expect(isBoard(nil, ["title": "\(server)_board_post"]))
         #expect(isBoard(nil, ["title": "@\(server)/swarm_merge"]))
