@@ -436,6 +436,41 @@ enum PairedMenuMetrics {
     static let dimmed: Double = 0.4
 }
 
+// The chevron that opens and closes a row, and what it shows while it is pointed at: the
+// round seat behind it, how far it leans toward the state a click would give, the lift
+// of the tile beside it, the slips that slide out under that tile, and how far the open
+// cards gather up toward the row.
+enum DisclosureMetrics {
+    static let slotWidth: CGFloat = 14
+    static let slotHeight = ControlHeight.md
+    static let seat = ControlHeight.xs
+    static let glyph: CGFloat = 9
+    static let headingGlyph: CGFloat = 8
+    static let lean: Double = 24
+    static let pressScale: CGFloat = 0.8
+    static let tileLift: CGFloat = 1.5
+
+    // One slip per session, up to three. Each is narrower and taller than the one
+    // above it, so they read as a pile seen from its edge.
+    static let slipWidths: [CGFloat] = [20, 15, 10]
+    static let slipHeights: [CGFloat] = [2.5, 4.5, 6.5]
+    static let slipStrengths: [Double] = [0.55, 0.42, 0.3]
+    static let slipCorner: CGFloat = 3
+    static let slipStrip: CGFloat = 8
+    static var slipLimit: Int { slipWidths.count }
+
+    // A card further down the rail has further to come, up to a few rows down.
+    static let gatherNearest: CGFloat = 2
+    static let gatherStep: CGFloat = 1
+    static let gatherRows = 3
+    // The cards take turns, and stop counting after this many.
+    static let turnLimit = 5
+
+    static func gather(row: Int) -> CGFloat {
+        gatherNearest + gatherStep * CGFloat(min(max(row, 0), gatherRows))
+    }
+}
+
 enum SkillsMetrics {
     // One column per agent, narrow enough that four leave the package names room.
     static let hostColumnWidth: CGFloat = 160

@@ -238,6 +238,10 @@ final class ProjectStore {
         navigation.pointSidebarItem(id, hovering: hovering)
     }
 
+    func armSidebarDisclosure(_ id: UUID, _ armed: Bool) {
+        navigation.armSidebarDisclosure(id, armed: armed)
+    }
+
     var finished: Set<UUID> { attention.finished }
     var markedUnread: Set<UUID> { attention.markedUnread }
 

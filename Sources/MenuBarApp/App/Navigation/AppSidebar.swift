@@ -760,6 +760,8 @@ struct AppSidebar: View {
         // The rest of a filtered list is what did not match, so there is nothing to
         // unfold.
         let hidden = isFiltering ? 0 : sessions.count - visible.count
+        let rows = visible.count + (hidden > 0 ? 1 : 0)
+        let rowOf = Dictionary(visible.enumerated().map { ($1.id, $0) }) { first, _ in first }
         ForEach(visible) { session in
             let selected = isSelected(session)
             let snooze = store.snooze(of: session.id)
@@ -862,6 +864,7 @@ struct AppSidebar: View {
                                 isFirst: session.id == visible.first?.id,
                                 isLast: hidden == 0 && session.id == visible.last?.id,
                                 stackSpacing: Self.listSpacing)
+            .sidebarRailGather(in: containerID, row: rowOf[session.id] ?? 0, of: rows)
             .transition(.fold)
         }
         if hidden > 0 {
@@ -872,6 +875,7 @@ struct AppSidebar: View {
             }
             .sidebarRailSegment(colour: tint.colour, isFirst: false, isLast: true,
                                 stackSpacing: Self.listSpacing)
+            .sidebarRailGather(in: containerID, row: rows - 1, of: rows)
             .transition(.fold)
         }
     }
@@ -1714,10 +1718,15 @@ private struct SectionHeading: View {
     let collapsed: Bool
     let onToggle: () -> Void
 
-    @State private var hovering = false
+    @State private var arming = DisclosureArming()
+
+    private var hovering: Bool { arming.pointed }
 
     var body: some View {
-        Button(action: onToggle) {
+        Button {
+            arming.clicked()
+            onToggle()
+        } label: {
             HStack(spacing: Space.sm) {
                 Text(title.uppercased())
                     .font(Typography.caps)
@@ -1731,11 +1740,10 @@ private struct SectionHeading: View {
                         .font(Typography.caps)
                         .foregroundStyle(.tertiary)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
+                DisclosureChevron(expanded: !collapsed, leaning: arming.armed,
+                                  size: DisclosureMetrics.headingGlyph)
                     .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(collapsed ? 0 : 90))
-                    .frame(width: 8)
+                    .frame(width: DisclosureMetrics.headingGlyph)
                     .opacity(hovering || collapsed ? 1 : 0)
             }
             .padding(.horizontal, Space.md)
@@ -1744,7 +1752,11 @@ private struct SectionHeading: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onPointerHover { hovering = $0 }
+        .onPointerMove { point in
+            var next = arming
+            next.track(point != nil)
+            if next != arming { arming = next }
+        }
         .motion(Motion.hover, value: hovering)
         .sidebarFocusRing()
         .accessibilityLabel("\(collapsed ? "Expand" : "Collapse") \(title)")

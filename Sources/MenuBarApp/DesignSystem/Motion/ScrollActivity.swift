@@ -65,4 +65,13 @@ extension View {
             ScrollActivity.shared.whenRested { handler(inside) }
         }
     }
+
+    // The same for a view that needs to know where the pointer is: the point while it
+    // is over the view, in the view's own space, and nil once it has left.
+    func onPointerMove(_ handler: @escaping (CGPoint?) -> Void) -> some View {
+        onContinuousHover(coordinateSpace: .local) { phase in
+            let point: CGPoint? = if case .active(let point) = phase { point } else { nil }
+            ScrollActivity.shared.whenRested { handler(point) }
+        }
+    }
 }

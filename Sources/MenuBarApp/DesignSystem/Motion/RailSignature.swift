@@ -811,7 +811,7 @@ private struct RailWashSurface: View {
 }
 
 // A circle spreading from a point until it covers the whole seat.
-private struct FloodMask: Shape {
+struct FloodMask: Shape {
     var origin: CGPoint
     var progress: CGFloat
 

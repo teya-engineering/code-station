@@ -35,6 +35,9 @@ final class ProjectNavigation {
     // A workspace that has just been made. Its row in the sidebar lands with rings.
     var workspaceLanding: UUID?
     var pointedSidebarItem: UUID?
+    // The row whose chevron is pointed at and ready to act, so the cards under it can
+    // gather toward it.
+    var armedSidebarDisclosure: UUID?
     @ObservationIgnored var lastSessionTabs: [UUID: SessionDestination] = [:]
     @ObservationIgnored var isWalkingHistory = false
 
@@ -63,6 +66,11 @@ final class ProjectNavigation {
     func pointSidebarItem(_ id: UUID, hovering: Bool) {
         if hovering { pointedSidebarItem = id }
         else if pointedSidebarItem == id { pointedSidebarItem = nil }
+    }
+
+    func armSidebarDisclosure(_ id: UUID, armed: Bool) {
+        if armed { armedSidebarDisclosure = id }
+        else if armedSidebarDisclosure == id { armedSidebarDisclosure = nil }
     }
 
     func walk(_ place: NavigationPlace, open: (NavigationPlace) -> Void) {

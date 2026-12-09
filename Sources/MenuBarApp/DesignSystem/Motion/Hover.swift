@@ -128,7 +128,9 @@ private struct PointerOverControlReport: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
+    // For a control that draws its own answer to the pointer instead of taking
+    // `.hoverLift` or `.hoverFill`.
     func reportsPointerOverControl(_ hovering: Bool) -> some View {
         modifier(PointerOverControlReport(hovering: hovering))
     }

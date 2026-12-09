@@ -34,6 +34,7 @@ struct WorkspaceHeaderRow: View {
     // Set while the tile wears its ring, so the ring can close when the workspace is
     // kept for good rather than vanish with the rule.
     @State private var ringed = false
+    @State private var chevronArmed = false
     @FocusState private var rowFocused: Bool
     @FocusState private var actionFocused: Bool
 
@@ -53,9 +54,13 @@ struct WorkspaceHeaderRow: View {
 
         TreeRow(selected: selected, isExpanded: isExpanded, hovering: hovering) {
             if sessionCount > 0 {
-                SidebarDisclosure(name: workspace.name, expanded: isExpanded, action: onToggle)
+                SidebarDisclosure(name: workspace.name, expanded: isExpanded,
+                                  tint: Theme.workspaceTint, action: onToggle) {
+                    chevronArmed = $0
+                    store.armSidebarDisclosure(workspace.id, $0)
+                }
             } else {
-                Color.clear.frame(width: SidebarDisclosure.width)
+                Color.clear.frame(width: DisclosureMetrics.slotWidth)
             }
         } content: {
             if isRenaming {
@@ -185,6 +190,9 @@ struct WorkspaceHeaderRow: View {
             ghostBack: workspace.projectIDs.isEmpty,
             pinned: workspace.isPinned,
             stackShift: temporary || justKept ? ProjectTileBack.ringedShift : ProjectTileBack.shift)
+            .disclosureSlips(DisclosureSlip.slips(needsYou: needsYouCount, working: runningCount,
+                                                  total: sessionCount),
+                             tint: Theme.workspaceTint, armed: chevronArmed, expanded: isExpanded)
             .threadNod(running: running)
             .landingRings(store.navigation.workspaceLanding == workspace.id ? 1 : nil,
                           colour: Theme.workspaceTint.colour,
@@ -235,7 +243,7 @@ private struct WorkspaceFinalHourRow: View {
 
     // Lines the words up under the workspace name: the row's inset, the disclosure, and
     // the tile with the gaps around it.
-    private static let indent: CGFloat = Space.md + SidebarDisclosure.width + Space.xs + 26 + Space.md
+    private static let indent: CGFloat = Space.md + DisclosureMetrics.slotWidth + Space.xs + 26 + Space.md
 
     var body: some View {
         HStack(spacing: Space.sm) {
@@ -357,10 +365,12 @@ struct ProjectHeaderRow: View {
     @Environment(ProjectStore.self) private var store
     @Environment(\.keyBindings) private var keyBindings
     @State private var hovering = false
+    @State private var chevronArmed = false
     @FocusState private var rowFocused: Bool
     @FocusState private var actionFocused: Bool
 
     private var isTask: Bool { project.kind == .adHoc }
+    private var tint: Theme.ProjectTint { Theme.projectTint(for: project.name) }
     private var showsNeedsYou: Bool { !isExpanded && needsYouCount > 0 }
     private var showsNewSession: Bool {
         !isTask && checked == nil && !isRenaming && (hovering || rowFocused || actionFocused)
@@ -369,16 +379,20 @@ struct ProjectHeaderRow: View {
     var body: some View {
         TreeRow(selected: selected, isExpanded: isExpanded, hovering: hovering) {
             if sessionCount > 0 {
-                SidebarDisclosure(name: project.name, expanded: isExpanded, action: onToggle)
+                SidebarDisclosure(name: project.name, expanded: isExpanded,
+                                  tint: tint, action: onToggle) {
+                    chevronArmed = $0
+                    store.armSidebarDisclosure(project.id, $0)
+                }
             } else {
-                Color.clear.frame(width: SidebarDisclosure.width)
+                Color.clear.frame(width: DisclosureMetrics.slotWidth)
             }
         } content: {
             if isRenaming {
                 SidebarIdentityTile(
                     avatar: project.sidebarAvatar,
                     name: project.name,
-                    tint: Theme.projectTint(for: project.name),
+                    tint: tint,
                     dashed: project.kind == .adHoc,
                     pinned: project.isPinned)
                 SidebarRenameField(name: project.name, onCommit: onRename, onCancel: onCancelRename)
@@ -389,9 +403,13 @@ struct ProjectHeaderRow: View {
                         SidebarIdentityTile(
                             avatar: project.sidebarAvatar,
                             name: project.name,
-                            tint: Theme.projectTint(for: project.name),
+                            tint: tint,
                             dashed: project.kind == .adHoc,
                             pinned: project.isPinned)
+                            .disclosureSlips(DisclosureSlip.slips(needsYou: needsYouCount,
+                                                                  working: runningCount,
+                                                                  total: sessionCount),
+                                             tint: tint, armed: chevronArmed, expanded: isExpanded)
                             .background(alignment: .center) {
                                 if let stackedBehind {
                                     ProjectTileBack(tint: Theme.projectTint(for: stackedBehind))
@@ -671,25 +689,57 @@ private struct TrailingActionStyle: ButtonStyle {
     }
 }
 
+// The chevron that folds a row's sessions away. At rest it is a quiet grey mark. Under the
+// pointer it takes its row's colour on a round seat and leans toward what a click would
+// do. Keyboard focus shows the ring and the colour without the lean.
 private struct SidebarDisclosure: View {
-    static let width: CGFloat = 14
-
     let name: String
     let expanded: Bool
+    let tint: Theme.ProjectTint
     let action: () -> Void
+    // Told when the chevron starts and stops leaning, so the tile and the cards under
+    // the row can answer with it.
+    let onArm: (Bool) -> Void
+
+    @State private var arming = DisclosureArming()
+    @State private var entry: CGPoint?
+    @FocusState private var focused: Bool
+
+    private var keyboardFocused: Bool { focused && KeyboardFocusVisibility.shared.isVisible }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(expanded ? 90 : 0))
-                .frame(width: SidebarDisclosure.width, height: 28)
+        Button {
+            arming.clicked()
+            action()
+        } label: {
+            Color.clear
+                .frame(width: DisclosureMetrics.slotWidth, height: DisclosureMetrics.slotHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .hoverLift(amount: Motion.smallLift)
-        .sidebarFocusRing()
+        .buttonStyle(DisclosureButtonStyle(expanded: expanded, tint: tint,
+                                           lit: arming.pointed || keyboardFocused,
+                                           floods: arming.pointed, leaning: arming.armed,
+                                           origin: entry))
+        .focused($focused)
+        .focusEffectDisabled()
+        .overlay {
+            FocusRingStroke(focused: focused, cornerRadius: DisclosureMetrics.seat)
+                .frame(width: DisclosureMetrics.seat, height: DisclosureMetrics.seat)
+        }
+        .reportsPointerOverControl(arming.pointed)
+        .onPointerMove { point in
+            var next = arming
+            next.track(point != nil)
+            if let point, !arming.pointed {
+                // The seat is centred on a slot it is wider and shorter than.
+                entry = CGPoint(
+                    x: point.x + (DisclosureMetrics.seat - DisclosureMetrics.slotWidth) / 2,
+                    y: point.y - (DisclosureMetrics.slotHeight - DisclosureMetrics.seat) / 2)
+            }
+            if next != arming { arming = next }
+        }
+        .onChange(of: arming.armed) { _, armed in onArm(armed) }
+        .onDisappear { onArm(false) }
         .accessibilityLabel("\(expanded ? "Collapse" : "Expand") \(name) sessions")
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
         .appTooltip("\(expanded ? "Collapse" : "Expand") \(name) sessions")

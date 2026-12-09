@@ -72,6 +72,34 @@ extension View {
     }
 }
 
+extension View {
+    // While the chevron of an open row is pointed at, the cards under it gather a few
+    // points up toward the row, the last one first, to show what a click would put away.
+    // `row` counts down the rail from zero. It is an offset, so no row changes its place
+    // in the list, and each row carries its own piece of the line with it.
+    func sidebarRailGather(in containerID: UUID, row: Int, of count: Int) -> some View {
+        modifier(SidebarRailGather(containerID: containerID, row: row, count: count))
+    }
+}
+
+private struct SidebarRailGather: ViewModifier {
+    let containerID: UUID
+    let row: Int
+    let count: Int
+
+    @Environment(ProjectStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let gathered = store.navigation.armedSidebarDisclosure == containerID && !reduceMotion
+        let turn = Double(min(max(count - 1 - row, 0), DisclosureMetrics.turnLimit))
+        content
+            .offset(y: gathered ? -DisclosureMetrics.gather(row: row) : 0)
+            .motion(gathered ? Motion.control.delay(turn * Motion.stagger) : Motion.leave,
+                    value: gathered)
+    }
+}
+
 struct SidebarRailRow<Content: View>: View {
     let colour: Color
     var selectedColour: Color? = nil
