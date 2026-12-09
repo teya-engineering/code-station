@@ -24,7 +24,7 @@ OpenCode ships as a **beta**, marked BETA wherever it can be picked, like Kiro. 
 
 - OpenCode sessions get the same transcript, permission card, queue, changes view and follow-ups as the other agents, on the person's own providers.
 - A rule the person set in an OpenCode file the app does not read is hidden by the app's rules while a session runs. That makes the session ask more, never less.
-- Servers in OpenCode's own configuration always load, even in a session with MCP switched off. OpenCode does not take SSE servers, so those are not handed to it.
+- Servers in OpenCode's own configuration always load, even in a session with MCP switched off. OpenCode does not take SSE servers, so those are not handed to it. Nor is a remote server that signs in with a fixed OAuth client, since ACP has no field for the client.
 - An imported session's first new turn also counts the cost of the conversation before it, since there is no earlier total to start from.
 - The app depends on details OpenCode may change, such as how it merges settings and the shape of its ACP messages. A changed protocol fails sessions visibly.
 - Protocol behaviour is covered by tests built from recorded ACP messages and a fake ACP server.

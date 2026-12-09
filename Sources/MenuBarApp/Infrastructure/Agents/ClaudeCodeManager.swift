@@ -17,6 +17,7 @@ final class ClaudeCodeManager: AgentServerRegistry {
         var url: String?
         var type: String?
         var headers: [String: String] = [:]
+        var oauth: OAuthClient?
     }
 
     private let configURL: URL
@@ -43,11 +44,20 @@ final class ClaudeCodeManager: AgentServerRegistry {
     // A changed token or endpoint needs to replace the agent's saved registration.
     func isOutOfSync(_ server: Server) -> Bool {
         guard let entry = entries[server.name] else { return false }
-        if server.isRemote {
-            return !server.matchesRemote(command: entry.command, url: entry.url,
-                                         type: entry.type, headers: entry.headers)
-        }
+        if server.isRemote { return Self.remoteDiffers(server, from: entry) }
         return localDiffers(server, command: entry.command, args: entry.args, env: entry.env)
+    }
+
+    // Only Claude Code keeps the OAuth client, so it is compared here and not in
+    // `matchesRemote`, which the agents that cannot hold one share. A server with no
+    // client says nothing about the one Claude Code holds, so a client added there by
+    // hand is not a difference, and a re-registration for another reason carries it over
+    // (see `keepingClient`). The cost is that clearing the client here does not reach
+    // Claude Code's copy: removing the server there and adding it again does.
+    nonisolated static func remoteDiffers(_ server: Server, from entry: Entry) -> Bool {
+        !server.matchesRemote(command: entry.command, url: entry.url,
+                              type: entry.type, headers: entry.headers)
+            || (server.oauth != nil && server.oauth != entry.oauth)
     }
 
     func reload() { refresh() }
@@ -72,14 +82,26 @@ final class ClaudeCodeManager: AgentServerRegistry {
                                  env: (dict?["env"] as? [String: String]) ?? [:],
                                  url: dict?["url"] as? String,
                                  type: dict?["type"] as? String,
-                                 headers: (dict?["headers"] as? [String: String]) ?? [:])
+                                 headers: (dict?["headers"] as? [String: String]) ?? [:],
+                                 oauth: oauthClient(in: dict?["oauth"]))
         }
         return result
     }
 
+    // The "oauth" of an entry, as `claude mcp add --client-id --callback-port` writes it:
+    // the client as text and the port as a number. An entry that holds neither has none.
+    nonisolated private static func oauthClient(in value: Any?) -> OAuthClient? {
+        guard let object = value as? [String: Any] else { return nil }
+        return OAuthClient(clientId: object["clientId"] as? String,
+                           callbackPort: OAuthClient.port(object["callbackPort"])).normalized
+    }
+
     // A filtered configuration only hides the servers the app manages, since only those
     // carry an environment. Servers added to Claude Code by hand pass through as Claude
-    // Code stores them, so fields the app does not model, such as OAuth settings, are kept.
+    // Code stores them, so fields the app does not model are kept. The ones it does model,
+    // OAuth client included, come from its own file for the servers it manages, except
+    // that a managed server with no client takes the one Claude Code holds for the same
+    // URL, as a registration does (see `keepingClient`).
     nonisolated static func addingOwnServers(to filtered: Data, from claudeConfig: Data?,
                                              managedNames: Set<String>) -> Data? {
         guard var file = try? JSONSerialization.jsonObject(with: filtered) as? [String: Any]
@@ -88,8 +110,15 @@ final class ClaudeCodeManager: AgentServerRegistry {
         let own = claudeConfig
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             .flatMap { $0["mcpServers"] as? [String: Any] } ?? [:]
-        for (name, entry) in own where !managedNames.contains(name) {
-            servers[name] = entry
+        for (name, entry) in own {
+            if !managedNames.contains(name) {
+                servers[name] = entry
+            } else if var managed = servers[name] as? [String: Any], managed["oauth"] == nil,
+                      let theirs = entry as? [String: Any], let client = theirs["oauth"],
+                      managed["url"] != nil, managed["url"] as? String == theirs["url"] as? String {
+                managed["oauth"] = client
+                servers[name] = managed
+            }
         }
         file["mcpServers"] = servers
         return try? JSONSerialization.data(withJSONObject: file,
@@ -201,14 +230,40 @@ final class ClaudeCodeManager: AgentServerRegistry {
     // MARK: - Arguments
 
     func registrationArguments(for server: Server) -> [String]? {
+        registrationArguments(for: server, replacing: server.name)
+    }
+
+    func registrationArguments(for server: Server, replacing name: String) -> [String]? {
+        Self.addArguments(for: Self.keepingClient(server, from: entries[name]),
+                          executable: resolvedCommand(server))
+    }
+
+    // A server with no client here takes the one Claude Code already holds for the same
+    // URL, so replacing the entry for a new token or name does not strip a client added
+    // there by hand and leave a server that cannot sign in. A new URL is a new server, whose client
+    // is not assumed to carry over.
+    nonisolated static func keepingClient(_ server: Server, from entry: Entry?) -> Server {
+        guard server.isRemote, server.oauth == nil, let entry, let client = entry.oauth,
+              entry.url == server.url else { return server }
+        var kept = server
+        kept.oauth = client
+        return kept
+    }
+
+    nonisolated static func addArguments(for server: Server, executable: String?) -> [String]? {
         if server.isRemote, let url = server.url {
             var args = ["mcp", "add", "--transport", server.transport, server.name, url, "-s", "user"]
+            // Before the headers, whose option takes every value that follows it.
+            if let oauth = server.oauth {
+                if let clientId = oauth.clientId { args += ["--client-id", clientId] }
+                if let port = oauth.callbackPort { args += ["--callback-port", String(port)] }
+            }
             for header in server.headers where !header.key.isEmpty {
                 args += ["--header", "\(header.key): \(header.value)"]
             }
             return args
         }
-        guard let executable = resolvedCommand(server) else { return nil }
+        guard let executable else { return nil }
         var args = ["mcp", "add", server.name, "-s", "user"]
         for variable in server.env where !variable.key.isEmpty {
             args += ["-e", "\(variable.key)=\(variable.value)"]

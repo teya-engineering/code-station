@@ -31,6 +31,14 @@ struct AddJSONServerView: View {
         return ServerName.firstProblem(in: servers.names, existing: store.servers.map(\.name))
     }
 
+    // What the paste holds beyond what the app keeps. Said while the JSON reads, and does
+    // not hold Add back: the rest of the server is still worth adding.
+    private var ignoredNote: String? {
+        guard let servers = status.servers, servers.parsed, !servers.unnamed,
+              servers.notServers.isEmpty, nameProblem == nil else { return nil }
+        return JSONPayload.ignoredNote(servers.ignored)
+    }
+
     private var wrapperNote: String? {
         guard let servers = status.servers else { return nil }
         if servers.unnamed { return JSONPayload.unnamedServerMessage }
@@ -135,6 +143,16 @@ struct AddJSONServerView: View {
                 }
                 .motion(Motion.reveal, value: wrapperNote)
 
+                if let ignoredNote {
+                    Label(ignoredNote, systemImage: "exclamationmark.triangle")
+                        .font(Typography.detail)
+                        .foregroundStyle(Theme.warningText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .transition(.asymmetric(insertion: .opacity,
+                                                removal: .opacity.animation(Motion.leave)))
+                }
+
                 if let nameProblem {
                     Label(nameProblem, systemImage: "exclamationmark.triangle")
                         .font(Typography.detail)
@@ -157,6 +175,7 @@ struct AddJSONServerView: View {
             }
             .motion(Motion.reveal, value: error)
             .motion(Motion.reveal, value: nameProblem)
+            .motion(Motion.reveal, value: ignoredNote)
             .padding(Space.pane)
 
             SheetFooter(primary: SheetAction(title: "Add", enabled: !text.isBlank && nameProblem == nil,
