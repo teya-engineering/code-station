@@ -96,6 +96,33 @@ struct ExplorerPresentationTests {
         #expect(await waitUntil { (try? String(contentsOf: selected.url, encoding: .utf8)) == "another draft" })
     }
 
+    @Test func reopeningAfterARememberedTabsFileWasDeletedKeepsTheRest() async throws {
+        let scratch = ScratchDirectory(prefix: "explorer-missing-tab")
+        let root = scratch.url.resolvingSymlinksInPath()
+        try "kept".write(to: root.appendingPathComponent("kept.txt"), atomically: true, encoding: .utf8)
+        try "gone".write(to: root.appendingPathComponent("gone.txt"), atomically: true, encoding: .utf8)
+        let files = await FileTree.children(of: root, includeHidden: false)
+        let kept = try #require(files.first { $0.name == "kept.txt" })
+        let gone = try #require(files.first { $0.name == "gone.txt" })
+        try FileManager.default.removeItem(at: gone.url)
+        let memory = ExplorerMemory()
+        memory.remember(.init(selected: kept, documents: .init(tabs: [gone, kept])), for: root.path)
+
+        let view = ExplorerView(root: root.path).environment(memory).environment(DialogPresenter()).appOverlays()
+        let hosting = NSHostingController(rootView: view)
+        hosting.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = hosting
+        window.center()
+        defer { window.close() }
+        hosting.view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        window.layoutIfNeeded()
+
+        #expect(await waitUntil(timeout: .seconds(5)) { textViews(in: hosting.view).contains { $0.string == "kept" } })
+    }
+
     private func textViews(in view: NSView) -> [NSTextView] {
         (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap { textViews(in: $0) }
     }

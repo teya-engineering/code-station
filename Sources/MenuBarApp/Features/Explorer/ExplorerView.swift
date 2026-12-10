@@ -493,7 +493,10 @@ struct ExplorerView: View {
             tree.expanded.insert(path)
             await tree.load(path)
         }
-        editor.documents.tabs.removeAll { !fileManager.fileExists(atPath: $0.path) && editor.documents.edits[$0.path] == nil }
+        // Read the edits before the removal starts: reading `documents` from inside a
+        // mutation of `documents` is an exclusivity conflict and aborts the app.
+        let edits = editor.documents.edits
+        editor.documents.tabs.removeAll { !fileManager.fileExists(atPath: $0.path) && edits[$0.path] == nil }
         guard !Task.isCancelled, let node = place.selected,
               fileManager.fileExists(atPath: node.path) || editor.documents.edits[node.path] != nil else { return }
         editor.select(node)
