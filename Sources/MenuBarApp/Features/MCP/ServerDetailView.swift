@@ -346,6 +346,7 @@ struct ServerDetailView: View {
             busy: registry.isBusy(server.name),
             error: registry.errors[server.name],
             unsupported: nameCaption(server, for: registry.agentTitle) ?? unsupported,
+            renameFirst: !server.hasValidName,
             registeredCaption: registeredCaption,
             reloadNote: reloadNote,
             toggle: {
@@ -393,6 +394,7 @@ struct ServerDetailView: View {
         if server.isRemote, !["http", "sse"].contains(server.transport) {
             return "Copilot supports streamable HTTP and SSE, not \(server.transport.uppercased())."
         }
+        if server.oauth != nil { return OAuthClient.unsupportedMessage(agent: "Copilot") }
         return "A command or URL is needed before Copilot can register this server."
     }
 
@@ -403,6 +405,7 @@ struct ServerDetailView: View {
         if server.isRemote, server.headers.contains(where: { !$0.key.isEmpty }) {
             return "Codex can't register remote servers with custom HTTP headers."
         }
+        if server.oauth != nil { return OAuthClient.unsupportedMessage(agent: "Codex") }
         return "A command or URL is needed before Codex can register this server."
     }
 
@@ -439,6 +442,7 @@ struct ServerDetailView: View {
                 }
                 editErrorText
                     .padding(.horizontal, Space.xl)
+                if server.isRemote { oauthRows(server) }
                 ForEach(plain) { variable in
                     if editing {
                         editableVarRow(variable.id)
@@ -496,7 +500,8 @@ struct ServerDetailView: View {
             return
         }
         do {
-            try store.setConnection(url: draft.url, variables: draft.variables, for: serverID)
+            try store.setConnection(url: draft.url, variables: draft.variables,
+                                    oauth: draft.oauth, for: serverID)
         } catch {
             editError = error.localizedDescription
             return
@@ -510,7 +515,61 @@ struct ServerDetailView: View {
     private func saveDraftOnLeave() {
         guard let draft else { return }
         let url = try? ConfigStore.remoteURL(from: draft.url)
-        try? store.setConnection(url: url, variables: draft.variables, for: serverID)
+        // A port that is not one is left out the same way, keeping the one already saved,
+        // while the client ID typed beside it is still kept.
+        let portReads = draft.callbackPort.trimmed.isEmpty
+            || (try? OAuthClient.make(clientId: "", callbackPort: draft.callbackPort)) != nil
+        let savedPort = store.servers.first { $0.id == serverID }?.oauth?.callbackPort
+        try? store.setConnection(url: url, variables: draft.variables,
+                                 oauth: (draft.clientId,
+                                         portReads ? draft.callbackPort : savedPort.map(String.init) ?? ""),
+                                 for: serverID)
+    }
+
+    // The OAuth client of a server whose provider has no dynamic client registration, as
+    // Slack's does. Shown when the server has one, and offered while editing so it can be
+    // set or cleared without leaving the app.
+    @ViewBuilder private func oauthRows(_ server: Server) -> some View {
+        if editing {
+            LabeledField("CLIENT ID",
+                         note: "For a server that does not register clients itself. Claude Code only. A client secret is not stored here.") {
+                TextField("Optional", text: Binding(
+                    get: { draft?.clientId ?? "" },
+                    set: { draft?.clientId = $0; editError = nil }))
+                    .font(Font.mono(Typography.Size.body))
+                    .appTextField()
+                    .onSubmit { toggleEditing(server) }
+            }
+            .padding(.horizontal, Space.xl)
+            .padding(.vertical, Space.md)
+            .transition(.fadeIn)
+            LabeledField("CALLBACK PORT") {
+                TextField("Optional", text: Binding(
+                    get: { draft?.callbackPort ?? "" },
+                    set: { draft?.callbackPort = $0; editError = nil }))
+                    .font(Font.mono(Typography.Size.body))
+                    .appTextField()
+                    .onSubmit { toggleEditing(server) }
+            }
+            .padding(.horizontal, Space.xl)
+            .padding(.vertical, Space.md)
+            .transition(.fadeIn)
+        } else if let oauth = server.oauth {
+            if let clientId = oauth.clientId {
+                connectionRow("CLIENT ID") { oauthValue(clientId) }
+            }
+            if let port = oauth.callbackPort {
+                connectionRow("CALLBACK PORT") { oauthValue(String(port)) }
+            }
+        }
+    }
+
+    private func oauthValue(_ text: String) -> some View {
+        Text(text)
+            .font(Font.mono(Typography.Size.body))
+            .textSelection(.enabled)
+            .lineLimit(1)
+            .truncationMode(.middle)
     }
 
     private func urlField(_ server: Server) -> some View {
@@ -635,14 +694,20 @@ private struct ConnectionDraft {
 
     var url: String
     var rows: [Row]
+    // The OAuth client as typed, where blank means none.
+    var clientId: String
+    var callbackPort: String
 
     init(_ server: Server) {
         url = server.url ?? ""
+        clientId = server.oauth?.clientId ?? ""
+        callbackPort = server.oauth?.callbackPort.map(String.init) ?? ""
         rows = (server.isRemote ? server.headers : server.env)
             .map { Row(variable: $0, secret: $0.isSecret) }
     }
 
     var variables: [EnvVar] { rows.map(\.variable) }
+    var oauth: (clientId: String, callbackPort: String) { (clientId, callbackPort) }
 }
 
 // MARK: - Credential card
@@ -730,6 +795,9 @@ private struct AgentStanding {
     var error: String?
     // Why the agent cannot take this server, or nil when it can.
     let unsupported: String?
+    // The name is what stops the agent, and renaming carries the entry over, so the card
+    // asks for that rather than for the entry to go.
+    let renameFirst: Bool
     let registeredCaption: String
     // How a change reaches a running agent, since each picks it up differently.
     let reloadNote: String
@@ -774,9 +842,11 @@ private struct AgentCard: View {
 
     private var caption: String {
         switch tone {
+        case .unsupported where stranded:
+            (standing.unsupported ?? "") + " The entry \(standing.title) already holds can't be updated, so remove it."
         case .unsupported: standing.unsupported ?? ""
         case .notRegistered: "Not registered - \(standing.title) can't see this server yet."
-        case .outOfSync: "The token or URL here differs from the registered one."
+        case .outOfSync: "What is set here differs from the entry \(standing.title) holds."
         case .inSync: reachCaption ?? standing.registeredCaption
         }
     }
@@ -791,8 +861,12 @@ private struct AgentCard: View {
         }
     }
 
+    // A server the agent cannot take is still removable when the agent holds an entry for
+    // it, so a registration made before, say, a client ID was set is not left stranded.
+    private var stranded: Bool { tone == .unsupported && standing.registered && !standing.renameFirst }
+
     private var enabled: Bool {
-        tone != .unsupported && standing.available && !standing.busy
+        (tone != .unsupported || stranded) && standing.available && !standing.busy
     }
 
     private var notes: [Note] {
@@ -839,7 +913,14 @@ private struct AgentCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if tone != .unsupported {
+            if stranded {
+                ActionButton(title: "Remove", tone: .danger, height: ControlHeight.md,
+                             size: Typography.Size.detail, action: standing.toggle)
+                    .fixedSize()
+                    .disabled(!enabled)
+                    .opacity(enabled ? 1 : 0.4)
+                    .transition(.fadeIn)
+            } else if tone != .unsupported {
                 HStack(spacing: Space.md) {
                     reachAction
                     if let command = standing.command() {
@@ -862,6 +943,7 @@ private struct AgentCard: View {
         .padding(Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface(cornerRadius: Radius.floating)
+        .motion(Motion.control, value: stranded)
     }
 
     @ViewBuilder private var reachAction: some View {

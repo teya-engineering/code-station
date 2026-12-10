@@ -69,6 +69,7 @@ final class CodexCodeManager: AgentServerRegistry {
     func supports(_ server: Server) -> Bool {
         if server.isRemote {
             return server.transport == "http" && !server.headers.contains { !$0.key.isEmpty }
+                && server.oauth == nil
         }
         return server.command?.isEmpty == false
     }
@@ -302,7 +303,7 @@ final class CodexCodeManager: AgentServerRegistry {
     nonisolated static func addArguments(for server: Server, executable: String?) -> [String]? {
         if server.isRemote {
             guard server.transport == "http", server.headers.allSatisfy({ $0.key.isEmpty }),
-                  let url = server.url else { return nil }
+                  server.oauth == nil, let url = server.url else { return nil }
             return ["mcp", "add", server.name, "--url", url]
         }
         guard let executable, !executable.isEmpty else { return nil }
@@ -346,6 +347,7 @@ final class CodexCodeManager: AgentServerRegistry {
         if server.isRemote, server.headers.contains(where: { !$0.key.isEmpty }) {
             return "Codex can register bearer-token authentication, but not custom HTTP headers."
         }
+        if server.oauth != nil { return OAuthClient.unsupportedMessage(agent: "Codex") }
         return "\"\(server.name)\" needs a command or url to register."
     }
 }

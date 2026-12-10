@@ -89,6 +89,8 @@ final class ConfigStore {
             type: entry.type,
             env: orderedEnv(entry.env ?? [:]),
             headers: orderedEnv(entry.headers ?? [:]),
+            // Only a remote server signs in, and only a remote one shows the client to edit.
+            oauth: entry.command == nil ? entry.oauth?.normalized : nil,
             disabled: entry.disabled ?? false
         )
     }
@@ -157,6 +159,7 @@ final class ConfigStore {
                 type: server.type,
                 env: env.isEmpty ? nil : env,
                 headers: headers.isEmpty ? nil : headers,
+                oauth: server.oauth,
                 disabled: server.disabled ? true : nil,
                 environment: taggingEnvironments ? server.environmentTag : nil
             )
@@ -231,6 +234,14 @@ final class ConfigStore {
         }
         guard !map.isEmpty else { throw ImportError("No servers found in the JSON.") }
 
+        // Said before the decode, which would only call a wrong shape a wrong shape. A
+        // local server keeps no client, so whatever its "oauth" holds is only dropped, and
+        // the note on the paste says so.
+        for name in map.keys.sorted() {
+            guard let server = map[name] as? [String: Any], !(server["command"] is String) else { continue }
+            try OAuthClient.validated(server["oauth"], server: name)
+        }
+
         let entries: [String: ConfigFile.Entry]
         do {
             let data = try JSONSerialization.data(withJSONObject: map)
@@ -295,12 +306,19 @@ final class ConfigStore {
     // or header never reaches the file or an agent's copy of it. A nil address keeps the
     // one already there. A write that fails is rolled back and thrown, so the edit stays
     // open rather than closing on a change the file never got.
-    func setConnection(url text: String?, variables: [EnvVar], for id: Server.ID) throws {
+    // The OAuth client is the two fields as typed, where blank clears one, and a nil keeps
+    // what the server has. It only means something to a remote server.
+    func setConnection(url text: String?, variables: [EnvVar],
+                       oauth: (clientId: String, callbackPort: String)? = nil,
+                       for id: Server.ID) throws {
         guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
         let before = servers[i]
         var server = before
         if server.isRemote, let text {
             server.url = try Self.remoteURL(from: text)
+        }
+        if server.isRemote, let oauth {
+            server.oauth = try OAuthClient.make(clientId: oauth.clientId, callbackPort: oauth.callbackPort)
         }
         server[keyPath: Self.variables(of: server)] = variables.filter { !$0.key.isEmpty }
         guard server != before else { return }

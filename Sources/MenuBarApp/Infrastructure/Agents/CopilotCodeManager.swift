@@ -42,6 +42,7 @@ final class CopilotCodeManager: AgentServerRegistry {
     func supports(_ server: Server) -> Bool {
         if server.isRemote {
             return ["http", "sse"].contains(server.transport) && server.url?.isEmpty == false
+                && server.oauth == nil
         }
         return server.command?.isEmpty == false
     }
@@ -157,7 +158,7 @@ final class CopilotCodeManager: AgentServerRegistry {
 
     nonisolated static func addArguments(for server: Server, executable: String?) -> [String]? {
         if server.isRemote {
-            guard ["http", "sse"].contains(server.transport),
+            guard ["http", "sse"].contains(server.transport), server.oauth == nil,
                   let url = server.url, !url.isEmpty else { return nil }
             var args = ["mcp", "add", server.name, url]
             if server.transport == "sse" { args += ["--transport", "sse"] }
@@ -201,6 +202,7 @@ final class CopilotCodeManager: AgentServerRegistry {
         if server.isRemote, !["http", "sse"].contains(server.transport) {
             return "Copilot supports streamable HTTP and SSE MCP servers, not \(server.transport.uppercased())."
         }
+        if server.oauth != nil { return OAuthClient.unsupportedMessage(agent: "Copilot") }
         return "\"\(server.name)\" needs a command or url to register."
     }
 }

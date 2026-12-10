@@ -21,6 +21,96 @@ struct EnvVar: Identifiable, Equatable {
     }
 }
 
+// The OAuth client a remote server signs in with, for a server whose provider has no
+// dynamic client registration and hands out a fixed client instead. Claude Code keeps it
+// under "oauth", and `claude mcp add` takes it as --client-id and --callback-port. A
+// client secret is not part of it: `mcp add` asks for one on its own prompt or from
+// MCP_CLIENT_SECRET, and the app neither stores nor passes one.
+struct OAuthClient: Codable, Equatable {
+    var clientId: String?
+    var callbackPort: Int?
+
+    // The ports a callback can listen on.
+    static let ports = 1...65535
+    static let keys: Set<String> = ["clientId", "callbackPort"]
+
+    var isEmpty: Bool { clientId == nil && callbackPort == nil }
+
+    // The client as every reader keeps it: a blank client ID is none, and a client with
+    // nothing left in it is no client. Claude Code reads a blank ID back as none, so
+    // keeping "" here would leave the two out of step for good.
+    var normalized: OAuthClient? {
+        let client = OAuthClient(clientId: clientId?.trimmed.nilIfBlank, callbackPort: callbackPort)
+        return client.isEmpty ? nil : client
+    }
+
+    // What a pair of fields holds, as typed: blank means unset. A nil result is a client
+    // with nothing in it, which is no client at all.
+    static func make(clientId: String, callbackPort: String) throws -> OAuthClient? {
+        let id = clientId.trimmed
+        let port = callbackPort.trimmed
+        var client = OAuthClient(clientId: id.isEmpty ? nil : id)
+        if !port.isEmpty {
+            guard port.allSatisfy(\.isASCII), let number = Int(port), ports.contains(number) else {
+                throw ImportError(portMessage)
+            }
+            client.callbackPort = number
+        }
+        return client.isEmpty ? nil : client
+    }
+
+    // Said by an agent the app does not register a client with, which would otherwise be
+    // given a server that cannot sign in. Codex can hold a client ID but has no flag for
+    // the callback port, and registering half of it leaves caveats the app cannot show.
+    static func unsupportedMessage(agent: String) -> String {
+        "Only Claude Code can be registered with a fixed OAuth client ID from here, not \(agent)."
+    }
+
+    static let portMessage = "The callback port is a number from \(ports.lowerBound) to \(ports.upperBound)."
+
+    // Reads the "oauth" a paste holds for one server, before it is decoded, so a wrong
+    // shape is said in its own words rather than as a generic shape error.
+    // A JSON null reads as absent, the way the decoder treats it.
+    static func validated(_ raw: Any?, server: String) throws {
+        guard let raw = present(raw) else { return }
+        guard let object = raw as? [String: Any] else {
+            throw ImportError("\"\(server)\" has an \"oauth\" that is not an object, like { \"clientId\": \"…\" }.")
+        }
+        if let id = present(object["clientId"]), !(id is String) {
+            throw ImportError("\"\(server)\" has an \"oauth\" \"clientId\" that is not text.")
+        }
+        if let raw = present(object["callbackPort"]), port(raw) == nil {
+            throw ImportError("\"\(server)\" has an \"oauth\" \"callbackPort\" that is not a port. \(portMessage)")
+        }
+    }
+
+    // A port as JSONSerialization reads one: a whole number in range. A JSON number reads
+    // as an NSNumber, which a true or false is too, so those are turned away here.
+    static func port(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue == Double(number.intValue), ports.contains(number.intValue)
+        else { return nil }
+        return number.intValue
+    }
+
+    private static func present(_ value: Any?) -> Any? {
+        guard let value, !(value is NSNull) else { return nil }
+        return value
+    }
+}
+
+// A field that does not read is dropped rather than failing the file: a hand-edited
+// "callbackPort": "3118" must not take every other server down with it. The import says
+// what is wrong before it gets here (see `validated`).
+extension OAuthClient {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        clientId = (try? container.decodeIfPresent(String.self, forKey: .clientId)) ?? nil
+        let port = (try? container.decodeIfPresent(Int.self, forKey: .callbackPort)) ?? nil
+        callbackPort = port.flatMap { Self.ports.contains($0) ? $0 : nil }
+    }
+}
+
 struct Server: Identifiable, Equatable {
     var id: String { name }
     var name: String
@@ -33,6 +123,8 @@ struct Server: Identifiable, Equatable {
     var type: String?          // "http" / "sse" for remote servers; nil for stdio
     var env: [EnvVar]
     var headers: [EnvVar]      // for remote servers
+    // The fixed OAuth client of a remote server, nil when it registers one itself.
+    var oauth: OAuthClient?
     var disabled: Bool
 
     // A remote server is reached over a URL rather than launched locally.
@@ -134,7 +226,29 @@ struct ConfigFile: Codable {
         var type: String?
         var env: [String: String]?
         var headers: [String: String]?
+        var oauth: OAuthClient?
         var disabled: Bool?
         var environment: String?
+
+        // Every key the file reads. A paste may hold more, which the import leaves behind.
+        static let keys: Set<String> = ["command", "args", "url", "type", "env", "headers", "oauth",
+                                        "disabled", "environment"]
+    }
+}
+
+// Decoded by hand only so that an "oauth" which is not an object is dropped instead of
+// failing the whole file, as `OAuthClient` does for its own fields.
+extension ConfigFile.Entry {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        command = try container.decodeIfPresent(String.self, forKey: .command)
+        args = try container.decodeIfPresent([String].self, forKey: .args)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+        type = try container.decodeIfPresent(String.self, forKey: .type)
+        env = try container.decodeIfPresent([String: String].self, forKey: .env)
+        headers = try container.decodeIfPresent([String: String].self, forKey: .headers)
+        oauth = (try? container.decodeIfPresent(OAuthClient.self, forKey: .oauth)) ?? nil
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
+        environment = try container.decodeIfPresent(String.self, forKey: .environment)
     }
 }

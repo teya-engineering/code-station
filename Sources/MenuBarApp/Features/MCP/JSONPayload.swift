@@ -144,6 +144,10 @@ enum JSONPayload {
         // Whether the paste is a single server with no name around it, as in
         // { "command": "npx" }, which the import cannot add until it has one.
         var unnamed = false
+        // The keys the import leaves behind, as "server › key", so that what a paste holds
+        // beyond what the app keeps is said before it is added rather than lost quietly.
+        // Only known once the text parses.
+        var ignored: [String] = []
         // Whether this was read from the parsed text, which the import would take, rather
         // than guessed from text that does not parse yet.
         var parsed = false
@@ -174,6 +178,37 @@ enum JSONPayload {
         return object["command"] != nil || object["url"] != nil
     }
 
+    // The keys of the named servers that the import does not keep, as "server › key" and,
+    // inside "oauth", "server › oauth › key". A key the app has no place for would
+    // otherwise vanish without a word, which is how a server's OAuth client once did.
+    static func ignoredKeys(in servers: [String: Any], of names: [String]) -> [String] {
+        var ignored: [String] = []
+        for name in names {
+            guard let server = servers[name] as? [String: Any] else { continue }
+            // A local server has no sign-in to give a client to, and a remote one has no
+            // process to pass arguments to, so neither is kept for it.
+            // The same test the store makes: a "command" that is text.
+            let local = server["command"] is String
+            for key in server.keys.sorted() {
+                if !ConfigFile.Entry.keys.contains(key) || (local && key == "oauth") || (!local && key == "args") {
+                    ignored.append("\(name) › \(key)")
+                } else if key == "oauth", let oauth = server[key] as? [String: Any] {
+                    ignored += oauth.keys.sorted().filter { !OAuthClient.keys.contains($0) }
+                        .map { "\(name) › oauth › \($0)" }
+                }
+            }
+        }
+        return ignored
+    }
+
+    // What the box says about them, naming a few and counting the rest.
+    static func ignoredNote(_ ignored: [String]) -> String? {
+        guard !ignored.isEmpty else { return nil }
+        let shown = ignored.prefix(3).joined(separator: ", ")
+        let more = ignored.count > 3 ? " and \(ignored.count - 3) more" : ""
+        return "Not kept, since Code Station has no place for it: \(shown)\(more)."
+    }
+
     // Where the servers sit in the text, for the box to grey out everything around them.
     //
     // Text that parses takes its wrapper from `servers(in:)`, the same answer the import
@@ -194,6 +229,7 @@ enum JSONPayload {
             return ServerScope(servers: Servers(wrapper: wrapper,
                                                 names: map.keys.filter { isServer(values[$0]) },
                                                 notServers: map.keys.filter { !isServer(values[$0]) },
+                                                ignored: ignoredKeys(in: values, of: map.keys.filter { isServer(values[$0]) }),
                                                 parsed: true),
                                range: map.range)
         }

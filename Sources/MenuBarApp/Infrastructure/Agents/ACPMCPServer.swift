@@ -43,14 +43,16 @@ struct ACPMCPServer: Equatable, Sendable {
 
     // Nil for a server the agent cannot reach: no command and no address, or a transport
     // other than a local command, streamable HTTP or SSE. OpenCode's ACP server does not
-    // take SSE.
+    // take SSE. A remote server that signs in with a fixed OAuth client is left out too,
+    // since ACP has no field to hand the client over in and the agent's own sign-in would
+    // be refused, the way Codex and Copilot refuse it.
     init?(_ server: Server, agent: AgentKind = .kiro, resolve: (String) -> String?) {
         if let command = server.command?.trimmed, !command.isEmpty {
             self.init(name: server.name, command: resolve(command) ?? command,
                       args: server.args, env: EnvVar.values(server.env))
             return
         }
-        guard let url = server.url?.trimmed, !url.isEmpty,
+        guard let url = server.url?.trimmed, !url.isEmpty, server.oauth == nil,
               (agent == .opencode ? ["http"] : ["http", "sse"]).contains(server.transport) else { return nil }
         self.init(name: server.name, url: url, transport: server.transport,
                   headers: EnvVar.values(server.headers))
