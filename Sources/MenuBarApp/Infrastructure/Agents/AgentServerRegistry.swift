@@ -21,9 +21,6 @@ protocol AgentServerRegistry: AnyObject {
 
     // The CLI's own `mcp add` and `mcp remove` arguments. A server it cannot add has none.
     func registrationArguments(for server: Server) -> [String]?
-    // The same, for a server that takes over the entry held under `name`, so an agent
-    // can carry over what that entry holds and the app does not model.
-    func registrationArguments(for server: Server, replacing name: String) -> [String]?
     func removalArguments(for name: String) -> [String]
     // Why a server has no add arguments, in words for the person.
     func unsupportedMessage(_ server: Server) -> String
@@ -39,10 +36,6 @@ protocol AgentServerRegistry: AnyObject {
 }
 
 extension AgentServerRegistry {
-    func registrationArguments(for server: Server, replacing name: String) -> [String]? {
-        registrationArguments(for: server)
-    }
-
     var agentTitle: String { Self.agentTitle }
     var bulkBusy: Bool { registrar.bulkBusy }
     var errors: [String: String] { registrar.errors }
@@ -111,7 +104,7 @@ extension AgentServerRegistry {
         forget(oldName)
         remember(server)
         guard isRegistered(oldName) else { return }
-        guard let arguments = registrationArguments(for: server, replacing: oldName) else {
+        guard let arguments = registrationArguments(for: server) else {
             registrar.errors[server.name] = CLIRegistrar.keptMessage(oldName, agent: Self.agentTitle)
             return
         }

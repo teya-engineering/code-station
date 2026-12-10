@@ -49,15 +49,20 @@ final class ClaudeCodeManager: AgentServerRegistry {
     }
 
     // Only Claude Code keeps the OAuth client, so it is compared here and not in
-    // `matchesRemote`, which the agents that cannot hold one share. A server with no
-    // client says nothing about the one Claude Code holds, so a client added there by
-    // hand is not a difference, and a re-registration for another reason carries it over
-    // (see `keepingClient`). The cost is that clearing the client here does not reach
-    // Claude Code's copy: removing the server there and adding it again does.
+    // `matchesRemote`, which the agents that cannot hold one share. The app's client is
+    // the one that counts, so a client Claude Code holds and the app does not is a
+    // difference too, and an update removes it.
     nonisolated static func remoteDiffers(_ server: Server, from entry: Entry) -> Bool {
         !server.matchesRemote(command: entry.command, url: entry.url,
                               type: entry.type, headers: entry.headers)
-            || (server.oauth != nil && server.oauth != entry.oauth)
+            || server.oauth != entry.oauth
+    }
+
+    // The client Claude Code holds for a server that has none here, which an update
+    // would remove. The card names it so the person can copy it in first.
+    func clientOnlyInClaude(_ server: Server) -> OAuthClient? {
+        guard server.isRemote, server.oauth == nil else { return nil }
+        return entries[server.name]?.oauth
     }
 
     func reload() { refresh() }
@@ -98,10 +103,9 @@ final class ClaudeCodeManager: AgentServerRegistry {
 
     // A filtered configuration only hides the servers the app manages, since only those
     // carry an environment. Servers added to Claude Code by hand pass through as Claude
-    // Code stores them, so fields the app does not model are kept. The ones it does model,
-    // OAuth client included, come from its own file for the servers it manages, except
-    // that a managed server with no client takes the one Claude Code holds for the same
-    // URL, as a registration does (see `keepingClient`).
+    // Code stores them, so fields the app does not model are kept. A server the app
+    // manages comes only from its own file, so a session signs in with the client the
+    // server's page shows.
     nonisolated static func addingOwnServers(to filtered: Data, from claudeConfig: Data?,
                                              managedNames: Set<String>) -> Data? {
         guard var file = try? JSONSerialization.jsonObject(with: filtered) as? [String: Any]
@@ -110,15 +114,8 @@ final class ClaudeCodeManager: AgentServerRegistry {
         let own = claudeConfig
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             .flatMap { $0["mcpServers"] as? [String: Any] } ?? [:]
-        for (name, entry) in own {
-            if !managedNames.contains(name) {
-                servers[name] = entry
-            } else if var managed = servers[name] as? [String: Any], managed["oauth"] == nil,
-                      let theirs = entry as? [String: Any], let client = theirs["oauth"],
-                      managed["url"] != nil, managed["url"] as? String == theirs["url"] as? String {
-                managed["oauth"] = client
-                servers[name] = managed
-            }
+        for (name, entry) in own where !managedNames.contains(name) {
+            servers[name] = entry
         }
         file["mcpServers"] = servers
         return try? JSONSerialization.data(withJSONObject: file,
@@ -230,24 +227,7 @@ final class ClaudeCodeManager: AgentServerRegistry {
     // MARK: - Arguments
 
     func registrationArguments(for server: Server) -> [String]? {
-        registrationArguments(for: server, replacing: server.name)
-    }
-
-    func registrationArguments(for server: Server, replacing name: String) -> [String]? {
-        Self.addArguments(for: Self.keepingClient(server, from: entries[name]),
-                          executable: resolvedCommand(server))
-    }
-
-    // A server with no client here takes the one Claude Code already holds for the same
-    // URL, so replacing the entry for a new token or name does not strip a client added
-    // there by hand and leave a server that cannot sign in. A new URL is a new server, whose client
-    // is not assumed to carry over.
-    nonisolated static func keepingClient(_ server: Server, from entry: Entry?) -> Server {
-        guard server.isRemote, server.oauth == nil, let entry, let client = entry.oauth,
-              entry.url == server.url else { return server }
-        var kept = server
-        kept.oauth = client
-        return kept
+        Self.addArguments(for: server, executable: resolvedCommand(server))
     }
 
     nonisolated static func addArguments(for server: Server, executable: String?) -> [String]? {

@@ -369,6 +369,12 @@ struct ServerDetailView: View {
         card.signIn = { claude.signIn(server.name) }
         card.cancelSignIn = { claude.serverWork.cancel(server.name) }
         card.checkAgain = { claude.checkHealth(of: server.name) }
+        if let held = claude.clientOnlyInClaude(server) {
+            let what = held.clientId.map { "OAuth client ID \($0)" }
+                ?? held.callbackPort.map { "OAuth callback port \($0)" } ?? "an OAuth client"
+            card.outOfSyncCaption = "Claude Code holds \(what), which is not set here. "
+                + "Updating removes it, so enter it in the connection below to keep it."
+        }
         return card
     }
 
@@ -515,15 +521,12 @@ struct ServerDetailView: View {
     private func saveDraftOnLeave() {
         guard let draft else { return }
         let url = try? ConfigStore.remoteURL(from: draft.url)
-        // A port that is not one is left out the same way, keeping the one already saved,
-        // while the client ID typed beside it is still kept.
+        // The client ID and port belong together, so a port that does not read keeps the
+        // whole saved client rather than pairing the new ID with the old port.
         let portReads = draft.callbackPort.trimmed.isEmpty
             || (try? OAuthClient.make(clientId: "", callbackPort: draft.callbackPort)) != nil
-        let savedPort = store.servers.first { $0.id == serverID }?.oauth?.callbackPort
         try? store.setConnection(url: url, variables: draft.variables,
-                                 oauth: (draft.clientId,
-                                         portReads ? draft.callbackPort : savedPort.map(String.init) ?? ""),
-                                 for: serverID)
+                                 oauth: portReads ? draft.oauth : nil, for: serverID)
     }
 
     // The OAuth client of a server whose provider has no dynamic client registration, as
@@ -801,6 +804,8 @@ private struct AgentStanding {
     let registeredCaption: String
     // How a change reaches a running agent, since each picks it up differently.
     let reloadNote: String
+    // What differs, when the agent can say more than that something does.
+    var outOfSyncCaption: String? = nil
     let toggle: () -> Void
     let update: () -> Void
     let command: () -> String?
@@ -846,7 +851,8 @@ private struct AgentCard: View {
             (standing.unsupported ?? "") + " The entry \(standing.title) already holds can't be updated, so remove it."
         case .unsupported: standing.unsupported ?? ""
         case .notRegistered: "Not registered - \(standing.title) can't see this server yet."
-        case .outOfSync: "What is set here differs from the entry \(standing.title) holds."
+        case .outOfSync:
+            standing.outOfSyncCaption ?? "What is set here differs from the entry \(standing.title) holds."
         case .inSync: reachCaption ?? standing.registeredCaption
         }
     }

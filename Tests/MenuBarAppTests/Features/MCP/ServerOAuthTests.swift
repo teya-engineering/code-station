@@ -298,40 +298,34 @@ struct ServerOAuthTests {
         #expect(entries["half"]?.oauth == OAuthClient(clientId: "example-client-id"))
     }
 
-    @Test func aChangedClientMakesClaudesRegistrationOutOfDate() {
+    @Test func anyDifferenceInTheClientMakesClaudesRegistrationOutOfDate() {
         func entry(_ oauth: OAuthClient?) -> ClaudeCodeManager.Entry {
             ClaudeCodeManager.Entry(url: "https://mcp.example.com/mcp", type: "http", oauth: oauth)
         }
 
         #expect(!ClaudeCodeManager.remoteDiffers(remote(client), from: entry(client)))
         #expect(!ClaudeCodeManager.remoteDiffers(remote(), from: entry(nil)))
-        // Registered before the client was set, which is the case that went unnoticed.
         #expect(ClaudeCodeManager.remoteDiffers(remote(client), from: entry(nil)))
-        // A client added to Claude Code by hand is not undone by a sync.
-        #expect(!ClaudeCodeManager.remoteDiffers(remote(), from: entry(client)))
+        // A client cleared here, or added to Claude Code by hand, is still a difference,
+        // so an update takes Claude Code to what the server's page shows.
+        #expect(ClaudeCodeManager.remoteDiffers(remote(), from: entry(client)))
         #expect(ClaudeCodeManager.remoteDiffers(remote(client),
                                                 from: entry(OAuthClient(clientId: "example-client-id",
                                                                         callbackPort: 3119))))
     }
 
-    // Re-registering for a new token must not strip a client added to Claude Code by
-    // hand, since `remoteDiffers` lets that client stand.
-    @Test func aReRegistrationKeepsTheClientClaudeHoldsForTheSameURL() {
-        let held = ClaudeCodeManager.Entry(url: "https://mcp.example.com/mcp", type: "http", oauth: client)
-        let moved = ClaudeCodeManager.Entry(url: "https://mcp.example.com/other", type: "http", oauth: client)
-        let own = OAuthClient(clientId: "own-client-id")
-
-        #expect(ClaudeCodeManager.keepingClient(remote(), from: held).oauth == client)
-        #expect(ClaudeCodeManager.keepingClient(remote(), from: moved).oauth == nil)
-        #expect(ClaudeCodeManager.keepingClient(remote(), from: nil).oauth == nil)
-        #expect(ClaudeCodeManager.keepingClient(remote(own), from: held).oauth == own)
+    @Test func aClearedClientIsLeftOutOfClaudesRegistration() throws {
+        let args = try #require(ClaudeCodeManager.addArguments(for: remote(), executable: nil))
+        #expect(!args.contains("--client-id"))
+        #expect(!args.contains("--callback-port"))
     }
 
-    @Test func aSessionCopyTakesTheClientClaudeHoldsForAManagedServerWithNone() throws {
+    // The session signs in with the client the server's page shows, so a client Claude
+    // Code holds for a server the app manages is not carried into the session's copy.
+    @Test func aSessionCopyTakesTheClientOnlyFromTheAppsOwnFile() throws {
         let managed = Data("""
         { "mcpServers": {
             "chat": { "type": "http", "url": "https://mcp.example.com/mcp" },
-            "moved": { "type": "http", "url": "https://mcp.example.com/new" },
             "own": { "type": "http", "url": "https://mcp.example.com/own", "oauth": { "clientId": "own-client-id" } }
         } }
         """.utf8)
@@ -339,21 +333,37 @@ struct ServerOAuthTests {
         { "mcpServers": {
             "chat": { "type": "http", "url": "https://mcp.example.com/mcp",
                       "oauth": { "clientId": "example-client-id", "callbackPort": 3118 } },
-            "moved": { "type": "http", "url": "https://mcp.example.com/old",
-                       "oauth": { "clientId": "example-client-id" } },
             "own": { "type": "http", "url": "https://mcp.example.com/own",
-                     "oauth": { "clientId": "example-client-id" } }
+                     "oauth": { "clientId": "example-client-id" } },
+            "hand": { "type": "http", "url": "https://mcp.example.com/hand",
+                      "oauth": { "clientId": "hand-client-id" } }
         } }
         """.utf8)
 
         let data = try #require(ClaudeCodeManager.addingOwnServers(
-            to: managed, from: claude, managedNames: ["chat", "moved", "own"]))
+            to: managed, from: claude, managedNames: ["chat", "own"]))
 
-        let chat = try #require(try oauthObject(in: data))
-        #expect(chat["clientId"] as? String == "example-client-id")
-        #expect(chat["callbackPort"] as? Int == 3118)
-        #expect(try oauthObject(in: data, server: "moved") == nil)
+        #expect(try oauthObject(in: data) == nil)
         #expect(try oauthObject(in: data, server: "own")?["clientId"] as? String == "own-client-id")
+        // A server added to Claude Code by hand passes through as Claude Code keeps it.
+        #expect(try oauthObject(in: data, server: "hand")?["clientId"] as? String == "hand-client-id")
+    }
+
+    // A preset has no client, so adding it again over a server at the same address must
+    // not drop the one set by hand. A preset at a new address is a new server.
+    @Test func addingAPresetAgainKeepsTheClientWhileTheAddressStays() throws {
+        let (store, _) = try emptyStore()
+        let preset = SiteDefaults.MCP.Preset(name: "chat", url: "https://mcp.example.com/mcp", type: "http")
+        store.upsert(preset: preset)
+        try store.setConnection(url: nil, variables: [],
+                                oauth: (clientId: "example-client-id", callbackPort: "3118"), for: "chat")
+
+        store.upsert(preset: preset)
+        #expect(store.servers.first?.oauth == client)
+
+        store.upsert(preset: SiteDefaults.MCP.Preset(name: "chat", url: "https://mcp.example.com/other",
+                                                     type: "http"))
+        #expect(store.servers.first?.oauth == nil)
     }
 
     // MARK: - Agents that cannot hold one

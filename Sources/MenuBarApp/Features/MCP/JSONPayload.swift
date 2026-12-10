@@ -180,7 +180,7 @@ enum JSONPayload {
 
     // The keys of the named servers that the import does not keep, as "server › key" and,
     // inside "oauth", "server › oauth › key". A key the app has no place for would
-    // otherwise vanish without a word, which is how a server's OAuth client once did.
+    // otherwise vanish without a word, and a server that needs it would fail later.
     static func ignoredKeys(in servers: [String: Any], of names: [String]) -> [String] {
         var ignored: [String] = []
         for name in names {

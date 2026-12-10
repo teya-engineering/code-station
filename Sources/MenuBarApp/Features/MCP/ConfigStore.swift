@@ -183,7 +183,7 @@ final class ConfigStore {
         // The sheet says why and does not offer Add, so this only stops a caller that
         // skipped it.
         guard ServerName.isValid(name) else { return }
-        let server = Server(
+        var server = Server(
             name: name,
             environmentTag: preset.environmentTag,
             command: preset.command,
@@ -198,6 +198,9 @@ final class ConfigStore {
             } ?? [],
             disabled: false)
         if let i = servers.firstIndex(where: { $0.name == name }) {
+            // A preset has no OAuth client, and the one set by hand belongs to the
+            // provider's address, so it stays while the address does.
+            if server.isRemote, servers[i].url == server.url { server.oauth = servers[i].oauth }
             servers[i] = server
         } else {
             servers.append(server)
