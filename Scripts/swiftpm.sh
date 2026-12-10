@@ -11,7 +11,10 @@ SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 # AppKit uses the linked SDK version to choose behaviour such as sheet resizing.
 # Keep the deployment target aligned with Package.swift; applying it to dependencies
 # too keeps their link steps from receiving conflicting minimum versions.
+# A fresh checkout gives every file a new timestamp. Comparing file contents
+# instead lets a restored build recompile only the files that really changed.
 exec swift "$ACTION" \
     --triple "$(uname -m)-apple-macosx15.0" \
     -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$SDK_VERSION" \
+    -Xswiftc -enable-incremental-file-hashing \
     "$@"

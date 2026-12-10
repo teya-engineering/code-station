@@ -4,30 +4,66 @@ import json
 import os
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
 
 
-def select_tests(tests, shard, count):
+TIMINGS = Path(__file__).with_name("ci-test-timings.json")
+
+
+def suite_of(test):
+    # Keep nested suites together so their shared fixtures stay in one process.
+    return ".".join(test.split("/")[0].split(".")[:2])
+
+
+def tests_in(tests, suites):
+    pattern = "^(?:" + "|".join(re.escape(suite) for suite in sorted(suites)) + r")(?:[./]|$)"
+    return pattern, {test for test in tests if re.search(pattern, test)}
+
+
+def select_tests(tests, shard, count, timings):
     if count < 1 or not 0 <= shard < count:
         raise ValueError("The shard must be between zero and the shard count minus one.")
     tests = set(tests)
-    # Keep nested suites together so their shared fixtures stay in one process.
-    suites = sorted({".".join(test.split("/")[0].split(".")[:2]) for test in tests})
-    selected = suites[shard::count]
-    if not selected:
+    # Timings are keyed by the bare suite name that Swift Testing prints.
+    recorded = {suite: timings.get(suite.split(".", 1)[1]) for suite in {suite_of(test) for test in tests}}
+    # Shards are packed by recorded run time rather than by name, so adding a
+    # suite cannot shift the slow ones onto one runner. A suite with no record
+    # yet counts as a typical one.
+    known = [value for value in recorded.values() if value is not None]
+    typical = statistics.median(known) if known else 1.0
+    seconds = {suite: typical if value is None else value for suite, value in recorded.items()}
+    suites = seconds.keys()
+    loads = [0.0] * count
+    shards = [[] for _ in range(count)]
+    for suite in sorted(suites, key=lambda suite: (-seconds[suite], suite)):
+        lightest = min(range(count), key=lambda index: (loads[index], index))
+        shards[lightest].append(suite)
+        loads[lightest] += seconds[suite]
+    if not shards[shard]:
         raise ValueError("The shard contains no test suites.")
-    pattern = "^(?:" + "|".join(re.escape(suite) for suite in selected) + r")(?:[./]|$)"
-    return pattern, {test for test in tests if re.search(pattern, test)}
+    return tests_in(tests, shards[shard])
 
 
 def test_batches(tests):
     tests = set(tests)
-    suite_count = len({".".join(test.split("/")[0].split(".")[:2]) for test in tests})
+    suites = sorted({suite_of(test) for test in tests})
     # A fresh process releases AppKit and WebKit state between groups of suites.
-    count = (suite_count + 24) // 25
-    return [select_tests(tests, index, count) for index in range(count)]
+    count = (len(suites) + 24) // 25
+    return [tests_in(tests, suites[index::count]) for index in range(count)]
+
+
+def timings_from_logs(paths):
+    timings = {}
+    for path in paths:
+        with open(path, errors="replace") as stream:
+            for line in stream:
+                match = re.search(r"Suite (\w+) (?:passed|failed) after ([0-9.]+) seconds", line)
+                if match:
+                    timings[match.group(1)] = round(float(match.group(2)), 1)
+    return dict(sorted(timings.items()))
 
 
 def check_results(path, expected):
@@ -82,6 +118,9 @@ def test_host(directory):
 
 
 def main():
+    if sys.argv[1:2] == ["timings"]:
+        print(json.dumps(timings_from_logs(sys.argv[2:]), indent=2))
+        return
     parser = argparse.ArgumentParser(description="Run one share of the Swift test suites serially.")
     parser.add_argument("shard", type=int)
     parser.add_argument("count", type=int)
@@ -95,7 +134,8 @@ def main():
     ]
     listing = subprocess.run(command + ["list"], check=True, capture_output=True, text=True)
     tests = {line.strip() for line in listing.stdout.splitlines() if line.startswith("MenuBarAppTests.")}
-    _, expected = select_tests(tests, args.shard, args.count)
+    timings = json.loads(TIMINGS.read_text())
+    _, expected = select_tests(tests, args.shard, args.count, timings)
     print(f"Shard {args.shard + 1}/{args.count}: {len(expected)} of {len(tests)} tests", flush=True)
     batches = test_batches(expected)
     with tempfile.TemporaryDirectory(prefix="code-station-ci-tests-", dir="/private/tmp") as scratch:

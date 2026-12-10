@@ -21,11 +21,11 @@ jobs:
     # The only image with Xcode 27. It is still a preview, so if it misbehaves,
     # go back to macos-26 and set .xcode-version to a 26.x release it carries.
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2]
     env:
       SWIFTPM_MODULECACHE_OVERRIDE: /private/tmp/code-station-ci-module-cache
     steps:
@@ -75,7 +75,7 @@ jobs:
       - name: Test
         env:
           SHARD: ${{ matrix.shard }}
-        run: python3 Scripts/ci-tests.py "$SHARD" 2
+        run: python3 Scripts/ci-tests.py "$SHARD" 3
 
   # Keep one required check for the whole suite, regardless of the number of runners.
   test:

@@ -19,27 +19,51 @@ class ShardTests(unittest.TestCase):
             "MenuBarAppTests.Beta/third()", "MenuBarAppTests.Gamma/fourth()",
             "MenuBarAppTests.AlphaExtra/fifth()",
         }
-        groups = [ci_tests.select_tests(tests, index, 2)[1] for index in range(2)]
+        groups = [ci_tests.select_tests(tests, index, 2, {})[1] for index in range(2)]
         self.assertEqual(groups[0] | groups[1], tests)
         self.assertFalse(groups[0] & groups[1])
         for group in groups:
             self.assertEqual("MenuBarAppTests.Alpha/first()" in group,
                              "MenuBarAppTests.Alpha.Nested/second()" in group)
-        pattern, selected = ci_tests.select_tests(tests, 0, 2)
+        pattern, selected = ci_tests.select_tests(tests, 0, 2, {})
         self.assertEqual({test for test in tests if re.search(pattern, test)}, selected)
         self.assertFalse(re.search(pattern, "MenuBarAppTestsXAlpha/first()"))
 
     def test_discovery_order_does_not_change_the_shards(self):
         tests = ["MenuBarAppTests.Alpha/one()", "MenuBarAppTests.Beta/two()"]
-        self.assertEqual(ci_tests.select_tests(tests, 0, 2),
-                         ci_tests.select_tests(reversed(tests), 0, 2))
+        self.assertEqual(ci_tests.select_tests(tests, 0, 2, {}),
+                         ci_tests.select_tests(reversed(tests), 0, 2, {}))
 
     def test_invalid_and_empty_shards_fail(self):
         for shard, count in [(-1, 2), (2, 2), (0, 0), (1, 2)]:
             with self.subTest(shard=shard, count=count), self.assertRaises(ValueError):
-                ci_tests.select_tests({"MenuBarAppTests.Alpha/one()"}, shard, count)
+                ci_tests.select_tests({"MenuBarAppTests.Alpha/one()"}, shard, count, {})
         with self.assertRaises(ValueError):
-            ci_tests.select_tests(set(), 0, 2)
+            ci_tests.select_tests(set(), 0, 2, {})
+
+    def test_slow_suites_are_spread_by_recorded_time_not_by_name(self):
+        timings = {"Alpha": 100, "Beta": 90, "Gamma": 10, "Delta": 10, "Epsilon": 5}
+        tests = {f"MenuBarAppTests.{name}/one()" for name in timings} | {"MenuBarAppTests.Unrecorded/one()"}
+        groups = [ci_tests.select_tests(tests, index, 2, timings)[1] for index in range(2)]
+        self.assertEqual(groups[0] | groups[1], tests)
+        self.assertFalse(groups[0] & groups[1])
+        loads = [sum(timings.get(test.split(".")[1].split("/")[0], 10) for test in group) for group in groups]
+        self.assertLessEqual(abs(loads[0] - loads[1]), 10)
+        self.assertNotEqual("MenuBarAppTests.Alpha/one()" in groups[0], "MenuBarAppTests.Beta/one()" in groups[0])
+
+    def test_recorded_timings_are_read_from_ci_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "shard.log"
+            log.write_text(
+                "test-shard (0)\t2026-12-10T09:52:55Z ✔ Suite Alpha passed after 12.345 seconds.\n"
+                "test-shard (0)\t2026-12-10T09:52:56Z ✘ Suite Beta failed after 3 seconds with 1 issue.\n"
+                "test-shard (0)\t2026-12-10T09:52:57Z ✔ Test gamma() passed after 9.0 seconds.\n")
+            self.assertEqual(ci_tests.timings_from_logs([log]), {"Alpha": 12.3, "Beta": 3.0})
+
+    def test_the_checked_in_timings_are_seconds_by_suite(self):
+        timings = json.loads(ci_tests.TIMINGS.read_text())
+        self.assertTrue(timings)
+        self.assertTrue(all(isinstance(value, (int, float)) and value >= 0 for value in timings.values()))
 
     def test_batches_bound_process_lifetime_without_omitting_or_repeating_tests(self):
         tests = {f"MenuBarAppTests.Suite{index}/one()" for index in range(101)}
