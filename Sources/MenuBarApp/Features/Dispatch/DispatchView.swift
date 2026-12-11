@@ -460,6 +460,7 @@ private struct FolderRow: View {
     let onCancelRename: () -> Void
 
     @State private var draftName = ""
+    @State private var cancelled = false
     @State private var hovering = false
     @State private var isDropTarget = false
     @FocusState private var nameFocused: Bool
@@ -482,7 +483,10 @@ private struct FolderRow: View {
                     .fieldSurface(cornerRadius: Radius.inset)
                     .focused($nameFocused)
                     .onSubmit { onRename(draftName) }
-                    .onExitCommand(perform: onCancelRename)
+                    .onExitCommand {
+                        cancelled = true
+                        onCancelRename()
+                    }
             } else {
                 Text(folder.name)
                     .font(Typography.body.weight(.semibold))
@@ -527,7 +531,12 @@ private struct FolderRow: View {
         .onTapGesture { if !isRenaming { onToggle() } }
         .focusable(!isRenaming).focused($rowFocused).focusEffectDisabled()
         .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(rowFocused ? accent : .clear, lineWidth: 2))
-        .onKeyPress(keys: [.space, .return]) { _ in onToggle(); return .handled }
+        // While renaming, Return and Space belong to the name field.
+        .onKeyPress(keys: [.space, .return]) { _ in
+            guard !isRenaming else { return .ignored }
+            onToggle()
+            return .handled
+        }
         .accessibilityElement(children: isRenaming ? .contain : .combine)
         .accessibilityLabel("\(folder.name), \(requestCount) requests")
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
@@ -547,11 +556,18 @@ private struct FolderRow: View {
         }
         .onAppear { prepareRename() }
         .onChange(of: isRenaming) { _, _ in prepareRename() }
+        // Clicking away keeps the new name, the way Finder does. Escape is the only
+        // way to throw it away.
+        .onChange(of: nameFocused) { _, focused in
+            guard !focused, isRenaming, !cancelled else { return }
+            onRename(draftName)
+        }
     }
 
     private func prepareRename() {
         guard isRenaming else { return }
         draftName = folder.name
+        cancelled = false
         nameFocused = true
     }
 }
@@ -671,7 +687,7 @@ private struct RequestRow: View {
         .focusable(isEnabled && !isRenaming).focused($rowFocused).focusEffectDisabled()
         .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(rowFocused ? accent : .clear, lineWidth: 2))
         .onKeyPress(keys: [.space, .return]) { _ in
-            guard isEnabled else { return .ignored }
+            guard isEnabled, !isRenaming else { return .ignored }
             onSelect()
             return .handled
         }
