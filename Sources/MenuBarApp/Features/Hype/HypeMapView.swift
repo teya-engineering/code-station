@@ -97,7 +97,10 @@ struct HypeMapScene: Equatable {
         case .changing: 0.8
         case .command: 1
         case .waiting: 0.04
-        case .done, .stopped, .failed: 0
+        // An ended turn still drifts, so the map reads as resting rather than frozen.
+        // A failure holds still to stand apart from a turn that ended well.
+        case .done, .stopped: 0.15
+        case .failed: 0
         }
     }
 }

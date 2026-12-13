@@ -433,7 +433,7 @@ struct HypeTurnTests {
         }
     }
 
-    @Test func theMapMovesWhileTheAgentWorksAndRestsWhenItEnds() {
+    @Test func theMapMovesWhileTheAgentWorksAndDriftsWhenItEnds() {
         let map = HypeMapView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         map.update(scene(.searching), hue: .white, moving: true)
         #expect(map.loops.contains("sweep"))
@@ -442,7 +442,9 @@ struct HypeTurnTests {
         #expect(map.loops.contains("rings"))
         #expect(!map.loops.contains("sweep"))
         map.update(scene(.done), hue: .white, moving: true)
-        #expect(!map.loops.contains("spin") && !map.loops.contains("rings"))
+        #expect(map.loops.contains("spin") && !map.loops.contains("rings"))
+        map.update(scene(.failed), hue: .white, moving: true)
+        #expect(map.loops.isEmpty)
         // A replay holds the moment still enough to read.
         var replay = scene(.command)
         replay.isLive = false
