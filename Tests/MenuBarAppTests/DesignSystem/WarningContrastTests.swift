@@ -196,7 +196,7 @@ struct WarningContrastTests {
     // A rail shortcut's glyph takes its tool's ink while pointed at. It sits on the band the
     // rail is drawn on, and on the tool's own wash over that band.
     @Test func everyRailToolIsReadableInBothAppearances() throws {
-        let tools: [RailTool] = [.opinion, .swarm, .preview, .terminal, .find, .export, .recap, .ask, .more]
+        let tools: [RailTool] = [.opinion, .swarm, .preview, .terminal, .find, .hype, .export, .recap, .ask, .more]
         for appearance in try appearances() {
             let band = try swatch(Theme.statusBand, in: appearance)
             for tool in tools {
@@ -205,8 +205,9 @@ struct WarningContrastTests {
                 let ink = try swatch(tint.ink, in: appearance).over(wash)
                 #expect(ink.contrast(against: wash) >= 4.5,
                         "\(tool) on its wash on \(appearance.name.rawValue)")
-                // The terminal's ink is made for its dark wash and never shows on the bare band.
-                if tool != .terminal {
+                // The terminal and the stage bring a dark wash of their own, and their ink is
+                // made for it and never shows on the bare band.
+                if tool != .terminal && tool != .hype {
                     #expect(ink.contrast(against: band) >= 4.5,
                             "\(tool) on the band on \(appearance.name.rawValue)")
                 }

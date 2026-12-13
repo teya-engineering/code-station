@@ -409,6 +409,14 @@ enum Theme {
         // For a shortcut that is no particular tool, such as the overflow.
         static let plain = RailTint(colour: nil, ink: .primary, wash: Theme.field, edge: .clear)
 
+        // Hype mode borrows the stage's own surface, the way the terminal borrows the
+        // shell's: the seat goes dark like the stage it opens.
+        static let hype = RailTint(
+            colour: Theme.brand,
+            ink: Theme.Stage.ink,
+            wash: Theme.Stage.surface,
+            edge: adaptive(light: .clear, dark: NSColor(white: 1, alpha: 0.14)))
+
         private static func wheel(_ light: UInt32, ink: UInt32,
                                   dark: UInt32, darkInk: UInt32) -> RailTint {
             let colour = adaptive(light: rgb(light), dark: rgb(dark))
@@ -424,6 +432,62 @@ enum Theme {
                     blue: CGFloat(hex & 0xFF) / 255,
                     alpha: alpha)
         }
+    }
+
+    // The stage a turn is drawn on in Hype mode. Dark in both appearances, like
+    // `terminal`, since it is a room of its own and not a pane of the window. Words on it
+    // take `ink` at one of three strengths, the way text on paper has three levels.
+    enum Stage {
+        static let surface = fixed(0x121210)
+        // The room's light: brightest behind the core, falling away to the corners.
+        static let lit = fixed(0x1D1D19)
+        static let dim = fixed(0x141412)
+        static let deep = fixed(0x0E0E0C)
+        static let ink = fixed(0xECE9DD)
+        static let secondaryInk = ink.opacity(0.6)
+        static let tertiaryInk = ink.opacity(0.38)
+        static let rule = ink.opacity(0.12)
+        static let hover = ink.opacity(0.07)
+        // A card standing over the map, and the well a command or a diff sits in.
+        static let card = fixed(0x1C1C19, alpha: 0.95)
+        static let well = fixed(0x0C0C0A)
+        // The plate that keeps the prompt: the user bubble's own leaf, as it is in dark.
+        static let asked = fixed(0x343826, alpha: 0.72)
+        // Ink on a filled mark of a call's colour.
+        static let onMark = fixed(0x121210)
+
+        private static func fixed(_ hex: UInt32, alpha: Double = 1) -> Color {
+            Color(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255, opacity: alpha)
+        }
+    }
+
+    // What kind of work a call is, as a colour on the stage: the core, the call's row and
+    // its block on the tape all wear it. Each is the dark value of a colour that already
+    // means the same thing elsewhere, and none changes with the appearance, since the
+    // stage does not.
+    enum CallKind: Equatable, Sendable {
+        case read, search, change, command, thinking
+        // Stopped and waiting for the person.
+        case waiting
+        // A call that is none of the above, such as one to an MCP server.
+        case other
+
+        var colour: Color {
+            switch self {
+            case .read: Color(.sRGB, red: 0.271, green: 0.580, blue: 0.941)
+            case .search: Color(.sRGB, red: 0.169, green: 0.722, blue: 0.749)
+            case .change: Color(.sRGB, red: 0.612, green: 0.769, blue: 0.416)
+            case .command: Theme.brand
+            case .thinking: Stage.ink
+            case .waiting: Color(.sRGB, red: 0.90, green: 0.72, blue: 0.36)
+            case .other: Color(.sRGB, red: 0.69, green: 0.68, blue: 0.64)
+            }
+        }
+
+        // A call that failed, and a turn that finished, whatever kind of work it was.
+        static let failed = Color(.sRGB, red: 0.851, green: 0.388, blue: 0.357)
+        static let done = Color(.sRGB, red: 0.49, green: 0.72, blue: 0.52)
     }
 
     // The eight series slots a chart draws from, in a fixed order: the first series in a

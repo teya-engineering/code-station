@@ -117,6 +117,32 @@ enum Motion {
     // curve a line draws on.
     static let flood = drawAnimation(duration: revealDuration)
 
+    // The stage of Hype mode opening as a circle from its seat, and closing on it. A
+    // whole room arriving, so it takes longer than a panel, and it still leaves faster.
+    static let stageOpenDuration: TimeInterval = 0.82
+    static let stageCloseDuration: TimeInterval = 0.34
+    static let stageOpen = Animation.timingCurve(0.3, 0.7, 0.2, 1, duration: stageOpenDuration)
+    static let stageClose = Animation.timingCurve(0.5, 0, 0.9, 0.5, duration: stageCloseDuration)
+    // The map and the answer making room for each other.
+    static let stageShiftDuration: TimeInterval = 0.5
+    static let stageShift = Animation.timingCurve(0.3, 0.7, 0.2, 1, duration: stageShiftDuration)
+    // The loops the stage's map plays while a turn runs: the core turning, a command's
+    // rings, a search's sweep, the rings closing in while it waits, and the beat of the
+    // file in hand. The core's pace is a multiple of its period, set by the kind of work.
+    static let stageCorePeriod: TimeInterval = 14
+    static let stageDialPeriod: TimeInterval = 90
+    static let stageRingPeriod: TimeInterval = 1.1
+    static let stageSweepPeriod: TimeInterval = 2.6
+    static let stageWaitPeriod: TimeInterval = 1.4
+    static let stageBeatPeriod: TimeInterval = 1.25
+    static let stageBeamPeriod: TimeInterval = 0.9
+    // The one ring that goes out across the room when a turn is done, and how long the
+    // core stays red after a call fails.
+    static let stageDoneDuration: TimeInterval = 1.4
+    static let stageFlashDuration: TimeInterval = 0.9
+    // The Hype seat's orbit going once round its core.
+    static let railOrbitOnceDuration: TimeInterval = 0.9
+
     static let brandOrbitDuration: TimeInterval = 1.12
     static let brandGleamDuration: TimeInterval = 1.6
     static let wordmarkPeriod: TimeInterval = 2.2

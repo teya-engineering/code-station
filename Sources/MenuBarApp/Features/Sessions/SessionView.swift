@@ -73,6 +73,14 @@ struct SessionView: View {
     // the seat sits, so the panel can be hung under it.
     @State var swarmLaunch: SwarmLaunchDraft?
     @State var swarmSeatFrame = CGRect.zero
+    @State var hypeStage = HypeStageState()
+    @State var hypeSeatFrame = CGRect.zero
+    @State var hypeStageFrame = CGRect.zero
+    @State var hypeRings: Int?
+    @State var hypeFlightFrames = HypeFlightFrames()
+    @State var hypeFlights: [HypeFlight] = []
+    // Set once the stage has finished opening over the transcript.
+    @State var hypeCoversTranscript = false
     @State var swarmPanelSize = CGSize.zero
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
@@ -387,6 +395,8 @@ struct SessionView: View {
             .background(recapShortcut)
             .background(stopShortcut)
             .background(swarmShortcut)
+            .background(hypeShortcut)
+            .background(DarkWindow(isOn: hypeOn))
             .background(WindowAnchor(monitor: findMonitor))
             .background(WindowAnchor(monitor: commandFindMonitor)
                 .keyMonitor(commandFindMonitor, follows: .findInConversation))
@@ -698,6 +708,7 @@ struct SessionView: View {
         let state = runner.state(target)
         if state.isBusy, state != .stopping, escapeIsUnclaimed,
            !recapState.isOpen, !commandPalette.isPresented,
+           !(hypeOn && tab == .conversation && hypeStage.claimsEscape),
            !(tab == .changes && changesNavigation.askingWholeChange) {
             Button("") { runner.stop(target) }
                 .keyboardShortcut(.escape, modifiers: [])

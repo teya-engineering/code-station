@@ -166,6 +166,7 @@ struct MessageView: View, Equatable {
                                         topLeadingRadius: Radius.floating, bottomLeadingRadius: Radius.floating,
                                         bottomTrailingRadius: Radius.tag, topTrailingRadius: Radius.floating)))
             .subjectReachBody()
+            .hypeFlightSource(.prompt(message.id))
             // The cap sits outside the background so it only limits how far long text
             // can wrap; the bubble itself hugs the text instead of filling the cap. It
             // grows with the text so a bubble holds about the same number of words at

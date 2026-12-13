@@ -65,7 +65,7 @@ extension SessionView {
                     // The field must be fully visible as soon as it takes focus.
                     .transition(.identity)
             }
-            transcript(session, replies: !blocked)
+            hypeLayer(session: session) { transcript(session, replies: !blocked) }
             Divider().overlay(Theme.hairline)
             composer(session: session, project: project, blocked: blocked)
         }
@@ -357,75 +357,83 @@ extension SessionView {
                     .transition(.fadeIn)
             }
 
-            // A dismissed notice comes back if the wait runs past its next deadline, since
-            // the row is asking for someone again and this card holds the only answers.
-            if state == .waiting, !waitNoticeDismissed || runner.waitIsStale(sessionID),
-               let waitingSince = runner.waitingSince(sessionID) {
-                WaitingNotice(since: waitingSince,
-                              tasks: runner.backgroundTasks(sessionID),
-                              isStale: runner.waitIsStale(sessionID),
-                              agentTitle: session.agent.title,
-                              command: { store.messages(of: session.id).shellCommand(for: $0) },
-                              onKeepWaiting: {
-                                  withAnimation(reduceMotion ? nil : Motion.leave) {
-                                      waitNoticeDismissed = true
-                                  }
-                                  runner.keepWaiting(sessionID)
-                              },
-                              onEnd: { runner.endWait(sessionID) })
-                    .transition(dismissal)
-            }
-
-            if case .reconnecting(let message) = state {
-                HStack(alignment: .top, spacing: Space.md) {
-                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text("Codex is reconnecting")
-                            .fontWeight(.semibold)
-                        Text(message)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .warningCard()
-            }
-
-            if state == .stalled {
-                VStack(alignment: .leading, spacing: Space.md) {
-                    HStack(alignment: .top, spacing: Space.md) {
-                        Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
-                        VStack(alignment: .leading, spacing: Space.xxs) {
-                            Text("Codex has stopped responding")
-                                .fontWeight(.semibold)
-                            Text("There has been no output for five minutes, with no command, question, or background task in progress. "
-                                + "You can keep waiting, stop the turn, or retry it safely.")
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    HStack(spacing: Space.md) {
-                        Spacer(minLength: 0)
-                        ActionButton(title: "Stop", tone: .outlined,
-                                     height: ControlHeight.md, size: Typography.Size.detail) {
-                            runner.stop(sessionID)
-                        }
-                        if runner.canRetryStalled(sessionID) {
-                            ActionButton(title: "Retry turn", height: ControlHeight.md, size: Typography.Size.detail) {
-                                runner.retryStalled(sessionID)
-                            }
-                        }
-                    }
-                }
-                .warningCard()
-            }
-
-            TurnEndActions(sessionID: sessionID, agent: session.agent, state: state)
+            turnNotices(session: session, state: state)
         }
         .environment(\.secondOpinionLineup, lineup)
         .modifier(SentPromptCommands(agent: session.agent,
                                      workingDirectories: store.workingDirectories(for: session),
                                      latestPromptID: store.messages(of: session.id).last(where: { $0.role == .user })?.id))
+    }
+
+    // What the runner has to say about a turn that is not simply running or done: a wait
+    // on a background task, a lost connection, an agent gone quiet, a failure and the way
+    // out of it. Shared with the stage of Hype mode, so covering the transcript never
+    // hides a notice or the action that resolves it.
+    @ViewBuilder func turnNotices(session: ChatSession, state: SessionState) -> some View {
+        // A dismissed notice comes back if the wait runs past its next deadline, since
+        // the row is asking for someone again and this card holds the only answers.
+        if state == .waiting, !waitNoticeDismissed || runner.waitIsStale(sessionID),
+           let waitingSince = runner.waitingSince(sessionID) {
+            WaitingNotice(since: waitingSince,
+                          tasks: runner.backgroundTasks(sessionID),
+                          isStale: runner.waitIsStale(sessionID),
+                          agentTitle: session.agent.title,
+                          command: { store.messages(of: session.id).shellCommand(for: $0) },
+                          onKeepWaiting: {
+                              withAnimation(reduceMotion ? nil : Motion.leave) {
+                                  waitNoticeDismissed = true
+                              }
+                              runner.keepWaiting(sessionID)
+                          },
+                          onEnd: { runner.endWait(sessionID) })
+                .transition(dismissal)
+        }
+
+        if case .reconnecting(let message) = state {
+            HStack(alignment: .top, spacing: Space.md) {
+                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text("Codex is reconnecting")
+                        .fontWeight(.semibold)
+                    Text(message)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .warningCard()
+        }
+
+        if state == .stalled {
+            VStack(alignment: .leading, spacing: Space.md) {
+                HStack(alignment: .top, spacing: Space.md) {
+                    Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text("Codex has stopped responding")
+                            .fontWeight(.semibold)
+                        Text("There has been no output for five minutes, with no command, question, or background task in progress. "
+                            + "You can keep waiting, stop the turn, or retry it safely.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: Space.md) {
+                    Spacer(minLength: 0)
+                    ActionButton(title: "Stop", tone: .outlined,
+                                 height: ControlHeight.md, size: Typography.Size.detail) {
+                        runner.stop(sessionID)
+                    }
+                    if runner.canRetryStalled(sessionID) {
+                        ActionButton(title: "Retry turn", height: ControlHeight.md, size: Typography.Size.detail) {
+                            runner.retryStalled(sessionID)
+                        }
+                    }
+                }
+            }
+            .warningCard()
+        }
+
+        TurnEndActions(sessionID: sessionID, agent: session.agent, state: state)
     }
 
     // What to do with what the turn left behind. It sits at the end of the conversation

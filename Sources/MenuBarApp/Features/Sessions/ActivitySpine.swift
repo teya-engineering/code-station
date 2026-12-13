@@ -315,6 +315,7 @@ private struct CallReceipt: View, Equatable {
                     .transition(.fold)
             }
         }
+        .hypeFlightSource(.call(tool.id))
     }
 
     private var row: some View {
