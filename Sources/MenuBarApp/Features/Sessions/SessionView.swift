@@ -82,6 +82,7 @@ struct SessionView: View {
     // Set once the stage has finished opening over the transcript.
     @State var hypeCoversTranscript = false
     @State var swarmPanelSize = CGSize.zero
+    @State var swarmExpanded = false
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
     @State var shortcutEditor: ShortcutEditorRequest?
@@ -686,7 +687,7 @@ struct SessionView: View {
     // for themselves.
     private var escapeIsUnclaimed: Bool {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
-            && !findFocused && !previewAddressFocused && swarmLaunch == nil
+            && !findFocused && !previewAddressFocused && swarmLaunch == nil && !swarmExpanded
     }
 
     // The Swarm seat's key works wherever the seat is on the rail.

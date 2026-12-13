@@ -37,17 +37,32 @@ extension SessionView {
 
     private func conversationContent(session: ChatSession, project: Project) -> some View {
         let swarmOpen = swarms?.isPaneOpen(sessionID) == true
-        return SwarmSplit {
+        return Group {
+            if swarmExpanded {
+                SwarmWorkspace(sessionID: sessionID, collapse: { swarmExpanded = false })
+                    .transition(.headerPage(reduceMotion: reduceMotion))
+            } else {
+                swarmConversation(session: session, project: project, open: swarmOpen)
+            }
+        }
+        .motion(Motion.reveal, value: swarmExpanded)
+        .onChange(of: swarmOpen) { _, open in
+            if !open, swarms?.membership(of: sessionID) != nil { swarmExpanded = false }
+        }
+    }
+
+    private func swarmConversation(session: ChatSession, project: Project, open: Bool) -> some View {
+        SwarmSplit {
             chatColumn(session: session, project: project)
-            if swarmOpen {
+            if open {
                 HStack(spacing: 0) {
                     Hairline(axis: .vertical)
-                    SwarmPane(sessionID: sessionID) { swarms?.setPaneOpen(false, for: sessionID) }
+                    SwarmPane(sessionID: sessionID, expand: { swarmExpanded = true }) { swarms?.setPaneOpen(false, for: sessionID) }
                 }
                 .transition(.drawer(from: .trailing, reduceMotion: reduceMotion))
             }
         }
-        .motion(Motion.reveal, value: swarmOpen)
+        .motion(Motion.reveal, value: open)
     }
 
     private func chatColumn(session: ChatSession, project: Project) -> some View {

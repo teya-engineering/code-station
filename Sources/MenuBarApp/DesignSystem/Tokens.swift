@@ -288,6 +288,26 @@ enum ReviewMetrics {
 // and a post's header to fit on one line, narrow enough that the chat keeps most of the
 // window. In a small window it gives way down to its narrowest before the chat does.
 enum SwarmMetrics {
+    static let inspectorWidth: CGFloat = 310
+    static let inspectorBreakpoint: CGFloat = 1000
+    static let mapWideWidth: CGFloat = 680
+    static let mapHeight: CGFloat = 440
+    static let mapCardWidth: CGFloat = 212
+    static let mapCardHeight: CGFloat = 124
+    static let mapCore: CGFloat = 184
+    static let mapCoreMark: CGFloat = 48
+    static let mapRowGap: CGFloat = 48
+    static let mapEdge: CGFloat = 24
+    static let mapCompactCoreRoom: CGFloat = 260
+    static let mapSpatialLimit = 8
+    static let mapWire: CGFloat = 1
+    static let mapPoint: CGFloat = 4
+    static let mapLineOpacity: CGFloat = 0.28
+    static let mapMutedOpacity: Double = 0.5
+    static let mapTilt: Double = 2
+    static let mapHighlightOpacity: Double = 0.06
+    static let inspectionWidth: CGFloat = 800
+    static let previewPosts = 3
     static let paneWidth: CGFloat = 436
     static let paneMinWidth: CGFloat = 240
     // The room the chat keeps beside the pane before the pane starts to give way.

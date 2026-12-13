@@ -11,7 +11,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
     case runLastCommand, savedCommands, stopCommand
     case previewAddress, previewBack, previewForward
     case stopTurn, editSuggestion, sendSuggestion, cancelSuggestion
-    case switchAgent, changeModel, changeEffort, swarm, hype
+    case switchAgent, changeModel, changeEffort, swarm, swarmView, swarmClearFocus, hype
     case dictate, stopDictating, throwAwayTake
     case branches, commitSelected, askWholeChange, stepFindings, triageFinding, toggleViewed, nextNotViewed
     case saveFile, findInFile, findInFiles, findFileNames, closeFile, renameFile, trashFile
@@ -154,6 +154,13 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         case .swarm:
             Info(title: "Swarm", detail: "Start a swarm in this session, or show and hide the board of the one it is in.",
                  keys: KeyCombo("s", [.command, .control]), scope: .pane(.conversation), canChange: true)
+        case .swarmView:
+            Info(title: "Switch swarm view", detail: "Open Team map, Board or Changes in the expanded swarm.",
+                 keys: nil, scope: .pane(.conversation, firstClaim: true),
+                 alsoKeys: (1...3).map { KeyCombo("\($0)", []) }, label: "1 … 3 · ← → on tabs")
+        case .swarmClearFocus:
+            Info(title: "Clear swarm focus", detail: "Show the whole team in the expanded swarm.",
+                 keys: KeyCombo(KeyCombo.escape, []), scope: .pane(.conversation, firstClaim: true))
         case .hype:
             Info(title: "Hype mode", detail: "Watch the turn as a live map of the work, or go back to the transcript.",
                  keys: KeyCombo("f", [.command, .option]), scope: .pane(.conversation), canChange: true)
@@ -275,7 +282,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
     static let groups: [(title: String, commands: [AppCommand])] = [
         ("Moving around", [.goBack, .goForward, .commandPalette, .filterSidebar, .nextWaiting]),
         ("Sessions", [.newSession, .switchTab, .terminal, .maximizeTerminal, .findInConversation,
-                      .runLastCommand, .savedCommands, .stopCommand, .stopTurn, .switchAgent, .changeModel, .changeEffort, .swarm, .hype, .editSuggestion,
+                      .runLastCommand, .savedCommands, .stopCommand, .stopTurn, .switchAgent, .changeModel, .changeEffort, .swarm, .swarmView, .swarmClearFocus, .hype, .editSuggestion,
                       .sendSuggestion, .cancelSuggestion, .dictate, .stopDictating, .throwAwayTake]),
         ("Preview", [.previewAddress, .previewBack, .previewForward]),
         ("Changes", [.branches, .commitSelected, .askWholeChange, .stepFindings, .triageFinding,

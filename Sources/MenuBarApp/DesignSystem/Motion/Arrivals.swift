@@ -34,12 +34,13 @@ private struct ReadingWash<Value: Equatable>: ViewModifier {
     let strength: Double
     let cornerRadius: CGFloat
     let outset: CGFloat
+    let active: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content.background {
-            if !reduceMotion {
+            if !reduceMotion && active {
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .fill(colour)
                     .padding(-outset)
@@ -72,8 +73,8 @@ extension View {
 
     func washes<Value: Equatable>(on value: Value, colour: Color = Theme.brand, strength: Double = 0.6,
                                   cornerRadius: CGFloat = Radius.tag,
-                                  outset: CGFloat = Space.xxs) -> some View {
+                                  outset: CGFloat = Space.xxs, active: Bool = true) -> some View {
         modifier(ReadingWash(value: value, colour: colour, strength: strength,
-                             cornerRadius: cornerRadius, outset: outset))
+                             cornerRadius: cornerRadius, outset: outset, active: active))
     }
 }

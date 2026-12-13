@@ -11,6 +11,7 @@ struct SwarmPane: View {
     static let fresh: TimeInterval = 2
 
     let sessionID: UUID
+    var expand: (() -> Void)? = nil
     let close: () -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
@@ -188,6 +189,12 @@ struct SwarmPane: View {
                     .transition(.opacity)
                     .accessibilityIdentifier("swarm-fold-all")
                 }
+                if let expand {
+                    GlyphButton(icon: "arrow.up.left.and.arrow.down.right", side: ControlHeight.sm, action: expand)
+                        .appTooltip("Expand swarm")
+                        .accessibilityLabel("Expand swarm")
+                        .accessibilityIdentifier("swarm-expand")
+                }
                 GlyphButton(icon: "ellipsis", side: ControlHeight.sm)
                     .appTooltip("Swarm actions")
                     .appMenu { menu(swarm, viewer: viewer, swarms: swarms) }
@@ -218,47 +225,10 @@ struct SwarmPane: View {
             })
         }
         entries.append(.separator)
-        entries.append(.item("End swarm…", kind: .destructive, icon: "xmark") { confirmEnd(swarm, swarms: swarms) })
+        entries.append(.item("End swarm…", kind: .destructive, icon: "xmark") {
+            SwarmActions.confirmEnd(swarm, sessionID: sessionID, store: store, swarms: swarms, dialogs: dialogs)
+        })
         return entries
-    }
-
-    // Ending takes the members, their worktrees and the board. The dialog is built once
-    // git has said whether any member still holds work that was never merged, since that
-    // work is the one thing that cannot be had back.
-    private func confirmEnd(_ swarm: Swarm, swarms: SwarmStore) {
-        let session = store.session(sessionID)
-        let workspace = session?.workspaceID.flatMap { store.workspace($0) }
-        let subject = workspace.map { Dialog.Impact.Subject(name: $0.name, kind: .workspace, empty: $0.projectIDs.isEmpty) }
-            ?? session.flatMap { store.project($0.projectID) }.map { Dialog.Impact.Subject(name: $0.name) }
-        let members = swarm.team.filter { !$0.removed }
-        let base = swarms.baseBranch(of: swarm.id)
-        Task {
-            let unmerged = await swarms.unmerged(in: swarm.id)
-            var rows: [Dialog.Impact.Row] = []
-            if !members.isEmpty {
-                let names = members.prefix(2).map { "@\($0.name)" }.joined(separator: " ")
-                    + (members.count > 2 ? " +\(members.count - 2)" : "")
-                rows.append(.init(title: "\(counted(members.count, "member session")) and their worktrees",
-                                  detail: names))
-            }
-            rows.append(.init(title: "The board and its \(counted(swarm.posts.count, "post"))", detail: ""))
-            rows.append(.init(title: "This session and its conversation", detail: "", kept: true))
-            rows.append(.init(title: "Everything already merged into \(base ?? "this session's checkout")",
-                              detail: "", kept: true))
-            let warning = unmerged.isEmpty ? nil
-                : "\(unmerged.map { "@" + $0 }.joined(separator: ", ")) "
-                    + (unmerged.count == 1 ? "has" : "have")
-                    + " work that is not merged. It is deleted with the worktree and cannot be restored."
-            dialogs.show(.impact("End this swarm?",
-                                 message: "The coordinator goes back to being an ordinary session.",
-                                 subject: subject, rows: rows, warning: warning, action: "End swarm") {
-                Task {
-                    if case .failure(let failure) = await swarms.end(swarm.id) {
-                        dialogs.show(.notice("Could not end the swarm", message: failure.message))
-                    }
-                }
-            })
-        }
     }
 
     // MARK: - Status

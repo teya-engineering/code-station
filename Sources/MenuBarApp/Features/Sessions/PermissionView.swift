@@ -15,6 +15,9 @@ struct PermissionCard: View {
     var projectPath: String = ""
     // Opens the second opinion ask dialog on a plan. Nil where there is no plan to judge.
     var secondOpinion: (() -> Void)? = nil
+    var allowTitle = "Allow"
+    var denyTitle = "Deny"
+    var wrapsActions = false
     let onAnswer: (PermissionAnswer) -> Void
 
     var body: some View {
@@ -97,8 +100,9 @@ struct PermissionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: Space.md) {
-                CardButton(title: "Allow", prominent: true) { onAnswer(.allowOnce) }
+            let actions = wrapsActions ? AnyLayout(FlowRow(spacing: Space.md)) : AnyLayout(HStackLayout(spacing: Space.md))
+            actions {
+                CardButton(title: allowTitle, prominent: true) { onAnswer(.allowOnce) }
                 // The folder takes the place of "always allow" rather than sitting beside
                 // it, because when the folder is the reason it is also the better answer:
                 // allowing the whole tool everywhere is a far wider yes than the question
@@ -110,13 +114,13 @@ struct PermissionCard: View {
                 } else if let always = request.alwaysTitle {
                     CardButton(title: always) { onAnswer(.allowAlways) }
                 }
-                Spacer(minLength: 0)
+                if !wrapsActions { Spacer(minLength: 0) }
                 if request.subjectIsMarkdown, let secondOpinion {
                     SecondOpinionButton(usual: Preferences.secondOpinionLineup().map(\.agent),
                                         action: secondOpinion)
                         .appTooltip("Ask other agents to check this plan before anything changes")
                 }
-                CardButton(title: "Deny") { onAnswer(.deny) }
+                CardButton(title: denyTitle) { onAnswer(.deny) }
             }
         }
         .padding(Space.lg)

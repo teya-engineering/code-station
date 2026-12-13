@@ -21,7 +21,7 @@ enum GitInspector {
     static func snapshot(at path: String, commandTimeout: TimeInterval? = nil,
                          lane: Git.Lane = .background, comparingToLastCommit: Bool = false,
                          findingRemoteBase: Bool = false, comparingToRemote: Bool = false,
-                         remoteRef: String? = nil) async -> GitSnapshot {
+                         remoteRef: String? = nil, comparisonBase: GitCompareBase? = nil) async -> GitSnapshot {
         guard let tool = Git.tool() else { return .state(.gitMissing) }
         let url = URL(fileURLWithPath: path)
         return await Git.offMain(lane: lane) {
@@ -31,13 +31,13 @@ enum GitInspector {
                      comparingToLastCommit: comparingToLastCommit,
                      findingRemoteBase: findingRemoteBase,
                      comparingToRemote: comparingToRemote,
-                     remoteRef: remoteRef)
+                     remoteRef: remoteRef, comparisonBase: comparisonBase)
         }
     }
 
     private static func snapshot(tool: Git.Tool, url: URL, commandTimeout: TimeInterval?,
                                  comparingToLastCommit: Bool, findingRemoteBase: Bool,
-                                 comparingToRemote: Bool, remoteRef: String?) -> GitSnapshot {
+                                 comparingToRemote: Bool, remoteRef: String?, comparisonBase: GitCompareBase?) -> GitSnapshot {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
         guard exists && isDirectory.boolValue else { return .state(.missingFolder) }
@@ -131,7 +131,8 @@ enum GitInspector {
         if (findingRemoteBase || comparingToRemote) && snapshot.hasCommits {
             snapshot.remoteBase = remoteBase(tool: tool, url: url, timeout: commandTimeout, preferring: remoteRef)
         }
-        if comparingToRemote, let base = snapshot.remoteBase {
+        if let comparisonBase { snapshot.remoteBase = comparisonBase }
+        if comparingToRemote || comparisonBase != nil, let base = snapshot.remoteBase {
             let committed = Git.run(tool, ["diff", base.commit, "--name-status", "-z", "--no-ext-diff", "-M"],
                                     in: url, timeout: commandTimeout)
             guard committed.ok else { return .state(.failed(committed.failureMessage)) }
