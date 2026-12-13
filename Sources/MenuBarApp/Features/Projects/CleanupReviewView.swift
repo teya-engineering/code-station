@@ -596,11 +596,15 @@ private struct WaitingRow: View {
                 CleanupReasonChip(text: chipText(reason), reason: reason,
                                   diff: isChecking ? nil : diff)
             }
+            // Nothing after the chips may hold its full width. When the line runs out of
+            // room it must truncate, or the row grows wider than the card and the card's
+            // clip cuts both ends.
             if isChecking {
                 Text("Checking the worktree…")
                     .font(Typography.caption)
                     .foregroundStyle(.tertiary)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .layoutPriority(-2)
                     .transition(.opacity)
             }
             HStack(spacing: Space.sm) {
@@ -616,7 +620,6 @@ private struct WaitingRow: View {
                 .font(Typography.caption)
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
-                .fixedSize()
         }
         .motion(Motion.reveal, value: isChecking)
     }
