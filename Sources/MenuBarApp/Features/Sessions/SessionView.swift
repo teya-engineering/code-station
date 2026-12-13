@@ -396,7 +396,6 @@ struct SessionView: View {
             .background(stopShortcut)
             .background(swarmShortcut)
             .background(hypeShortcut)
-            .background(DarkWindow(isOn: hypeOn))
             .background(WindowAnchor(monitor: findMonitor))
             .background(WindowAnchor(monitor: commandFindMonitor)
                 .keyMonitor(commandFindMonitor, follows: .findInConversation))

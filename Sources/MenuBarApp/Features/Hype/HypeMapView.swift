@@ -150,7 +150,8 @@ final class HypeMapView: LoopLayerView {
         var waiting = CGColor.white
     }
 
-    // How strongly each part is drawn. The map is light on dark, so strength is alpha.
+    // How strongly each part is drawn. Every part is the stage's ink or a call's colour, so
+    // strength is alpha, and the same strengths read on the light stage and the dark one.
     private enum Strength {
         static let ring: CGFloat = 0.11
         static let bead: CGFloat = 0.13

@@ -45,39 +45,3 @@ extension AnyTransition {
                            removal: circle.animation(Motion.stageClose))
     }
 }
-
-// Holds the window it sits in to the dark appearance for as long as it is on, whatever the
-// person's own setting, and hands the window back when it is turned off or taken away.
-struct DarkWindow: NSViewRepresentable {
-    let isOn: Bool
-
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-
-    func updateNSView(_ view: Anchor, context: Context) {
-        view.isOn = isOn
-    }
-
-    static func dismantleNSView(_ view: Anchor, coordinator: ()) {
-        view.isOn = false
-    }
-
-    final class Anchor: NSView {
-        var isOn = false {
-            didSet { if isOn != oldValue { apply() } }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            apply()
-        }
-
-        private func apply() {
-            guard let window else { return }
-            if isOn {
-                window.appearance = NSAppearance(named: .darkAqua)
-            } else if window.appearance != nil {
-                window.appearance = nil
-            }
-        }
-    }
-}

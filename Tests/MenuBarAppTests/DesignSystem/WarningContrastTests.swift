@@ -205,7 +205,7 @@ struct WarningContrastTests {
                 let ink = try swatch(tint.ink, in: appearance).over(wash)
                 #expect(ink.contrast(against: wash) >= 4.5,
                         "\(tool) on its wash on \(appearance.name.rawValue)")
-                // The terminal and the stage bring a dark wash of their own, and their ink is
+                // The terminal and the stage bring a wash of their own, and their ink is
                 // made for it and never shows on the bare band.
                 if tool != .terminal && tool != .hype {
                     #expect(ink.contrast(against: band) >= 4.5,

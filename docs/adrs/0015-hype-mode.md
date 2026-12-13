@@ -15,7 +15,7 @@ Hype mode is a second way to look at a turn, turned on from a seat on the conver
 - **The transcript stays in place under the stage.** Turning the mode off shows it where it was left, with nothing rebuilt and nothing lost.
 - **Replay is read only.** Going back to an earlier call is the same sum stopped sooner. It never rewinds the session.
 - **The mode is kept per session, for as long as the app runs.** A session that was never switched over stays a transcript, and going to another session and back finds the stage as it was. It is not saved, so a fresh launch opens on text.
-- **The stage is dark in both appearances, and the window goes dark with it.** The map is light drawn on dark, like the terminal. A dark stage in a light window would read as a hole in the page, so the window takes the dark appearance while the session's mode is on.
+- **The stage follows the person's appearance.** It is paper in light and a dark room in dark, like every other pane, so turning the mode on never changes the look of the rest of the window.
 - **Colour says the kind of work, not the agent.** Read, search, change, command, thinking and waiting each have a colour, shared by the core, the calls and the tape. A word always says the state too, so nothing is told by colour or motion alone.
 - **The map is one Core Animation drawing.** Its loops are played by the render server, not by a SwiftUI clock, so a turn that runs for minutes costs the window nothing between changes. Under Reduce Motion nothing moves on its own.
 - **Folders are sectors.** Folders that every touched file shares are dropped and the next level down is drawn, so a repository with all its work under one folder is not a single slice. There are at most seven sectors. The rest share one, and files outside the project have their own.
@@ -26,7 +26,7 @@ Hype mode is a second way to look at a turn, turned on from a seat on the conver
 
 - The two views cannot disagree, because there is one set of data and the stage only reads it.
 - A new kind of call needs a kind, or it is drawn as "other". A new way for a turn to stop on the person must be answerable on the stage, or the mode would hide it.
-- The whole window is dark while the mode is on, including the sidebar and the other tabs of that session. Switching to a session without the mode goes back to the person's own appearance.
+- Every colour on the stage, including the map's Core Animation drawing, needs a light and a dark value, and the map has to be drawn again when the appearance changes.
 - The transcript is still laid out while it is hidden, so the mode adds the cost of the stage on top of the transcript's own.
 - The map gives no detail on swarm members or sub-agents. Drawing them is a separate decision.
 - A file's place on the disc can move when a new folder is first touched, because sectors are sized by the files in them.

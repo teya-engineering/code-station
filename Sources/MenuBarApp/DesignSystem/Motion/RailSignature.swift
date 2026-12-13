@@ -46,7 +46,7 @@ enum RailTool: Equatable {
     func draws(_ icon: String) -> Bool { symbol == icon }
 
     // The colour the tool's glyph takes in the panel it opens, so the panel reads as the
-    // one that shortcut opened. The terminal's ink and Hype's are made for their dark
+    // one that shortcut opened. The terminal's ink and Hype's are made for their own
     // washes, so their panels take the tool's own colour instead.
     var mark: Color {
         if self == .terminal || self == .hype, let colour = tint.colour { return colour }
