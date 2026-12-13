@@ -271,8 +271,10 @@ extension SessionView {
                 terminalSeat(session: session, project: project, showsWord: showsWords)
                 findSeat(session, showsWord: showsWords)
                     .transition(.opacity)
-                hypeSeat(session, showsWord: showsWords)
-                    .transition(.opacity)
+                if appSettings.hypeModeEnabled {
+                    hypeSeat(session, showsWord: showsWords)
+                        .transition(.opacity)
+                }
             case .design, .troubleshoot, .evidence, .changes, .explorer:
                 terminalSeat(session: session, project: project, showsWord: showsWords)
             case .reviews:

@@ -3,7 +3,7 @@ import SwiftUI
 // Hype mode on the conversation page: the seat that turns it on, its key, and the stage
 // that stands in for the transcript while it is on.
 extension SessionView {
-    var hypeOn: Bool { HypeMode.shared.isOn(sessionID) }
+    var hypeOn: Bool { appSettings.hypeModeEnabled && HypeMode.shared.isOn(sessionID) }
 
     func toggleHype() {
         let on = !hypeOn
@@ -59,7 +59,7 @@ extension SessionView {
     }
 
     @ViewBuilder var hypeShortcut: some View {
-        if tab == .conversation, let session = store.session(sessionID),
+        if appSettings.hypeModeEnabled, tab == .conversation, let session = store.session(sessionID),
            !session.isActivelyDesigning, !previews.isOpen {
             Button("") { toggleHype() }
                 .appShortcut(.hype)

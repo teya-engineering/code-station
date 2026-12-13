@@ -584,6 +584,9 @@ enum Preferences {
     // on the CLIs that cannot predict one themselves it is a whole extra run.
     static let promptSuggestionsEnabled = Preference("promptSuggestionsEnabled", fallback: false)
 
+    // Experimental features stay hidden until someone opts in.
+    static let hypeModeEnabled = Preference("hypeModeEnabled", fallback: false)
+
     // Steering is the default: an agent that can take a prompt mid-turn uses it at its
     // next step, which is what someone typing while it works usually wants.
     static let midTurnPromptDelivery = Preference(

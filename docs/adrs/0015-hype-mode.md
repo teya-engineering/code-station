@@ -10,6 +10,8 @@ Hype mode draws the same turn as a live map. A second view of the same thing can
 
 Hype mode is a second way to look at a turn, turned on from a seat on the conversation's header rail. It draws a stage in place of the transcript. Everything else on the page, and every other tab, stays as it is.
 
+- **It is experimental and off by default.** A switch in the Experimental tab of Settings turns it on. While the switch is off, the seat, its key and the stage are all gone, and the transcript shows as usual.
+
 - **The transcript is the source of truth.** The stage is worked out from the same messages and calls the transcript shows and keeps nothing of its own. It asks nothing new of the agent and changes nothing in the session. `HypeTurn` is the place to look.
 - **The mode never hides what needs the person.** A permission ask is answered on the stage with the same card and the same answers as in the transcript. A failed call and the final answer are shown there too.
 - **The transcript stays in place under the stage.** Turning the mode off shows it where it was left, with nothing rebuilt and nothing lost.

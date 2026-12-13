@@ -251,6 +251,12 @@ final class AppSettings {
         }
     }
 
+    var hypeModeEnabled: Bool {
+        didSet {
+            Preferences.hypeModeEnabled.write(hypeModeEnabled, in: preferences)
+        }
+    }
+
     // What Return does with a prompt typed while a turn runs.
     var midTurnPromptDelivery: SessionRunner.PromptDelivery {
         didSet {
@@ -316,6 +322,7 @@ final class AppSettings {
         sessionRecapsEnabled = Preferences.sessionRecapsEnabled(in: preferences)
         sessionTitlesEnabled = Preferences.sessionTitlesEnabled.read(in: preferences)
         promptSuggestionsEnabled = Preferences.promptSuggestionsEnabled.read(in: preferences)
+        hypeModeEnabled = Preferences.hypeModeEnabled.read(in: preferences)
         midTurnPromptDelivery = Preferences.midTurnPromptDelivery.read(in: preferences)
         sessionFinishedSound = Preferences.sessionFinishedSound.read(in: preferences)
         designAmbition = Preferences.designAmbition.read(in: preferences)

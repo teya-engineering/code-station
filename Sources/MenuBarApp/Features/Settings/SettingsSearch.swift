@@ -43,6 +43,7 @@ enum SettingsSearchTarget: String, Hashable {
     case advancedSessionLog
     case mobileAccess
     case mobilePairingLifetime
+    case experimentalHype
 
     var id: String { rawValue }
 }
@@ -164,7 +165,9 @@ enum SettingsSearchIndex {
         result("Mobile access", .mobile, .mobileAccess,
                "qr code phone wifi remote share iphone android"),
         result("Keep a code working", .mobile, .mobilePairingLifetime,
-               "qr code phone session expire expiry revoke timeout idle lifetime duration last how long")
+               "qr code phone session expire expiry revoke timeout idle lifetime duration last how long"),
+        result("Hype mode", .experimental, .experimentalHype,
+               "experimental preview beta hype map stage live turn transcript atom")
     ]
 
     static func results(for query: String) -> [SettingsSearchResult] {
@@ -219,6 +222,7 @@ enum SettingsTab: CaseIterable, Hashable {
     case secondOpinion
     case mobile
     case advanced
+    case experimental
 
     var title: String {
         switch self {
@@ -230,6 +234,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .secondOpinion: "Second opinion"
         case .mobile: "Mobile"
         case .advanced: "Advanced"
+        case .experimental: "Experimental"
         }
     }
 
@@ -243,6 +248,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .secondOpinion: "checkmark.rectangle.stack"
         case .mobile: "iphone"
         case .advanced: "gearshape"
+        case .experimental: "flask"
         }
     }
 
@@ -256,6 +262,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .secondOpinion: "Where you can ask for a second opinion, who reads your work, what they look for, and what they can reach."
         case .mobile: "Read and run your sessions from a phone on the same Wi-Fi."
         case .advanced: "Manage shared configuration and other advanced settings."
+        case .experimental: "Features that are still taking shape. They may change or go away."
         }
     }
 }

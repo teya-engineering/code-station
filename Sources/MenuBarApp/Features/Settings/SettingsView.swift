@@ -369,7 +369,24 @@ struct SettingsView: View {
                 }
                 .id(SettingsSearchTarget.advancedSessionLog.id)
             }
+        case .experimental:
+            experimental
         }
+    }
+
+    private var experimental: some View {
+        @Bindable var settings = settings
+        return ChoiceBlock("CONVERSATION") {
+            SettingsCard {
+                SettingsToggleRow(
+                    "Hype mode",
+                    detail: "Adds a seat to the conversation's header that shows the turn as a live map of the work, in place of the transcript.",
+                    isOn: $settings.hypeModeEnabled)
+                    .padding(.horizontal, Space.lg)
+                    .padding(.vertical, Space.lg)
+            }
+        }
+        .id(SettingsSearchTarget.experimentalHype.id)
     }
 
     private var sidebar: some View {
