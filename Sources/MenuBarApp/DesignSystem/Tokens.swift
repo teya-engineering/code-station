@@ -463,15 +463,45 @@ enum StageMetrics {
     // A line that runs under a row while its call is at work.
     static let line: CGFloat = 2
 
-    // The tape: every call of the turn on one line of time.
-    static let tapeHeight: CGFloat = 70
-    static let tapeInfo: CGFloat = 70
-    static let tapeBlock: CGFloat = 26
-    static let tapePicked: CGFloat = 34
-    static let tapeThought: CGFloat = 9
+    // The tape: every call of the turn on one line of time, in three rows. Chapters name
+    // the steps of the plan, blocks are the calls, and the ruler counts the time.
+    static let tapeHeight: CGFloat = 108
+    static let tapeChapterRow: CGFloat = 36
+    static let tapeRulerRow: CGFloat = 24
+    static let tapeInfo: CGFloat = 96
+    static let tapeState: CGFloat = 152
+    static let tapeBlock: CGFloat = 24
+    static let tapePicked: CGFloat = 32
     static let tapeMinBlock: CGFloat = 3
-    static let tapeFlag: CGFloat = 16
-    static let liveButton: CGFloat = 112
+    // A thought is a thread of dots, so a long one does not outweigh the calls.
+    static let tapeDot: CGFloat = 2.4
+    static let tapeDotGap: CGFloat = 5
+    // How far a thread's dots swing while the thought runs.
+    static let tapeRipple: CGFloat = 2.4
+    // A step's numbered mark, and the narrowest stretch its title is written in.
+    static let tapeMark: CGFloat = 16
+    static let tapeTitleRoom: CGFloat = 26
+    // The ruler's marks, and the least room between two that carry a time.
+    static let tapeTick: CGFloat = 5
+    static let tapeMinorTick: CGFloat = 3
+    static let tapeTickGap: CGFloat = 74
+    // The lens under the pointer: how far it reaches each way, how hard it pulls the
+    // tape apart at its centre, and how much taller a block at its centre stands.
+    static let tapeLensReach: CGFloat = 170
+    static let tapeLensStrength: CGFloat = 2.6
+    static let tapeLensLift: CGFloat = 10
+    // The flag that rides the head above the tape, and the room it is drawn in.
+    static let tapeFlagHeight: CGFloat = 26
+    static let tapeFlagRoom: CGFloat = 28
+    static let tapeFlagSubject: CGFloat = 250
+    // The card for the call under the pointer.
+    static let tapeCard: CGFloat = 300
+    // The light round the head, and the room kept beside the track so it is not cut.
+    static let tapeGlow: CGFloat = 46
+    static let tapeBleed: CGFloat = 16
+    // The band of light that crosses a finished tape, and how high a block hops under it.
+    static let tapeSweep: CGFloat = 140
+    static let tapeHop: CGFloat = 8
     // The shortest stretch of time the tape shows, so a turn's first calls do not each
     // fill the line.
     static let tapeMinSpan: TimeInterval = 46

@@ -140,6 +140,23 @@ enum Motion {
     // core stays red after a call fails.
     static let stageDoneDuration: TimeInterval = 1.4
     static let stageFlashDuration: TimeInterval = 0.9
+    // The tape of the stage. Its lens follows the pointer instead of running a timed
+    // curve, so these are how fast it closes the gap each second: quicker shut than open.
+    static let stageLensOpen: Double = 9
+    static let stageLensClose: Double = 14
+    // How often the tape moves on while a turn runs. Each step glides for its whole
+    // length, so the tape never stops between two.
+    static let stageTapeStep: TimeInterval = 1
+    // The loops of the live edge: a running call's sheen, a running thought's ripple
+    // and the light round the head.
+    static let stageSheenPeriod: TimeInterval = 0.4
+    static let stageRipplePeriod: TimeInterval = 0.7
+    static let stageGlowPeriod: TimeInterval = 1.6
+    // The band of light that crosses the tape once when a turn finishes, how long a
+    // block hops under it, and how long a spark off the head lives.
+    static let stageTapeSweepDuration: TimeInterval = 1.15
+    static let stageTapeHopDuration: TimeInterval = 0.34
+    static let stageSparkLife: TimeInterval = 0.9
     // The Hype seat's orbit going once round its core.
     static let railOrbitOnceDuration: TimeInterval = 0.9
 

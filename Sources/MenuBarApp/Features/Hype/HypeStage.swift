@@ -111,10 +111,17 @@ final class HypeStageState {
         }
     }
 
+    // A click on a call replays the turn up to it, and a click on the same call goes back.
     func pick(_ index: Int, in turn: HypeTurn) {
+        if scrub == index { returnToLive() } else { scrub(to: index, in: turn) }
+    }
+
+    // Stops the replay on a call without the toggle, for a drag along the tape or a
+    // step by key. The newest call is the live edge.
+    func scrub(to index: Int, in turn: HypeTurn) {
         guard turn.phase != .asking else { return }
         messageID = nil
-        scrub = scrub == index || index >= turn.lastIndex ? nil : index
+        scrub = index >= turn.lastIndex ? nil : index
     }
 
     func hits(of tool: ToolUse, projectPath: String) -> [String] {
