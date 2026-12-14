@@ -9,7 +9,7 @@ import SwiftUI
 // for the eye until a hand reaches for it. An open seat keeps the accent, since green
 // means chosen and the tool colour only says which tool.
 enum RailTool: Equatable {
-    case opinion, swarm, preview, terminal, find, hype, export, recap, ask, more
+    case opinion, swarm, preview, terminal, find, export, recap, ask, more
 
     var tint: Theme.RailTint {
         switch self {
@@ -18,7 +18,6 @@ enum RailTool: Equatable {
         case .preview: .preview
         case .terminal: .terminal
         case .find: .find
-        case .hype: .hype
         case .export: .export
         case .recap: .recap
         case .ask: .ask
@@ -35,7 +34,6 @@ enum RailTool: Equatable {
         case .preview: "globe"
         case .terminal: "terminal"
         case .find: "magnifyingglass"
-        case .hype: "atom"
         case .export: "doc.zipper"
         case .recap: "lightbulb"
         case .ask: "questionmark.bubble"
@@ -46,10 +44,10 @@ enum RailTool: Equatable {
     func draws(_ icon: String) -> Bool { symbol == icon }
 
     // The colour the tool's glyph takes in the panel it opens, so the panel reads as the
-    // one that shortcut opened. The terminal's ink and Hype's are made for their own
-    // washes, so their panels take the tool's own colour instead.
+    // one that shortcut opened. The terminal's ink is made for its own wash, so its
+    // panel takes the tool's own colour instead.
     var mark: Color {
-        if self == .terminal || self == .hype, let colour = tint.colour { return colour }
+        if self == .terminal, let colour = tint.colour { return colour }
         return tint.ink
     }
 
@@ -208,7 +206,6 @@ final class RailGlyphView: LoopLayerView {
         case .preview: buildGlobe()
         case .terminal: buildTerminal()
         case .find: buildFind()
-        case .hype: buildHype()
         case .export: buildZip()
         case .recap: buildBulb()
         case .ask: buildBubble()
@@ -314,18 +311,6 @@ final class RailGlyphView: LoopLayerView {
         hit.opacity = 0
         fill(circle(8.6, 8.6, 1.7), in: hit)
     }
-
-    // A core with one orbit round it, leaning the way the stage's own core does.
-    private func buildHype() {
-        let centre = CGPoint(x: 10, y: 10)
-        let orbit = group("orbit", centre: centre)
-        orbit.setAffineTransform(CGAffineTransform(rotationAngle: Self.hypeLean))
-        ink(CGPath(ellipseIn: CGRect(x: 1.75, y: 6.6, width: 16.5, height: 6.8), transform: nil),
-            in: orbit, width: 1.5)
-        fill(circle(centre.x, centre.y, 3), in: art)
-    }
-
-    private static let hypeLean = -24 * CGFloat.pi / 180
 
     private func buildZip() {
         let body = group("page", centre: CGPoint(x: 9.6, y: 10))
@@ -495,10 +480,6 @@ final class RailGlyphView: LoopLayerView {
                 curve: Motion.drawCurve, holdsBefore: false)
             run("ping", "transform.scale", [1, 1.9], duration: Motion.ringDuration, delay: ring,
                 curve: Motion.drawCurve, holdsBefore: false)
-        case .hype:
-            // The orbit goes once round the core and comes to rest where it began.
-            run("orbit", "transform.rotation.z", [Self.hypeLean, Self.hypeLean + 2 * CGFloat.pi],
-                duration: Motion.railOrbitOnceDuration, curve: Motion.drawCurve)
         case .export:
             run("pull", "transform.translation.y", [-7.6, 0], duration: 0.5, curve: Motion.drawCurve)
             for index in 0..<4 {

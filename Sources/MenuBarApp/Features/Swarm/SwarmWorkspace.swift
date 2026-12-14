@@ -337,7 +337,7 @@ struct SwarmWorkspace: View {
             }
             .padding(Space.card)
         }
-        .surface(Theme.Stage.surface, cornerRadius: Radius.floating)
+        .surface(Theme.swarmMapSurface, cornerRadius: Radius.floating)
     }
 
     private func boardPreview(_ swarm: Swarm, viewer: Swarm.Member, heads: [SwarmHeads.Head]) -> some View {

@@ -81,7 +81,7 @@ final class SwarmCoreLayerView: LoopLayerView {
                 let draw = CABasicAnimation(keyPath: "strokeEnd")
                 draw.fromValue = 0
                 draw.toValue = 1
-                draw.duration = Motion.stageOpenDuration
+                draw.duration = Motion.swarmMapDrawDuration
                 draw.timingFunction = Motion.drawCurve
                 tracks.forEach { $0.add(draw, forKey: "entrance") }
             }
@@ -127,14 +127,14 @@ final class SwarmCoreLayerView: LoopLayerView {
         for index in wires.indices where frames.indices.contains(index) {
             let turn = CAKeyframeAnimation(keyPath: "path")
             turn.values = frames[index]
-            turn.duration = Motion.stageCorePeriod
+            turn.duration = Motion.swarmMapTurnPeriod
             wires[index].add(LayerLoop.repeating(turn, period: turn.duration), forKey: "turn")
         }
         for index in lights.indices {
             let orbit = CAKeyframeAnimation(keyPath: "position")
             orbit.path = tracks[index].path
             orbit.calculationMode = .paced
-            orbit.duration = Motion.stageCorePeriod * (1 + Double(index) / 3)
+            orbit.duration = Motion.swarmMapTurnPeriod * (1 + Double(index) / 3)
             let depth = CAKeyframeAnimation(keyPath: "opacity")
             depth.values = [SwarmMetrics.mapLineOpacity, 1, SwarmMetrics.mapLineOpacity]
             depth.duration = orbit.duration

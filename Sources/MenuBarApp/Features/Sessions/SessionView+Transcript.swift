@@ -80,7 +80,7 @@ extension SessionView {
                     // The field must be fully visible as soon as it takes focus.
                     .transition(.identity)
             }
-            hypeLayer(session: session) { transcript(session, replies: !blocked) }
+            transcript(session, replies: !blocked)
             Divider().overlay(Theme.hairline)
             composer(session: session, project: project, blocked: blocked)
         }
@@ -382,8 +382,7 @@ extension SessionView {
 
     // What the runner has to say about a turn that is not simply running or done: a wait
     // on a background task, a lost connection, an agent gone quiet, a failure and the way
-    // out of it. Shared with the stage of Hype mode, so covering the transcript never
-    // hides a notice or the action that resolves it.
+    // out of it.
     @ViewBuilder func turnNotices(session: ChatSession, state: SessionState) -> some View {
         // A dismissed notice comes back if the wait runs past its next deadline, since
         // the row is asking for someone again and this card holds the only answers.

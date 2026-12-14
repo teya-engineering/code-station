@@ -7,7 +7,7 @@ import Testing
 // leaves. These hold the glyph's acts and the wash's hand-off between seats to that.
 @MainActor
 struct RailSignatureTests {
-    private static let drawnTools: [RailTool] = [.swarm, .preview, .terminal, .find, .hype, .export, .recap, .ask, .more]
+    private static let drawnTools: [RailTool] = [.swarm, .preview, .terminal, .find, .export, .recap, .ask, .more]
 
     @Test func aGlyphActsOnlyWhilePointedAt() {
         for tool in Self.drawnTools {

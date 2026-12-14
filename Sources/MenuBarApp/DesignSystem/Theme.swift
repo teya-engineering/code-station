@@ -409,16 +409,6 @@ enum Theme {
         // For a shortcut that is no particular tool, such as the overflow.
         static let plain = RailTint(colour: nil, ink: .primary, wash: Theme.field, edge: .clear)
 
-        // Hype mode lights in the stage's own colours. In dark the seat goes dark like the
-        // stage it opens, the way the terminal's seat borrows the shell's surface. In light
-        // the stage is paper, which would not show on the band, so the seat takes a wash of
-        // the olive the brand's lime deepens to on paper.
-        static let hype = RailTint(
-            colour: adaptive(light: rgb(0x8A8F1C), dark: NSColor(Theme.brand)),
-            ink: adaptive(light: rgb(0x4F5308), dark: rgb(0xECE9DD)),
-            wash: adaptive(light: rgb(0x8A8F1C, alpha: 0.16), dark: rgb(0x121210)),
-            edge: adaptive(light: rgb(0x8A8F1C, alpha: 0.3), dark: NSColor(white: 1, alpha: 0.14)))
-
         private static func wheel(_ light: UInt32, ink: UInt32,
                                   dark: UInt32, darkInk: UInt32) -> RailTint {
             let colour = adaptive(light: rgb(light), dark: rgb(dark))
@@ -436,65 +426,9 @@ enum Theme {
         }
     }
 
-    // The stage a turn is drawn on in Hype mode. It follows the appearance like the rest
-    // of the window: paper in light, a dark room in dark. Words on it take `ink` at one
-    // of three strengths, the way text on paper has three levels.
-    enum Stage {
-        static let surface = pair(0xF5F3ED, 0x121210)
-        // The room's light: brightest behind the core, falling away to the corners.
-        static let lit = pair(0xFFFEF8, 0x1D1D19)
-        static let dim = pair(0xF3F1EA, 0x141412)
-        static let deep = pair(0xE9E6DC, 0x0E0E0C)
-        static let ink = pair(0x1F1F1B, 0xECE9DD)
-        static let secondaryInk = ink.opacity(0.6)
-        static let tertiaryInk = ink.opacity(0.38)
-        static let rule = ink.opacity(0.12)
-        static let hover = ink.opacity(0.07)
-        // A card standing over the map, and the well a command or a diff sits in.
-        static let card = pair(0xFFFDF6, 0x1C1C19, alpha: 0.95)
-        static let well = pair(0xEDEAE2, 0x0C0C0A)
-        // The plate that keeps the prompt: the user bubble's own leaf.
-        static let asked = pair(0xE6E9C8, 0x343826, alpha: 0.72)
-        // Ink on a filled mark of a call's colour. The call colours are deep in light and
-        // bright in dark, so the ink flips the other way.
-        static let onMark = pair(0xFFFDF6, 0x121210)
-
-        private static func pair(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> Color {
-            adaptive(light: hex(light, alpha: alpha), dark: hex(dark, alpha: alpha))
-        }
-    }
-
-    // What kind of work a call is, as a colour on the stage: the core, the call's row and
-    // its block on the tape all wear it. Each is a colour that already means the same
-    // thing elsewhere, deep enough to read on paper in light and bright enough to glow
-    // on the dark stage.
-    enum CallKind: Equatable, Sendable {
-        case read, search, change, command, thinking
-        // Stopped and waiting for the person.
-        case waiting
-        // A call that is none of the above, such as one to an MCP server.
-        case other
-
-        var colour: Color {
-            switch self {
-            case .read: Self.pair(0x2F7FD9, 0x4594F0)
-            case .search: Self.pair(0x0E8C93, 0x2BB8BF)
-            case .change: Self.pair(0x4F8A2A, 0x9CC46A)
-            case .command: Self.pair(0x8A8F1C, 0xDDE048)
-            case .thinking: Stage.ink
-            case .waiting: Self.pair(0xB7791F, 0xE6B85C)
-            case .other: Self.pair(0x7D7B72, 0xB0ADA3)
-            }
-        }
-
-        // A call that failed, and a turn that finished, whatever kind of work it was.
-        static let failed = pair(0xC4473C, 0xD9635B)
-        static let done = pair(0x3E7A47, 0x7DB885)
-
-        private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
-            adaptive(light: hex(light), dark: hex(dark))
-        }
-    }
+    // The ground the swarm's coordination map is drawn on. It follows the appearance:
+    // warm paper in light, a dark room in dark, so the map's lines and lights read on it.
+    static let swarmMapSurface = adaptive(light: hex(0xF5F3ED), dark: hex(0x121210))
 
     private static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255,

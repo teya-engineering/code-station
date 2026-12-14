@@ -213,10 +213,6 @@ struct HeaderDockSeat: View {
     var showsWord = true
     var keys: [String] = []
     var detail: String? = nil
-    // What the hint says in place of the word, for a seat whose word is too short to say
-    // what a click will do. `openHint` is read while the seat is open.
-    var hint: String? = nil
-    var openHint: String? = nil
     var options: Options? = nil
     // Drawn faint while there is nothing behind it yet, but still clickable. Pointing at it
     // brings it back to full strength, which says it can still be used.
@@ -400,7 +396,7 @@ struct HeaderDockSeat: View {
     }
 
     private var tooltip: Tooltip {
-        Tooltip(title: isOpen ? openHint ?? "Close \(word.lowercased())" : hint ?? word,
+        Tooltip(title: isOpen ? "Close \(word.lowercased())" : word,
                 subtitle: detail, keys: keys, tint: tool?.tint.colour, glides: true)
     }
 }
