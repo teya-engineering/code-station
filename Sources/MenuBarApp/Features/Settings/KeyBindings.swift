@@ -152,7 +152,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
             Info(title: "Change effort", detail: "Open the effort levels for the next turn.",
                  keys: KeyCombo("e", [.command, .control]), scope: .pane(.session), canChange: true)
         case .swarm:
-            Info(title: "Swarm", detail: "Start a swarm in this session, or show and hide the board of the one it is in.",
+            Info(title: "Swarm", detail: "Start a swarm in this session, or tuck away and bring back the band of the one it is in.",
                  keys: KeyCombo("s", [.command, .control]), scope: .pane(.conversation), canChange: true)
         case .swarmView:
             Info(title: "Switch swarm view", detail: "Open Team map, Board or Changes in the expanded swarm.",

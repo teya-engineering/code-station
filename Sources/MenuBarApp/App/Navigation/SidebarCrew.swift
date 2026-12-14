@@ -116,7 +116,7 @@ struct SidebarCrew: View {
             ForEach(flights) { landing in
                 FlightView(flight: landing.flight, onLanded: { land(landing.id) }) {
                     if let row = rows.first(where: { $0.id == landing.id }) {
-                        MemberTile(colour: row.agent.tint, role: SwarmPane.tileRole(row.role), name: row.name,
+                        MemberTile(colour: row.agent.tint, role: row.role.tile, name: row.name,
                                    side: SwarmMetrics.crewMark)
                     }
                 }
@@ -263,7 +263,7 @@ private struct CrewTile: View {
     private var raised: Bool { hovering || focused }
 
     var body: some View {
-        let role = SwarmPane.tileRole(row.role)
+        let role = row.role.tile
         let side = SwarmMetrics.postTile
         let corner = role == .checker ? side / 2 : Radius.inset
         Button(action: open) {

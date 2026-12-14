@@ -280,15 +280,15 @@ extension SessionView {
     }
 
     // The seat is always on the chat's dock, so a swarm can be found without knowing a
-    // command. With no swarm it opens the panel one is started from. In a swarm it shows
-    // and hides the board, counts the members with a turn running, and carries a dot when
-    // one of them waits on the person behind a closed pane.
+    // command. With no swarm it opens the panel one is started from. In a swarm it tucks
+    // the band away and brings it back, counts the members with a turn running, and
+    // carries a dot when one of them waits on the person while the band is tucked.
     @ViewBuilder
     private func swarmSeat(showsWord: Bool) -> some View {
         if let swarms, showsSwarmSeat {
             let keys = keyBindings.keys(for: .swarm)?.parts ?? []
             if let (swarm, _) = swarms.membership(of: sessionID) {
-                let isOpen = swarms.isPaneOpen(sessionID)
+                let isOpen = !swarms.isBandTucked(sessionID)
                 let working = swarm.live.count { swarms.state(of: $0) == .active }
                 let asking = swarm.live.first { runner.question($0.sessionID) != nil }
                 let finished = swarm.isFinished
@@ -330,18 +330,20 @@ extension SessionView {
     }
 
     // A session in a swarm keeps the seat even when the person has hidden it, since the
-    // seat is the only way back to a board that was closed.
+    // seat switches the size of the band.
     var showsSwarmSeat: Bool {
         appSettings.shows(.swarm) || swarms?.membership(of: sessionID) != nil
     }
 
-    // One click or key for the seat: it shows and hides the board of the swarm this
+    // One click or key for the seat: it tucks and untucks the band of the swarm this
     // session is in, and with no swarm it opens and closes the launch panel.
     func toggleSwarm() {
         guard let swarms, let session = store.session(sessionID) else { return }
         if swarms.membership(of: sessionID) != nil {
             swarmLaunch = nil
-            swarms.setPaneOpen(!swarms.isPaneOpen(sessionID), for: sessionID)
+            // The band is under the expanded workspace, so the seat brings the chat back.
+            swarmExpanded = false
+            swarms.setBandTucked(!swarms.isBandTucked(sessionID), for: sessionID)
         } else if swarmLaunch != nil {
             closeSwarmLaunch()
         } else {
@@ -359,7 +361,7 @@ extension SessionView {
     // covered the seat while it said so, so the note says it again where the seat is.
     func closeSwarmLaunch() {
         if swarmLaunch != nil, swarms?.membership(of: sessionID) != nil {
-            showRailNote("Swarm started. The board is beside the chat.", icon: "checkmark")
+            showRailNote("Swarm started. The team is under the tabs.", icon: "checkmark")
         }
         swarmLaunch = nil
         composerFocused = true

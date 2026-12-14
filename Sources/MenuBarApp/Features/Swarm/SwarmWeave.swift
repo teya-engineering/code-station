@@ -37,7 +37,7 @@ enum LoomInk {
 // lane with a thread to a ring on every lane it reached. The thread passes under any
 // lane it does not stop at.
 //
-// A row that lands while the pane is watched plays once: a bead runs down the lane, the
+// A row that lands while the board is watched plays once: a bead runs down the lane, the
 // node pops, the thread draws across and the rings pop. Under Reduce Motion it is simply
 // there.
 struct LoomGutter: View {
@@ -423,213 +423,21 @@ private struct ProblemGlyph: Shape {
 
 // MARK: - Heads
 
-// What a head in the row is asked to do when a post lands on its member.
+// What a head is asked to do when a post lands on its member.
 struct HeadPlays: Equatable {
     var hops = 0
     var shakes = 0
 }
 
-// The row of heads the board hangs from. There is one seat for each member the person
-// asked for, a dashed ghost until its member joins, so nothing moves as the team fills.
-// A thread runs from each head down into its lane. Clicking a head picks that member.
-struct SwarmHeads: View {
+enum SwarmHeads {
+    // One member as the swarm's views draw it: its face, where it stands, and its lane
+    // on the board.
     struct Head: Equatable {
         var member: Swarm.Member
         var face: SwarmFace
         var standing: Swarm.Standing
         var lane: Int
         var isViewer = false
-    }
-
-    let seats: [Swarm.Seat]
-    // The members that have joined, by name.
-    let heads: [String: Head]
-    let layout: LoomLayout
-    var picked: String? = nil
-    var focus: Loom.Focus? = nil
-    var plays: [String: HeadPlays] = [:]
-    let pick: (String) -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    // Where a seat's head is centred in a row of this width.
-    static func centre(of index: Int, among count: Int, width: CGFloat) -> CGFloat {
-        (CGFloat(index) + 0.5) * width / CGFloat(max(count, 1))
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let seatWidth = min(SwarmMetrics.seatWidth, width / CGFloat(max(seats.count, 1)))
-            ZStack(alignment: .topLeading) {
-                ForEach(Array(seats.enumerated()), id: \.element.id) { index, seat in
-                    let centre = Self.centre(of: index, among: seats.count, width: width)
-                    if let head = seat.member.flatMap({ heads[$0] }) {
-                        HeadThread(wire: Wire(from: CGPoint(x: centre, y: SwarmMetrics.seatThread),
-                                              to: CGPoint(x: layout.x(head.lane), y: SwarmMetrics.headsRow)),
-                                   colour: head.standing == .stoodDown ? Theme.dotOff : head.face.colour,
-                                   ink: ink(head),
-                                   draws: isFresh(head.member))
-                    }
-                    Group {
-                        if let head = seat.member.flatMap({ heads[$0] }) {
-                            SwarmSeat(head: head, isPicked: picked == head.member.name,
-                                      plays: plays[head.member.name] ?? HeadPlays(),
-                                      drops: head.lane > 0 && isFresh(head.member)) {
-                                pick(head.member.name)
-                            }
-                            .opacity(focus == nil || focus?.lanes.contains(head.lane) == true ? 1 : LoomInk.gone)
-                        } else {
-                            SwarmGhostSeat(role: seat.role)
-                                .opacity(focus == nil ? 1 : LoomInk.gone)
-                        }
-                    }
-                    .frame(width: seatWidth)
-                    .offset(x: centre - seatWidth / 2, y: Space.md + Space.xxs)
-                }
-            }
-        }
-        .frame(height: SwarmMetrics.headsRow)
-        .background(Theme.statusBand)
-        .overlay(alignment: .bottom) { Hairline() }
-        .motion(Motion.hover, value: focus)
-        .motion(Motion.control, value: picked)
-    }
-
-    private func ink(_ head: Head) -> Double {
-        if let focus, !focus.lanes.contains(head.lane) { return LoomInk.dimmed }
-        return head.standing == .stoodDown ? LoomInk.gone : LoomInk.lane
-    }
-
-    private func isFresh(_ member: Swarm.Member) -> Bool {
-        Date().timeIntervalSince(member.joinedAt) < SwarmPane.fresh
-    }
-}
-
-// The thread from a head down into its lane. It draws itself for a member that has just
-// joined.
-private struct HeadThread: View {
-    let wire: Wire
-    let colour: Color
-    let ink: Double
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drawn: Bool
-
-    init(wire: Wire, colour: Color, ink: Double, draws: Bool) {
-        self.wire = wire
-        self.colour = colour
-        self.ink = ink
-        _drawn = State(initialValue: !draws)
-    }
-
-    var body: some View {
-        wire.trim(from: 0, to: drawn ? 1 : 0)
-            .stroke(colour, style: StrokeStyle(lineWidth: SwarmMetrics.laneLine, lineCap: .round))
-            .opacity(ink)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear {
-                guard !drawn else { return }
-                guard !reduceMotion else { return drawn = true }
-                withAnimation(Motion.draw.delay(Motion.figureDropDuration / 2)) { drawn = true }
-            }
-    }
-}
-
-// One member's seat: its head, its name and the word for what it is doing. The hat says
-// the role and the word says the state, so neither rests on colour.
-private struct SwarmSeat: View {
-    let head: SwarmHeads.Head
-    let isPicked: Bool
-    let plays: HeadPlays
-    let drops: Bool
-    let pick: () -> Void
-
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(spacing: Space.xxs + 1) {
-            Button(action: pick) {
-                BobbleHead(image: head.face.image, colour: head.face.colour, role: head.face.role,
-                           standing: head.tileStanding, width: SwarmMetrics.seatHead)
-                    .overlay(alignment: .topTrailing) { badge }
-                    .headActs(hops: plays.hops, shakes: plays.shakes, drops: drops)
-                    .padding(.horizontal, Space.sm)
-                    .frame(height: ControlHeight.xl + Space.md)
-                    .background {
-                        RoundedRectangle(cornerRadius: Radius.card)
-                            .fill(isPicked ? Theme.card : .clear)
-                            .overlay(RoundedRectangle(cornerRadius: Radius.card)
-                                .strokeBorder(isPicked ? Theme.accent : .clear, lineWidth: SwarmMetrics.tailLine))
-                    }
-                    .overlay(FocusRingStroke(focused: focused, cornerRadius: Radius.card))
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.card))
-            }
-            .buttonStyle(.plain)
-            .focused($focused)
-            .hoverLift(amount: Motion.smallLift)
-            .accessibilityLabel("@\(head.member.name), \(head.member.role.rawValue) on \(head.member.agent.title), "
-                + head.stateWord.lowercased())
-            .accessibilityHint(isPicked ? "Shows the whole board" : "Shows only its posts and opens its card")
-            .accessibilityAddTraits(isPicked ? .isSelected : [])
-            .accessibilityIdentifier("swarm-head-\(head.member.name)")
-            Text(head.member.name)
-                .font(Typography.caption.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityHidden(true)
-            Text(head.stateWord)
-                .capsText()
-                .foregroundStyle(head.stateInk)
-                .lineLimit(1)
-                .contentTransition(.opacity)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, Space.xxs)
-        .motion(Motion.control, value: head.standing)
-        .motion(Motion.pop, value: head.member.merged != nil)
-    }
-
-    @ViewBuilder private var badge: some View {
-        if head.standing == .needsYou {
-            Circle().fill(Theme.attention)
-                .frame(width: SwarmMetrics.tileTick, height: SwarmMetrics.tileTick)
-                .overlay { Text(verbatim: "?").font(Typography.micro).foregroundStyle(Theme.onFill) }
-                .background(Circle().fill(Theme.statusBand).padding(-Space.xxs + 0.5))
-                .transition(.opacity)
-        } else if head.member.merged != nil {
-            Circle().fill(Theme.dotOn)
-                .frame(width: SwarmMetrics.tileTick, height: SwarmMetrics.tileTick)
-                .overlay {
-                    SwarmTick()
-                        .stroke(Theme.onFill, style: StrokeStyle(lineWidth: SwarmMetrics.tailLine, lineCap: .round,
-                                                                 lineJoin: .round))
-                        .padding(Space.xs)
-                }
-                .background(Circle().fill(Theme.statusBand).padding(-Space.xxs + 0.5))
-                .transition(.opacity)
-        }
-    }
-}
-
-// A place held for a member the person asked for that has not joined yet.
-private struct SwarmGhostSeat: View {
-    let role: Swarm.Role
-
-    var body: some View {
-        VStack(spacing: Space.xxs + 1) {
-            Color.clear
-                .frame(width: SwarmMetrics.seatGhost, height: SwarmMetrics.seatGhost)
-                .dashedSlot(Color(nsColor: .tertiaryLabelColor), cornerRadius: SwarmMetrics.seatGhost / 2)
-                .frame(height: ControlHeight.xl + Space.md)
-            Text(role.rawValue)
-                .font(Typography.caption)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("A place held for a \(role.rawValue) that has not joined yet")
     }
 }
 
@@ -674,6 +482,8 @@ struct SwarmMemberCard: View {
     var width = SwarmMetrics.memberCard
     // Nil for a member with no session to open: one that is gone, or the one being read.
     var open: (() -> Void)? = nil
+    // Opens the board with this member's posts lit.
+    var posts: (() -> Void)? = nil
     let close: () -> Void
 
     var body: some View {
@@ -695,8 +505,8 @@ struct SwarmMemberCard: View {
                 }
                 Spacer(minLength: 0)
                 GlyphButton(icon: "xmark", side: ControlHeight.sm, action: close)
-                    .appTooltip("Show the whole board")
-                    .accessibilityLabel("Show the whole board")
+                    .appTooltip("Close")
+                    .accessibilityLabel("Close")
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -716,7 +526,9 @@ struct SwarmMemberCard: View {
                         .foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: Space.sm)
-                InlineLink(title: "Show the whole board", action: close)
+                if let posts {
+                    InlineLink(title: "See its posts", action: posts)
+                }
             }
             .padding(.top, Space.md + Space.xxs)
         }

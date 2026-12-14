@@ -36,33 +36,20 @@ extension SessionView {
     }
 
     private func conversationContent(session: ChatSession, project: Project) -> some View {
-        let swarmOpen = swarms?.isPaneOpen(sessionID) == true
-        return Group {
+        Group {
             if swarmExpanded {
                 SwarmWorkspace(sessionID: sessionID, collapse: { swarmExpanded = false })
                     .transition(.headerPage(reduceMotion: reduceMotion))
             } else {
-                swarmConversation(session: session, project: project, open: swarmOpen)
+                SwarmBandHost(sessionID: sessionID, model: swarmBand, expand: {
+                    swarmBand.closeAll()
+                    swarmExpanded = true
+                }) {
+                    chatColumn(session: session, project: project)
+                }
             }
         }
         .motion(Motion.reveal, value: swarmExpanded)
-        .onChange(of: swarmOpen) { _, open in
-            if !open, swarms?.membership(of: sessionID) != nil { swarmExpanded = false }
-        }
-    }
-
-    private func swarmConversation(session: ChatSession, project: Project, open: Bool) -> some View {
-        SwarmSplit {
-            chatColumn(session: session, project: project)
-            if open {
-                HStack(spacing: 0) {
-                    Hairline(axis: .vertical)
-                    SwarmPane(sessionID: sessionID, expand: { swarmExpanded = true }) { swarms?.setPaneOpen(false, for: sessionID) }
-                }
-                .transition(.drawer(from: .trailing, reduceMotion: reduceMotion))
-            }
-        }
-        .motion(Motion.reveal, value: open)
     }
 
     private func chatColumn(session: ChatSession, project: Project) -> some View {
@@ -723,30 +710,4 @@ struct SwitchAgentBack {
 
 extension EnvironmentValues {
     @Entry var switchAgentBack: SwitchAgentBack? = nil
-}
-
-// The chat with the Swarm pane on its right. The pane takes its full width while the chat
-// still fits beside it and gives way down to its narrowest in a small window, so the two
-// never run wider than the window and clip the sidebar.
-//
-// The chat's room is a fixed amount rather than asked of the chat. Asking would measure
-// the whole chat, transcript included, at a width it is never placed at, on every layout
-// pass while the pane is open.
-private struct SwarmSplit: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let chat = subviews.first else { return }
-        var paneWidth: CGFloat = 0
-        if subviews.count > 1 {
-            paneWidth = min(max(bounds.width - SwarmMetrics.chatMinWidth, SwarmMetrics.paneMinWidth),
-                            SwarmMetrics.paneWidth)
-            subviews[1].place(at: CGPoint(x: bounds.maxX - paneWidth, y: bounds.minY),
-                              proposal: ProposedViewSize(width: paneWidth, height: bounds.height))
-        }
-        chat.place(at: bounds.origin,
-                   proposal: ProposedViewSize(width: bounds.width - paneWidth, height: bounds.height))
-    }
 }

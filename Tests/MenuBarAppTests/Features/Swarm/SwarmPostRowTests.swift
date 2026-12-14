@@ -11,7 +11,7 @@ struct SwarmPostRowTests {
         let post = Swarm.Post(number: 1, from: "coordinator", to: ["shell"], text: text, date: .now)
         let row = NSHostingView(rootView: SwarmPostRow(post: post, viewer: "shell", isUnfolded: .constant(unfolded))
             .environment(TooltipPresenter())
-            .frame(width: SwarmMetrics.paneWidth))
+            .frame(width: SwarmMetrics.boardWidth))
         row.layoutSubtreeIfNeeded()
         return row.fittingSize.height
     }

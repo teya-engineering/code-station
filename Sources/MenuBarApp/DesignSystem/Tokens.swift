@@ -284,9 +284,9 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
-// The Swarm pane beside a session's chat: wide enough for the team to stand in one row
-// and a post's header to fit on one line, narrow enough that the chat keeps most of the
-// window. In a small window it gives way down to its narrowest before the chat does.
+// A swarm as a session shows it: the band under the tab deck, the board that hangs from
+// it, the expanded workspace, the crew strip in the sidebar and the panel one is started
+// from.
 enum SwarmMetrics {
     static let inspectorWidth: CGFloat = 310
     static let inspectorBreakpoint: CGFloat = 1000
@@ -308,10 +308,73 @@ enum SwarmMetrics {
     static let mapHighlightOpacity: Double = 0.06
     static let inspectionWidth: CGFloat = 800
     static let previewPosts = 3
-    static let paneWidth: CGFloat = 436
-    static let paneMinWidth: CGFloat = 240
-    // The room the chat keeps beside the pane before the pane starts to give way.
-    static let chatMinWidth: CGFloat = 460
+    // The band under the tab deck, whole and tucked. Each height counts the record, the
+    // strip that closes the band.
+    static let band: CGFloat = 130
+    static let bandTucked: CGFloat = 40
+    static let record: CGFloat = 16
+    static let recordTucked: CGFloat = 6
+    // How much of the swarm's colour the band's surface takes in its leading corner.
+    static let bandWash: (light: CGFloat, dark: CGFloat) = (0.1, 0.14)
+    // The fill of the pill that names a waiting member on the tucked band.
+    static let askWash: (light: CGFloat, dark: CGFloat) = (0.16, 0.22)
+    // The lead block at each width, the latest post beside the band's buttons, and the
+    // pane widths under which the latest post and then the smaller readings give way.
+    static let bandLead: CGFloat = 304
+    static let bandLeadMin: CGFloat = 232
+    static let bandLeadMedium: CGFloat = 236
+    static let bandLeadNarrow: CGFloat = 176
+    static let bandLatest: CGFloat = 304
+    static let bandLatestBreak: CGFloat = 940
+    static let bandNarrowBreak: CGFloat = 700
+    // The tile behind the swarm's glyph, whole and tucked, and one segment of the meter
+    // that counts merged workers.
+    static let bandGlyph: CGFloat = ControlHeight.md
+    static let bandGlyphTucked: CGFloat = 22
+    static let meterSegment = CGSize(width: 22, height: 6)
+    static let meterSegmentMin: CGFloat = 5
+    // A seat on the stage: the head, the smaller one of a large team, the tucked one, the
+    // widest and narrowest a seat gets, its shelf, the room for the name and for the line
+    // under it, and the room kept under the seats.
+    static let stageHead: CGFloat = 40
+    static let stageHeadCrowd: CGFloat = 34
+    static let tuckedHead: CGFloat = 22
+    static let stageSeatMax: CGFloat = 140
+    static let stageSeatMin: CGFloat = 38
+    static let shelf: CGFloat = 3
+    static let seatName: CGFloat = 15
+    static let seatLine: CGFloat = 14
+    static let stageFoot: CGFloat = 7
+    // Past these many seats the lines under the names give way, then the names.
+    static let seatsBeforeDense = 6
+    static let seatsBeforeCrowd = 9
+    // The rings round a head: the amber one of a member that waits, and the accent one
+    // of the member that is picked. Each is this much wider than the head.
+    static let seatHalo: CGFloat = 6
+    static let seatPick: CGFloat = 10
+    // The arcs from a picked head to the members it traded posts with: the thinnest, how
+    // much each post adds, and the most posts that count.
+    static let tieLine: CGFloat = 1
+    static let tieStep: CGFloat = 0.5
+    static let tieLimit = 4
+    // A tick on the record: the room it takes clicks in, a post's mark, the taller one of
+    // a problem or a sign-off, a merge's diamond, and each when the band is tucked.
+    static let tickHit = CGSize(width: 11, height: 15)
+    static let tick = CGSize(width: 2, height: 7)
+    static let tickTall = CGSize(width: 3, height: 11)
+    static let tickMerge: CGFloat = 7
+    static let tickTucked: CGFloat = 4
+    // Where the record's ticks start and stop, clear of the time it began and of "now".
+    static let recordLeading: CGFloat = 64
+    static let recordTrailing: CGFloat = 48
+    // The shortest stretch of time the record is drawn over, so the first posts of a
+    // swarm do not start spread across the whole strip.
+    static let recordMinSpan: TimeInterval = 48
+    static let recordPeek: CGFloat = 268
+    // The board that hangs from the band, and the card that takes a waiting member's
+    // answer.
+    static let boardWidth: CGFloat = 436
+    static let askCard: CGFloat = 408
     // A member's state, the size of a session's light.
     static let stateDot: CGFloat = 6
     // A member's tile, and the coordinator's, which leads the team.
@@ -326,14 +389,9 @@ enum SwarmMetrics {
     // the row of heads on the receipt.
     static let postHead: CGFloat = ControlHeight.sm
     static let receiptHead: CGFloat = ControlHeight.md
-    // The row of heads the board hangs from: its height, a head in it, the most room one
-    // seat takes, the ring that stands in for a member still to join, how high the
-    // thread under a head starts, and how far a head hops and drops.
-    static let headsRow: CGFloat = 132
-    static let seatHead: CGFloat = ControlHeight.xl
-    static let seatWidth: CGFloat = 84
+    // The ring that stands in for a member still to join, and how far a head hops and
+    // drops.
     static let seatGhost: CGFloat = 30
-    static let seatThread: CGFloat = 92
     static let headHop: CGFloat = 6
     static let headDrop: CGFloat = 26
     // The board as a branch graph. The trunk is the coordinator's lane, and each lane
@@ -408,6 +466,24 @@ enum SwarmMetrics {
     static let launchSlots = 6
     // How far a worker's tile jumps when its brief lands.
     static let launchHop: CGFloat = 5
+}
+
+// A post thrown from one head to another: how high its arc rises over the heads (a share
+// of the distance, within limits, and never out of the room above them), the bead, its
+// comet tail, and the thread it leaves behind for a moment.
+enum PostFlightMetrics {
+    static let riseShare: CGFloat = 0.09
+    static let rise: ClosedRange<CGFloat> = 7...22
+    static let headroom: CGFloat = 7
+    static let bead: CGFloat = 7
+    static let diamond: CGFloat = 8
+    static let comet: CGFloat = 3
+    static let tail: CGFloat = 46
+    static let tailShare: CGFloat = 0.4
+    static let thread: CGFloat = 1.5
+    static let threadOpacity: Double = 0.45
+    static let ring: CGFloat = 8
+    static let ringReach: CGFloat = 3.4
 }
 
 // The bars that stand in for content still being read, and the rule that runs while it is.

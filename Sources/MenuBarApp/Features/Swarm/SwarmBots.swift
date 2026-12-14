@@ -35,11 +35,18 @@ struct SwarmFace: Equatable {
         let avatar = SwarmBots.avatar(of: member, session: session, avatars: avatars)
         image = avatar.displayImage(for: member.sessionID)
         colour = member.agent.tint
-        role = switch member.role {
+        role = member.role.tile
+        personality = avatar.personality
+    }
+}
+
+extension Swarm.Role {
+    // The shape a member of this role is drawn with.
+    var tile: MemberTile.Role {
+        switch self {
         case .coordinator: .lead
         case .worker: .worker
         case .verifier: .checker
         }
-        personality = avatar.personality
     }
 }

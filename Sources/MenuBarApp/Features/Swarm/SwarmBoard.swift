@@ -1,119 +1,62 @@
 import SwiftUI
 
-// The swarm a session belongs to, beside its chat, drawn as a branch graph: each member
-// is a lane, each post is a thread across lanes, and time runs down the page. It says at
-// a glance who is stuck or needs the person, what was said, and how far the work is from
-// merged. It follows the session it sits in, so a worker's pane shows the same board as
-// its coordinator's.
-struct SwarmPane: View {
+// The swarm's board, hung from the band as a floating panel over the chat. It is drawn
+// as a branch graph: each member is a lane, each post is a thread across lanes, and time
+// runs down the page. It follows the session it is opened in, so a worker's board is the
+// same one its coordinator reads.
+struct SwarmBoard: View {
     // How long after it happened something still counts as having just happened, and
     // plays its arrival.
     static let fresh: TimeInterval = 2
 
     let sessionID: UUID
-    var expand: (() -> Void)? = nil
+    // What the board was opened on: a post to bring into view, or a member whose rows
+    // stay lit.
+    let request: SwarmBandModel.Board
+    // The most room the panel may take under the band.
+    let maxHeight: CGFloat
+    let showAll: () -> Void
     let close: () -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
-    @Environment(DialogPresenter.self) private var dialogs
     @Environment(AppSettings.self) private var appSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // The posts opened to their full text. Every post starts folded to its first lines,
     // so the board reads as an overview of who said what to whom.
     @State private var unfolded: Set<Int> = []
-    // The member whose lane and posts stay lit while the rest dim, picked by its head.
-    @State private var picked: String?
+    @State private var requestsOnly = false
     // The row under the pointer.
     @State private var hovered: String?
-    @State private var plays: [String: HeadPlays] = [:]
-    @State private var bursts = 0
-    @State private var progress: [String: SwarmGit.Progress] = [:]
     @State private var atBottom = true
     @State private var missed = 0
-    @State private var width = SwarmMetrics.paneWidth
-    @State private var dockHeight: CGFloat = 0
-    @State private var note = TransientNote()
-    @FocusState private var cardFocused: Bool
+    @State private var feedHeight: CGFloat = 0
+    // How many times each post has been asked for by a tick or the latest post.
+    @State private var shown: [String: Int] = [:]
+    @Namespace private var filter
 
     var body: some View {
         if let swarms, let (swarm, member) = swarms.membership(of: sessionID) {
-            let asking = swarm.live.filter { runner.question($0.sessionID) != nil }
             let loom = Loom(swarm)
-            let seats = swarm.seats
-            let layout = LoomLayout(lanes: max(seats.count, loom.names.count))
+            let layout = LoomLayout(lanes: max(swarm.seats.count, loom.names.count))
             let heads = heads(of: swarm, viewer: member, loom: loom, swarms: swarms)
-            let picked = picked.flatMap { heads[$0] == nil ? nil : $0 }
-            let focus = loom.focus(hovered: hovered, picked: picked)
+            let picked = request.member.flatMap { heads[$0] == nil ? nil : $0 }
+            let shape = RoundedRectangle(cornerRadius: Radius.floating)
             VStack(spacing: 0) {
-                header(swarm, viewer: member, swarms: swarms)
-                status(swarm, asking: asking.count, swarms: swarms)
-                VStack(spacing: 0) {
-                    SwarmHeads(seats: seats, heads: heads, layout: layout, picked: picked, focus: focus,
-                               plays: plays) { name in
-                        self.picked = picked == name ? nil : name
-                    }
-                    feed(swarm, loom: loom, layout: layout, heads: heads, viewer: member,
-                         focus: focus, lit: picked.map(loom.rows(with:)), swarms: swarms)
-                }
-                .overlay(alignment: .topLeading) {
-                    if let picked, let head = heads[picked],
-                       let seat = seats.firstIndex(where: { $0.member == picked }) {
-                        card(head, in: swarm, swarms: swarms,
-                             centre: SwarmHeads.centre(of: seat, among: seats.count, width: width))
-                            .transition(.popover(reduceMotion: reduceMotion))
-                            .id(picked)
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if let first = asking.first, let request = runner.question(first.sessionID) {
-                        dock(request, from: first, face: heads[first.name]?.face, others: asking.count - 1)
-                            .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
-                    }
-                }
-                .overlay {
-                    if bursts > 0, !reduceMotion {
-                        Confetti(origin: CGPoint(x: SwarmHeads.centre(of: 0, among: seats.count, width: width),
-                                                 y: Space.md + SwarmMetrics.seatHead / 2))
-                            .id(bursts)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .clipped()
+                header(swarm, picked: picked)
+                feed(swarm, loom: loom, layout: layout, heads: heads, viewer: member,
+                     focus: loom.focus(hovered: hovered, picked: picked),
+                     lit: picked.map(loom.rows(with:)), swarms: swarms)
             }
-            .motion(Motion.reveal, value: picked)
-            .motion(Motion.arrive, value: asking.first?.name)
             .background(Theme.background)
-            .headerNote(note, top: Theme.subHeaderHeight + Space.sm, trailing: Space.md)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Theme.border))
+            .elevation(.floating)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Swarm")
-            .onChange(of: swarm.posts.count) { old, new in
-                guard new > old, let post = swarm.posts.last else { return }
-                land(post)
-            }
-            // A merge runs from the worker's lane into the coordinator's, which answers it.
-            .onChange(of: swarm.team.filter { $0.merged != nil }.map(\.name)) { old, new in
-                guard new.contains(where: { !old.contains($0) }), let lead = swarm.coordinator else { return }
-                play(after: Motion.wireRunDuration) { plays[lead.name, default: HeadPlays()].hops += 1 }
-            }
-            .onChange(of: swarm.isFinished) { _, finished in
-                if finished { bursts += 1 }
-            }
-            .onChange(of: asking.isEmpty) { _, none in
-                if none { dockHeight = 0 }
-            }
-            .task(id: progressKey(swarm, swarms: swarms)) {
-                progress = await swarms.progress(in: swarm.id)
-            }
+            .accessibilityLabel("Board")
+            .accessibilityIdentifier("swarm-board")
         }
-    }
-
-    // MARK: - Standing
-
-    private func standing(_ member: Swarm.Member, swarms: SwarmStore) -> Swarm.Standing {
-        Swarm.Standing(state: swarms.state(of: member),
-                       asking: !member.removed && runner.question(member.sessionID) != nil)
     }
 
     // Every member that ever joined, with its face, where it stands and its lane.
@@ -123,181 +66,74 @@ struct SwarmPane: View {
             (member.name, SwarmHeads.Head(
                 member: member,
                 face: SwarmFace(member, session: store.session(member.sessionID), avatars: appSettings.agentAvatars),
-                standing: standing(member, swarms: swarms),
+                standing: Swarm.Standing(state: swarms.state(of: member),
+                                         asking: !member.removed && runner.question(member.sessionID) != nil),
                 lane: loom.names.firstIndex(of: member.name) ?? 0,
                 isViewer: member.sessionID == viewer.sessionID))
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    // Git is asked again whenever a member starts or stops, since a turn is what moves
-    // a branch.
-    private func progressKey(_ swarm: Swarm, swarms: SwarmStore) -> String {
-        swarm.team.map { "\($0.name):\(swarms.state(of: $0).rawValue):\($0.merged?.commits ?? 0)" }
-            .joined(separator: ",")
-    }
-
-    static func tileRole(_ role: Swarm.Role) -> MemberTile.Role {
-        switch role {
-        case .coordinator: .lead
-        case .worker: .worker
-        case .verifier: .checker
-        }
-    }
-
-    // MARK: - What a post sets off
-
-    // A post that lands while the pane is watched: its author's head hops as the bead
-    // sets off, and each head it reached hops once the thread has got there, or shakes
-    // for a problem. The board is a log, so the post is read out too.
-    private func land(_ post: Swarm.Post) {
-        plays[post.from, default: HeadPlays()].hops += 1
-        play(after: Motion.wireRunDuration * 2) {
-            for name in post.to {
-                if post.kind == .problem {
-                    plays[name, default: HeadPlays()].shakes += 1
-                } else {
-                    plays[name, default: HeadPlays()].hops += 1
-                }
-            }
-        }
-        let line = post.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        let kind = post.kind.map { $0.title + ". " } ?? ""
-        AccessibilityNotification.Announcement(
-            "\(kind)@\(post.from) to \(post.to.map { "@" + $0 }.joined(separator: ", ")): \(line)").post()
-    }
-
-    private func play(after delay: TimeInterval, _ act: @escaping @MainActor () -> Void) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(delay))
-            act()
-        }
-    }
-
     // MARK: - Header
 
-    private func header(_ swarm: Swarm, viewer: Swarm.Member, swarms: SwarmStore) -> some View {
+    private func header(_ swarm: Swarm, picked: String?) -> some View {
         HStack(spacing: Space.md) {
             RailGlyph(tool: .swarm, colour: RailTool.swarm.mark)
-            SheetTitle(name: swarm.title, count: swarm.live.count) {
-                if !swarm.posts.isEmpty {
-                    let allOpen = swarm.posts.allSatisfy { unfolded.contains($0.number) }
-                    GlyphButton(icon: allOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
-                                side: ControlHeight.sm, active: allOpen) {
-                        unfolded = allOpen ? [] : Set(swarm.posts.map(\.number))
-                    }
-                    .appTooltip(allOpen ? "Fold every post" : "Open every post")
-                    .transition(.opacity)
-                    .accessibilityIdentifier("swarm-fold-all")
+            SheetTitle(name: "Board", count: swarm.posts.count) {
+                if let picked {
+                    RemovableChip(text: "@\(picked)", removeLabel: "Show the whole board", onRemove: showAll)
+                        .transition(.opacity)
                 }
-                if let expand {
-                    GlyphButton(icon: "arrow.up.left.and.arrow.down.right", side: ControlHeight.sm, action: expand)
-                        .appTooltip("Expand swarm")
-                        .accessibilityLabel("Expand swarm")
-                        .accessibilityIdentifier("swarm-expand")
+                HStack(spacing: Space.xxs) {
+                    ChoicePill(title: "All", selected: !requestsOnly, thumb: filter) { requestsOnly = false }
+                    ChoicePill(title: "Requests", selected: requestsOnly, thumb: filter) { requestsOnly = true }
                 }
-                GlyphButton(icon: "ellipsis", side: ControlHeight.sm)
-                    .appTooltip("Swarm actions")
-                    .appMenu { menu(swarm, viewer: viewer, swarms: swarms) }
-                    .accessibilityLabel("Swarm actions")
-                    .accessibilityIdentifier("swarm-actions")
+                .padding(Space.xxs)
+                .fieldSurface()
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Filter")
+                let allOpen = !swarm.posts.isEmpty && swarm.posts.allSatisfy { unfolded.contains($0.number) }
+                GlyphButton(icon: allOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
+                            side: ControlHeight.sm, active: allOpen) {
+                    unfolded = allOpen ? [] : Set(swarm.posts.map(\.number))
+                }
+                .appTooltip(allOpen ? "Fold every post" : "Open every post")
+                .accessibilityLabel(allOpen ? "Fold every post" : "Open every post")
+                .disabled(swarm.posts.isEmpty)
+                .accessibilityIdentifier("swarm-fold-all")
                 GlyphButton(icon: "xmark", side: ControlHeight.sm, action: close)
-                    .appTooltip("Close the swarm pane")
+                    .appTooltip("Close the board")
+                    .accessibilityLabel("Close the board")
+                    .accessibilityIdentifier("swarm-board-close")
             }
         }
         .padding(.leading, Space.lg + Space.xxs)
         .padding(.trailing, Space.md + Space.xxs)
         .headerBand(height: Theme.subHeaderHeight)
-    }
-
-    private func menu(_ swarm: Swarm, viewer: Swarm.Member, swarms: SwarmStore) -> [MenuEntry] {
-        var entries: [MenuEntry] = [
-            .item("Copy the board as text", icon: "doc.on.doc", disabled: swarm.posts.isEmpty) {
-                Pasteboard.copy(Swarm.transcript(of: swarm.posts))
-                note.show("Copied the board", icon: "doc.on.doc")
-            }]
-        // Only the session that leads the swarm can stop it or end it.
-        guard viewer.role == .coordinator else { return entries }
-        let running = swarm.live.count { swarms.state(of: $0) == .active }
-        if running > 0 {
-            entries.append(.item("Stop every member's turn", icon: "stop.circle") {
-                let stopped = swarms.stopAll(swarm.id)
-                note.show("Stopped \(counted(stopped, "turn"))", icon: "stop.circle")
-            })
-        }
-        entries.append(.separator)
-        entries.append(.item("End swarm…", kind: .destructive, icon: "xmark") {
-            SwarmActions.confirmEnd(swarm, sessionID: sessionID, store: store, swarms: swarms, dialogs: dialogs)
-        })
-        return entries
-    }
-
-    // MARK: - Status
-
-    private func status(_ swarm: Swarm, asking: Int, swarms: SwarmStore) -> some View {
-        let standings = swarm.members.map { standing($0, swarms: swarms) }
-        let working = standings.count { $0 == .working }
-        let standingBy = standings.count { $0 == .standingBy }
-        return HStack(spacing: Space.lg) {
-            if asking > 0 {
-                reading(asking, asking == 1 ? "needs you" : "need you", dot: Theme.attention,
-                        ink: Theme.attentionText)
-                    .transition(.fadeIn)
-            }
-            if swarm.isFinished {
-                reading(swarm.team.count { $0.merged != nil }, "merged", dot: Theme.dotOn)
-            } else {
-                HStack(spacing: Space.xs + 1) {
-                    if working > 0 { PulsingDot() } else { Circle().fill(Theme.dotOff).frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot) }
-                    reading(working, "working")
-                }
-                reading(standingBy, "standing by")
-            }
-            reading(swarm.posts.count, swarm.posts.count == 1 ? "post" : "posts")
-            Spacer(minLength: 0)
-            if let finished = swarm.finishedAt {
-                StatusValue(text: "Finished in " + ElapsedTime.reading(finished.timeIntervalSince(swarm.createdAt)))
-                    .fixedSize()
-            } else {
-                ElapsedTime(since: swarm.createdAt, size: Typography.Size.caption)
-                    .accessibilityLabel("Time since the swarm started")
-            }
-        }
-        .lineLimit(1)
-        .statusBand(padding: Space.lg + Space.xxs)
-        .motion(Motion.control, value: standings)
-        .motion(Motion.reveal, value: asking)
-    }
-
-    private func reading(_ count: Int, _ word: String, dot: Color? = nil, ink: Color? = nil) -> some View {
-        HStack(spacing: Space.xs + 1) {
-            if let dot {
-                Circle().fill(dot).frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
-            }
-            Text(verbatim: "\(count)")
-                .font(Typography.caption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(ink ?? Color.primary)
-                .contentTransition(.numericText(value: Double(count)))
-            Text(word)
-                .font(Typography.caption)
-                .foregroundStyle(ink ?? Color.secondary)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .combine)
+        .motion(Motion.control, value: requestsOnly)
+        .motion(Motion.reveal, value: picked)
     }
 
     // MARK: - Feed
+
+    // A request is a post that asks something of its reader: a brief, or a problem.
+    private func rows(of loom: Loom) -> [Loom.Row] {
+        guard requestsOnly else { return loom.rows }
+        return loom.rows.filter { row in
+            if case .post(let post) = row.content { post.kind == .brief || post.kind == .problem } else { false }
+        }
+    }
 
     private func feed(_ swarm: Swarm, loom: Loom, layout: LoomLayout, heads: [String: SwarmHeads.Head],
                       viewer: Swarm.Member, focus: Loom.Focus?, lit: Set<String>?,
                       swarms: SwarmStore) -> some View {
         let tints = loom.names.map { heads[$0]?.face.colour ?? Theme.dotOff }
         let standings = loom.names.map { heads[$0]?.standing ?? .stoodDown }
-        let end = loom.rows.last?.id
+        let rows = rows(of: loom)
+        let end = rows.last?.id
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(loom.rows) { row in
+                    ForEach(rows) { row in
                         line(row, in: swarm, heads: heads, viewer: viewer, layout: layout, swarms: swarms,
                              dimmed: lit.map { !$0.contains(row.id) } ?? false)
                             .background(alignment: .topLeading) {
@@ -306,18 +142,27 @@ struct SwarmPane: View {
                             }
                             .id(row.id)
                     }
-                    if loom.rows.count == 1, !swarm.isFinished {
+                    if swarm.posts.isEmpty, !swarm.isFinished {
                         PaneMessage(icon: "text.bubble", title: "No posts yet",
                                     detail: "The coordinator is reading the code to split the task. "
                                         + "Its briefs and every report land here.") { EmptyView() }
-                            .padding(.leading, layout.gutter)
-                            .padding(.top, Space.xxxl)
+                            .padding(.leading, requestsOnly ? 0 : layout.gutter)
+                            .padding(.vertical, Space.xxxl)
+                            .transition(.fadeIn)
+                    } else if rows.isEmpty {
+                        PaneMessage(icon: "text.bubble", title: "No requests",
+                                    detail: "Briefs and reported problems appear here.") { EmptyView() }
+                            .padding(.vertical, Space.xxxl)
                             .transition(.fadeIn)
                     }
                 }
-                .padding(.bottom, Space.xl + dockHeight)
+                .padding(.top, Space.sm)
+                .padding(.bottom, Space.xl)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { feedHeight = $0 }
             }
+            // The panel is as tall as what it holds, up to the room under the band.
+            .frame(height: max(0, min(feedHeight, maxHeight - Theme.subHeaderHeight)))
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.containerSize.height
                     >= geometry.contentSize.height - ControlHeight.xl
@@ -325,19 +170,27 @@ struct SwarmPane: View {
                 atBottom = bottom
                 if bottom { missed = 0 }
             }
-            .onAppear { reader.scrollTo(end, anchor: .bottom) }
-            .onChange(of: loom.rows.count) {
+            // A tick or the latest post asks for one line. Anything else opens the board
+            // on its newest line.
+            .task(id: request.serial) {
+                await Task.yield()
+                if let row = request.row {
+                    requestsOnly = false
+                    await Task.yield()
+                    reader.scrollTo(row, anchor: .center)
+                    shown[row, default: 0] += 1
+                } else {
+                    reader.scrollTo(end, anchor: .bottom)
+                }
+            }
+            .onChange(of: rows.count) {
                 // A reader who has scrolled up to read stays where they are, and is told
                 // how much has arrived below.
                 if atBottom {
                     reader.scrollTo(end, anchor: .bottom)
-                } else if case .post = loom.rows.dropLast().last?.content {
+                } else if case .post = rows.dropLast().last?.content {
                     missed += 1
                 }
-            }
-            // The dock covers the foot of the feed, so a reader at the end is kept there.
-            .onChange(of: dockHeight) {
-                if atBottom { reader.scrollTo(end, anchor: .bottom) }
             }
             .overlay(alignment: .bottom) {
                 if missed > 0 {
@@ -362,7 +215,7 @@ struct SwarmPane: View {
                     }
                     .buttonStyle(.plain)
                     .hoverLift()
-                    .padding(.bottom, Space.lg + dockHeight)
+                    .padding(.bottom, Space.lg)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: Space.md)))
                     .accessibilityIdentifier("swarm-new-posts")
                 }
@@ -393,9 +246,11 @@ struct SwarmPane: View {
         switch row.content {
         case .post(let post):
             SwarmPostRow(post: post, viewer: viewer.name, isUnfolded: unfoldedBinding(post.number),
-                         face: heads[post.from]?.face, dimmed: dimmed, fresh: Self.isFresh(row)) { inside in
-                hover(row.id, inside)
-            }
+                         face: heads[post.from]?.face, dimmed: dimmed, fresh: Self.isFresh(row),
+                         hover: { hover(row.id, $0) })
+            // The post a tick or the latest post asked for is marked once where it is.
+            .washes(on: shown[row.id] ?? 0, colour: heads[post.from]?.face.colour ?? Theme.accent,
+                    strength: 0.3, cornerRadius: Radius.control, outset: 0)
             .padding(.leading, layout.gutter)
             .padding(.trailing, Space.md)
         case .event(let event):
@@ -435,95 +290,14 @@ struct SwarmPane: View {
                     if open { unfolded.insert(number) } else { unfolded.remove(number) }
                 })
     }
-
-    // MARK: - A member's card
-
-    // The card drops from the head that opened it and points back at it. In a narrow
-    // pane it gives up width before it leaves the pane.
-    private func card(_ head: SwarmHeads.Head, in swarm: Swarm, swarms: SwarmStore, centre: CGFloat) -> some View {
-        let member = head.member
-        let cardWidth = min(SwarmMetrics.memberCard, width - Space.md * 2)
-        let leading = max(Space.md, min(centre - cardWidth / 2, width - cardWidth - Space.md))
-        return SwarmMemberCard(
-            head: head,
-            // The line changes when a post lands, not on a clock.
-            turn: swarm.posts.count,
-            branch: member.role == .coordinator ? swarms.baseBranch(of: swarm.id) : swarms.branch(of: member),
-            progress: member.merged.map {
-                SwarmGit.Progress(commits: $0.commits, added: $0.added, removed: $0.removed)
-            } ?? progress[member.name],
-            width: cardWidth,
-            open: head.standing == .stoodDown || head.isViewer ? nil : { store.selectSession(member.sessionID) },
-            close: { picked = nil })
-            .overlay(alignment: .topLeading) {
-                SwarmCardNotch()
-                    .fill(Theme.card)
-                    .overlay(SwarmCardNotch().stroke(Theme.border))
-                    .frame(width: SwarmMetrics.cardNotch.width, height: SwarmMetrics.cardNotch.height)
-                    .offset(x: centre - leading - SwarmMetrics.cardNotch.width / 2,
-                            y: 1 - SwarmMetrics.cardNotch.height)
-                    .accessibilityHidden(true)
-            }
-            .focusable()
-            .focusEffectDisabled()
-            .focused($cardFocused)
-            // The card takes the keys while it is open, so Escape puts it away.
-            .onAppear { cardFocused = true }
-            .onExitCommand { picked = nil }
-            .offset(x: leading, y: SwarmMetrics.headsRow - Space.xs)
-    }
-
-    // MARK: - Needs you
-
-    // A waiting member's question, answered where the board is read, so the person does
-    // not have to open the member's session to let it go on. It rises over the foot of
-    // the feed and leaves once it is answered.
-    private func dock(_ request: PermissionRequest, from member: Swarm.Member, face: SwarmFace?,
-                      others: Int) -> some View {
-        let session = store.session(member.sessionID)
-        return VStack(alignment: .leading, spacing: Space.md) {
-            HStack(spacing: Space.md) {
-                if let face {
-                    BobbleHead(image: face.image, colour: face.colour, role: face.role, standing: .needsYou)
-                }
-                (Text("@\(member.name)").fontWeight(.semibold) + Text(" is waiting for you before it goes on."))
-                    .font(Typography.detail)
-                    .foregroundStyle(Theme.attentionText)
-                    .lineLimit(2)
-                Spacer(minLength: Space.sm)
-                if others > 0 {
-                    MonoChip(text: "+\(others) MORE", tint: Theme.attentionText)
-                        .fixedSize()
-                        .accessibilityLabel("\(counted(others, "more member")) waiting")
-                }
-            }
-            ScrollView {
-                PermissionCard(request: request,
-                               workingDirectories: session.map(store.workingDirectories(for:)) ?? [],
-                               projectPath: session.flatMap { store.workingDirectory(for: $0) } ?? "") { answer in
-                    runner.answer(request, with: answer, sessionID: member.sessionID)
-                }
-                .id(request.id)
-            }
-            .scrollCap(ScrollCap.short)
-            InlineLink(title: "Open its session", icon: "arrow.right") {
-                store.selectSession(member.sessionID)
-            }
-        }
-        .padding(Space.card)
-        .floatingCard()
-        .padding(Space.md)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("swarm-ask-\(member.name)")
-    }
 }
 
 // One post beside its node, as a quiet card that wears its author: the author's head, a
 // faint wash and a rail in the colour of its lane, who it reached, what it is for, its
 // number and time, and what it said. Folded, it shows the first lines of what it said;
 // open, all of it. A click or Return on the row opens it in place, and the text of an
-// open post can be selected.
+// open post can be selected. Outside the board, such as on the band, it stays folded
+// and a click takes the person to the post on the board instead.
 struct SwarmPostRow: View {
     static let foldedLines = 2
     // Where the post's node sits beside it: level with the middle of its author's head.
@@ -538,6 +312,10 @@ struct SwarmPostRow: View {
     var face: SwarmFace? = nil
     // Faded while another member is picked.
     var dimmed = false
+    // Set where the row stands for its post somewhere else: a click goes there.
+    var open: (() -> Void)? = nil
+    // Arrives from below instead of from the side, for a row that takes another's place.
+    var rolls = false
     var hover: (Bool) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -548,12 +326,15 @@ struct SwarmPostRow: View {
     @FocusState private var focused: Bool
 
     init(post: Swarm.Post, viewer: String, isUnfolded: Binding<Bool>, face: SwarmFace? = nil, dimmed: Bool = false,
-         fresh: Bool = false, hover: @escaping (Bool) -> Void = { _ in }) {
+         fresh: Bool = false, open: (() -> Void)? = nil, rolls: Bool = false,
+         hover: @escaping (Bool) -> Void = { _ in }) {
         self.post = post
         self.viewer = viewer
         _isUnfolded = isUnfolded
         self.face = face
         self.dimmed = dimmed
+        self.open = open
+        self.rolls = rolls
         self.hover = hover
         _landed = State(initialValue: !fresh)
         _railDrawn = State(initialValue: !fresh)
@@ -562,7 +343,7 @@ struct SwarmPostRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.control)
         return VStack(alignment: .leading, spacing: Space.sm) {
-            Button { isUnfolded.toggle() } label: {
+            Button(action: act) {
                 heading
                     .frame(height: SwarmMetrics.postHeading)
                     .contentShape(Rectangle())
@@ -570,8 +351,9 @@ struct SwarmPostRow: View {
             .buttonStyle(.plain)
             .focused($focused)
             .accessibilityLabel(spoken)
-            .accessibilityValue(isUnfolded ? "Open" : "Folded")
-            .accessibilityHint(isUnfolded ? "Folds the post" : "Shows the whole post")
+            .accessibilityValue(open != nil ? "" : isUnfolded ? "Open" : "Folded")
+            .accessibilityHint(open != nil ? "Opens the board at this post"
+                : isUnfolded ? "Folds the post" : "Shows the whole post")
             words
         }
         .smoothlyResizes(when: isUnfolded)
@@ -594,7 +376,7 @@ struct SwarmPostRow: View {
         .overlay(shape.strokeBorder(wash(SwarmMetrics.postEdge)).allowsHitTesting(false))
         .overlay(FocusRingStroke(focused: focused, cornerRadius: Radius.control))
         .opacity(dimmed ? LoomInk.row : 1)
-        .offset(x: landed ? 0 : -Space.md)
+        .offset(x: landed || rolls ? 0 : -Space.md, y: landed || !rolls ? 0 : Space.md)
         .opacity(landed ? 1 : 0)
         .onPointerHover { inside in
             hovering = inside
@@ -625,6 +407,10 @@ struct SwarmPostRow: View {
 
     private func wash(_ share: (light: CGFloat, dark: CGFloat)) -> Color {
         Theme.wash(NSColor(tint), light: share.light, dark: share.dark)
+    }
+
+    private func act() {
+        if let open { open() } else { isUnfolded.toggle() }
     }
 
     private var folded: String {
@@ -658,7 +444,7 @@ struct SwarmPostRow: View {
                 if !isUnfolded {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { isUnfolded = true }
+                        .onTapGesture(perform: act)
                         .accessibilityHidden(true)
                 }
             }

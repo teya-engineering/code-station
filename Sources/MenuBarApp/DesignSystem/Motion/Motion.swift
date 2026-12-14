@@ -63,6 +63,15 @@ enum Motion {
     static let wireRunDuration: TimeInterval = 0.3
     static let wireRun = Animation.easeInOut(duration: wireRunDuration)
     static let wireStep: TimeInterval = 0.04
+    // A post thrown over the heads from its author to someone it reached. A longer throw
+    // takes longer, within limits, so a short one is not a blink and a long one is not
+    // a wait.
+    static func postFlightDuration(over distance: CGFloat) -> TimeInterval {
+        min(max(0.3 + Double(distance) * 0.00042, 0.32), 0.64)
+    }
+    static func postFlight(over distance: CGFloat) -> Animation {
+        .easeInOut(duration: postFlightDuration(over: distance))
+    }
     // What a bobblehead's head does when something happens to its member: it shakes
     // for a problem, hops for a post, and drops into place when its member joins.
     static let shakeDuration: TimeInterval = 0.42

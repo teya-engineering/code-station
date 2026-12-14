@@ -75,6 +75,7 @@ struct SessionView: View {
     @State var swarmSeatFrame = CGRect.zero
     @State var swarmPanelSize = CGSize.zero
     @State var swarmExpanded = false
+    @State var swarmBand = SwarmBandModel()
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
     @State var shortcutEditor: ShortcutEditorRequest?
@@ -679,6 +680,7 @@ struct SessionView: View {
     private var escapeIsUnclaimed: Bool {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
             && !findFocused && !previewAddressFocused && swarmLaunch == nil && !swarmExpanded
+            && !swarmBand.hasSurface
     }
 
     // The Swarm seat's key works wherever the seat is on the rail.

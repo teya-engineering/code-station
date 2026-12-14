@@ -8,6 +8,8 @@ struct Flight: Identifiable, Equatable {
     let from: CGRect
     let to: CGRect
     var duration: TimeInterval = Motion.flightDuration
+    // How long it waits before it sets off, for marks that leave one after another.
+    var delay: TimeInterval = 0
 }
 
 // Draws one flight and says when it has landed. The flying view must be plain SwiftUI:
@@ -36,8 +38,8 @@ struct FlightView<Content: View>: View {
             .accessibilityHidden(true)
             .onAppear {
                 guard !reduceMotion else { return onLanded() }
-                withAnimation(Motion.flightAcross(flight.duration)) { across = true }
-                withAnimation(Motion.flightDown(flight.duration)) {
+                withAnimation(Motion.flightAcross(flight.duration).delay(flight.delay)) { across = true }
+                withAnimation(Motion.flightDown(flight.duration).delay(flight.delay)) {
                     down = true
                 } completion: {
                     onLanded()

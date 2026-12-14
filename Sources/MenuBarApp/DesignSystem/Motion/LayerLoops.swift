@@ -667,22 +667,25 @@ final class NoddingCopyView: LoopLayerView {
     }
 }
 
-// Dashes running down an upright line for as long as its owner is at work, such as a
-// working member's lane on a swarm's board. The view is as wide as the line and as tall
-// as the stretch the dashes run. Nothing is drawn under Reduce Motion, so the line it is
-// laid over stays as it is and the state has to be said some other way too.
+// Dashes running along a line for as long as its owner is at work. Upright, they run
+// down it, such as a working member's lane on a swarm's board. Laid flat, they run
+// toward the leading end, such as the shelf under a working member's head, toward the
+// coordinator. The view is as wide as the line and as long as the stretch the dashes
+// run. Nothing is drawn under Reduce Motion, so the line it is laid over stays as it is
+// and the state has to be said some other way too.
 struct FlowingDashes: View {
     static let dash: CGFloat = 2
     static let gap: CGFloat = 10
 
     let colour: Color
     var lineWidth: CGFloat = 2.5
+    var axis: Axis = .vertical
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if !reduceMotion {
-            FlowingDashesLayer(colour: colour, lineWidth: lineWidth)
+            FlowingDashesLayer(colour: colour, lineWidth: lineWidth, axis: axis)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -692,16 +695,18 @@ struct FlowingDashes: View {
 private struct FlowingDashesLayer: NSViewRepresentable {
     let colour: Color
     let lineWidth: CGFloat
+    let axis: Axis
 
     func makeNSView(context: Context) -> FlowingDashesView { FlowingDashesView() }
 
     func updateNSView(_ view: FlowingDashesView, context: Context) {
-        view.update(colour: colour.resolve(in: context.environment).cgColor, lineWidth: lineWidth)
+        view.update(colour: colour.resolve(in: context.environment).cgColor, lineWidth: lineWidth, axis: axis)
     }
 }
 
 final class FlowingDashesView: LoopLayerView {
     private let line = CAShapeLayer()
+    private var axis = Axis.vertical
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -713,18 +718,29 @@ final class FlowingDashesView: LoopLayerView {
 
     var loops: [String] { line.animationKeys() ?? [] }
 
-    func update(colour: CGColor, lineWidth: CGFloat) {
+    func update(colour: CGColor, lineWidth: CGFloat, axis: Axis = .vertical) {
         LayerLoop.still {
             line.strokeColor = colour
             line.lineWidth = lineWidth
+            if axis != self.axis {
+                self.axis = axis
+                layoutLayers()
+            }
         }
     }
 
+    // The dashes move along the path, so the path runs the way they should go: down an
+    // upright line, and toward the leading end of a flat one.
     override func layoutLayers() {
         line.frame = bounds
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: bounds.midX, y: bounds.minY))
-        path.addLine(to: CGPoint(x: bounds.midX, y: bounds.maxY))
+        if axis == .vertical {
+            path.move(to: CGPoint(x: bounds.midX, y: bounds.minY))
+            path.addLine(to: CGPoint(x: bounds.midX, y: bounds.maxY))
+        } else {
+            path.move(to: CGPoint(x: bounds.maxX, y: bounds.midY))
+            path.addLine(to: CGPoint(x: bounds.minX, y: bounds.midY))
+        }
         line.path = path
     }
 
@@ -732,7 +748,7 @@ final class FlowingDashesView: LoopLayerView {
         line.removeAnimation(forKey: "flow")
         let flow = CABasicAnimation(keyPath: "lineDashPhase")
         flow.fromValue = 0
-        // A falling phase moves the dashes along the path, which runs down the view.
+        // A falling phase moves the dashes along the path.
         flow.toValue = -(FlowingDashes.dash + FlowingDashes.gap)
         flow.duration = Motion.flowPeriod
         line.add(LayerLoop.repeating(flow, period: Motion.flowPeriod), forKey: "flow")

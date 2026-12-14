@@ -137,7 +137,7 @@ struct SwarmStoreTests {
         let (swarm, member) = try #require(fixture.swarms.membership(of: session.id))
         #expect(member.role == .coordinator && member.agent == .codex)
         #expect(swarm.members.count == 1 && swarm.posts.isEmpty)
-        #expect(fixture.swarms.isPaneOpen(session.id))
+        #expect(!fixture.swarms.isBandTucked(session.id))
         #expect(throws: Swarm.Failure.self) {
             try fixture.swarms.start(task: "again", coordinator: session.id).get()
         }
@@ -298,13 +298,13 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.startBlocker(for: lead.id) == nil)
     }
 
-    @Test func aClosedPaneStaysClosed() async throws {
+    @Test func aTuckedBandStaysTucked() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, lead) = try fixture.coordinator()
         _ = try await fixture.add("parser", to: lead.id)
-        fixture.swarms.setPaneOpen(false, for: lead.id)
-        #expect(!fixture.swarms.isPaneOpen(lead.id))
+        fixture.swarms.setBandTucked(true, for: lead.id)
+        #expect(fixture.swarms.isBandTucked(lead.id))
     }
 
     @Test func membersAreListedUnderTheirCoordinator() async throws {

@@ -147,10 +147,13 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
 
         var id: String {
             switch self {
-            case .post(let post): "post-\(post.number)"
+            case .post(let post): Self.postID(post.number)
             case .event(let event): event.id
             }
         }
+
+        // The id of a post's line on the board, for a view that has only its number.
+        static func postID(_ number: Int) -> String { "post-\(number)" }
 
         var date: Date {
             switch self {
@@ -167,7 +170,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    // Where a member stands, as the pane says it. Needing the person comes first:
+    // Where a member stands, as the band says it. Needing the person comes first:
     // a member that waits on an answer has a turn running, but it is not working.
     enum Standing: String, Sendable, CaseIterable {
         case needsYou, working, standingBy, stoodDown

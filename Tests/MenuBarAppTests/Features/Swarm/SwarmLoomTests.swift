@@ -186,14 +186,7 @@ struct SwarmLoomTests {
         let eight = LoomLayout(lanes: 8)
         #expect(eight.step == SwarmMetrics.laneStepTight)
         #expect(eight.x(7) + SwarmMetrics.laneRoom == eight.gutter)
-        // Even a large team leaves the rows most of the pane.
-        #expect(eight.gutter < SwarmMetrics.paneWidth / 2)
-    }
-
-    @Test(arguments: [SwarmMetrics.paneMinWidth, SwarmMetrics.paneWidth], [1, 5, 8])
-    func everyHeadIsCentredInsideTheRow(width: CGFloat, count: Int) {
-        let centres = (0..<count).map { SwarmHeads.centre(of: $0, among: count, width: width) }
-        #expect(centres == centres.sorted())
-        #expect(centres.allSatisfy { $0 > 0 && $0 < width })
+        // Even a large team leaves the rows most of the board.
+        #expect(eight.gutter < SwarmMetrics.boardWidth / 2)
     }
 }

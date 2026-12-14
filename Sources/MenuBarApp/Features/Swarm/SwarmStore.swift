@@ -52,9 +52,9 @@ final class SwarmStore {
     }
 
     private(set) var swarms: [Swarm] = []
-    // Sessions whose Swarm pane the person closed. The pane is open by default, so the
-    // board is in view from the moment a swarm starts.
-    private(set) var hiddenPanes: Set<UUID> = []
+    // Sessions whose swarm band the person tucked away. The band is whole by default, so
+    // the team is in view from the moment a swarm starts.
+    private(set) var tuckedBands: Set<UUID> = []
     private(set) var loadError: String?
     private(set) var saveError: String?
 
@@ -100,15 +100,15 @@ final class SwarmStore {
         return member.state(busy: hands.isBusy(member.sessionID))
     }
 
-    func isPaneOpen(_ sessionID: UUID) -> Bool {
-        membership(of: sessionID) != nil && !hiddenPanes.contains(sessionID)
+    func isBandTucked(_ sessionID: UUID) -> Bool {
+        membership(of: sessionID) != nil && tuckedBands.contains(sessionID)
     }
 
-    func setPaneOpen(_ open: Bool, for sessionID: UUID) {
-        if open {
-            hiddenPanes.remove(sessionID)
+    func setBandTucked(_ tucked: Bool, for sessionID: UUID) {
+        if tucked {
+            tuckedBands.insert(sessionID)
         } else {
-            hiddenPanes.insert(sessionID)
+            tuckedBands.remove(sessionID)
         }
     }
 
@@ -212,7 +212,7 @@ final class SwarmStore {
         var swarm = Swarm(id: sessionID, task: task, coordinator: coordinator)
         swarm.wish = hints?.wish
         swarms.append(swarm)
-        hiddenPanes.remove(sessionID)
+        tuckedBands.remove(sessionID)
         save()
         return .success(SwarmInstructions.coordinatorBrief(task: task, agents: installed, hints: hints))
     }
@@ -302,7 +302,7 @@ final class SwarmStore {
             return .failure(Swarm.Failure(problems.joined(separator: "\n")))
         }
         swarms.removeAll { $0.id == swarmID }
-        hiddenPanes.remove(swarmID)
+        tuckedBands.remove(swarmID)
         save()
         return .success(())
     }
