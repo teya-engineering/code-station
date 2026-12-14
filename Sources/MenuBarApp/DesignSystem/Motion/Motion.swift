@@ -126,11 +126,6 @@ enum Motion {
     // curve a line draws on.
     static let flood = drawAnimation(duration: revealDuration)
 
-    // The swarm map's lines drawing themselves in when it first shows, and one slow turn
-    // of its wires and the lights that ride them.
-    static let swarmMapDrawDuration: TimeInterval = 0.82
-    static let swarmMapTurnPeriod: TimeInterval = 14
-
     static let brandOrbitDuration: TimeInterval = 1.12
     static let brandGleamDuration: TimeInterval = 1.6
     static let wordmarkPeriod: TimeInterval = 2.2

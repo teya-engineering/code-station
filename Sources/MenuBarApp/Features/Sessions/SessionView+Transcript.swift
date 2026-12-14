@@ -36,20 +36,9 @@ extension SessionView {
     }
 
     private func conversationContent(session: ChatSession, project: Project) -> some View {
-        Group {
-            if swarmExpanded {
-                SwarmWorkspace(sessionID: sessionID, collapse: { swarmExpanded = false })
-                    .transition(.headerPage(reduceMotion: reduceMotion))
-            } else {
-                SwarmBandHost(sessionID: sessionID, model: swarmBand, expand: {
-                    swarmBand.closeAll()
-                    swarmExpanded = true
-                }) {
-                    chatColumn(session: session, project: project)
-                }
-            }
+        SwarmBandHost(sessionID: sessionID, model: swarmBand) {
+            chatColumn(session: session, project: project)
         }
-        .motion(Motion.reveal, value: swarmExpanded)
     }
 
     private func chatColumn(session: ChatSession, project: Project) -> some View {

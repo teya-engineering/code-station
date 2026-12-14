@@ -426,10 +426,6 @@ enum Theme {
         }
     }
 
-    // The ground the swarm's coordination map is drawn on. It follows the appearance:
-    // warm paper in light, a dark room in dark, so the map's lines and lights read on it.
-    static let swarmMapSurface = adaptive(light: hex(0xF5F3ED), dark: hex(0x121210))
-
     private static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
                 green: CGFloat((value >> 8) & 0xFF) / 255,

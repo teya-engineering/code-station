@@ -341,8 +341,6 @@ extension SessionView {
         guard let swarms, let session = store.session(sessionID) else { return }
         if swarms.membership(of: sessionID) != nil {
             swarmLaunch = nil
-            // The band is under the expanded workspace, so the seat brings the chat back.
-            swarmExpanded = false
             swarms.setBandTucked(!swarms.isBandTucked(sessionID), for: sessionID)
         } else if swarmLaunch != nil {
             closeSwarmLaunch()

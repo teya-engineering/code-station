@@ -173,7 +173,7 @@ struct SwarmBandRenderingTests {
                                    preferences: fixture.scratch.preferences.store)
         let room = Room()
         let model = SwarmBandModel()
-        let host = NSHostingController(rootView: SwarmBandHost(sessionID: coordinator.id, model: model, expand: {}) {
+        let host = NSHostingController(rootView: SwarmBandHost(sessionID: coordinator.id, model: model) {
             Theme.background
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { room.chat = $0 }
         }

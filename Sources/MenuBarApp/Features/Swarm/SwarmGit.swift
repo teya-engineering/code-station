@@ -26,26 +26,6 @@ enum SwarmGit {
         }
     }
 
-    // The common ancestor excludes work on other branches while including this worker's
-    // commits, index, working files and untracked files in the same review.
-    static func changes(_ pair: Pair) async -> GitSnapshot {
-        guard let tool = Git.tool() else { return .state(.gitMissing) }
-        let base: Result<String, Swarm.Failure> = await Git.offMain {
-            let head = Git.run(tool, ["-C", pair.into, "rev-parse", "HEAD"])
-            guard head.ok else { return .failure(Swarm.Failure(head.failureMessage)) }
-            let ancestor = Git.run(tool, ["-C", pair.worktree, "merge-base", "HEAD", head.trimmedText])
-            guard ancestor.ok else { return .failure(Swarm.Failure(ancestor.failureMessage)) }
-            return .success(ancestor.trimmedText)
-        }
-        switch base {
-        case .success(let commit):
-            return await GitInspector.snapshot(at: pair.worktree, comparingToLastCommit: true,
-                comparisonBase: GitCompareBase(ref: "Coordinator", commit: commit))
-        case .failure(let failure):
-            return .state(.failed(failure.message))
-        }
-    }
-
     // The commits on the worker's branch that the coordinator's checkout does not have,
     // and the lines they change. Nil when git could not say.
     static func progress(_ pair: Pair) async -> Progress? {

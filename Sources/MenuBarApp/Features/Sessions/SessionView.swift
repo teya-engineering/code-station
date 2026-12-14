@@ -74,7 +74,6 @@ struct SessionView: View {
     @State var swarmLaunch: SwarmLaunchDraft?
     @State var swarmSeatFrame = CGRect.zero
     @State var swarmPanelSize = CGSize.zero
-    @State var swarmExpanded = false
     @State var swarmBand = SwarmBandModel()
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
@@ -679,7 +678,7 @@ struct SessionView: View {
     // for themselves.
     private var escapeIsUnclaimed: Bool {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
-            && !findFocused && !previewAddressFocused && swarmLaunch == nil && !swarmExpanded
+            && !findFocused && !previewAddressFocused && swarmLaunch == nil
             && !swarmBand.hasSurface
     }
 

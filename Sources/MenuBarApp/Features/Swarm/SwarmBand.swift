@@ -51,7 +51,6 @@ final class SwarmBandModel {
 struct SwarmBandHost<Content: View>: View {
     let sessionID: UUID
     let model: SwarmBandModel
-    let expand: () -> Void
     @ViewBuilder let content: Content
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
@@ -63,8 +62,7 @@ struct SwarmBandHost<Content: View>: View {
         let membership = swarms?.membership(of: sessionID)
         VStack(spacing: 0) {
             if let (swarm, member) = membership {
-                SwarmBand(swarm: swarm, viewer: member, sessionID: sessionID, model: model, room: room,
-                          expand: expand)
+                SwarmBand(swarm: swarm, viewer: member, sessionID: sessionID, model: model, room: room)
                     // What hangs from the band is drawn over the chat under it.
                     .zIndex(1)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -102,7 +100,6 @@ struct SwarmBand: View {
     let model: SwarmBandModel
     // The room the band and what hangs from it may take: the whole conversation page.
     let room: CGSize
-    let expand: () -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
@@ -150,14 +147,12 @@ struct SwarmBand: View {
         var x: CGFloat
     }
 
-    init(swarm: Swarm, viewer: Swarm.Member, sessionID: UUID, model: SwarmBandModel, room: CGSize,
-         expand: @escaping () -> Void) {
+    init(swarm: Swarm, viewer: Swarm.Member, sessionID: UUID, model: SwarmBandModel, room: CGSize) {
         self.swarm = swarm
         self.viewer = viewer
         self.sessionID = sessionID
         self.model = model
         self.room = room
-        self.expand = expand
         let fresh = Date().timeIntervalSince(swarm.createdAt) < SwarmBoard.fresh
         _arrived = State(initialValue: !fresh)
         _playsArrival = State(initialValue: fresh)
@@ -598,10 +593,6 @@ struct SwarmBand: View {
     private var actions: some View {
         VStack(spacing: Space.xxs) {
             boardButton
-            GlyphButton(icon: "arrow.up.left.and.arrow.down.right", side: ControlHeight.sm, action: expand)
-                .appTooltip("Expand swarm")
-                .accessibilityLabel("Expand swarm")
-                .accessibilityIdentifier("swarm-expand")
             GlyphButton(icon: "ellipsis", side: ControlHeight.sm)
                 .appTooltip("Swarm actions")
                 .appMenu { menu() }
