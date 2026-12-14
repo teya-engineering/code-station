@@ -63,11 +63,40 @@ struct ModelMenuTests {
         let menu = menu(model: "opus")
         let sonnet = try #require(row("sonnet", in: menu.partner))
         #expect(sonnet.dimmed)
-        #expect(sonnet.trail == "below Opus")
+        #expect(sonnet.trail == nil)
+        #expect(sonnet.caption == "Ranks below Opus")
         #expect(sonnet.hint.text == "Sonnet can't advise Opus, which outranks it. Pick a lighter model to use this one.")
         #expect(sonnet.help?.contains("at least as capable") == true)
         #expect(row("opus", in: menu.partner)?.dimmed == false)
         #expect(row("fable", in: menu.partner)?.dimmed == false)
+    }
+
+    @Test func everyRowCarriesAMarkAndAShortCaption() {
+        let menu = menu(model: "sonnet")
+        #expect(menu.lead.rows.map(\.icon) == ["slider.horizontal.3", "book", "music.note", "pencil.line", "leaf"])
+        #expect(menu.lead.rows.map(\.caption) == [
+            "Claude Code's own setting", "Writing and long-form prose", "Strongest reasoning, slowest",
+            "Everyday speed and depth", "Fastest and cheapest",
+        ])
+        #expect(menu.partner?.rows.map(\.icon) == ["slider.horizontal.3", "book", "music.note", "pencil.line", "nosign"])
+        #expect(menu.partner?.rows.map(\.caption) == [
+            "Follows Claude Code", "The only advisor Fable takes", "Strongest second opinion",
+            "A lighter second opinion", "No second model is asked",
+        ])
+    }
+
+    @Test func aModelOfNoKnownFamilyWearsAChipAndAFullIdItsFamilysMark() {
+        #expect(ModelChoice.symbol(of: "gpt-5.4") == "cpu")
+        #expect(ModelChoice.symbol(of: "claude-opus-5-5") == "music.note")
+        #expect(ModelChoice.symbol(of: "gpt-5.6-sol") == "sun.max")
+        // A family's letters inside another word are not the family.
+        #expect(ModelChoice.symbol(of: "solar-1") == "cpu")
+    }
+
+    @Test func aCatalogModelWithNoCaptionShowsItsDetail() {
+        let options = [ModelChoice.Option(id: "gpt-5.6-astra", title: "Astra", detail: "Fast.")]
+        let menu = ModelMenu(agent: .codex, options: options, model: nil).menu()
+        #expect(menu.lead.rows.first?.caption == "Fast.")
     }
 
     @Test func nothingIsDimmedUnderClaudesDefaultModel() {

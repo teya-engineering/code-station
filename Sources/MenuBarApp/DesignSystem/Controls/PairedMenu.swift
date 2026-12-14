@@ -1,11 +1,12 @@
 import SwiftUI
 
 // A menu for two choices that are made as a pair, such as a model and the advisor it
-// asks. Each choice has its own column of one-line rows. The first column's pick is a
-// solid fill and the second's an outline, so the two are told apart without colour, and
-// a wire joins them while the pair works together. No row carries a sentence: the foot
-// under the columns says what the pair comes to, and gives way to a row's own sentence
-// while that row is under the pointer or has keyboard focus.
+// asks. Each choice has its own column of rows: a tile with the choice's mark, its name
+// over a caption of a few words, and a tick at the end of the pick. The first column's
+// pick is a solid fill and the second's an outline, so the two are told apart without
+// colour, and a wire joins them while the pair works together. A caption is never a
+// sentence: the foot under the columns says what the pair comes to, and gives way to a
+// row's own sentence while that row is under the pointer or has keyboard focus.
 //
 // With no second column it is a plain list of the first choice at half the width, and a
 // pick closes it. With both, it stays open after a pick.
@@ -35,15 +36,19 @@ struct PairedMenu {
 
     struct Row: Identifiable {
         let id: String
+        // The mark on the row's tile.
+        var icon: String
         var label: String
+        // A few words under the name. One line, cut short when it runs long.
+        var caption: String?
         // A word or two at the end of the row: what the choice comes to, or what is
         // wrong with it.
         var trail: String?
         // An amber dot before the trail, for a problem that is not the pick's own.
         var warns = false
         var checked = false
-        // Kept in the list but not pickable. It still takes focus and a click, so its
-        // reason can be read.
+        // Kept in the list but not pickable, with a lock at its end. It still takes
+        // focus and a click, so its reason can be read.
         var dimmed = false
         var hint: Line
         // Why a dimmed row cannot be picked, for its tooltip and for assistive tech.
@@ -143,13 +148,16 @@ struct PairedMenuView: View {
     @State private var hovered: Slot?
     @State private var hoveredHeading: Side?
     @State private var shakes: [Slot: Int] = [:]
+    // How often each row's mark has played its part: once each time the pointer comes
+    // to the row, and once when it is picked.
+    @State private var acts: [Slot: Int] = [:]
     @State private var pulses = 0
     @State private var wireShown = false
     // Off once the menu has landed, so only the first wire waits for the rows.
     @State private var landing = true
     @FocusState private var focused: Slot?
 
-    private let rowHeight = ControlHeight.md
+    private let rowHeight = PairedMenuMetrics.row
 
     var body: some View {
         VStack(spacing: 0) {
@@ -219,9 +227,11 @@ struct PairedMenuView: View {
     }
 
     private func heading(_ column: PairedMenu.Column, side: Side) -> some View {
-        HStack(spacing: Space.sm) {
+        HStack(spacing: Space.md) {
+            // As wide as a row's tile, so the title lines up with the names under it.
             Image(systemName: column.icon)
                 .font(Typography.label)
+                .frame(width: PairedMenuMetrics.tile)
             Text(column.title)
                 .font(Typography.label)
             // A flag says more than the role does, and a column has no room for both.
@@ -239,6 +249,7 @@ struct PairedMenuView: View {
                 Text(column.role)
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
+                    .padding(.leading, -Space.xxs)
                 Spacer(minLength: 0)
             }
         }
@@ -314,31 +325,57 @@ struct PairedMenuView: View {
         }
     }
 
+    // The tile behind a row's mark. Plain on every row but the pick, which takes the
+    // colour of its own fill.
+    private func tileFill(checked: Bool, side: Side) -> Color {
+        guard checked else { return Theme.field }
+        return side == .lead ? Theme.onFill.opacity(PairedMenuMetrics.tileOnFill) : partnerWash
+    }
+
     private func row(_ row: PairedMenu.Row, slot: Slot) -> some View {
         let ink = ink(checked: row.checked, side: slot.side)
+        let onFill = row.checked && slot.side == .lead
+        let quiet = onFill ? AnyShapeStyle(Theme.onFill.opacity(PairedMenuMetrics.quietOnFill))
+                           : AnyShapeStyle(.secondary)
+        // The pick's mark takes its ink. Any other wakes from grey under the pointer.
+        let markInk = row.checked && (slot.side == .lead || menu.tie != .none) ? AnyShapeStyle(ink)
+            : hovered == slot && !row.dimmed ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)
         return Button { act(slot) } label: {
-            HStack(spacing: Space.sm) {
-                Tick()
-                    .trim(from: 0, to: row.checked ? 1 : 0)
-                    .stroke(ink, style: StrokeStyle(lineWidth: PairedMenuMetrics.tickLine,
-                                                    lineCap: .round, lineJoin: .round))
-                    .frame(width: PairedMenuMetrics.tick, height: PairedMenuMetrics.tick)
-                    .motion(row.checked ? Motion.draw : Motion.leave, value: row.checked)
-                Text(row.label)
-                    .font(Typography.body.weight(row.checked ? .semibold : .regular))
-                    .foregroundStyle(ink)
-                    .truncationMode(.middle)
-                    .keyframeAnimator(initialValue: CGFloat(0),
-                                      trigger: reduceMotion ? 0 : shakes[slot] ?? 0) { name, lean in
-                        name.offset(x: lean)
-                    } keyframes: { _ in
-                        LinearKeyframe(-Space.xs, duration: Motion.shakeDuration / 5)
-                        LinearKeyframe(Space.xs, duration: Motion.shakeDuration / 5)
-                        LinearKeyframe(-Space.xxs, duration: Motion.shakeDuration / 5)
-                        LinearKeyframe(Space.xxs, duration: Motion.shakeDuration / 5)
-                        LinearKeyframe(0, duration: Motion.shakeDuration / 5)
+            HStack(spacing: Space.md) {
+                Group {
+                    Image(systemName: row.icon)
+                        .font(Typography.body)
+                        .foregroundStyle(markInk)
+                        .actOut(row.icon, trigger: acts[slot] ?? 0)
+                        .frame(width: PairedMenuMetrics.tile, height: PairedMenuMetrics.tile)
+                        .background(RoundedRectangle(cornerRadius: Radius.inset)
+                            .fill(tileFill(checked: row.checked, side: slot.side)))
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(row.label)
+                            .font(Typography.body.weight(.semibold))
+                            .foregroundStyle(ink)
+                            .truncationMode(.middle)
+                            .keyframeAnimator(initialValue: CGFloat(0),
+                                              trigger: reduceMotion ? 0 : shakes[slot] ?? 0) { name, lean in
+                                name.offset(x: lean)
+                            } keyframes: { _ in
+                                LinearKeyframe(-Space.xs, duration: Motion.shakeDuration / 5)
+                                LinearKeyframe(Space.xs, duration: Motion.shakeDuration / 5)
+                                LinearKeyframe(-Space.xxs, duration: Motion.shakeDuration / 5)
+                                LinearKeyframe(Space.xxs, duration: Motion.shakeDuration / 5)
+                                LinearKeyframe(0, duration: Motion.shakeDuration / 5)
+                            }
+                        if let caption = row.caption, !caption.isEmpty {
+                            Text(caption)
+                                .font(Typography.detail)
+                                .foregroundStyle(quiet)
+                                .contentTransition(.opacity)
+                        }
                     }
-                Spacer(minLength: Space.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // Only the mark and the words fade, so the lock at the end stays readable.
+                .opacity(row.dimmed ? PairedMenuMetrics.dimmed : 1)
                 if let trail = row.trail {
                     HStack(spacing: Space.xs) {
                         if row.warns {
@@ -348,24 +385,38 @@ struct PairedMenuView: View {
                         }
                         Text(trail)
                             .font(Typography.caption)
-                            .foregroundStyle(row.checked ? AnyShapeStyle(ink.opacity(slot.side == .lead ? 0.75 : 1))
-                                                         : AnyShapeStyle(.secondary))
+                            .foregroundStyle(row.checked && slot.side == .partner ? AnyShapeStyle(ink) : quiet)
                     }
                     .fixedSize()
                     .transition(.fadeIn)
                 }
+                ZStack {
+                    Tick()
+                        .trim(from: 0, to: row.checked ? 1 : 0)
+                        .stroke(ink, style: StrokeStyle(lineWidth: PairedMenuMetrics.tickLine,
+                                                        lineCap: .round, lineJoin: .round))
+                        .motion(row.checked ? Motion.draw : Motion.leave, value: row.checked)
+                    Image(systemName: "lock")
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .opacity(row.dimmed ? 1 : 0)
+                }
+                .frame(width: PairedMenuMetrics.tick, height: PairedMenuMetrics.tick)
             }
             .lineLimit(1)
-            .padding(.leading, Space.sm)
-            .padding(.trailing, Space.md)
+            .padding(.horizontal, Space.md)
             .frame(height: rowHeight)
-            .opacity(row.dimmed ? PairedMenuMetrics.dimmed : 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.inset, active: !row.checked && !row.dimmed)
         .onPointerHover { inside in
-            if inside { hovered = slot } else if hovered == slot { hovered = nil }
+            if inside {
+                if hovered != slot, !row.dimmed { acts[slot, default: 0] += 1 }
+                hovered = slot
+            } else if hovered == slot {
+                hovered = nil
+            }
         }
         // A plain button only takes focus while macOS keyboard navigation is on. The
         // rows are the menu's only way round by keyboard, so they take it regardless.
@@ -377,13 +428,17 @@ struct PairedMenuView: View {
             FocusRingStroke(focused: focused == slot, cornerRadius: Radius.tag)
                 .padding(Space.xs)
         }
+        .motion(Motion.hover, value: hovered == slot)
+        .motion(Motion.reveal, value: row.checked)
         .motion(Motion.reveal, value: row.trail)
+        .motion(Motion.reveal, value: row.caption)
         .motion(Motion.reveal, value: row.dimmed)
         .arrivesInTurn(slot.index)
         .appTooltip(row.help)
         .accessibilityLabel(row.label)
         .accessibilityValue(row.trail ?? "")
-        .accessibilityHint(row.help ?? row.hint.text)
+        .accessibilityHint([row.caption.map { "\($0)." }, row.help ?? row.hint.text]
+            .compactMap { $0 }.joined(separator: " "))
         .accessibilityAddTraits(row.checked ? .isSelected : [])
         .accessibilityRespondsToUserInteraction(!row.dimmed)
     }
@@ -494,6 +549,7 @@ struct PairedMenuView: View {
             return
         }
         row.pick()
+        acts[slot, default: 0] += 1
         if !menu.staysOpen { dismiss() }
     }
 

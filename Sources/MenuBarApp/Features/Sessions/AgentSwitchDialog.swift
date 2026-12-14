@@ -555,7 +555,7 @@ struct AgentSwitchDialog: View {
                 .foregroundStyle(.secondary)
                 .frame(height: ControlHeight.md)
             let modelTitle = draft.model.map { draft.catalog.modelTitle($0) } ?? "Default model"
-            ModelPill(title: modelTitle)
+            ModelPill(title: modelTitle, icon: ModelChoice.symbol(of: draft.model))
                 .appMenu { modelEntries }
                 .accessibilityLabel("Model: \(modelTitle)")
             let levels = draft.effortLevels

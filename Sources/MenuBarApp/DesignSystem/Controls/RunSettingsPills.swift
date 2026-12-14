@@ -7,18 +7,24 @@ import SwiftUI
 // advisor's name fades in and out as one starts or stops being consulted.
 struct ModelPill: View {
     let title: String
+    // The picked model's own mark.
+    var icon = "cpu"
     var advisor: String?
     // What the person picked, when the advisor's name also carries something read in
     // the background. Only a new pick rolls the name.
     var advisorRollsOn: AnyHashable?
     var locked = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         BarPill {
             HStack(spacing: Space.sm) {
-                Image(systemName: "cpu")
+                Image(systemName: icon)
                     .font(Typography.label)
                     .foregroundStyle(.secondary)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .motion(Motion.control, value: icon)
                 RollingText(title, font: Typography.label)
                     .foregroundStyle(locked ? .secondary : .primary)
                 if let advisor {

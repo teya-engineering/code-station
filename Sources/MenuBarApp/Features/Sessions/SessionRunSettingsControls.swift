@@ -171,7 +171,7 @@ struct SessionRunSettingsControls: View {
         let fullHelp = [help, overridden ? "Overridden for this session." : nil, advisor?.problem]
             .compactMap { $0 }.joined(separator: " ")
 
-        return ModelPill(title: title, advisor: advisor?.badge, advisorRollsOn: advisor?.rollsOn,
+        return ModelPill(title: title, icon: ModelChoice.symbol(of: model), advisor: advisor?.badge, advisorRollsOn: advisor?.rollsOn,
                          locked: locked)
             .landingRings(flashes[.model], colour: Theme.brand, cornerRadius: ControlHeight.md, reach: 1.25)
             .appMenu(edge: .top, opens: opens[.model] ?? 0) {

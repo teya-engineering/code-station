@@ -42,7 +42,32 @@ struct PairedMenuTests {
     @Test func fiveRowsASideStayUnderTheHeightTheDesignAllows() {
         let size = size(of: menu("opus", ModelMenu.Advisor(saved: .none)))
         #expect(size.width == PairedMenuMetrics.width)
-        #expect(size.height <= 240)
+        #expect(size.height <= 340)
+    }
+
+    @Test func rowsAreAsTallAsTheDesignAsks() {
+        let five = size(of: menu("opus", ModelMenu.Advisor(saved: .none)))
+        let six = size(of: menu("sonnet", ModelMenu.Advisor(appDefault: "opus", saved: .none)))
+        #expect(six.height - five.height == PairedMenuMetrics.row)
+    }
+
+    @Test func aLongCaptionIsCutShortAndNeverWidensTheMenu() {
+        let long = String(repeating: "A caption that runs on and on. ", count: 8)
+        for partner in [false, true] {
+            var plain = menu("opus", partner ? ModelMenu.Advisor(saved: .none) : nil, agent: partner ? .claudeCode : .codex)
+            let before = size(of: plain)
+            plain.lead.rows[1].caption = long
+            plain.lead.rows[1].label = long
+            #expect(size(of: plain) == before)
+        }
+    }
+
+    @Test func everyMarkIsASymbolTheSystemHas() {
+        let ids: [String?] = [nil, "fable", "opus", "sonnet", "haiku", "gpt-5.6-sol", "gpt-5.6-terra",
+                              "gpt-5.6-luna", "gpt-5.4"]
+        for name in ids.map(ModelChoice.symbol(of:)) + [AdvisorChoice.offSymbol, "lock"] {
+            #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name)")
+        }
     }
 
     @Test func everyStateIsTheSameSize() {
@@ -138,7 +163,7 @@ struct PairedMenuTests {
         let column = (list.width - PairedMenuMetrics.wireGap) / 2
         func row(_ index: Int, partner: Bool) -> CGPoint {
             CGPoint(x: list.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
-                    y: list.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * ControlHeight.md)
+                    y: list.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * PairedMenuMetrics.row)
         }
 
         // Sonnet on the left, then Fable on the right: both land and the menu stays.

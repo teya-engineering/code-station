@@ -16,16 +16,22 @@ enum AdvisorChoice {
 
     // Set to switch the advisor off for one launch. Claude Code then ignores both its
     // saved advisor and the flag.
+    // The mark of the choice to ask no advisor, beside the models' own marks.
+    static let offSymbol = "nosign"
+
     static let disablingVariable = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL"
 
     // Haiku is left out: it can call an advisor but cannot be one for the models here.
     static let models: [ModelChoice.Option] = [
         ModelChoice.Option(id: "opus", title: "Opus",
-                           detail: "The strongest reasoning, for a Sonnet or Haiku session."),
+                           detail: "The strongest reasoning, for a Sonnet or Haiku session.",
+                           caption: "Strongest second opinion"),
         ModelChoice.Option(id: "sonnet", title: "Sonnet",
-                           detail: "A lighter second opinion, for a Sonnet or Haiku session."),
+                           detail: "A lighter second opinion, for a Sonnet or Haiku session.",
+                           caption: "A lighter second opinion"),
         ModelChoice.Option(id: "fable", title: "Fable",
-                           detail: "The only advisor a Fable session takes."),
+                           detail: "The only advisor a Fable session takes.",
+                           caption: "The only advisor Fable takes"),
     ]
 
     // What one launch does about the advisor.

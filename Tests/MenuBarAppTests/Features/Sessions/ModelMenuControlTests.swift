@@ -54,7 +54,7 @@ struct ModelMenuControlTests {
         let column = (menu.width - PairedMenuMetrics.wireGap) / 2
         func row(_ index: Int, partner: Bool) -> CGPoint {
             CGPoint(x: menu.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
-                    y: menu.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * ControlHeight.md)
+                    y: menu.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * PairedMenuMetrics.row)
         }
 
         // Sonnet, the fourth model, then Opus, the third advisor.

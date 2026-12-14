@@ -10,47 +10,69 @@ enum ModelChoice {
         let id: String?
         let title: String
         let detail: String
+        // A few words for the line under the name in a menu. A model read from an
+        // agent's own catalog has none, and shows the start of its detail instead.
+        var caption: String? = nil
         var supportedEfforts: [String]? = nil
         var isDefault = false
     }
 
     static let claude: [Option] = [
-        Option(id: nil, title: "Default", detail: "Whatever Claude Code is set to use."),
-        Option(id: "opus", title: "Opus", detail: "The strongest reasoning, and the slowest."),
-        Option(id: "sonnet", title: "Sonnet", detail: "The everyday balance of speed and depth."),
-        Option(id: "haiku", title: "Haiku", detail: "The fastest and cheapest; best for small, mechanical work."),
-        Option(id: "fable", title: "Fable", detail: "Tuned for writing and long-form prose."),
+        Option(id: nil, title: "Default", detail: "Whatever Claude Code is set to use.",
+               caption: "Claude Code's own setting"),
+        Option(id: "opus", title: "Opus", detail: "The strongest reasoning, and the slowest.",
+               caption: "Strongest reasoning, slowest"),
+        Option(id: "sonnet", title: "Sonnet", detail: "The everyday balance of speed and depth.",
+               caption: "Everyday speed and depth"),
+        Option(id: "haiku", title: "Haiku", detail: "The fastest and cheapest; best for small, mechanical work.",
+               caption: "Fastest and cheapest"),
+        Option(id: "fable", title: "Fable", detail: "Tuned for writing and long-form prose.",
+               caption: "Writing and long-form prose"),
     ]
 
     static let codexFallback: [Option] = [
-        Option(id: nil, title: "Default", detail: "Whatever Codex is set to use."),
-        Option(id: "gpt-5.6-sol", title: "Sol", detail: "The strongest reasoning, for long and hard work."),
-        Option(id: "gpt-5.6-terra", title: "Terra", detail: "The everyday balance of speed and depth."),
-        Option(id: "gpt-5.6-luna", title: "Luna", detail: "The fastest and cheapest; best for small, mechanical work."),
+        Option(id: nil, title: "Default", detail: "Whatever Codex is set to use.",
+               caption: "Codex's own setting"),
+        Option(id: "gpt-5.6-sol", title: "Sol", detail: "The strongest reasoning, for long and hard work.",
+               caption: "Strongest, for long hard work"),
+        Option(id: "gpt-5.6-terra", title: "Terra", detail: "The everyday balance of speed and depth.",
+               caption: "Everyday speed and depth"),
+        Option(id: "gpt-5.6-luna", title: "Luna", detail: "The fastest and cheapest; best for small, mechanical work.",
+               caption: "Fastest and cheapest"),
     ]
 
     // Copilot serves models from several makers, and which ones an account gets is up to
     // the account. These are the ones every plan has had.
     static let copilotFallback: [Option] = [
-        Option(id: nil, title: "Default", detail: "Whatever Copilot is set to use."),
-        Option(id: "auto", title: "Auto", detail: "Copilot picks the model for each request."),
-        Option(id: "claude-sonnet-5", title: "Claude Sonnet 5", detail: "The everyday balance of speed and depth."),
-        Option(id: "claude-opus-5", title: "Claude Opus 5", detail: "The strongest reasoning, and the slowest."),
-        Option(id: "gpt-5.4", title: "GPT-5.4", detail: "OpenAI's everyday model."),
+        Option(id: nil, title: "Default", detail: "Whatever Copilot is set to use.",
+               caption: "Copilot's own setting"),
+        Option(id: "auto", title: "Auto", detail: "Copilot picks the model for each request.",
+               caption: "Copilot picks each time"),
+        Option(id: "claude-sonnet-5", title: "Claude Sonnet 5", detail: "The everyday balance of speed and depth.",
+               caption: "Everyday speed and depth"),
+        Option(id: "claude-opus-5", title: "Claude Opus 5", detail: "The strongest reasoning, and the slowest.",
+               caption: "Strongest reasoning, slowest"),
+        Option(id: "gpt-5.4", title: "GPT-5.4", detail: "OpenAI's everyday model.",
+               caption: "OpenAI's everyday model"),
     ]
 
     // Kiro's free plan lists these; a paid plan adds more, which the live catalog shows.
     static let kiroFallback: [Option] = [
-        Option(id: nil, title: "Default", detail: "Whatever Kiro is set to use."),
-        Option(id: "auto", title: "Auto", detail: "Kiro picks the model for each request."),
-        Option(id: "claude-sonnet-4.5", title: "Claude Sonnet 4.5", detail: "The everyday balance of speed and depth."),
-        Option(id: "claude-haiku-4.5", title: "Claude Haiku 4.5", detail: "The fastest Claude model; best for small, mechanical work."),
+        Option(id: nil, title: "Default", detail: "Whatever Kiro is set to use.",
+               caption: "Kiro's own setting"),
+        Option(id: "auto", title: "Auto", detail: "Kiro picks the model for each request.",
+               caption: "Kiro picks each time"),
+        Option(id: "claude-sonnet-4.5", title: "Claude Sonnet 4.5", detail: "The everyday balance of speed and depth.",
+               caption: "Everyday speed and depth"),
+        Option(id: "claude-haiku-4.5", title: "Claude Haiku 4.5", detail: "The fastest Claude model; best for small, mechanical work.",
+               caption: "The fastest Claude model"),
     ]
 
     // OpenCode's models depend on the providers connected to it, so without its live
     // catalog only its own setting can be offered.
     static let opencodeFallback: [Option] = [
-        Option(id: nil, title: "Default", detail: "Whatever OpenCode is set to use."),
+        Option(id: nil, title: "Default", detail: "Whatever OpenCode is set to use.",
+               caption: "OpenCode's own setting"),
     ]
 
     static func fallback(for agent: AgentKind) -> [Option] {
@@ -66,7 +88,8 @@ enum ModelChoice {
     static func options(for agent: AgentKind, discovered: [Option]? = nil) -> [Option] {
         guard agent != .claudeCode, let discovered else { return fallback(for: agent) }
         return [Option(id: nil, title: "Default",
-                       detail: "Whatever \(agent.title) is set to use.")] + discovered
+                       detail: "Whatever \(agent.title) is set to use.",
+                       caption: "\(agent.title)'s own setting")] + discovered
     }
 
     static func valid(_ id: String?, for agent: AgentKind,
@@ -98,6 +121,18 @@ enum ModelChoice {
     static func title(of id: String?, discovered: [Option]? = nil) -> String {
         (claude + codexFallback + (discovered ?? [])).first { $0.id == id }?.title
             ?? id.map(shortName) ?? "Default"
+    }
+
+    // The mark a model wears in a menu and on its pill, drawn from its family's name:
+    // a book for Fable, notes for Opus, a pen for Sonnet, a leaf for Haiku. A model of
+    // no known family is a chip, and following the agent's own setting is a pair of
+    // sliders.
+    static func symbol(of id: String?) -> String {
+        guard let id, !id.isEmpty else { return "slider.horizontal.3" }
+        let words = Set(id.lowercased().split { !$0.isLetter }.map(String.init))
+        let families = [("fable", "book"), ("opus", "music.note"), ("sonnet", "pencil.line"),
+                        ("haiku", "leaf"), ("sol", "sun.max"), ("terra", "globe"), ("luna", "moon")]
+        return families.first { words.contains($0.0) }?.1 ?? "cpu"
     }
 
     // How the app-wide choice reads on the row that says a session is following it.

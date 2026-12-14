@@ -68,14 +68,17 @@ struct ModelMenu {
         // A model set by its full id has no row of its own, so it gets one while picked.
         if let model, !options.contains(where: { $0.id == model }) {
             options.append(ModelChoice.Option(id: model, title: ModelChoice.shortName(of: model),
-                                              detail: "A model named by its full id."))
+                                              detail: "A model named by its full id.",
+                                              caption: "Named by its full id"))
         }
         // Rank order only means something where an advisor has to match it.
         if agent.takesAdvisor { options = AdvisorChoice.strongestFirst(options) }
         return options.map { option in
             let checked = option.id == model
             let warning = hasTurns && !checked ? " \(Self.cacheWarning)" : ""
-            return PairedMenu.Row(id: option.id ?? "default", label: option.title, checked: checked,
+            return PairedMenu.Row(id: option.id ?? "default", icon: ModelChoice.symbol(of: option.id),
+                                  label: option.title, caption: option.caption ?? option.detail,
+                                  checked: checked,
                                   hint: PairedMenu.Line(option.detail + warning)) { pick(option.id) }
         }
     }
@@ -118,6 +121,8 @@ struct ModelMenu {
         }
     }
 
+    private static func followsAgent(_ agent: AgentKind) -> String { "Follows \(agent.title)" }
+
     private func savedTrail(_ saved: AdvisorChoice.Saved) -> String? {
         switch saved {
         case .unknown: nil
@@ -145,7 +150,9 @@ struct ModelMenu {
         case .model(let id): ModelChoice.shortName(of: id)
         }
         var rows = [PairedMenu.Row(
-            id: "default", label: "Default", trail: trail(defaultTrail, checked: pairing.onDefault),
+            id: "default", icon: ModelChoice.symbol(of: nil), label: "Default",
+            caption: followsClaude ? Self.followsAgent(agent) : "Follows the Code Station default",
+            trail: trail(defaultTrail, checked: pairing.onDefault),
             checked: pairing.onDefault,
             hint: followsClaude ? claudeHint
                 : PairedMenu.Line("Follows the Code Station default, which is \(AdvisorChoice.title(of: pairing.inherited)).")) {
@@ -156,7 +163,8 @@ struct ModelMenu {
         // An advisor set by its full id has no row of its own, so it gets one while picked.
         if let id = pairing.onDefault ? nil : pairing.chosen.model, !models.contains(where: { $0.id == id }) {
             models.append(ModelChoice.Option(id: id, title: ModelChoice.shortName(of: id),
-                                             detail: "An advisor named by its full id."))
+                                             detail: "An advisor named by its full id.",
+                                             caption: "Named by its full id"))
         }
         for option in AdvisorChoice.strongestFirst(models) {
             guard let id = option.id else { continue }
@@ -167,8 +175,9 @@ struct ModelMenu {
             let refused = advisor.refused.contains(id)
             let outranked = "\(AdvisorChoice.cannotAdvise(id, model ?? "")), which outranks it. Pick a lighter model to use this one."
             rows.append(PairedMenu.Row(
-                id: id, label: option.title,
-                trail: checked ? pairing.stopped : below ? "below \(modelWords)" : refused ? "refused" : nil,
+                id: id, icon: ModelChoice.symbol(of: id), label: option.title,
+                caption: below ? "Ranks below \(modelWords)" : option.caption ?? option.detail,
+                trail: checked ? pairing.stopped : refused && !below ? "refused" : nil,
                 warns: refused && !checked && !below,
                 checked: checked,
                 dimmed: below && !checked,
@@ -181,7 +190,9 @@ struct ModelMenu {
                 })
         }
 
-        rows.append(PairedMenu.Row(id: AdvisorChoice.off, label: AdvisorChoice.title(of: .off),
+        rows.append(PairedMenu.Row(id: AdvisorChoice.off, icon: AdvisorChoice.offSymbol,
+                                   label: AdvisorChoice.title(of: .off),
+                                   caption: "No second model is asked",
                                    checked: !pairing.onDefault && override == AdvisorChoice.off,
                                    hint: PairedMenu.Line("No second model is consulted.")) {
             pick(AdvisorChoice.off)
@@ -191,7 +202,9 @@ struct ModelMenu {
         if !followsClaude {
             let checked = override == AdvisorChoice.claudeSetting
             rows.append(PairedMenu.Row(id: AdvisorChoice.claudeSetting,
+                                       icon: ModelChoice.symbol(of: nil),
                                        label: AdvisorChoice.title(of: .claudeSetting),
+                                       caption: Self.followsAgent(agent),
                                        trail: trail(savedTrail(advisor.saved), checked: checked),
                                        checked: checked, hint: claudeHint) {
                 pick(AdvisorChoice.claudeSetting)

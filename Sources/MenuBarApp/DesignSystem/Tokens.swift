@@ -442,7 +442,13 @@ enum ScratchMetrics {
 // two columns, a column's heading, the marks at the wire's ends, and the room kept for
 // the foot under a list long enough to scroll.
 enum PairedMenuMetrics {
-    static let width: CGFloat = 456
+    static let width: CGFloat = 560
+    static let row: CGFloat = 48
+    static let tile = ControlHeight.md
+    // How much white the tile of the solid pick takes, and how strong the quieter
+    // words on that fill are.
+    static let tileOnFill: Double = 0.15
+    static let quietOnFill: Double = 0.76
     static let wireGap: CGFloat = 40
     static let heading: CGFloat = 26
     static let tick: CGFloat = 14
