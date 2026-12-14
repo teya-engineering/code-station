@@ -414,17 +414,21 @@ enum SwarmMetrics {
 // seen at a slant, and everything on it is placed in the disc's own points, so the whole
 // map scales as one when the pane is small.
 enum StageMetrics {
-    static let leftColumn: CGFloat = 232
-    static let rightColumn: CGFloat = 264
-    // Under this width the plan gives its room to the map; the calls stay, since they
-    // are the map said as a list.
-    static let planMinWidth: CGFloat = 820
-    static let centreWidth: CGFloat = 620
+    static let sideColumn: CGFloat = 172
+    static let readingsWidth: CGFloat = 232
+    static let planMinWidth: CGFloat = 720
+    static let requestWidth: CGFloat = 760
+    static let captionWidth: CGFloat = 720
+    static let captionText: CGFloat = Typography.Size.title
+    static let captionReserve: CGFloat = 380
+    static let mapMinHeight: CGFloat = 220
+    static let mapMaxHeight: CGFloat = 420
+    static let focusedMapHeight: CGFloat = 180
+    static let answerReadingHeight: CGFloat = 160
     static let cardWidth: CGFloat = 540
-    static let drawerWidth: CGFloat = 430
+    static let historyWidth: CGFloat = 430
     static let callRow: CGFloat = 30
     static let callVerb: CGFloat = 38
-    static let contextRing: CGFloat = 44
     // The plan's marks and the line that ties them.
     static let planMark: CGFloat = 14
     static let planGutter: CGFloat = 26
@@ -453,7 +457,6 @@ enum StageMetrics {
     // The room the map needs at full size, and how small it may be drawn.
     static let mapWidth: CGFloat = 640
     static let mapHeight: CGFloat = 470
-    static let minScale: CGFloat = 0.55
     static let maxScale: CGFloat = 1.15
     // How far above the disc's centre the core and its light reach.
     static let mapRise: CGFloat = 247

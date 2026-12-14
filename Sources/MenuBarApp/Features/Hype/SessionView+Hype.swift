@@ -34,7 +34,8 @@ extension SessionView {
             guard hypeOn else { return }
             let projectPath = store.workingDirectory(for: session) ?? ""
             hypeFlights = HypeFlight.flights(turn: hypeTurn(session, projectPath: projectPath),
-                                             frames: frames.frames, stage: hypeStageFrame)
+                                             frames: frames.frames, stage: hypeStageFrame,
+                                             mapFrame: hypeStage.mapFrame, requestFrame: hypeStage.requestFrame)
         }
     }
 
@@ -147,7 +148,7 @@ extension SessionView {
             if let request {
                 PermissionCard(request: request,
                                workingDirectories: store.workingDirectories(for: session),
-                               projectPath: projectPath) { answer in
+                               projectPath: projectPath, wrapsActions: true) { answer in
                     runner.answer(request, with: answer, sessionID: sessionID)
                 }
                 .id(request.id)

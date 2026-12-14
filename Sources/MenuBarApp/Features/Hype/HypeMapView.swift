@@ -217,6 +217,9 @@ final class HypeMapView: LoopLayerView {
     }
 
     var drawnFiles: Set<String> { Set(nodes.keys) }
+    var visibleFileLabelFrames: [CGRect] {
+        nodes.values.filter { $0.name.opacity > 0 }.map { $0.name.frame }
+    }
 
     // MARK: - Updating
 
@@ -557,6 +560,24 @@ final class HypeMapView: LoopLayerView {
             } else {
                 style(layers, file)
                 place(file)
+            }
+        }
+        // A small map cannot hold every name. Keep the ones in hand first; every file
+        // still has its keyboard target and its full path in the detail card.
+        var occupied: [CGRect] = []
+        let ordered = scene.files.enumerated().sorted { left, right in
+            let lhs = left.element, rhs = right.element
+            let leftPriority = lhs.isLit ? 3 : lhs.isActive ? 2 : lhs.edits > 0 ? 1 : 0
+            let rightPriority = rhs.isLit ? 3 : rhs.isActive ? 2 : rhs.edits > 0 ? 1 : 0
+            return leftPriority == rightPriority ? left.offset < right.offset : leftPriority > rightPriority
+        }
+        for (_, file) in ordered {
+            guard let name = nodes[file.path]?.name, name.opacity > 0 else { continue }
+            let room = name.frame.insetBy(dx: -Space.xs, dy: -Space.xxs)
+            if occupied.contains(where: { $0.intersects(room) }) || (!bounds.isEmpty && !bounds.contains(room)) {
+                name.opacity = 0
+            } else {
+                occupied.append(room)
             }
         }
     }

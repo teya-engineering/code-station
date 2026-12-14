@@ -17,15 +17,19 @@ final class HypeMode {
 }
 
 // What the person is doing on the stage: looking back at an earlier moment, pointing at
-// something, holding a file's card open, reading the answer.
+// something, holding a file's card open, reading messages.
 @MainActor @Observable
 final class HypeStageState {
+    nonisolated static let coordinateSpace = "hype-stage"
     // The event a replay stops at. Nil shows the turn as it is now.
     var scrub: Int?
     var hoveredEvent: String?
     var hoveredFile: String?
     var pinned: String?
-    var drawerOpen = false
+    var historyOpen = false
+    var messageID: String?
+    @ObservationIgnored var mapFrame = CGRect.zero
+    @ObservationIgnored var requestFrame = CGRect.zero
     // Each new value plays its moment on the map once.
     var failures = 0
     var finishes = 0
@@ -39,13 +43,41 @@ final class HypeStageState {
     // A search's result is read once it is in: the text is long and never changes.
     @ObservationIgnored private var hits: [String: [String]] = [:]
 
-    // The turn the replay, the pin and the answer belong to.
+    // The turn the replay, the pin and the history belong to.
     @ObservationIgnored private var promptID: UUID?
 
     // A replay only means something for the turn it was started in. The index is checked
     // each time it is read, since the turn can change while the stage is put away.
     func replay(in turn: HypeTurn) -> Int? {
-        scrub.flatMap { turn.events.indices.contains($0) && $0 < turn.lastIndex ? $0 : nil }
+        guard turn.phase != .asking else { return nil }
+        if let messageID, let message = turn.updates.first(where: { $0.id == messageID }) {
+            return min(message.eventIndex, turn.lastIndex)
+        }
+        return scrub.flatMap { turn.events.indices.contains($0) && $0 < turn.lastIndex ? $0 : nil }
+    }
+
+    func caption(in turn: HypeTurn) -> HypeTurn.Message? {
+        if let messageID, let message = turn.updates.first(where: { $0.id == messageID }) { return message }
+        if let replay = replay(in: turn) {
+            let date = turn.events.indices.contains(replay) ? turn.started.addingTimeInterval(turn.events[replay].start) : turn.started
+            return turn.updates.last { $0.eventIndex <= replay && $0.date <= date }
+        }
+        return turn.updates.last
+    }
+
+    func moveMessage(_ direction: Int, in turn: HypeTurn) {
+        guard turn.phase != .asking else { return }
+        let updates = turn.updates
+        let current = caption(in: turn).flatMap { message in updates.firstIndex { $0.id == message.id } } ?? -1
+        let next = current + direction
+        guard updates.indices.contains(next) else { return }
+        scrub = nil
+        messageID = next == updates.count - 1 ? nil : updates[next].id
+    }
+
+    func returnToLive() {
+        scrub = nil
+        messageID = nil
     }
 
     // Called when the stage shows a turn. Whatever was left open for another turn is
@@ -53,33 +85,35 @@ final class HypeStageState {
     func follow(_ turn: HypeTurn) {
         guard promptID != turn.promptID else { return }
         promptID = turn.promptID
-        scrub = nil
+        returnToLive()
         pinned = nil
-        drawerOpen = false
+        historyOpen = false
     }
 
     // A question from the agent takes the stage: the turn is stopped until it is answered,
     // so nothing may stand in front of it.
     func makeWayForQuestion() {
-        scrub = nil
+        returnToLive()
         pinned = nil
-        drawerOpen = false
+        historyOpen = false
     }
 
-    var claimsEscape: Bool { pinned != nil || scrub != nil || drawerOpen }
+    var claimsEscape: Bool { pinned != nil || scrub != nil || messageID != nil || historyOpen }
 
-    // Escape puts away the nearest thing first: the card, then the replay, then the answer.
+    // Escape puts away the nearest surface before leaving replay.
     func escape() {
-        if pinned != nil {
+        if historyOpen {
+            historyOpen = false
+        } else if pinned != nil {
             pinned = nil
-        } else if scrub != nil {
-            scrub = nil
         } else {
-            drawerOpen = false
+            returnToLive()
         }
     }
 
     func pick(_ index: Int, in turn: HypeTurn) {
+        guard turn.phase != .asking else { return }
+        messageID = nil
         scrub = scrub == index || index >= turn.lastIndex ? nil : index
     }
 
@@ -201,9 +235,7 @@ extension HypeMapScene {
     }
 }
 
-// The stage Hype mode draws in place of the transcript: the turn as a map, with the plan,
-// the calls, the readings and a tape of the whole turn round it. It reads the turn it is
-// given and changes nothing in the session.
+// The map, request and captions read one turn. The transcript remains mounted underneath.
 struct HypeStage<Ask: View>: View {
     let turn: HypeTurn
     @Bindable var state: HypeStageState
@@ -211,161 +243,250 @@ struct HypeStage<Ask: View>: View {
     let contextFraction: Double?
     let projectPath: String
     let textScale: CGFloat
-    // The first lines of what a call changed in a file, for the file's card.
     let diff: (_ eventID: String, _ path: String) -> [ToolPresentation.Line]
     let reviewChanges: () -> Void
     let openChange: (String) -> Void
     let showInExplorer: (String) -> Void
-    // Whether Return may answer the permission ask, which it may not while it is typing.
     let allowsReturn: Bool
     let allow: (() -> Void)?
     @ViewBuilder let ask: () -> Ask
-    // What the runner says about the turn beyond running or done, and the way out of it.
     var trouble: HypeTrouble? = nil
     var canReview = false
     var notices: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shake: CGFloat = 0
+    @Environment(DialogPresenter.self) private var dialogs
+    @Environment(MenuPresenter.self) private var menus
+    @State private var requestDialogID: UUID?
+    @FocusState private var messagesFocused: Bool
 
     private var replaying: Bool { state.replay(in: turn) != nil }
 
     var body: some View {
         let snapshot = turn.snapshot(upTo: state.replay(in: turn))
         let layout = HypeMapLayout(files: turn.snapshot().files.map(\.path))
-        let now = Date()
         GeometryReader { proxy in
             let showsPlan = proxy.size.width >= StageMetrics.planMinWidth
-            let geometry = Self.geometry(in: proxy.size, showsPlan: showsPlan, drawer: state.drawerOpen)
-            let hovered = state.hoveredEvent.flatMap { id in turn.events.first { $0.id == id } }
-            let scene = scene(snapshot, layout, geometry, hovered)
-            ZStack(alignment: .topLeading) {
-                RadialGradient(colors: [Theme.Stage.lit, Theme.Stage.dim, Theme.Stage.deep],
-                               center: UnitPoint(x: geometry.core.x / max(proxy.size.width, 1),
-                                                 y: geometry.core.y / max(proxy.size.height, 1)),
-                               startRadius: 0, endRadius: max(proxy.size.width, proxy.size.height))
-                HypeMap(scene: scene)
-                pointer(scene)
-                if let tip = state.hoveredFile.flatMap(snapshot.file), state.pinned == nil,
-                   let node = layout.nodes[tip.path] {
-                    fileTip(tip)
-                        .fixedSize()
-                        .position(x: geometry.point(node).x, y: geometry.point(node).y - Space.xxxl - Space.lg)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
+            ZStack(alignment: .topTrailing) {
+                RadialGradient(colors: [Theme.Stage.lit, Theme.Stage.dim, Theme.Stage.surface],
+                               center: .center, startRadius: 0, endRadius: max(proxy.size.width, proxy.size.height))
                 VStack(spacing: 0) {
-                    HStack(alignment: .top, spacing: 0) {
-                        if showsPlan && turn.phase != .empty {
-                            VStack(alignment: .leading, spacing: Space.xl) {
-                                HypeAskedPlate(prompt: turn.prompt)
-                                    .landingRings(state.plateLandings > 0 ? state.plateLandings : nil,
-                                                  colour: Theme.Stage.ink, cornerRadius: Radius.card, reach: StageMetrics.plateReach)
-                                if let plan = snapshot.plan {
-                                    HypePlan(plan: plan, snapshot: snapshot, turn: turn, replaying: replaying,
-                                             hue: scene.colour)
+                    if turn.phase != .empty {
+                        request(snapshot, showsPlan: showsPlan)
+                            .padding(.horizontal, Space.xxl)
+                            .padding(.top, Space.xxl)
+                    }
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            VStack(spacing: Space.lg) {
+                                map(snapshot, layout: layout, showsPlan: showsPlan)
+                                    .frame(height: Self.mapHeight(in: proxy.size,
+                                                                 focused: turn.phase.hasEnded || turn.phase == .asking))
+                                    .onGeometryChange(for: CGRect.self) {
+                                        $0.frame(in: .named(HypeStageState.coordinateSpace))
+                                    } action: { state.mapFrame = $0 }
+                                HypeCaption(turn: turn, state: state, agent: agent, projectPath: projectPath,
+                                            textScale: textScale, trouble: trouble, canReview: canReview,
+                                            reviewChanges: reviewChanges, notices: notices,
+                                            readingHeight: turn.phase.hasEnded ? StageMetrics.answerReadingHeight : ScrollCap.short,
+                                            ask: ask)
+                                    .frame(maxWidth: StageMetrics.captionWidth)
+                                    .id("caption")
+                                if turn.phase != .empty {
+                                    HStack(spacing: Space.sm) {
+                                        Spacer(minLength: 0)
+                                        ActionButton(title: "Messages", tone: .outlined, height: ControlHeight.md,
+                                                     icon: "text.bubble") {
+                                            state.pinned = nil
+                                            state.historyOpen.toggle()
+                                        }
+                                        .disabled(turn.phase == .asking)
+                                        .focused($messagesFocused)
+                                        .overlay { FocusRingStroke(focused: messagesFocused) }
+                                        .accessibilityHint("Read the full messages and calls in this turn")
+                                        CountBadge(count: turn.messages.count)
+                                    }
                                 }
                             }
-                            .frame(width: StageMetrics.leftColumn, alignment: .leading)
+                            .padding(Space.xxl)
+                            .frame(maxWidth: .infinity)
                         }
-                        Spacer(minLength: 0)
-                        if !state.drawerOpen && turn.phase != .empty {
-                            VStack(alignment: .leading, spacing: Space.xl) {
-                                HypeReadings(turn: turn, snapshot: snapshot, replaying: replaying,
-                                             contextFraction: contextFraction)
-                                HypeCalls(turn: turn, state: state)
-                            }
-                            .frame(width: StageMetrics.rightColumn, alignment: .leading)
-                            .transition(.opacity)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .onChange(of: askID, initial: true) { _, ask in
+                            if ask != nil || turn.phase.hasEnded { scroll.scrollTo("caption", anchor: .bottom) }
+                        }
+                        .onChange(of: turn.phase) { _, phase in
+                            if phase.hasEnded && !replaying { scroll.scrollTo("caption", anchor: .bottom) }
                         }
                     }
-                    .padding(Space.xxl)
-                    .frame(maxHeight: .infinity, alignment: .top)
                     if turn.phase != .empty {
-                        HypeTape(turn: turn, now: now, state: state)
+                        HypeTape(turn: turn, now: .now, state: state)
                     }
                 }
-                centre(snapshot, scene)
-                    .frame(width: min(StageMetrics.centreWidth, proxy.size.width - Space.xxl * 2))
-                    .position(x: geometry.centre.x, y: geometry.foot)
-                    .offset(y: Space.xxxl * 2)
-                card(snapshot, in: proxy.size, geometry: geometry)
-                if let notices {
-                    notices
-                        .frame(width: min(StageMetrics.cardWidth, proxy.size.width - Space.xxl * 2))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, StageMetrics.tapeHeight + Space.lg)
-                }
-                if state.drawerOpen {
-                    HypeAnswer(turn: turn, snapshot: turn.snapshot(), agent: agent, projectPath: projectPath,
-                               textScale: textScale, canReview: canReview, reviewChanges: reviewChanges) { state.drawerOpen = false }
-                        .frame(width: min(StageMetrics.drawerWidth, proxy.size.width - Space.xxxl * 2))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                        // The tape stays whole under it, so a replay can still be started.
+                .disabled(state.historyOpen || state.pinned != nil)
+                .accessibilityHidden(state.historyOpen || state.pinned != nil)
+                .allowsHitTesting(!state.historyOpen && state.pinned == nil)
+                fileCard(in: proxy.size)
+                if state.historyOpen && turn.phase != .asking {
+                    HypeHistory(turn: turn, state: state, agent: agent, projectPath: projectPath,
+                                textScale: textScale)
+                        .frame(width: min(StageMetrics.historyWidth, max(0, proxy.size.width - Space.xxl * 2)))
+                        .padding(Space.xxl)
                         .padding(.bottom, StageMetrics.tapeHeight)
                         .transition(.drawer(from: .trailing, reduceMotion: reduceMotion))
                 }
             }
-            .motion(Motion.stageShift, value: state.drawerOpen)
+            .motion(Motion.reveal, value: state.historyOpen)
             .motion(Motion.reveal, value: state.pinned)
-            .motion(Motion.hover, value: state.hoveredFile)
+            .coordinateSpace(name: HypeStageState.coordinateSpace)
         }
         .clipped()
         .background(Theme.Stage.surface)
         .background(shortcuts)
+        .environment(\.textScale, textScale)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Hype mode. A live map of this turn.")
         .onAppear {
             state.follow(turn)
-            if turn.phase == .asking { state.makeWayForQuestion() }
+            if turn.phase == .asking { makeWayForQuestion() }
             state.ignitions += 1
         }
         .onChange(of: askID) { _, new in
-            if new != nil { state.makeWayForQuestion() }
+            if new != nil { makeWayForQuestion() }
         }
         .task {
-            // Files that turn up later land at once.
             try? await Task.sleep(for: .seconds(Motion.stageOpenDuration))
             state.arrivals = 0
         }
         .onChange(of: turn.snapshot().fails) { old, new in
-            guard new > old else { return }
-            state.failures += 1
-            if !reduceMotion { withAnimation(Motion.shake) { shake += 1 } }
+            if new > old { state.failures += 1 }
         }
         .onChange(of: turn.phase) { old, new in
-            // The answer comes out by itself only for a turn seen ending, so opening the
-            // stage on an old turn shows the map first.
-            guard !old.hasEnded, old != .empty, new.hasEnded else {
-                if !new.hasEnded { state.drawerOpen = false }
-                return
+            if !old.hasEnded, old != .empty, new == .done {
+                state.finishes += 1
+                AccessibilityNotification.Announcement("Turn complete. The answer is available in the stage caption and message history.").post()
             }
-            if new == .done { state.finishes += 1 }
-            state.scrub = nil
-            if !turn.answer.isEmpty { state.drawerOpen = true }
+            if new == .failed { AccessibilityNotification.Announcement("Turn failed. Recovery actions are in the stage caption.").post() }
         }
-        .onChange(of: turn.promptID) { _, _ in state.follow(turn) }
+        .onChange(of: trouble) { _, trouble in
+            if let trouble { AccessibilityNotification.Announcement("System: \(trouble.word)").post() }
+        }
+        .onChange(of: turn.promptID) { _, _ in
+            state.follow(turn)
+            closeRequest()
+        }
+        .onChange(of: turn.messages.last?.id) { old, new in
+            guard old != new, let message = turn.updates.last else { return }
+            AccessibilityNotification.Announcement("New message from \(message.speaker(agent: agent))").post()
+        }
+        .onDisappear { closeRequest() }
     }
 
-    // The question the turn is stopped on, so a second one arriving is seen as new.
-    private var askID: String? {
-        turn.phase == .asking ? turn.events.last?.id : nil
+    private func request(_ snapshot: HypeTurn.Snapshot, showsPlan: Bool) -> some View {
+        HStack(alignment: .top, spacing: Space.xxl) {
+            HypeAskedPlate(prompt: turn.prompt, readRequest: showRequest)
+                .frame(maxWidth: StageMetrics.requestWidth)
+                .landingRings(state.plateLandings > 0 ? state.plateLandings : nil,
+                              colour: Theme.Stage.ink, cornerRadius: Radius.card,
+                              reach: StageMetrics.plateReach)
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(HypeStageState.coordinateSpace))
+                } action: { state.requestFrame = $0 }
+            if showsPlan {
+                Spacer(minLength: 0)
+                HypeReadings(turn: turn, snapshot: snapshot, replaying: replaying,
+                             contextFraction: contextFraction)
+                    .frame(width: StageMetrics.readingsWidth)
+            }
+        }
+    }
+
+    private var askID: String? { turn.phase == .asking ? turn.events.last?.id : nil }
+
+    private func makeWayForQuestion() {
+        state.makeWayForQuestion()
+        closeRequest()
+        AccessibilityNotification.Announcement("\(agent) needs your answer in the stage caption.").post()
+    }
+
+    private func closeRequest() {
+        if let requestDialogID, dialogs.current?.id == requestDialogID { dialogs.dismiss() }
+        requestDialogID = nil
+    }
+
+    private func showRequest() {
+        guard let request = turn.messages.first else { return }
+        let dialog = Dialog(title: "Your request",
+                            content: AnyView(HypeMessageBody(message: request, projectPath: projectPath,
+                                                             textScale: textScale)),
+                            actions: [.init(label: "Done", kind: .cancel)],
+                            width: StageMetrics.captionWidth, isModal: true, fitsWindow: true)
+        requestDialogID = dialog.id
+        dialogs.show(dialog)
     }
 
     // MARK: - Map
 
-    // The map keeps clear of the columns and of the answer when it is out, and is drawn
-    // smaller in a small pane rather than cut off.
-    static func geometry(in size: CGSize, showsPlan: Bool, drawer: Bool) -> HypeMapGeometry {
-        let left = showsPlan ? StageMetrics.leftColumn : 0
-        let right = drawer ? min(StageMetrics.drawerWidth, size.width - Space.xxxl * 2) : StageMetrics.rightColumn
-        let room = max(0, size.width - left - right)
-        let height = max(0, size.height - StageMetrics.tapeHeight)
-        let fit = min(room / StageMetrics.mapWidth, height / StageMetrics.mapHeight)
-        let scale = min(StageMetrics.maxScale, max(StageMetrics.minScale, fit))
-        let top = max(0, (height - StageMetrics.mapHeight * scale) / 2)
-        return HypeMapGeometry(centre: CGPoint(x: left + room / 2, y: top + StageMetrics.mapRise * scale),
-                               scale: scale)
+    nonisolated static func mapHeight(in size: CGSize, focused: Bool = false) -> CGFloat {
+        if focused { return StageMetrics.focusedMapHeight }
+        return min(StageMetrics.mapMaxHeight,
+            max(StageMetrics.mapMinHeight, size.height - StageMetrics.captionReserve - StageMetrics.tapeHeight))
+    }
+
+    nonisolated static func geometry(in size: CGSize, showsPlan: Bool) -> HypeMapGeometry {
+        let sides = showsPlan ? (StageMetrics.sideColumn + Space.xl) * 2 : 0
+        let room = max(0, size.width - sides)
+        let scale = min(StageMetrics.maxScale, room / StageMetrics.mapWidth, size.height / StageMetrics.mapHeight)
+        let top = max(0, (size.height - StageMetrics.mapHeight * scale) / 2)
+        return HypeMapGeometry(centre: CGPoint(x: size.width / 2, y: top + StageMetrics.mapRise * scale), scale: scale)
+    }
+
+    private func map(_ snapshot: HypeTurn.Snapshot, layout: HypeMapLayout, showsPlan: Bool) -> some View {
+        GeometryReader { proxy in
+            let geometry = Self.geometry(in: proxy.size, showsPlan: showsPlan)
+            let hovered = state.hoveredEvent.flatMap { id in turn.events.first { $0.id == id } }
+            let scene = scene(snapshot, layout, geometry, hovered)
+            ZStack(alignment: .topLeading) {
+                HypeMap(scene: scene)
+                ForEach(scene.files, id: \.path) { file in
+                    HypeFileTarget(path: file.path, selected: state.pinned == file.path) {
+                        state.pinned = file.path
+                    } hover: { inside in
+                        if inside { state.hoveredFile = file.path }
+                        else if state.hoveredFile == file.path { state.hoveredFile = nil }
+                    }
+                    .position(geometry.point(file.node))
+                }
+                if let tip = state.hoveredFile.flatMap(snapshot.file), state.pinned == nil,
+                   let node = layout.nodes[tip.path] {
+                    Text(tip.path)
+                        .font(Typography.data)
+                        .foregroundStyle(Theme.Stage.ink)
+                        .padding(Space.sm)
+                        .surface(Theme.Stage.card, cornerRadius: Radius.control, border: Theme.Stage.rule)
+                        .frame(maxWidth: min(StageMetrics.cardWidth, proxy.size.width))
+                        .position(x: proxy.size.width / 2, y: max(Space.lg, geometry.point(node).y - Space.xxxl))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                if showsPlan && turn.phase != .empty {
+                    HStack(alignment: .top) {
+                        work(snapshot, scene)
+                            .frame(width: StageMetrics.sideColumn, alignment: .leading)
+                        Spacer(minLength: 0)
+                        if let plan = snapshot.plan {
+                            ScrollView {
+                                HypePlan(plan: plan, snapshot: snapshot, turn: turn, replaying: replaying, hue: scene.colour)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .frame(width: StageMetrics.sideColumn)
+                        }
+                    }
+                    .padding(.top, Space.xl)
+                }
+            }
+            .motion(Motion.hover, value: state.hoveredFile)
+        }
     }
 
     private func scene(_ snapshot: HypeTurn.Snapshot, _ layout: HypeMapLayout, _ geometry: HypeMapGeometry,
@@ -376,7 +497,6 @@ struct HypeStage<Ask: View>: View {
         if state.arrivals > 0 {
             for index in scene.files.indices { scene.files[index].delay = state.arrivals }
         }
-        // An agent gone quiet is waiting on the person, not thinking.
         if trouble == .stalled, !replaying { scene.work = .waiting }
         scene.failures = state.failures
         scene.finishes = state.finishes
@@ -384,193 +504,92 @@ struct HypeStage<Ask: View>: View {
         return scene
     }
 
-    // The map is one drawing, so the pointer is matched to the nearest file by hand.
-    private func pointer(_ scene: HypeMapScene) -> some View {
-        func file(at point: CGPoint) -> String? {
-            let reach = StageMetrics.nodeReach
-            return scene.files
-                .map { (path: $0.path, at: scene.geometry.point($0.node)) }
-                .map { (path: $0.path, distance: hypot($0.at.x - point.x, $0.at.y - point.y)) }
-                .filter { $0.distance <= reach }
-                .min { $0.distance < $1.distance }?.path
-        }
-        return Color.clear
-            .contentShape(Rectangle())
-            .onPointerMove { point in
-                let over = point.flatMap(file(at:))
-                if state.hoveredFile != over { state.hoveredFile = over }
-            }
-            .gesture(SpatialTapGesture().onEnded { tap in
-                let path = file(at: tap.location)
-                state.pinned = state.pinned == path ? nil : path
-            })
-            .accessibilityHidden(true)
-    }
-
-    private func fileTip(_ file: HypeTurn.FileState) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            Text(file.path)
-                .font(Typography.data)
-                .foregroundStyle(Theme.Stage.ink)
-            Text(file.facts)
+    private func work(_ snapshot: HypeTurn.Snapshot, _ scene: HypeMapScene) -> some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            Label(replaying ? "Replay" : trouble?.word ?? scene.work.word, systemImage: "circle.fill")
                 .font(Typography.caption)
-                .foregroundStyle(Theme.Stage.secondaryInk)
-        }
-        .padding(.horizontal, Space.md)
-        .padding(.vertical, Space.sm)
-        .surface(Theme.Stage.card, cornerRadius: Radius.control, border: Theme.Stage.rule)
-    }
-
-    // MARK: - Centre
-
-    // What is in hand right now, in full: the state in a word, the call or the agent's
-    // sentence, and how long it has taken.
-    @ViewBuilder
-    private func centre(_ snapshot: HypeTurn.Snapshot, _ scene: HypeMapScene) -> some View {
-        let active = snapshot.active
-        let asking = turn.phase == .asking
-        Tweened(progress: shake) { progress in
-            VStack(spacing: Space.md) {
-                if turn.phase == .empty {
-                    Text("Ask \(agent) anything to light the map.")
-                        .font(Typography.title)
+                .foregroundStyle(scene.colour)
+                .contentTransition(.opacity)
+            if let active = snapshot.active, active.isCall {
+                Text(active.subject.isEmpty ? active.verb : active.subject)
+                    .font(Typography.data)
+                    .foregroundStyle(Theme.Stage.ink)
+                    .lineLimit(4)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if let end = active.end {
+                    Text(ElapsedTime.duration(end - active.start))
+                        .font(Typography.data)
                         .foregroundStyle(Theme.Stage.secondaryInk)
-                } else if !asking && state.pinned == nil {
-                    HStack(spacing: Space.md) {
-                        Circle()
-                            .fill(scene.colour)
-                            .frame(width: Space.sm, height: Space.sm)
-                        Text(replaying ? "Replay, \(position(snapshot))" : trouble?.word ?? scene.work.word)
-                            .capsText()
-                            .foregroundStyle(scene.colour)
-                            .contentTransition(.opacity)
-                        timing(active)
-                    }
-                    if let active { subject(active, snapshot) }
-                    if !replaying, turn.phase.hasEnded, !state.drawerOpen, !turn.answer.isEmpty {
-                        ActionButton(title: "Read the answer", tone: .outlined, height: ControlHeight.md,
-                                     trailingIcon: "arrow.right") { state.drawerOpen = true }
-                            .padding(.top, Space.xs)
+                } else {
+                    TickingReading(since: turn.started.addingTimeInterval(active.start),
+                                   reading: { since, now in ElapsedTime.duration(now.timeIntervalSince(since)) }) { text in
+                        Text(text).font(Typography.data).foregroundStyle(Theme.Stage.secondaryInk)
                     }
                 }
+                if let tail = active.tail ?? (active.outcome.isEmpty ? nil : active.outcome) {
+                    Text(tail)
+                        .font(Typography.caption)
+                        .foregroundStyle(active.status == .failed ? Theme.CallKind.failed : Theme.Stage.secondaryInk)
+                        .lineLimit(3)
+                }
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .offset(x: TurnMotion.shake(TurnMotion.stage(progress)))
         }
-        .motion(Motion.reveal, value: snapshot.active?.id)
         .accessibilityElement(children: .combine)
     }
 
-    private func position(_ snapshot: HypeTurn.Snapshot) -> String {
-        "call \(snapshot.calls) of \(turn.snapshot().calls)"
-    }
-
     @ViewBuilder
-    private func timing(_ active: HypeTurn.Event?) -> some View {
-        if !replaying, turn.phase.hasEnded {
-            reading(HypeTurn.clock(turn.elapsed(at: .now)))
-        } else if let active {
-            if let end = active.end {
-                reading(ElapsedTime.duration(end - active.start))
-            } else {
-                TickingReading(since: turn.started.addingTimeInterval(active.start),
-                               reading: { since, now in ElapsedTime.duration(now.timeIntervalSince(since)) },
-                               label: reading)
-            }
-        }
-    }
-
-    private func reading(_ text: String) -> some View {
-        Text(text)
-            .font(Typography.data)
-            .monospacedDigit()
-            .foregroundStyle(Theme.Stage.tertiaryInk)
-    }
-
-    @ViewBuilder
-    private func subject(_ active: HypeTurn.Event, _ snapshot: HypeTurn.Snapshot) -> some View {
-        if let say = active.say {
-            Text(say)
-                .font(.serif(Typography.Size.title))
-                .foregroundStyle(Theme.Stage.ink)
-                .lineLimit(3)
-        } else {
-            Text(active.subject.isEmpty ? active.verb : active.subject)
-                .font(.mono(Typography.Size.wordmark, .medium))
-                .foregroundStyle(Theme.Stage.ink)
-                .lineLimit(2)
-                .truncationMode(.middle)
-            if let tail = active.tail {
-                Text(tail)
-                    .font(Typography.data)
-                    .foregroundStyle(Theme.Stage.secondaryInk)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            } else if !active.outcome.isEmpty, active.status != .running {
-                Text(active.outcome)
-                    .font(Typography.data)
-                    .foregroundStyle(active.status == .failed ? Theme.CallKind.failed : Theme.Stage.secondaryInk)
-                    .lineLimit(1)
-            }
-            if !snapshot.say.isEmpty {
-                Text(snapshot.say)
-                    .font(.serif(Typography.Size.body, .regular))
-                    .foregroundStyle(Theme.Stage.secondaryInk)
-                    .lineLimit(2)
-            }
-        }
-    }
-
-    // MARK: - Cards
-
-    // One card at a time takes the middle of the stage: the question the turn is stopped
-    // on, or the file the person pinned.
-    @ViewBuilder
-    private func card(_ snapshot: HypeTurn.Snapshot, in size: CGSize, geometry: HypeMapGeometry) -> some View {
-        let width = min(StageMetrics.cardWidth, size.width - Space.xxl * 2)
-        let room = max(0, size.height - StageMetrics.tapeHeight - Space.xxl * 2)
-        Group {
-            // The question comes first: the turn cannot go on until it is answered.
-            if turn.phase == .asking {
-                ScrollView {
-                    ask()
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .padding(Space.card)
-                .surface(Theme.Stage.card, cornerRadius: Radius.floating, border: Theme.Stage.rule)
-                .transition(.popover(reduceMotion: reduceMotion))
-            } else if let path = state.pinned, let file = turn.snapshot().file(path) {
+    private func fileCard(in size: CGSize) -> some View {
+        if turn.phase != .asking, let path = state.pinned, let file = turn.snapshot().file(path) {
+            MenuContentScrollView(maxHeight: max(0, size.height - Space.xxl * 2)) {
                 HypeFileCard(file: file, turn: turn, diff: diff,
                              openChange: { openChange(path) },
                              showInExplorer: { showInExplorer(path) }) { state.pinned = nil }
-                    .transition(.popover(reduceMotion: reduceMotion))
             }
+            .frame(width: min(StageMetrics.cardWidth, max(0, size.width - Space.xxl * 2)))
+            .focusBoundary(active: dialogs.current == nil && !menus.isOpen)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(.popover(reduceMotion: reduceMotion))
         }
-        .frame(width: width)
-        .frame(maxHeight: room)
-        .fixedSize(horizontal: false, vertical: true)
-        .position(x: geometry.centre.x, y: Space.xxl + room / 2)
-        .motion(Motion.reveal, value: turn.phase == .asking)
     }
 
-    // MARK: - Keys
-
-    // Escape and Return are taken only while the stage has a use for them, so the turn
-    // can still be stopped with Escape the rest of the time.
     @ViewBuilder private var shortcuts: some View {
-        if state.claimsEscape {
+        if state.claimsEscape, dialogs.current == nil {
             Button("") { state.escape() }
+                .buttonStyle(.plain)
                 .keyboardShortcut(.escape, modifiers: [])
                 .opacity(0)
                 .accessibilityHidden(true)
         }
-        if let allow, allowsReturn, turn.phase == .asking {
+        if let allow, allowsReturn, turn.phase == .asking, dialogs.current == nil {
             Button("") { allow() }
+                .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: [])
                 .opacity(0)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+private struct HypeFileTarget: View {
+    let path: String
+    let selected: Bool
+    let action: () -> Void
+    let hover: (Bool) -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            Color.clear
+                .frame(width: StageMetrics.nodeReach * 2, height: StageMetrics.nodeReach * 2)
+                .contentShape(Rectangle())
+                .overlay { FocusRingStroke(focused: focused || selected) }
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .onPointerHover(hover)
+        .onChange(of: focused) { _, focused in hover(focused) }
+        .accessibilityLabel("Inspect \(path)")
     }
 }
 

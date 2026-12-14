@@ -16,19 +16,31 @@ private struct StageLabel: View {
 // The prompt the turn is answering, kept in sight on the user bubble's own colour.
 struct HypeAskedPlate: View {
     let prompt: String
+    let readRequest: () -> Void
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
-            StageLabel(text: "You asked")
-            Text(prompt.trimmed)
-                .font(Typography.detail)
-                .foregroundStyle(Theme.Stage.ink)
-                .lineLimit(5)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .top, spacing: Space.lg) {
+            PersonTile(side: ControlHeight.sm)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("You asked")
+                    .font(Typography.label)
+                Text(prompt.trimmed)
+                    .scaledText(Typography.Size.body)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(Theme.Stage.ink)
+            GlyphButton(icon: "arrow.up.left.and.arrow.down.right", action: readRequest)
+                .appTooltip("Read the full request")
+                .accessibilityLabel("Read the full request")
+                .focused($focused)
+                .overlay { FocusRingStroke(focused: focused) }
         }
         .padding(Space.card)
         .surface(Theme.Stage.asked, cornerRadius: Radius.card, border: Theme.Stage.rule)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -142,47 +154,40 @@ struct HypeReadings: View {
     let contextFraction: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.lg) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    StageLabel(text: replaying ? "At" : "Elapsed")
-                    elapsed
-                }
-                Spacer()
+        VStack(alignment: .trailing, spacing: Space.md) {
+            HStack(spacing: Space.md) {
+                Spacer(minLength: 0)
+                Text("\(snapshot.changedFiles)")
+                    .font(Typography.title)
+                    .foregroundStyle(Theme.Stage.ink)
+                Text(snapshot.changedFiles == 1 ? "file changed" : "files changed")
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.Stage.secondaryInk)
+                DiffPair(added: snapshot.added, removed: snapshot.removed)
+            }
+            HStack(spacing: Space.md) {
+                Spacer(minLength: 0)
+                Text(counted(snapshot.calls, "call"))
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.Stage.secondaryInk)
+                elapsed
                 if let contextFraction {
-                    ProgressRing(fraction: contextFraction, size: StageMetrics.contextRing, lineWidth: Space.xs)
-                        .overlay {
-                            Text("\(Int((contextFraction * 100).rounded()))%")
-                                .font(Typography.micro)
-                                .foregroundStyle(Theme.Stage.secondaryInk)
-                        }
+                    ProgressRing(fraction: contextFraction, size: ControlHeight.sm, lineWidth: Space.xxs)
                         .accessibilityElement()
                         .accessibilityLabel("Context")
                         .accessibilityValue("\(Int((contextFraction * 100).rounded())) percent used")
+                        .appTooltip("Context: \(Int((contextFraction * 100).rounded()))% used")
                 }
-            }
-            HStack(alignment: .top, spacing: Space.xl) {
-                figure("Calls", "\(snapshot.calls)")
-                figure("Files", "\(snapshot.changedFiles)")
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    StageLabel(text: "Lines")
-                    HStack(spacing: Space.xs) {
-                        Text(verbatim: "+\(snapshot.added)").foregroundStyle(Theme.CallKind.change.colour)
-                        Text(verbatim: "−\(snapshot.removed)").foregroundStyle(Theme.CallKind.failed)
-                    }
-                    .font(.mono(Typography.Size.body, .semibold))
-                    .contentTransition(.numericText())
-                }
-                .accessibilityElement(children: .combine)
             }
         }
+        .contentTransition(.numericText())
         .motion(Motion.control, value: snapshot.calls)
     }
 
     @ViewBuilder private var elapsed: some View {
         let label: (String) -> Text = { text in
             Text(text)
-                .font(.serif(Typography.Size.display))
+                .font(Typography.data)
                 .monospacedDigit()
                 .foregroundStyle(Theme.Stage.ink)
         }
@@ -197,17 +202,6 @@ struct HypeReadings: View {
         }
     }
 
-    private func figure(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            StageLabel(text: name)
-            Text(value)
-                .font(.serif(Typography.Size.title))
-                .monospacedDigit()
-                .foregroundStyle(Theme.Stage.ink)
-                .contentTransition(.numericText())
-        }
-        .accessibilityElement(children: .combine)
-    }
 }
 
 // MARK: - Calls
@@ -461,6 +455,7 @@ struct HypeTape: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
+        .disabled(turn.events.isEmpty || turn.phase == .asking)
         .onKeyPress(.leftArrow) { step(-1) }
         .onKeyPress(.rightArrow) { step(1) }
         .onKeyPress(.home) { jump(to: callIndices.first) }
@@ -495,19 +490,19 @@ struct HypeTape: View {
         let at = scrub ?? turn.lastIndex
         let next = direction < 0 ? calls.last { $0 < at } : calls.first { $0 > at }
         // Stepping past the newest call is going back to live.
-        if let next { state.pick(next, in: turn) } else if direction > 0 { state.scrub = nil }
+        if let next { state.pick(next, in: turn) } else if direction > 0 { state.returnToLive() }
         return .handled
     }
 
     private func jump(to index: Int?) -> KeyPress.Result {
-        if let index { state.scrub = index >= turn.lastIndex ? nil : index } else { state.scrub = nil }
+        if let index { state.pick(index, in: turn) } else { state.returnToLive() }
         return .handled
     }
 
     @ViewBuilder private var liveButton: some View {
         if scrub != nil {
-            ActionButton(title: turn.phase.hasEnded ? "Back to the end" : "Back to live",
-                         tone: .outlined, height: ControlHeight.md) { state.scrub = nil }
+            ActionButton(title: "Return to live",
+                         tone: .outlined, height: ControlHeight.md) { state.returnToLive() }
                 .frame(minWidth: StageMetrics.liveButton, alignment: .trailing)
         } else {
             HStack(spacing: Space.sm) {
@@ -526,91 +521,6 @@ struct HypeTape: View {
     }
 }
 
-// MARK: - Answer
-
-// The reply the turn ended on, with what the turn cost and the two things most often done
-// next. It slides out over the calls, and the map moves over to make room.
-struct HypeAnswer: View {
-    let turn: HypeTurn
-    let snapshot: HypeTurn.Snapshot
-    let agent: String
-    let projectPath: String
-    let textScale: CGFloat
-    let canReview: Bool
-    let reviewChanges: () -> Void
-    let close: () -> Void
-
-    private var title: String {
-        switch turn.phase {
-        case .stopped: "Stopped"
-        case .failed: "Failed"
-        default: "Answer"
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.md) {
-                Text(title)
-                    .capsText()
-                    .foregroundStyle(turn.phase == .done ? Theme.CallKind.done : Theme.CallKind.waiting.colour)
-                Text(agent)
-                    .font(Typography.caption)
-                    .foregroundStyle(Theme.Stage.tertiaryInk)
-                Spacer()
-                GlyphButton(icon: "xmark", side: ControlHeight.sm, action: close)
-                    .accessibilityLabel("Close the answer")
-            }
-            .padding(.horizontal, Space.pane)
-            .padding(.vertical, Space.lg)
-            Hairline(Theme.Stage.rule)
-            ScrollView {
-                MarkdownProse(text: turn.answer, projectPath: projectPath, textScale: textScale) { segment in
-                    MarkdownCodeBlock(segment: segment).equatable()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.pane)
-            }
-            Hairline(Theme.Stage.rule)
-            HStack(alignment: .top, spacing: 0) {
-                total("Took", HypeTurn.clock(turn.elapsed(at: .now)))
-                total("Calls", "\(snapshot.calls)")
-                total("Files", "\(snapshot.changedFiles)")
-                total("Lines", "+\(snapshot.added) −\(snapshot.removed)")
-            }
-            .padding(.horizontal, Space.pane)
-            .padding(.vertical, Space.lg)
-            Hairline(Theme.Stage.rule)
-            HStack(spacing: Space.md) {
-                ActionButton(title: "Review changes", height: ControlHeight.md, action: reviewChanges)
-                    .disabled(!canReview)
-                CopyButton("Copy answer") { turn.answer }
-                Spacer()
-            }
-            .padding(.horizontal, Space.pane)
-            .padding(.vertical, Space.lg)
-        }
-        .background(Theme.Stage.card)
-        .overlay(alignment: .leading) { Hairline(Theme.Stage.rule, axis: .vertical) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
-    }
-
-    private func total(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            StageLabel(text: name)
-            Text(verbatim: value)
-                .font(.serif(Typography.Size.wordmark))
-                .monospacedDigit()
-                .foregroundStyle(Theme.Stage.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 // MARK: - File card
 
 // What happened to one file in this turn: each call that touched it, the first lines of
@@ -622,6 +532,8 @@ struct HypeFileCard: View {
     let openChange: () -> Void
     let showInExplorer: () -> Void
     let close: () -> Void
+    @FocusState private var focused: Control?
+    private enum Control: Hashable { case close, change, explorer }
 
     private var events: [HypeTurn.Event] {
         file.events.compactMap { turn.events.indices.contains($0) ? turn.events[$0] : nil }
@@ -635,8 +547,8 @@ struct HypeFileCard: View {
                     Text(file.path)
                         .font(.mono(Typography.Size.body, .medium))
                         .foregroundStyle(Theme.Stage.ink)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                     Text(file.facts)
                         .font(Typography.caption)
                         .foregroundStyle(Theme.Stage.secondaryInk)
@@ -644,6 +556,8 @@ struct HypeFileCard: View {
                 Spacer()
                 GlyphButton(icon: "xmark", side: ControlHeight.sm, action: close)
                     .accessibilityLabel("Unpin the file")
+                    .focused($focused, equals: .close)
+                    .overlay { FocusRingStroke(focused: focused == .close) }
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 ForEach(events) { event in
@@ -676,13 +590,16 @@ struct HypeFileCard: View {
                 .padding(Space.md)
                 .surface(Theme.Stage.well, cornerRadius: Radius.control, border: Theme.Stage.rule)
             }
-            HStack(spacing: Space.md) {
+            FlowRow(spacing: Space.md) {
                 if file.edits > 0 {
                     ActionButton(title: "Open the change", height: ControlHeight.md, action: openChange)
+                        .focused($focused, equals: .change)
+                        .overlay { FocusRingStroke(focused: focused == .change) }
                 }
                 ActionButton(title: "Show in Explorer", tone: .outlined, height: ControlHeight.md,
                              action: showInExplorer)
-                Spacer()
+                    .focused($focused, equals: .explorer)
+                    .overlay { FocusRingStroke(focused: focused == .explorer) }
                 Text("Esc unpins")
                     .font(Typography.caption)
                     .foregroundStyle(Theme.Stage.tertiaryInk)
@@ -690,8 +607,10 @@ struct HypeFileCard: View {
         }
         .padding(Space.xl)
         .surface(Theme.Stage.card, cornerRadius: Radius.floating, border: Theme.Stage.rule)
+        .background(Theme.Stage.surface, in: RoundedRectangle(cornerRadius: Radius.floating))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("File \(file.path)")
+        .onAppear { focused = .close }
     }
 
     private func colour(of line: ToolPresentation.Line) -> Color {

@@ -110,6 +110,79 @@ struct HypeTurnTests {
         #expect(turn.events.last?.isCall == false)
     }
 
+    @Test func captionsKeepFullProseAndSystemNoticesWithoutTurningThoughtsIntoUpdates() {
+        let prose = String(repeating: "A complete paragraph with details.\n\n", count: 12)
+            + "```swift\nlet answer = 42\n```"
+        var messages = Self.messages(tools: Self.calls, answer: prose)
+        messages[0].attachments = ["/repo/request.md"]
+        messages[1].thinking = [.init(text: "A thought", textOffset: 0, toolOffset: 0)]
+        messages.append(ChatMessage(role: .system, text: "Connection restored.", date: Self.start.addingTimeInterval(30)))
+        var steering = ChatMessage(role: .user, text: "Keep the backoff.", date: Self.start.addingTimeInterval(31))
+        steering.steered = true
+        messages.append(steering)
+        let turn = HypeTurn(messages: messages, projectPath: Self.root, live: .init(busy: true))
+
+        #expect(turn.prompt == "Fix the retry")
+        #expect(turn.messages.first?.attachments == ["/repo/request.md"])
+        #expect(turn.updates.map(\.text) == [prose, "Connection restored.", "Keep the backoff."])
+        #expect(turn.updates.map(\.role) == [.assistant, .system, .user])
+        #expect(turn.events.contains { $0.say == "A thought" })
+        #expect(turn.updates[0].text.count > 240)
+    }
+
+    @Test func theFinalAnswerStaysInHistoryAfterItsThinkingEventIsRemoved() throws {
+        let turn = Self.turn(answer: "## Result\n\nAll fixed.\n\n```text\n24 tests passed\n``` hidden tail")
+        let answer = try #require(turn.updates.last)
+        #expect(answer.isAnswer)
+        #expect(answer.text == turn.answer)
+        #expect(answer.eventIndex > turn.lastIndex)
+        #expect(turn.updates.count == 1)
+    }
+
+    @Test func captionsReplayTheWordsAtThePickedCallWithoutShowingTheFinalAnswer() throws {
+        let first = "I will read the retry path."
+        let second = "The key changes on each attempt."
+        var message = ChatMessage(role: .assistant, text: first + second, date: Self.start.addingTimeInterval(1))
+        var read = Self.tool("read", "Read", ["file_path": "/repo/retry.swift"], at: 2)
+        read.textOffset = first.count
+        message.tools = [read]
+        let messages = [ChatMessage(role: .user, text: "Fix it", date: Self.start), message]
+        let turn = HypeTurn(messages: messages, projectPath: Self.root, live: .init())
+        let state = HypeStageState()
+        #expect(state.caption(in: turn)?.text == second)
+        state.moveMessage(-1, in: turn)
+        #expect(state.caption(in: turn)?.text == first)
+        #expect(state.replay(in: turn) == 0)
+        #expect(turn.snapshot(upTo: state.replay(in: turn)).calls == 0)
+        state.returnToLive()
+        #expect(state.caption(in: turn)?.isAnswer == true)
+    }
+
+    @Test func readingAnEarlierCaptionSurvivesNewUpdatesUntilReturningToLive() {
+        var turn = Self.turn(answer: "First update", live: .init(busy: true))
+        let state = HypeStageState()
+        state.follow(turn)
+        turn.messages.append(.init(id: "second", role: .assistant, text: "Second update", date: .now, eventIndex: turn.lastIndex))
+        state.moveMessage(-1, in: turn)
+        let selected = state.caption(in: turn)
+        turn.messages.append(.init(id: "third", role: .system, text: "Saved", date: .now, eventIndex: turn.lastIndex))
+        #expect(state.caption(in: turn) == selected)
+        #expect(state.replay(in: turn) != nil)
+        state.returnToLive()
+        #expect(state.caption(in: turn)?.id == "third")
+        #expect(state.replay(in: turn) == nil)
+    }
+
+    @Test func pendingQuestionsCannotBeScrubbedAway() {
+        var turn = Self.turn(answer: "Ready", live: .init(busy: true))
+        turn.phase = .asking
+        let state = HypeStageState()
+        state.pick(0, in: turn)
+        state.moveMessage(-1, in: turn)
+        #expect(state.replay(in: turn) == nil)
+        #expect(state.messageID == nil)
+    }
+
     @Test func thePlanFollowsTheTodoList() {
         let turn = Self.turn()
         #expect(turn.plans.count == 2)
@@ -220,14 +293,14 @@ struct HypeTurnTests {
         #expect(next.events.isEmpty)
         #expect(state.replay(in: next) == nil)
         state.follow(next)
-        #expect(state.scrub == nil && state.pinned == nil && !state.drawerOpen)
+        #expect(state.scrub == nil && state.pinned == nil && !state.historyOpen)
     }
 
     @Test func aQuestionTakesTheStage() {
         let state = HypeStageState()
         state.scrub = 1
         state.pinned = "a.swift"
-        state.drawerOpen = true
+        state.historyOpen = true
         state.makeWayForQuestion()
         #expect(!state.claimsEscape)
     }
@@ -303,13 +376,16 @@ struct HypeTurnTests {
         #expect(live.files.first { $0.path == "src/jobs/worker.ts" }?.isLit == true)
     }
 
-    @Test func theMapFitsThePaneAndMakesRoomForTheAnswer() {
-        let wide = HypeStage<EmptyView>.geometry(in: CGSize(width: 1_200, height: 760), showsPlan: true, drawer: false)
-        let answer = HypeStage<EmptyView>.geometry(in: CGSize(width: 1_200, height: 760), showsPlan: true, drawer: true)
-        #expect(answer.centre.x < wide.centre.x)
-        #expect(answer.scale <= wide.scale)
-        let small = HypeStage<EmptyView>.geometry(in: CGSize(width: 500, height: 300), showsPlan: false, drawer: false)
-        #expect(small.scale == StageMetrics.minScale)
+    @Test func theMapFitsAboveTheCaptionAtNarrowWidths() {
+        for width: CGFloat in [320, 500, 720, 1200] {
+            let room = CGSize(width: width, height: HypeStage<EmptyView>.mapHeight(in: CGSize(width: width, height: 650)))
+            let geometry = HypeStage<EmptyView>.geometry(in: room, showsPlan: width >= StageMetrics.planMinWidth)
+            #expect(geometry.centre.x == width / 2)
+            #expect(geometry.core.y - geometry.coreRadius >= 0)
+            #expect(geometry.foot <= room.height)
+            #expect(geometry.centre.x - StageMetrics.discRadius * geometry.scale >= 0)
+            #expect(geometry.centre.x + StageMetrics.discRadius * geometry.scale <= width)
+        }
     }
 
     // MARK: - What the person does
@@ -317,13 +393,13 @@ struct HypeTurnTests {
     @Test func escapePutsAwayTheNearestThingFirst() {
         let state = HypeStageState()
         #expect(!state.claimsEscape)
-        state.drawerOpen = true
+        state.historyOpen = true
         state.scrub = 2
         state.pinned = "a.swift"
         state.escape()
-        #expect(state.pinned == nil && state.scrub == 2 && state.drawerOpen)
+        #expect(!state.historyOpen && state.pinned != nil && state.scrub == 2)
         state.escape()
-        #expect(state.scrub == nil && state.drawerOpen)
+        #expect(state.pinned == nil && state.scrub == 2)
         state.escape()
         #expect(!state.claimsEscape)
     }
@@ -363,11 +439,16 @@ struct HypeTurnTests {
             .call("bash-1"): CGRect(x: 260, y: 360, width: 500, height: 24),
             .prompt(prompt): CGRect(x: 900, y: 200, width: 300, height: 60)
         ]
-        let flights = HypeFlight.flights(turn: turn, frames: frames, stage: stage)
+        let mapFrame = CGRect(x: 20, y: 100, width: 1060, height: 320)
+        let requestFrame = CGRect(x: 20, y: 20, width: 760, height: 72)
+        let flights = HypeFlight.flights(turn: turn, frames: frames, stage: stage,
+                                         mapFrame: mapFrame, requestFrame: requestFrame)
         #expect(flights.map(\.mark) == [.call(.read), .prompt])
 
         // A receipt lands on its file's place on the map, in the stage's own space.
-        let geometry = HypeStage<EmptyView>.geometry(in: stage.size, showsPlan: true, drawer: false)
+        var geometry = HypeStage<EmptyView>.geometry(in: mapFrame.size, showsPlan: true)
+        geometry.centre.x += mapFrame.minX
+        geometry.centre.y += mapFrame.minY
         let layout = HypeMapLayout(files: turn.snapshot().files.map(\.path))
         let node = try #require(layout.nodes["src/api/retry.ts"])
         let landing = flights[0].flight.to
@@ -375,20 +456,19 @@ struct HypeTurnTests {
         #expect(abs(landing.midY - geometry.point(node).y) < 0.001)
         #expect(flights[0].flight.from.minX == 60)
 
-        // The bubble lands at the plate's width and keeps its shape.
-        let plate = flights[1].flight.to
-        #expect(plate.width == StageMetrics.leftColumn)
-        #expect(abs(plate.height / plate.width - 60.0 / 300.0) < 0.001)
+        #expect(flights[1].flight.to == requestFrame)
     }
 
-    @Test func aPaneTooNarrowForThePlateFliesNoPrompt() throws {
+    @Test func thePromptStillFliesToItsRibbonInANarrowPane() throws {
         let turn = Self.turn()
         let prompt = try #require(turn.promptID)
         let stage = CGRect(x: 0, y: 0, width: StageMetrics.planMinWidth - 1, height: 600)
         let flights = HypeFlight.flights(turn: turn, frames: [.prompt(prompt): CGRect(x: 300, y: 100, width: 300, height: 60)],
-                                         stage: stage)
-        #expect(flights.isEmpty)
-        #expect(HypeFlight.flights(turn: turn, frames: [:], stage: .zero).isEmpty)
+                                         stage: stage, mapFrame: .zero,
+                                         requestFrame: CGRect(x: 20, y: 20, width: 400, height: 72))
+        #expect(flights.map(\.mark) == [.prompt])
+        #expect(HypeFlight.flights(turn: turn, frames: [:], stage: .zero,
+                                  mapFrame: .zero, requestFrame: .zero).isEmpty)
     }
 
     @Test func rowsReportOnlyWhileArmed() {
@@ -430,6 +510,24 @@ struct HypeTurnTests {
             map.update(scene, hue: .white, moving: false)
             #expect(map.loops.isEmpty, "\(work) left \(map.loops)")
             #expect(map.drawnFiles == ["src/a.swift", "lib/b.swift"])
+        }
+    }
+
+    @Test func fileLabelsDoNotOverlapOnASmallMap() {
+        let paths = (0..<20).map { "src/LongPaymentRetryPolicy\($0).swift" }
+        let layout = HypeMapLayout(files: paths)
+        let map = HypeMapView(frame: CGRect(x: 0, y: 0, width: 460, height: 180))
+        var scene = HypeMapScene()
+        scene.geometry = HypeStage<EmptyView>.geometry(in: map.bounds.size, showsPlan: false)
+        scene.files = paths.map { .init(path: $0, node: layout.nodes[$0]!, reads: 1, edits: 1) }
+        map.update(scene, hue: .white, moving: false)
+        let labels = map.visibleFileLabelFrames
+        #expect(!labels.isEmpty)
+        #expect(labels.count < paths.count)
+        #expect(map.drawnFiles.count == paths.count)
+        for (index, frame) in labels.enumerated() {
+            #expect(map.bounds.contains(frame))
+            #expect(labels.dropFirst(index + 1).allSatisfy { !$0.intersects(frame) })
         }
     }
 

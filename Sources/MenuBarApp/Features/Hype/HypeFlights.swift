@@ -73,17 +73,20 @@ struct HypeFlight: Identifiable, Equatable {
     // Every flight for the stage opening over `stage`: one for each receipt in sight whose
     // call touched a file on the map, and one for the prompt if its plate is shown.
     // Frames are in the space the stage's own frame is in.
-    static func flights(turn: HypeTurn, frames: [HypeFlightFrames.Source: CGRect], stage: CGRect) -> [HypeFlight] {
+    static func flights(turn: HypeTurn, frames: [HypeFlightFrames.Source: CGRect], stage: CGRect,
+                        mapFrame: CGRect, requestFrame: CGRect) -> [HypeFlight] {
         guard stage.width > 0, stage.height > 0 else { return [] }
         let showsPlan = stage.width >= StageMetrics.planMinWidth
-        let geometry = HypeStage<EmptyView>.geometry(in: stage.size, showsPlan: showsPlan, drawer: false)
+        var geometry = HypeStage<EmptyView>.geometry(in: mapFrame.size, showsPlan: showsPlan)
+        geometry.centre.x += mapFrame.minX
+        geometry.centre.y += mapFrame.minY
         let layout = HypeMapLayout(files: turn.snapshot().files.map(\.path))
         func local(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -stage.minX, dy: -stage.minY) }
         let inSight = CGRect(origin: .zero, size: stage.size)
 
         var flights: [HypeFlight] = []
         for event in turn.events.reversed() where event.isCall {
-            guard flights.count < limit,
+            guard mapFrame.width > 0, flights.count < limit,
                   let frame = frames[.call(event.id)].map(local), inSight.intersects(frame),
                   let node = (event.file ?? event.touches.first?.path).flatMap({ layout.nodes[$0] }) else { continue }
             let side = Space.lg
@@ -93,11 +96,9 @@ struct HypeFlight: Identifiable, Equatable {
             let to = CGRect(x: at.x - landed / 2, y: at.y - landed / 2, width: landed, height: landed)
             flights.append(HypeFlight(flight: Flight(from: from, to: to), mark: .call(event.kind)))
         }
-        if showsPlan, let id = turn.promptID, let frame = frames[.prompt(id)].map(local), inSight.intersects(frame) {
-            // The bubble keeps its shape on the way and lands at the plate's width.
-            let height = frame.height * StageMetrics.leftColumn / max(frame.width, 1)
-            let to = CGRect(x: Space.xxl, y: Space.xxl, width: StageMetrics.leftColumn, height: height)
-            flights.append(HypeFlight(flight: Flight(from: frame, to: to, duration: Motion.stageShiftDuration),
+        if requestFrame.width > 0, let id = turn.promptID,
+           let frame = frames[.prompt(id)].map(local), inSight.intersects(frame) {
+            flights.append(HypeFlight(flight: Flight(from: frame, to: requestFrame, duration: Motion.stageShiftDuration),
                                       mark: .prompt))
         }
         return flights

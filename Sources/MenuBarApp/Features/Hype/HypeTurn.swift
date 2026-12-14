@@ -106,6 +106,18 @@ struct HypeTurn: Equatable {
         var now = Date()
     }
 
+    struct Message: Identifiable, Equatable {
+        let id: String
+        let role: MessageRole
+        let text: String
+        let date: Date
+        var attachments: [String] = []
+        // The map stops here when these words are replayed. The request precedes all
+        // events, and the final answer follows the last event.
+        let eventIndex: Int
+        var isAnswer = false
+    }
+
     var phase = Phase.empty
     var prompt = ""
     var promptID: UUID?
@@ -115,6 +127,9 @@ struct HypeTurn: Equatable {
     var plans: [Plan] = []
     // The reply the turn ended on.
     var answer = ""
+    var messages: [Message] = []
+
+    var updates: [Message] { Array(messages.dropFirst()) }
 
     init() {}
 
@@ -127,6 +142,8 @@ struct HypeTurn: Equatable {
         prompt = asked.text
         promptID = asked.id
         started = asked.date
+        self.messages = [Message(id: asked.id.uuidString, role: .user, text: asked.text,
+                                 date: asked.date, attachments: asked.attachments ?? [], eventIndex: -1)]
 
         // Events are listed in the order they began, so a start never falls before the
         // one ahead of it. A finish is kept as recorded: calls run side by side, and one
@@ -140,15 +157,27 @@ struct HypeTurn: Equatable {
         }
 
         var todos: [Int: [Step]] = [:]
-        var lastProse: (event: Int, text: String)?
-        for message in messages[(promptIndex + 1)...] where message.role == .assistant {
+        var lastProse: (event: Int, message: Int, text: String)?
+        for message in messages[(promptIndex + 1)...] {
+            guard message.role == .assistant else {
+                if !message.text.isBlank || !(message.attachments ?? []).isEmpty {
+                    self.messages.append(Message(id: message.id.uuidString, role: message.role,
+                                                 text: message.text, date: message.date,
+                                                 attachments: message.attachments ?? [], eventIndex: events.count - 1))
+                }
+                continue
+            }
             for block in message.blocks {
                 switch block {
                 case .prose(let id, let text, let date), .thinking(let id, let text, let date):
                     guard !text.isBlank else { continue }
                     events.append(Event(id: "\(message.id)-\(id)", kind: .thinking, verb: "THINK",
                                         start: moment(date), say: Self.sentence(text)))
-                    if case .prose = block { lastProse = (events.count - 1, text) }
+                    if case .prose = block {
+                        self.messages.append(Message(id: "\(message.id)-\(id)", role: .assistant, text: text,
+                                                     date: date ?? message.date, eventIndex: events.count - 1))
+                        lastProse = (events.count - 1, self.messages.count - 1, text)
+                    }
                 case .tools(_, let nodes):
                     for node in nodes {
                         var event = Self.event(for: node, projectPath: projectPath, live: live, hits: hits)
@@ -175,6 +204,7 @@ struct HypeTurn: Equatable {
         // Once the turn is over its last words are the answer, not one more thought.
         if phase.hasEnded, let lastProse, lastProse.event == events.count - 1 {
             answer = lastProse.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.messages[lastProse.message].isAnswer = true
             events.removeLast()
         }
 
