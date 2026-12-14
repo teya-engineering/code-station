@@ -538,6 +538,23 @@ enum PairedMenuMetrics {
     static let dimmed: Double = 0.4
 }
 
+// The Find dialog: its width, the room its results take, a file's row and a line's row in
+// them, the column a line's number sits in, the line that runs across the top of the
+// results when a filter changes, and the panel that lists every file type.
+enum FindMetrics {
+    static let dialogWidth: CGFloat = 500
+    static let results: CGFloat = 320
+    static let fileRow: CGFloat = 30
+    static let lineRow: CGFloat = 26
+    static let lineNumber: CGFloat = 36
+    static let sweep: CGFloat = 2
+    static let typePanelWidth: CGFloat = 272
+    static let typeList: CGFloat = 224
+    static let typeName: CGFloat = 78
+    static let typeCount: CGFloat = 58
+    static let typeBar: CGFloat = 3
+}
+
 // The chevron that opens and closes a row, and what it shows while it is pointed at: the
 // round seat behind it, how far it leans toward the state a click would give, the lift
 // of the tile beside it, the slips that slide out under that tile, and how far the open

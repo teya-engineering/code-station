@@ -15,6 +15,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
     case dictate, stopDictating, throwAwayTake
     case branches, commitSelected, askWholeChange, stepFindings, triageFinding, toggleViewed, nextNotViewed
     case saveFile, findInFile, findInFiles, findFileNames, closeFile, renameFile, trashFile
+    case findMatchCase, findWholeWords, findPattern
     case searchDocker, switchDockerKind, deleteDockerSelection
     case findRequest, sendRequest
     case settings, biggerText, smallerText, actualSize, fullScreen, closeWindow, minimise, quit
@@ -223,6 +224,15 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         case .findFileNames:
             Info(title: "Find a file by name", detail: "Press Shift twice to search the names of files in the Explorer.",
                  keys: nil, scope: .pane(.explorer), label: "⇧ ⇧")
+        case .findMatchCase:
+            Info(title: "Match case", detail: "In Find in files, tell capital letters from small ones.",
+                 keys: KeyCombo("c", [.command, .option]), scope: .pane(.explorer), canChange: true)
+        case .findWholeWords:
+            Info(title: "Whole words", detail: "In Find in files, leave out hits inside a longer word.",
+                 keys: KeyCombo("w", [.command, .option]), scope: .pane(.explorer), canChange: true)
+        case .findPattern:
+            Info(title: "Pattern", detail: "In Find in files, read the text as a regular expression.",
+                 keys: KeyCombo("r", [.command, .option]), scope: .pane(.explorer), canChange: true)
         case .closeFile:
             Info(title: "Close the file", detail: "Close the file in front, the way an editor closes a tab.",
                  keys: KeyCombo("w"), scope: .pane(.explorer, firstClaim: true))
@@ -284,7 +294,8 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         ("Preview", [.previewAddress, .previewBack, .previewForward]),
         ("Changes", [.branches, .commitSelected, .askWholeChange, .stepFindings, .triageFinding,
                      .toggleViewed, .nextNotViewed]),
-        ("Files", [.saveFile, .findInFile, .findInFiles, .findFileNames, .closeFile, .renameFile, .trashFile]),
+        ("Files", [.saveFile, .findInFile, .findInFiles, .findFileNames, .findMatchCase, .findWholeWords,
+                   .findPattern, .closeFile, .renameFile, .trashFile]),
         ("Docker", [.searchDocker, .switchDockerKind, .deleteDockerSelection]),
         ("Dispatch", [.findRequest, .sendRequest]),
         ("The app", [.settings, .biggerText, .smallerText, .actualSize, .fullScreen, .closeWindow,

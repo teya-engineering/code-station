@@ -84,6 +84,11 @@ All docs live in [`docs/`](docs). The decisions behind how the app is built are 
 - [Evidence blocks](docs/adrs/0008-evidence-blocks.md)
 - [Kiro agent](docs/adrs/0009-kiro-agent.md)
 - [OpenCode agent](docs/adrs/0010-opencode-agent.md)
+- [Old session cleanup](docs/adrs/0011-old-session-cleanup.md)
+- [Swarm](docs/adrs/0012-swarm.md)
+- [MCP server names](docs/adrs/0013-mcp-server-names.md)
+- [Fixed OAuth clients for MCP servers](docs/adrs/0014-mcp-oauth-clients.md)
+- [Find in files](docs/adrs/0015-find-in-files.md)
 
 Guides for working on specific areas:
 

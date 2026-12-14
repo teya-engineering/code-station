@@ -142,11 +142,13 @@ struct ExplorerView: View {
     // open the stroke goes on to close the window as usual.
     @State private var closeTabMonitor = WindowKeyMonitor(.command, "w")
     // The Find dialog while it is open, and what it held when it was last closed, so the
-    // next opening starts from the same mode and query.
+    // next opening starts from the same mode, query and filters.
     @State private var finder: ExplorerFindModel?
     @State private var finderDialog: UUID?
     @State private var finderMode = ExplorerSearchMode.names
     @State private var finderQuery = ""
+    @State private var finderOptions = FileTextSearchOptions()
+    @State private var finderTypes = FileTypeFilter()
 
     var rootURL: URL { URL(fileURLWithPath: root) }
 
@@ -388,27 +390,30 @@ struct ExplorerView: View {
         }
         guard dialogs.current == nil else { return }
         let model = ExplorerFindModel(root: root, includeHidden: showHidden,
-                                      mode: requested ?? finderMode, query: finderQuery)
+                                      mode: requested ?? finderMode, query: finderQuery,
+                                      options: finderOptions, types: finderTypes)
         let dialog = Dialog(
             title: "Find files or text",
             content: AnyView(ExplorerFindDialog(model: model,
-                                                open: { openFound($0, query: model.query) },
+                                                open: { openFound($0, query: model.contents.current) },
                                                 close: { dialogs.dismiss() })
                 .onDisappear { dialogs.restoreFocus() }),
             actions: [],
             onCancel: {
                 finderMode = model.mode
                 finderQuery = model.query
+                finderOptions = model.contents.options
+                finderTypes = model.contents.types
                 finder = nil
                 finderDialog = nil
             },
-            width: 500, isModal: true, framesItself: true)
+            width: FindMetrics.dialogWidth, isModal: true, framesItself: true)
         finder = model
         finderDialog = dialog.id
         dialogs.show(dialog)
     }
 
-    private func openFound(_ result: ExplorerFindModel.Result, query: String) {
+    private func openFound(_ result: ExplorerFindModel.Result, query: FileTextQuery) {
         dialogs.dismiss()
         focusEditor = false
         collapsedProjects.remove(root)
@@ -418,7 +423,7 @@ struct ExplorerView: View {
         }
     }
 
-    func revealAndSelect(_ node: FileNode, line: Int? = nil, marking query: String? = nil) {
+    func revealAndSelect(_ node: FileNode, line: Int? = nil, marking query: FileTextQuery? = nil) {
         Task {
             await tree.openFolders(leadingTo: node.url, beneath: rootURL)
             requestSelect(node, line: line, marking: query)
@@ -506,7 +511,7 @@ struct ExplorerView: View {
         await tree.reopenFolders(roots: projectRoots.map(\.root))
     }
 
-    func requestSelect(_ node: FileNode, line: Int? = nil, marking query: String? = nil) {
+    func requestSelect(_ node: FileNode, line: Int? = nil, marking query: FileTextQuery? = nil) {
         if let owner = project(owning: node.path), owner.root != root {
             reveal.wrappedValue = ExplorerReveal(path: node.path, line: line)
             selectRoot(owner.root)

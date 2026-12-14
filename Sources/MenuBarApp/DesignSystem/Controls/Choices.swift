@@ -329,13 +329,17 @@ struct ToggleChip: View {
     @Binding var isOn: Bool
     var fixed = false
     var warns = false
+    // For a title the machine made, such as a file type.
+    var monospaced = false
 
     @State private var hovering = false
+    @FocusState private var focused: Bool
 
-    init(_ title: String, isOn: Binding<Bool>, warns: Bool = false) {
+    init(_ title: String, isOn: Binding<Bool>, warns: Bool = false, monospaced: Bool = false) {
         self.title = title
         self._isOn = isOn
         self.warns = warns
+        self.monospaced = monospaced
     }
 
     // Always on, and not a control at all.
@@ -359,6 +363,8 @@ struct ToggleChip: View {
                 .onPointerHover { hovering = $0 }
                 .motion(Motion.control, value: isOn)
                 .motion(Motion.hover, value: hovering)
+                .focused($focused)
+                .overlay { FocusRingStroke(focused: focused, cornerRadius: ControlHeight.sm / 2) }
                 .accessibilityLabel(title)
                 .accessibilityValue(isOn ? "On" : "Off")
                 .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : [.isToggle])
@@ -370,7 +376,10 @@ struct ToggleChip: View {
             Image(systemName: fixed ? "lock.fill" : isOn ? "checkmark" : "plus")
                 .font(Typography.micro)
                 .contentTransition(.symbolEffect(.replace))
-            Text(title).font(Typography.caption.weight(.medium)).lineLimit(1).fixedSize()
+            Text(title)
+                .font(monospaced ? Typography.data : Typography.caption.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
         }
         .foregroundStyle(fixed ? Color.secondary : isOn ? (warns ? Theme.attentionText : Theme.accent) : Color.secondary)
         .padding(.horizontal, Space.md)

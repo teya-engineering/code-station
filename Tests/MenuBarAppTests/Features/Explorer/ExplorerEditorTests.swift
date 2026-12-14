@@ -111,7 +111,7 @@ struct ExplorerEditorTests {
         #expect(editor.hasUnsavedEdit(first))
 
         // Showing the open file again at a line marks the query there and reads nothing.
-        editor.show(second, line: 2, marking: "second")
+        editor.show(second, line: 2, marking: FileTextQuery(text: "second"))
         #expect(editor.markdownMode == .source)
         #expect(editor.lineToReveal == 2)
         #expect(editor.find.revealedMatches == [NSRange(location: 22, length: 6)])

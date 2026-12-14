@@ -88,7 +88,7 @@ final class ExplorerEditor {
     }
 
     // Each open file keeps its own draft, so moving through the tree never discards edits.
-    func show(_ node: FileNode, line: Int? = nil, marking query: String? = nil) {
+    func show(_ node: FileNode, line: Int? = nil, marking query: FileTextQuery? = nil) {
         if node.path == selected?.path {
             if let line {
                 markdownMode = .source
@@ -103,7 +103,7 @@ final class ExplorerEditor {
         select(node, line: line, marking: query)
     }
 
-    func select(_ node: FileNode, line: Int? = nil, marking query: String? = nil) {
+    func select(_ node: FileNode, line: Int? = nil, marking query: FileTextQuery? = nil) {
         clear()
         let generation = previewGeneration
         selected = node

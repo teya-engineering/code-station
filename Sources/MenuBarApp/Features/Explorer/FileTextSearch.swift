@@ -53,6 +53,10 @@ struct FileTextSearchResult: Equatable, Sendable {
     var files: [FileTextMatches] = []
     // Set while there are matches left that have not been listed yet.
     var next: FileTextSearchCursor?
+    // Why the text could not be read as a pattern. Nothing is searched while it is set.
+    var problem: String?
+    // Set when a file took too long to match a pattern and was left before its end.
+    var slow = false
 
     var hasMore: Bool { next != nil }
     var lineCount: Int { files.reduce(0) { $0 + $1.lines.count } }
@@ -75,11 +79,13 @@ struct FileTextSearchResult: Equatable, Sendable {
         }
         files += pageFiles
         next = page.next
+        slow = slow || page.slow
     }
 }
 
-// The same rule as find in the open file: a plain substring, case ignored. A line with
-// several hits is listed once, since opening it lands on the line either way.
+// With no option on, the same rule as find in the open file: a plain substring, case
+// ignored. A line with several hits is listed once, since opening it lands on the line
+// either way.
 //
 // Results come in pages, the way IntelliJ lists them: the first page is cheap even when
 // the query is a single letter, and the next one is read only when the reader scrolls
@@ -90,22 +96,36 @@ enum FileTextSearch {
     // How much of the line before the first hit stays in view when a long line is cut.
     private static let leadIn = 40
 
-    static func matches(_ query: String, in documents: [FileTextDocument],
+    static func matches(_ text: String, in documents: [FileTextDocument],
                         from cursor: FileTextSearchCursor = FileTextSearchCursor(document: 0, location: 0),
                         limit: Int = pageSize) -> FileTextSearchResult {
-        guard !query.isBlank else { return FileTextSearchResult() }
+        matches(FileTextQuery(text: text), in: documents, from: cursor, limit: limit)
+    }
+
+    static func matches(_ query: FileTextQuery, in documents: [FileTextDocument],
+                        from cursor: FileTextSearchCursor = FileTextSearchCursor(document: 0, location: 0),
+                        limit: Int = pageSize) -> FileTextSearchResult {
+        guard !query.text.isBlank else { return FileTextSearchResult() }
+        let matcher: FileTextMatcher
+        do {
+            matcher = try FileTextMatcher(query.text, options: query.options)
+        } catch {
+            return FileTextSearchResult(problem: error.reason)
+        }
 
         var result = FileTextSearchResult()
         var remaining = limit
         for index in documents.indices where index >= cursor.document {
             if Task.isCancelled { return result }
             let document = documents[index]
+            guard query.types.allows(document.file) else { continue }
             let from = index == cursor.document ? cursor.location : 0
-            let found = lines(matching: query, in: document.text, from: from, limit: remaining)
+            let found = lines(matching: matcher, in: document.text, from: from, limit: remaining)
             if !found.lines.isEmpty {
                 result.files.append(FileTextMatches(file: document.file, lines: found.lines))
                 remaining -= found.lines.count
             }
+            result.slow = result.slow || found.slow
             if let next = found.next {
                 result.next = FileTextSearchCursor(document: index, location: next)
                 return result
@@ -114,7 +134,7 @@ enum FileTextSearch {
         return result
     }
 
-    static func matches(_ query: String, in documents: [FileTextDocument],
+    static func matches(_ query: FileTextQuery, in documents: [FileTextDocument],
                         from cursor: FileTextSearchCursor) async -> FileTextSearchResult {
         let task = Task.detached(priority: .userInitiated) { () -> FileTextSearchResult in
             matches(query, in: documents, from: cursor)
@@ -122,56 +142,70 @@ enum FileTextSearch {
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
+    static func lines(matching text: String, in document: String, from start: Int = 0,
+                      limit: Int = pageSize) -> (lines: [FileTextLine], next: Int?) {
+        guard let matcher = try? FileTextMatcher(text, options: FileTextSearchOptions()) else { return ([], nil) }
+        let found = lines(matching: matcher, in: document, from: start, limit: limit)
+        return (found.lines, found.next)
+    }
+
     // The lines holding the query, from an offset on. Once `limit` lines are listed, `next`
     // is where the following match sits, or nil when there is none.
-    static func lines(matching query: String, in text: String, from start: Int = 0,
-                      limit: Int = pageSize) -> (lines: [FileTextLine], next: Int?) {
-        guard !query.isEmpty else { return ([], nil) }
-
+    static func lines(matching matcher: FileTextMatcher, in text: String, from start: Int = 0,
+                      limit: Int = pageSize) -> (lines: [FileTextLine], next: Int?, slow: Bool) {
         let document = text as NSString
+        let deadline = ContinuousClock.now + FileTextMatcher.fileBudget
         var index: LineIndex?
         var lines: [FileTextLine] = []
         var location = start
         while location < document.length {
-            if Task.isCancelled { return (lines, nil) }
-            let hit = document.range(of: query, options: .caseInsensitive,
-                                     range: NSRange(location: location, length: document.length - location))
-            guard hit.location != NSNotFound, hit.length > 0 else { break }
+            if Task.isCancelled { return (lines, nil, false) }
+            let hit: NSRange
+            switch matcher.firstHit(in: text, from: location, to: document.length, deadline: deadline) {
+            case .found(let range): hit = range
+            case .none: return (lines, nil, false)
+            case .outOfTime: return (lines, nil, true)
+            }
             let lineIndex = index ?? LineIndex(document)
             index = lineIndex
             let line = lineIndex.line(at: hit.location)
             let lineRange = lineIndex.range(of: line, length: document.length)
-            if lines.count == limit { return (lines, lineRange.location) }
+            if lines.count == limit { return (lines, lineRange.location, false) }
 
             // Hits past the excerpt could never be seen, so a huge minified line is not
             // searched to its end.
             let end = min(NSMaxRange(lineRange), hit.location + excerptLength)
             var hits = [hit]
             var after = NSMaxRange(hit)
-            while after < end {
-                let more = document.range(of: query, options: .caseInsensitive,
-                                          range: NSRange(location: after, length: end - after))
-                guard more.location != NSNotFound, more.length > 0 else { break }
+            while after < end, case .found(let more) = matcher.firstHit(in: text, from: after, to: end,
+                                                                         deadline: deadline) {
                 hits.append(more)
                 after = NSMaxRange(more)
             }
             lines.append(excerpt(of: line, hits: hits, index: lineIndex, in: document))
             location = max(NSMaxRange(lineRange), NSMaxRange(hit))
         }
-        return (lines, nil)
+        return (lines, nil, false)
     }
 
     // The hits of the query on one line of the text, as ranges into the whole text. Used to
     // mark the query on the line a match opens at.
-    static func hits(of query: String, onLine number: Int, in text: String) -> [NSRange] {
-        guard !query.isEmpty else { return [] }
+    static func hits(of query: FileTextQuery, onLine number: Int, in text: String) -> [NSRange] {
+        guard let matcher = try? FileTextMatcher(query.text, options: query.options) else { return [] }
         let document = text as NSString
         let index = LineIndex(document)
         guard number >= 1, number <= index.count else { return [] }
         let line = index.range(of: number - 1, length: document.length)
-        return FileFind.search(query, in: document.substring(with: line)).matches.map {
-            NSRange(location: $0.location + line.location, length: $0.length)
+        let deadline = ContinuousClock.now + FileTextMatcher.fileBudget
+        var hits: [NSRange] = []
+        var location = line.location
+        while location < NSMaxRange(line),
+              case .found(let hit) = matcher.firstHit(in: text, from: location, to: NSMaxRange(line),
+                                                      deadline: deadline) {
+            hits.append(hit)
+            location = NSMaxRange(hit)
         }
+        return hits
     }
 
     // Images, binaries, empty files and anything past the size the editor opens are left
@@ -281,29 +315,57 @@ final class FindInFilesModel {
     var query: String {
         didSet { if query != oldValue { search() } }
     }
+    var options: FileTextSearchOptions {
+        didSet { if options != oldValue { search(filtered: true) } }
+    }
+    var types: FileTypeFilter {
+        didSet { if types != oldValue { search(filtered: true) } }
+    }
     private(set) var result = FileTextSearchResult()
     private(set) var matches: [FindInFilesMatch] = []
     private(set) var selectedIndex: Int?
     private(set) var limited = false
     private(set) var loading = true
     private(set) var loadingMore = false
-    // The query the result belongs to. Typing runs ahead of the search for a moment, and
+    // The search the result belongs to. Typing runs ahead of the search for a moment, and
     // the old result stays on screen meanwhile rather than flashing empty.
-    private(set) var searchedQuery: String?
+    private(set) var searched: FileTextQuery?
+    // The types of the files that are searched, for the reader to pick from.
+    private(set) var kinds: [FileKindCount] = []
+    // Goes up each time the result of a changed filter lands. The list moves its rows to
+    // their new places on that, and stands still for a result that typing brought.
+    private(set) var filterLandings = 0
+    // The lines a changed filter brought in, each with its turn among them, so they can
+    // arrive one after another. Empty for any other result.
+    private(set) var arrivals: [String: Int] = [:]
 
     private var documents: [FileTextDocument] = []
     private var searchTask: Task<Void, Never>?
     private var moreTask: Task<Void, Never>?
 
-    init(root: String, includeHidden: Bool, query: String = "") {
+    init(root: String, includeHidden: Bool, query: String = "",
+         options: FileTextSearchOptions = FileTextSearchOptions(), types: FileTypeFilter = FileTypeFilter()) {
         self.root = root
         self.includeHidden = includeHidden
         self.query = query
+        self.options = options
+        self.types = types
     }
+
+    var current: FileTextQuery { FileTextQuery(text: query, options: options, types: types) }
+
+    var isStale: Bool { searched != current }
+
+    var filtersOn: Bool { options.isOn || types.isOn }
 
     var selected: FindInFilesMatch? {
         guard let selectedIndex, matches.indices.contains(selectedIndex) else { return nil }
         return matches[selectedIndex]
+    }
+
+    func resetFilters() {
+        options = FileTextSearchOptions()
+        types = FileTypeFilter()
     }
 
     func load() async {
@@ -317,6 +379,7 @@ final class FindInFilesModel {
         let loaded = await FileTextSearch.documents(for: files)
         guard !Task.isCancelled else { return }
         documents = loaded.documents
+        kinds = FileKindCount.counts(in: loaded.documents)
         limited = loaded.limited
         loading = false
         search()
@@ -334,7 +397,7 @@ final class FindInFilesModel {
     }
 
     func loadMore() {
-        guard !loadingMore, let next = result.next, let query = searchedQuery, query == self.query else { return }
+        guard !loadingMore, let next = result.next, let query = searched, query == current else { return }
         loadingMore = true
         let documents = documents
         moreTask = Task {
@@ -343,18 +406,18 @@ final class FindInFilesModel {
             loadingMore = false
             var result = result
             result.append(page)
-            apply(result, for: query)
+            apply(result, for: query, filtered: false)
         }
     }
 
-    private func search() {
+    private func search(filtered: Bool = false) {
         searchTask?.cancel()
         moreTask?.cancel()
         loadingMore = false
         guard !loading else { return }
-        let query = query
-        guard !query.isBlank else {
-            apply(FileTextSearchResult(), for: query)
+        let query = current
+        guard !query.text.isBlank else {
+            apply(FileTextSearchResult(), for: query, filtered: false)
             return
         }
         let documents = documents
@@ -362,18 +425,31 @@ final class FindInFilesModel {
             let result = await FileTextSearch.matches(
                 query, in: documents, from: FileTextSearchCursor(document: 0, location: 0))
             guard !Task.isCancelled else { return }
-            apply(result, for: query)
+            apply(result, for: query, filtered: filtered)
         }
     }
 
-    // The selection is kept rather than reset, the way find in the open file keeps it, so
-    // refining the query does not throw the reader back to the top.
-    private func apply(_ result: FileTextSearchResult, for query: String) {
+    // After typing the selection keeps its place in the list, the way find in the open
+    // file keeps it, so refining the query does not throw the reader back to the top.
+    // After a change of filter it stays on the same line when that line is still listed.
+    private func apply(_ result: FileTextSearchResult, for query: FileTextQuery, filtered: Bool) {
+        let wasSelected = selected?.id
+        let listed = filtered ? Set(matches.map(\.id)) : []
         self.result = result
         matches = result.files.flatMap { group in
             group.lines.map { FindInFilesMatch(file: group.file, line: $0) }
         }
-        searchedQuery = query
-        selectedIndex = matches.isEmpty ? nil : min(selectedIndex ?? 0, matches.count - 1)
+        searched = query
+        if filtered, let wasSelected, let kept = matches.firstIndex(where: { $0.id == wasSelected }) {
+            selectedIndex = kept
+        } else {
+            selectedIndex = matches.isEmpty ? nil : min(selectedIndex ?? 0, matches.count - 1)
+        }
+        arrivals = [:]
+        guard filtered else { return }
+        for match in matches where !listed.contains(match.id) {
+            arrivals[match.id] = arrivals.count
+        }
+        filterLandings += 1
     }
 }
