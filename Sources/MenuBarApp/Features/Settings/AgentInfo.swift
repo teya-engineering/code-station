@@ -118,6 +118,18 @@ final class AgentInfo {
         await update.check(path: path, installedVersion: version, force: true)
     }
 
+    // Leaves the account and the version shown in Settings alone, so it can run at any
+    // time without making Settings flicker back to "checking".
+    func checkForUpdatesQuietly() async {
+        guard !isCheckingVersion, !update.isWorking, !update.isChecking,
+              let path = path ?? ProcessManager.resolve(agent.command) else { return }
+        let agent = agent
+        let version = await cliVersion(at: path, searchPath: ProcessManager.searchPath)
+            .flatMap { Self.version(in: $0, of: agent) }
+        guard !Task.isCancelled, !update.isWorking else { return }
+        await update.check(path: path, installedVersion: version)
+    }
+
     // Nil until the answer is in. A check that could not reach the agent says nothing
     // either way about the sign-in.
     var signedIn: Bool? {
@@ -270,6 +282,20 @@ struct AgentInfoSet {
     }
 
     var isUpdating: Bool { all.contains { $0.update.isWorking } }
+
+    // The agents worth a word outside Settings: too old to run, or behind their release.
+    var outdated: [AgentUpdate] {
+        all.map(\.update).filter { $0.path != nil && ($0.hasUpdate || $0.isUnsupported) }
+    }
+
+    // The CLIs update themselves, so the version is read again on every pass. Each
+    // release service is only asked once its last answer has gone stale.
+    func keepCheckingForUpdates(every interval: Duration = .seconds(3_600)) async {
+        while !Task.isCancelled {
+            for info in all { await info.checkForUpdatesQuietly() }
+            try? await Task.sleep(for: interval)
+        }
+    }
 
     var readiness: [AgentKind: AgentReadiness] {
         Dictionary(uniqueKeysWithValues: all.map { ($0.agent, $0.readiness) })

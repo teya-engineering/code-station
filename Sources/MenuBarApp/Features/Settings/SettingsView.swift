@@ -14,6 +14,7 @@ struct SettingsView: View {
     let skills: SkillsManager
     // Where to land when another sheet sends the person straight to one setting.
     var initialTarget: SettingsSearchTarget? = nil
+    var initialAgent: AgentKind? = nil
 
     @State private var reviewingOldSessions = false
     @State private var showingLog = false
@@ -88,6 +89,7 @@ struct SettingsView: View {
                 }
                 searchTarget = initialTarget
             }
+            if let initialAgent { searchedAgent = initialAgent }
         }
         .onChange(of: secondOpinion) { _, defaults in Preferences.setSecondOpinionDefaults(defaults) }
         .sheet(isPresented: $reviewingOldSessions) {

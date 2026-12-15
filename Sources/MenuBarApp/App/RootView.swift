@@ -25,6 +25,7 @@ struct RootView: View {
     // replace it rather than stack, so which one is showing is a single choice.
     @State private var sheet: Sheet?
     @State private var settingsTarget: SettingsSearchTarget?
+    @State private var settingsAgent: AgentKind?
     @State private var dismissedAttention: Attention?
     // Raised by the file being read in the detail pane while it holds Command-F.
     @State private var paneOwnsFindShortcut = false
@@ -43,7 +44,7 @@ struct RootView: View {
                 sheetContent(sheet).background(QuitConfirmation()).appOverlays()
             }
             .onChange(of: sheet) { _, now in
-                if now != .settings { settingsTarget = nil }
+                if now != .settings { settingsTarget = nil; settingsAgent = nil }
             }
             // Outermost, so the sheets see the person's keys as well.
             .environment(\.keyBindings, settings.keyBindings)
@@ -199,6 +200,7 @@ struct RootView: View {
                 }
             }
             .task { await appUpdates.keepChecking() }
+            .task { await runner.catalog.agentInfo.keepCheckingForUpdates() }
             // Only Claude's own report counts: another agent's would merge Claude's older
             // windows back over a newer read of the account.
             .onChange(of: runner.rateLimitsUpdatedAt[.claudeCode]) { _, _ in
@@ -279,7 +281,8 @@ struct RootView: View {
         case .servers: ConfigManagerView()
         case .skills: SkillsView(manager: skills)
         case .docker: DockerView()
-        case .settings: SettingsView(skills: skills, initialTarget: settingsTarget)
+        case .settings: SettingsView(skills: skills, initialTarget: settingsTarget,
+                                     initialAgent: settingsAgent)
         case .dispatch: DispatchView()
         case .shortcuts: ShortcutsView()
         case .oldSessions:
@@ -309,7 +312,12 @@ struct RootView: View {
                          openDocker: { sheet = .docker },
                          openDispatch: { sheet = .dispatch },
                          openShortcuts: { sheet = .shortcuts },
-                         openSettings: { sheet = .settings })
+                         openSettings: { sheet = .settings },
+                         openAgentUpdate: { agent in
+                             settingsTarget = .agentDetails
+                             settingsAgent = agent
+                             sheet = .settings
+                         })
     }
 
     private var persistenceError: String? {

@@ -296,7 +296,7 @@ private final class SidebarHarness {
             skills: SkillsManager(cacheURL: scratch.path("skills.json"), preferences: preferences),
             tools: ToolsMenuActions(configureServers: {}, openSkills: {}, openDocker: {},
                                     openDispatch: {}, openShortcuts: {},
-                                    openSettings: {}),
+                                    openSettings: {}, openAgentUpdate: { _ in }),
             onReviewOldSessions: {}, paneOwnsFindShortcut: false, picks: picks)
             .environment(store)
             .environment(runner)
