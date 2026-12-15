@@ -71,12 +71,15 @@ struct RailGlyph: View {
     var playing = false
     // The swarm's dots lighting in turn, while its members work.
     var working = false
+    // Each new value makes the swarm's dots hop a third of a turn once, for something
+    // that happened to the tool while the pointer was elsewhere.
+    var hops = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RailGlyphLayer(tool: tool, colour: colour, lit: lit, playing: playing && !reduceMotion,
-                       working: working && !reduceMotion)
+                       working: working && !reduceMotion, hops: reduceMotion ? 0 : hops)
             .frame(width: Self.side, height: Self.side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -89,6 +92,7 @@ private struct RailGlyphLayer: NSViewRepresentable {
     let lit: Bool
     let playing: Bool
     let working: Bool
+    let hops: Int
 
     func makeNSView(context: Context) -> RailGlyphView { RailGlyphView(tool: tool) }
 
@@ -97,7 +101,7 @@ private struct RailGlyphLayer: NSViewRepresentable {
         view.update(colour: colour.resolve(in: environment).cgColor,
                     caret: tool.caret.map { $0.resolve(in: environment).cgColor },
                     glow: Theme.brand.resolve(in: environment).cgColor,
-                    lit: lit, playing: playing, working: working)
+                    lit: lit, playing: playing, working: working, hops: hops)
     }
 }
 
@@ -120,6 +124,7 @@ final class RailGlyphView: LoopLayerView {
     private var beats: [CAShapeLayer] = []
     private(set) var working = false
     private(set) var playing = false
+    private var hops: Int?
     private var drawn = false
 
     init(tool: RailTool) {
@@ -138,7 +143,7 @@ final class RailGlyphView: LoopLayerView {
 
     // `lit` is the tool's own light: the bulb's glow, the terminal's lime caret.
     func update(colour: CGColor, caret: CGColor?, glow: CGColor, lit: Bool, playing: Bool,
-                working: Bool = false) {
+                working: Bool = false, hops: Int = 0) {
         CATransaction.begin()
         // The first drawing is how the glyph starts, so it does not fade in from nothing.
         CATransaction.setDisableActions(!drawn)
@@ -160,6 +165,9 @@ final class RailGlyphView: LoopLayerView {
             self.working = working
             beat()
         }
+        // The count a glyph is first drawn with is where it starts, not a hop to play.
+        if let last = self.hops, hops > last { hop() }
+        self.hops = hops
         guard playing != self.playing else { return }
         self.playing = playing
         if playing { play() } else { settle() }
@@ -177,6 +185,25 @@ final class RailGlyphView: LoopLayerView {
         beat()
         guard playing, acts.isEmpty else { return }
         play()
+    }
+
+    var isHopping: Bool { parts["orbit"]?.animation(forKey: "hop") != nil }
+
+    // The swarm's dots hop a third of a turn. The mark has three arms, so it ends as it
+    // began and nothing has to be put back. A glyph the pointer is on is already turning.
+    private func hop() {
+        guard tool == .swarm, !playing, let orbit = parts["orbit"] else { return }
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = 2 * CGFloat.pi / 3
+        let swell = CABasicAnimation(keyPath: "transform.scale")
+        swell.fromValue = 1.22
+        swell.toValue = 1
+        let hop = CAAnimationGroup()
+        hop.animations = [turn, swell]
+        hop.duration = Motion.railFanDuration
+        hop.timingFunction = Motion.railFanCurve
+        orbit.add(hop, forKey: "hop")
     }
 
     var isBeating: Bool { beats.contains { $0.animation(forKey: "beat") != nil } }

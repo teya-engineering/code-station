@@ -132,6 +132,56 @@ struct SwarmBandRulesTests {
         #expect(low.path(in: .zero).boundingRect.minY >= 0)
     }
 
+    // A head carried between the band's two sizes starts and ends exactly where the real
+    // heads stand, upright and at their size, so the swap at each end cannot be seen.
+    @Test(arguments: [false, true])
+    func aFlownHeadStartsAndLandsWhereTheRealOnesStand(lifts: Bool) {
+        let seat = CGRect(x: 420, y: 23, width: 40, height: 45), mini = CGRect(x: 180, y: 6, width: 22, height: 25)
+        let course = HeadCourse(from: lifts ? seat : mini, to: lifts ? mini : seat, lifts: lifts)
+        for (share, frame) in [(CGFloat(0), course.from), (1, course.to)] {
+            #expect(abs(course.centre(at: share).x - frame.midX) < 0.001)
+            #expect(abs(course.centre(at: share).y - frame.midY) < 0.001)
+            #expect(abs(course.width(at: share) - frame.width) < 0.001)
+            #expect(abs(course.lean(at: share).degrees) < 0.001)
+            #expect(course.streak(at: share, over: 0.4).isEmpty)
+        }
+        // It leans the way it is going, and trails a streak only while it is in the air.
+        #expect(course.heading == (lifts ? -1 : 1))
+        #expect(course.lean(at: 0.5).degrees == Double(course.heading) * SwarmMetrics.headLean)
+        #expect(!course.streak(at: 0.5, over: 0.4).isEmpty)
+        // It never leaves the room over the band on the way.
+        let heights = stride(from: CGFloat(0), through: 1, by: 0.05).map { course.centre(at: $0).y }
+        #expect(heights.allSatisfy { $0 > 0 })
+        // Shares outside the flight are held at its ends.
+        #expect(course.centre(at: 2) == course.centre(at: 1))
+    }
+
+    // The seat takes its mark when the brief lands on it, not when it sets off, and a
+    // second flight replaces the first.
+    @Test func aBriefIsInTheAirUntilItLands() async throws {
+        let model = SwarmBandModel()
+        model.carryBrief(from: CGPoint(x: 80, y: 200), to: CGPoint(x: 900, y: 40), toSeat: true)
+        let up = try #require(model.briefFlight)
+        #expect(model.briefAloft)
+        #expect(up.duration == Motion.flightHomeDuration)
+        #expect(model.seatHops == 0)
+        // Other suites keep the main actor busy, so the landing is waited for, not timed.
+        for _ in 0..<600 where model.briefAloft { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!model.briefAloft)
+        #expect(model.seatHops == 1)
+
+        model.carryBrief(from: up.to, to: up.from, toSeat: false, delay: 0.05)
+        let down = try #require(model.briefFlight)
+        #expect(down.id != up.id)
+        #expect(down.duration > up.duration)
+        #expect(model.briefAloft)
+        model.dropBrief()
+        #expect(!model.briefAloft && model.briefFlight == nil)
+        // A brief that was dropped never lands, and one on its way down does not hop the seat.
+        try await Task.sleep(for: .seconds(down.delay + down.duration + 0.15))
+        #expect(model.seatHops == 1)
+    }
+
     @Test func theBandClosesTheCardBeforeTheBoard() {
         let model = SwarmBandModel()
         #expect(!model.hasSurface)

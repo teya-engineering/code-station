@@ -54,6 +54,9 @@ enum Motion {
     // a line draws on, held long enough for the eye to find where the words went.
     static let washDuration: TimeInterval = 0.7
     static let wash = drawAnimation(duration: washDuration)
+    // A floor draining back to where it flooded from. It gathers pace as it goes and is
+    // over far sooner than the flood, since it is being put away.
+    static let drain = Animation.easeIn(duration: controlDuration)
     // A refusal: something shaking once and settling where it was, such as a form sent
     // with nothing in it. Drive `TurnMotion.shake` with it through a counter.
     static let shake = Animation.easeOut(duration: shakeDuration)

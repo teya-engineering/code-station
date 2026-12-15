@@ -32,14 +32,30 @@ final class SwarmBandModel {
         var bursts: [SmokeAway.Burst]
     }
 
+    // A brief on its way between the band it was written in and the Swarm seat that keeps
+    // it, as a diamond. Both points are in the space the session's header and pages share.
+    struct BriefFlight: Equatable {
+        let id = UUID()
+        var from: CGPoint
+        var to: CGPoint
+        var duration: TimeInterval
+        var delay: TimeInterval = 0
+    }
+
     var picked: String?
     private(set) var board: Board?
     private(set) var ending: Ending?
     private(set) var smoke: Smoke?
     // The person ended the swarm from this band, so the band says so once it is gone.
     private(set) var owesEndNote = false
+    private(set) var briefFlight: BriefFlight?
+    // The brief is in the air, so neither the seat nor the band's field shows it yet.
+    private(set) var briefAloft = false
+    // Counts each time something comes back to the Swarm seat, so its glyph can answer.
+    private(set) var seatHops = 0
     private var serial = 0
     private var burning: Task<Void, Never>?
+    private var carrying: Task<Void, Never>?
 
     var hasSurface: Bool { picked != nil || board != nil }
 
@@ -77,6 +93,37 @@ final class SwarmBandModel {
     }
 
     func endNoteShown() { owesEndNote = false }
+
+    // Carries the brief up to the seat when its band is put away, or back down from it.
+    // The landing is timed here and not by the drawing, so the seat gets its mark even
+    // when nothing is on screen to draw the flight. A brief already in the air is dropped
+    // where it was going, so a second click starts from a settled band.
+    func carryBrief(from: CGPoint, to: CGPoint, toSeat: Bool, delay: TimeInterval = 0) {
+        carrying?.cancel()
+        let flight = BriefFlight(from: from, to: to,
+                                 duration: toSeat ? Motion.flightHomeDuration : Motion.flightDuration,
+                                 delay: delay)
+        briefFlight = flight
+        briefAloft = true
+        carrying = Task {
+            try? await Task.sleep(for: .seconds(flight.delay + flight.duration))
+            guard !Task.isCancelled else { return }
+            briefAloft = false
+            if toSeat { seatHops += 1 }
+            // The rings where it landed are left to spread.
+            try? await Task.sleep(for: .seconds(Motion.ringDuration + Motion.ringGap))
+            guard !Task.isCancelled else { return }
+            briefFlight = nil
+        }
+    }
+
+    func dropBrief() {
+        carrying?.cancel()
+        briefFlight = nil
+        briefAloft = false
+    }
+
+    func hopSeat() { seatHops += 1 }
 
     func openBoard(row: String? = nil, member: String? = nil) {
         serial += 1
@@ -120,7 +167,11 @@ struct SwarmBandHost<Content: View>: View {
     @Environment(\.showExternalNote) private var showExternalNote
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var room = CGSize.zero
-    @State private var leading: CGFloat = 0
+    // Where this view starts, in the space the seat is told in.
+    @State private var origin = CGPoint.zero
+    // The setup band has been closed and is still on its way out.
+    @State private var puttingAway = false
+    @State private var leaving: Task<Void, Never>?
     // How tall the band stood while the swarm was set up, which the running band opens from.
     @State private var setupHeight: CGFloat?
 
@@ -129,14 +180,17 @@ struct SwarmBandHost<Content: View>: View {
 
     var body: some View {
         let membership = swarms?.membership(of: sessionID)
-        let draft = swarms?.openDraft(for: sessionID)
+        let open = swarms?.openDraft(for: sessionID)
+        // A band that is being put away keeps its draft on show until it has gone.
+        let draft = open ?? (puttingAway && membership == nil ? swarms?.keptDraft(for: sessionID) : nil)
         // A draft that has started keeps the band for a moment to say the team is being
         // briefed, then gives way to the running band.
         let settingUp = draft.map { membership == nil || $0.isBriefing() } ?? false
-        let seatX = seat.isEmpty ? nil : seat.midX - leading
+        let seatX = seat.isEmpty ? nil : seat.midX - origin.x
         VStack(spacing: 0) {
             if settingUp, let draft {
-                SwarmSetupBand(sessionID: sessionID, draft: draft, room: room, seatX: seatX)
+                SwarmSetupBand(sessionID: sessionID, draft: draft, room: room, seatX: seatX,
+                               leaving: open == nil, holdsBrief: model.briefAloft)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { setupHeight = $0 }
                     // What hangs from the band is drawn over the chat under it.
                     .zIndex(1)
@@ -158,7 +212,7 @@ struct SwarmBandHost<Content: View>: View {
             content
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        .onGeometryChange(for: CGFloat.self) { [seatSpace] in $0.frame(in: .named(seatSpace)).minX } action: { leading = $0 }
+        .onGeometryChange(for: CGPoint.self) { [seatSpace] in $0.frame(in: .named(seatSpace)).origin } action: { origin = $0 }
         .motion(Motion.leave, value: membership != nil)
         .motion(Motion.leave, value: settingUp)
         .motion(Motion.arrive, value: model.ending)
@@ -175,8 +229,12 @@ struct SwarmBandHost<Content: View>: View {
             }
         }
         // A draft left behind by a start nobody watched has done its work.
-        .onChange(of: draft?.briefedAt != nil && !settingUp, initial: true) { _, stale in
+        .onChange(of: open?.briefedAt != nil && !settingUp, initial: true) { _, stale in
             if stale { swarms?.finishSetup(for: sessionID) }
+        }
+        .onChange(of: open != nil) { _, isOpen in
+            guard membership == nil else { return }
+            if isOpen { bringBack(open) } else { putAway() }
         }
         .onChange(of: draft == nil) { _, closed in
             if closed, membership == nil { setupHeight = nil }
@@ -200,6 +258,51 @@ struct SwarmBandHost<Content: View>: View {
         .onChange(of: membership == nil) { _, ended in
             if ended { model.ended() }
         }
+    }
+}
+
+extension SwarmBandHost {
+    // The glyph of the closed Swarm seat, which is where a kept brief waits.
+    private var seatPoint: CGPoint? {
+        seat.isEmpty ? nil : CGPoint(x: seat.maxX - HeaderDockSeat.closedWidth / 2, y: seat.midY)
+    }
+
+    private var briefPoint: CGPoint {
+        CGPoint(x: origin.x + SwarmSetupBand.briefStart.x, y: origin.y + SwarmSetupBand.briefStart.y)
+    }
+
+    // The setup was closed with the brief kept. The band stays long enough to be seen
+    // going back into the seat it came from, and a brief flies up to it as a diamond.
+    private func putAway() {
+        leaving?.cancel()
+        // A draft that started a swarm is not put away: the running band takes over.
+        guard let swarms, swarms.keptDraft(for: sessionID) != nil else { return }
+        let keeps = swarms.keepsBrief(for: sessionID)
+        AccessibilityNotification.Announcement(keeps ? "Swarm put away. The brief is kept." : "Swarm put away.")
+            .post()
+        guard !reduceMotion else { return model.dropBrief() }
+        puttingAway = true
+        if keeps, let seatPoint {
+            model.carryBrief(from: briefPoint, to: seatPoint, toSeat: true)
+        } else {
+            model.dropBrief()
+        }
+        leaving = Task {
+            try? await Task.sleep(for: .seconds(Motion.popDuration))
+            guard !Task.isCancelled else { return }
+            puttingAway = false
+        }
+    }
+
+    // The setup was opened again. A brief that was kept comes back down from the seat.
+    private func bringBack(_ draft: SwarmDraft?) {
+        leaving?.cancel()
+        puttingAway = false
+        guard let draft, !draft.task.isBlank, draft.briefedAt == nil else { return model.dropBrief() }
+        AccessibilityNotification.Announcement("Your brief is back.").post()
+        guard !reduceMotion, let seatPoint else { return model.dropBrief() }
+        // The diamond sets off once the band has begun to unfold under it.
+        model.carryBrief(from: seatPoint, to: briefPoint, toSeat: false, delay: Motion.hoverDuration)
     }
 }
 
@@ -231,7 +334,11 @@ struct SwarmBand: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var plays: [String: HeadPlays] = [:]
     @State private var beads: [Bead] = []
-    @State private var headFlights: [HeadFlight] = []
+    @State private var headFlights: [FlownHead] = []
+    // Where each part of the two sizes stands, so a part can hand over to its twin.
+    @State private var stage = HandOverStage(space: SwarmBand.space)
+    // How wide the plate under the task is on the slim line.
+    @State private var slimPlate: CGFloat = 0
     @State private var bursts = 0
     @State private var progress: [String: SwarmGit.Progress] = [:]
     // The member whose seat is under the pointer, whose ticks stay lit on the record.
@@ -263,11 +370,16 @@ struct SwarmBand: View {
         var delay: TimeInterval = 0
     }
 
-    // A head on its way between its seat and the tucked line.
-    private struct HeadFlight: Identifiable {
+    // A head on its way between its seat and the tucked line, or carried to its seat from
+    // where it stood during setup.
+    private struct FlownHead: Identifiable {
         var id: UUID { flight.id }
+        var name: String
         var head: SwarmHeads.Head
         var flight: Flight
+        // True for a head lifted off its seat, false for one set back down on it, and nil
+        // for one that is only carried.
+        var lifts: Bool?
     }
 
     private struct Peek: Equatable {
@@ -305,14 +417,20 @@ struct SwarmBand: View {
         let height = tucked ? SwarmMetrics.bandTucked : SwarmMetrics.band
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
-                if !tucked {
-                    whole(seats: seats, heads: heads, layout: layout, picked: picked, asking: asking.count)
-                        .transition(.asymmetric(insertion: .opacity.animation(Motion.reveal),
-                                                removal: .opacity.animation(Motion.leave)))
-                }
+                // One plate under the task at both sizes, so it changes size in one piece.
+                plate
+                    .frame(width: tucked ? slimPlate : layout.lead,
+                           height: tucked ? SwarmBandLayout.tuckedBody : SwarmBandLayout.body)
+                    .motion(Motion.draw, value: tucked)
+                // Both sizes are always laid out, so each part knows where its twin
+                // stands and can travel there. The one not showing is see-through.
+                whole(seats: seats, heads: heads, layout: layout, picked: picked, asking: asking.count)
+                    .disabled(tucked)
+                    .allowsHitTesting(!tucked)
+                    .accessibilityHidden(tucked)
                 slim(seats: seats, heads: heads, layout: layout, picked: picked, asking: asking.first)
-                    .opacity(tucked ? 1 : 0)
                     .disabled(!tucked)
+                    .allowsHitTesting(tucked)
                     .accessibilityHidden(!tucked)
                 sky(seats: seats, heads: heads, layout: layout, picked: picked)
             }
@@ -343,7 +461,8 @@ struct SwarmBand: View {
             floats(seats: seats, heads: heads, layout: layout, picked: picked, asking: asking, under: height)
         }
         .headerNote(note, top: height + Space.sm, trailing: Space.md)
-        .motion(Motion.arrive, value: tucked)
+        // Tucking closes the band quicker than showing it opens it.
+        .motion(tucked ? Motion.control : Motion.arrive, value: tucked)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Swarm")
         .accessibilityIdentifier("swarm-band")
@@ -354,8 +473,8 @@ struct SwarmBand: View {
             // The coordinator's head is carried from where it stood during setup.
             guard opensFrom != nil, !reduceMotion, let lead = swarm.coordinator, let head = heads[lead.name],
                   let index = seats.firstIndex(where: { $0.member == lead.name }) else { return }
-            headFlights = [HeadFlight(head: head, flight: Flight(from: SwarmSetupBand.leadHead,
-                                                                 to: layout.headFrame(index)))]
+            headFlights = [FlownHead(name: lead.name, head: head,
+                                     flight: Flight(from: SwarmSetupBand.leadHead, to: layout.headFrame(index)))]
         }
         .onChange(of: swarm.posts.count) { old, new in
             guard new > old, let post = swarm.posts.last else { return }
@@ -371,7 +490,10 @@ struct SwarmBand: View {
         .onChange(of: tucked) { _, tucked in
             model.picked = nil
             peek = nil
+            AccessibilityNotification.Announcement(tucked ? "The band is tucked away" : "The whole band is showing")
+                .post()
             fly(seats: seats, heads: heads, layout: layout, tucking: tucked)
+            if !tucked, !reduceMotion { model.hopSeat() }
         }
         // Focus goes back to the head a card was opened from.
         .onChange(of: model.picked) { old, new in
@@ -484,19 +606,53 @@ struct SwarmBand: View {
         }
     }
 
-    // Each head flies between its seat and the slim line as the band changes size.
+    // Each head flies between its seat and the slim line as the band changes size, the
+    // coordinator first. Leaving is quicker than coming back. Heads still in the air from
+    // the last change are dropped, so a second click starts from a settled band.
     private func fly(seats: [Swarm.Seat], heads: [String: SwarmHeads.Head], layout: SwarmBandLayout,
                      tucking: Bool) {
-        guard !reduceMotion, arrived else { return }
+        guard !reduceMotion, arrived else { return headFlights = [] }
         var order = 0
         headFlights = seats.enumerated().compactMap { index, seat in
             guard let name = seat.member, let head = heads[name], let mini = miniFrames[name] else { return nil }
             let seatFrame = layout.headFrame(index)
             defer { order += 1 }
-            return HeadFlight(head: head, flight: Flight(from: tucking ? seatFrame : mini,
-                                                         to: tucking ? mini : seatFrame,
-                                                         delay: Motion.stagger * Double(order)))
+            return FlownHead(name: name, head: head,
+                             flight: Flight(from: tucking ? seatFrame : mini, to: tucking ? mini : seatFrame,
+                                            duration: tucking ? Motion.flightHomeDuration : Motion.flightDuration,
+                                            delay: Self.flightStep(tucking: tucking) * Double(order)),
+                             lifts: tucking)
         }
+    }
+
+    private static func flightStep(tucking: Bool) -> TimeInterval {
+        tucking ? Motion.stagger : Motion.wireStep
+    }
+
+    // A head that was flown between the two sizes bobbles once where it is set down.
+    private func landed(_ item: FlownHead) {
+        guard headFlights.contains(where: { $0.id == item.id }) else { return }
+        headFlights.removeAll { $0.id == item.id }
+        guard item.lifts != nil else { return }
+        var play = plays[item.name, default: HeadPlays()]
+        play.bobbles += 1
+        play.leans = HeadCourse(from: item.flight.from, to: item.flight.to).heading
+        plays[item.name] = play
+    }
+
+    // One of a pair of parts that stand on both sizes. `whole` says which size this one
+    // is drawn on. Coming back to the whole band trails the heads by a step.
+    private func twin<Part: View>(_ part: Part, _ name: String, whole: Bool, leading: Bool = false,
+                                  scales: Bool = false) -> some View {
+        part.handsOver((whole ? "whole." : "slim.") + name, to: (whole ? "slim." : "whole.") + name,
+                       shown: whole != tucked, on: stage, leading: leading, scales: scales,
+                       delay: whole ? Motion.wireStep : 0)
+    }
+
+    // A part that stands on one size only. It comes in after what was there has left,
+    // each a step after the one before.
+    private func lone<Part: View>(_ part: Part, whole: Bool, turn: Int = 0) -> some View {
+        part.stepsIn(whole != tucked, after: Motion.leaveDuration + Motion.wireStep * Double(turn))
     }
 
     // MARK: - Whole
@@ -511,12 +667,16 @@ struct SwarmBand: View {
                 ForEach(Array(seats.enumerated()), id: \.element.id) { index, seat in
                     Group {
                         if let head = seat.member.flatMap({ heads[$0] }) {
+                            let flight = headFlights.first { $0.name == head.member.name }?.flight
                             SwarmBandSeat(head: head, layout: layout, isPicked: picked == head.member.name,
                                           dimmed: picked != nil && picked != head.member.name,
                                           finished: swarm.isFinished,
                                           plays: plays[head.member.name] ?? HeadPlays(),
                                           drops: isFresh(head.member) && !(opensFrom != nil && head.isViewer),
-                                          hidesHead: !headFlights.isEmpty) {
+                                          hidesHead: flight != nil, stowed: tucked,
+                                          landsAfter: flight.map { $0.delay + $0.duration } ?? 0,
+                                          // The far end is put away first.
+                                          leavesAfter: Motion.stagger * Double(seats.count - 1 - index)) {
                                 pick(head.member.name)
                             } hover: { inside in
                                 if inside {
@@ -527,8 +687,8 @@ struct SwarmBand: View {
                             }
                             .focused($focusedSeat, equals: head.member.name)
                         } else {
-                            SwarmBandGhostSeat(role: seat.role, layout: layout)
-                                .opacity(picked == nil ? 1 : LoomInk.gone)
+                            lone(SwarmBandGhostSeat(role: seat.role, layout: layout)
+                                .opacity(picked == nil ? 1 : LoomInk.gone), whole: true)
                         }
                     }
                     .arrivesInTurn(index + 1, active: playsArrival)
@@ -540,7 +700,9 @@ struct SwarmBand: View {
             .accessibilityLabel("Team")
             HStack(spacing: Space.sm) {
                 if layout.showsLatest {
+                    // The latest post rolls up into the one line it has on the slim band.
                     latest(heads: heads)
+                        .rollsUp(tucked, to: ControlHeight.sm, lift: -Space.xl, unrollsAfter: Motion.leaveDuration)
                         .frame(width: SwarmMetrics.bandLatest)
                         .padding(.trailing, Space.xxs)
                 }
@@ -554,9 +716,9 @@ struct SwarmBand: View {
             // A short rule parts the team from what it last said.
             .overlay(alignment: .leading) {
                 if layout.showsLatest {
-                    Hairline(Theme.swarmEdge, axis: .vertical)
+                    lone(Hairline(Theme.swarmEdge, axis: .vertical)
                         .padding(.vertical, Space.xl)
-                        .accessibilityHidden(true)
+                        .accessibilityHidden(true), whole: true)
                 }
             }
             .arrivesInTurn(seats.count + 1, active: playsArrival)
@@ -573,17 +735,17 @@ struct SwarmBand: View {
         let merged = workers.count { seat in seat.member.flatMap { heads[$0] }?.member.merged != nil }
         return VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: Space.md) {
-                glyph(side: SwarmMetrics.bandGlyph, heads: heads)
-                Text(swarm.title)
+                twin(glyph(side: SwarmMetrics.bandGlyph, heads: heads, still: tucked), "glyph", whole: true)
+                twin(Text(swarm.title)
                     .font(Typography.title)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityAddTraits(.isHeader), "title", whole: true, leading: true, scales: true)
             }
-            readings(heads: heads, asking: asking, compact: layout.isNarrow)
+            readings(heads: heads, asking: asking, compact: layout.isNarrow, whole: true)
             HStack(spacing: Space.md) {
                 if !layout.isNarrow, !workers.isEmpty {
-                    HStack(spacing: Space.xxs) {
+                    lone(HStack(spacing: Space.xxs) {
                         ForEach(Array(workers.enumerated()), id: \.element.id) { _, seat in
                             let done = seat.member.flatMap { heads[$0] }?.member.merged != nil
                             Capsule()
@@ -600,9 +762,9 @@ struct SwarmBand: View {
                         }
                     }
                     .motion(Motion.draw, value: merged)
-                    .accessibilityHidden(true)
+                    .accessibilityHidden(true), whole: true)
                 }
-                Group {
+                lone(Group {
                     if let finished = swarm.finishedAt {
                         Text("Finished in " + ElapsedTime.reading(finished.timeIntervalSince(swarm.createdAt)))
                     } else if workers.isEmpty {
@@ -614,14 +776,15 @@ struct SwarmBand: View {
                 }
                 .font(Typography.caption)
                 .foregroundStyle(Theme.secondaryTextOnWash)
-                .fixedSize()
+                .fixedSize(), whole: true, turn: 1)
                 if !layout.isNarrow, let total = swarm.mergedTotal, total.added + total.removed > 0 {
-                    DiffPair(added: total.added, removed: total.removed, onWash: true).fixedSize()
+                    lone(DiffPair(added: total.added, removed: total.removed, onWash: true).fixedSize(),
+                         whole: true, turn: 2)
                 }
                 Spacer(minLength: 0)
                 if swarm.finishedAt == nil {
-                    ElapsedTime(since: swarm.createdAt, size: Typography.Size.caption)
-                        .accessibilityLabel("Time since the swarm started")
+                    twin(ElapsedTime(since: swarm.createdAt, size: Typography.Size.caption)
+                        .accessibilityLabel("Time since the swarm started"), "clock", whole: true, leading: true)
                 }
             }
             .lineLimit(1)
@@ -629,7 +792,6 @@ struct SwarmBand: View {
         .padding(.leading, layout.isNarrow ? Space.lg : Space.pane)
         .padding(.trailing, Space.lg)
         .frame(height: SwarmBandLayout.body)
-        .background(plate)
     }
 
     // The deeper surface the task sits on, closed by an edge on its trailing side, so
@@ -641,42 +803,46 @@ struct SwarmBand: View {
     }
 
     // The swarm's glyph on a tile of paper with the swarm's edge, so it lifts off the
-    // plate. It beats while anyone works.
-    private func glyph(side: CGFloat, heads: [String: SwarmHeads.Head]) -> some View {
+    // plate. It beats while anyone works, unless it is the one not on show.
+    private func glyph(side: CGFloat, heads: [String: SwarmHeads.Head], still: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: side > ControlHeight.sm ? Radius.control : Radius.inset)
         return RailGlyph(tool: .swarm, colour: RailTool.swarm.mark,
-                         working: !swarm.isFinished && heads.values.contains { $0.standing == .working })
+                         working: !still && !swarm.isFinished && heads.values.contains { $0.standing == .working })
             .frame(width: side, height: side)
             .background(shape.fill(Theme.card))
             .overlay(shape.strokeBorder(Theme.swarmEdge))
     }
 
-    private func readings(heads: [String: SwarmHeads.Head], asking: Int, compact: Bool) -> some View {
+    // `whole` says which size these readings are drawn on. The ones on both sizes hand
+    // over to their twins, and "needs you" hands over to the amber pill.
+    private func readings(heads: [String: SwarmHeads.Head], asking: Int, compact: Bool, whole: Bool) -> some View {
         let standings = swarm.members.compactMap { heads[$0.name]?.standing }
         let working = standings.count { $0 == .working }
         let standingBy = standings.count { $0 == .standingBy }
         return HStack(spacing: Space.lg) {
             if asking > 0 {
-                reading(asking, asking == 1 ? "needs you" : "need you", dot: Theme.attention,
-                        ink: Theme.attentionText)
+                twin(reading(asking, asking == 1 ? "needs you" : "need you", dot: Theme.attention,
+                             ink: Theme.attentionText), "ask", whole: whole, leading: true)
                     .transition(.fadeIn)
             }
             if swarm.isFinished {
-                reading(swarm.team.count { $0.merged != nil }, "merged", dot: Theme.dotOn)
+                twin(reading(swarm.team.count { $0.merged != nil }, "merged", dot: Theme.dotOn), "merged",
+                     whole: whole, leading: true)
             } else {
-                HStack(spacing: Space.xs) {
-                    if working > 0 {
+                twin(HStack(spacing: Space.xs) {
+                    // The dot beats only on the size that is on show.
+                    if working > 0, whole != tucked {
                         PulsingDot()
                     } else {
-                        Circle().fill(Theme.dotOff)
+                        Circle().fill(working > 0 ? Theme.dotOn : Theme.dotOff)
                             .frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
                     }
                     reading(working, "working")
-                }
-                if !compact { reading(standingBy, "standing by") }
+                }, "working", whole: whole, leading: true)
+                if !compact { lone(reading(standingBy, "standing by"), whole: whole) }
             }
             if !compact, asking == 0 {
-                reading(swarm.posts.count, swarm.posts.count == 1 ? "post" : "posts")
+                lone(reading(swarm.posts.count, swarm.posts.count == 1 ? "post" : "posts"), whole: whole, turn: 1)
             }
         }
         .lineLimit(1)
@@ -750,11 +916,11 @@ struct SwarmBand: View {
     // of the pair lines up.
     private var actions: some View {
         VStack(spacing: Space.sm) {
-            boardButton(side: ControlHeight.md)
-            GlyphButton(icon: "chevron.up", raised: true) { setTucked(true) }
+            twin(boardButton(side: ControlHeight.md), "board", whole: true)
+            twin(GlyphButton(icon: "chevron.up", raised: true) { setTucked(true) }
                 .appTooltip("Tuck the band away")
                 .accessibilityLabel("Tuck the band away")
-                .accessibilityIdentifier("swarm-tuck")
+                .accessibilityIdentifier("swarm-tuck"), "chevron", whole: true)
         }
     }
 
@@ -784,13 +950,13 @@ struct SwarmBand: View {
         let canStop = !atWork.isEmpty
         VStack(spacing: Space.sm) {
             if compact {
-                stopGlyph(side: ControlHeight.md, enabled: canStop)
-                GlyphButton(icon: "xmark", tint: Theme.warningText, raised: true, action: confirmEnd)
+                twin(stopGlyph(side: ControlHeight.md, enabled: canStop), "stop", whole: true)
+                lone(GlyphButton(icon: "xmark", tint: Theme.warningText, raised: true, action: confirmEnd)
                     .appTooltip("End swarm…")
                     .accessibilityLabel("End swarm")
-                    .accessibilityIdentifier("swarm-end")
+                    .accessibilityIdentifier("swarm-end"), whole: true)
             } else {
-                Group {
+                twin(Group {
                     if let told {
                         ActionButton(title: "Stopped \(told)", tone: .sunken, height: ControlHeight.md,
                                      icon: "checkmark", fills: true)
@@ -805,10 +971,10 @@ struct SwarmBand: View {
                             .accessibilityLabel("Stop every member's turn")
                             .accessibilityIdentifier("swarm-stop")
                     }
-                }
-                ActionButton(title: "End swarm…", tone: .caution(marked: true), height: ControlHeight.md,
-                             fills: true, action: confirmEnd)
-                    .accessibilityIdentifier("swarm-end")
+                }, "stop", whole: true)
+                lone(ActionButton(title: "End swarm…", tone: .caution(marked: true), height: ControlHeight.md,
+                                  fills: true, action: confirmEnd)
+                    .accessibilityIdentifier("swarm-end"), whole: true)
             }
         }
         .frame(width: compact ? ControlHeight.md : SwarmMetrics.bandCommands)
@@ -873,18 +1039,19 @@ struct SwarmBand: View {
                       picked: String?, asking: Swarm.Member?) -> some View {
         HStack(spacing: Space.lg) {
             HStack(spacing: Space.lg) {
-                glyph(side: SwarmMetrics.bandGlyphTucked, heads: heads)
-                Text(swarm.title)
+                twin(glyph(side: SwarmMetrics.bandGlyphTucked, heads: heads, still: !tucked), "glyph", whole: false)
+                twin(Text(swarm.title)
                     .font(Typography.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: SwarmMetrics.bandLeadNarrow, alignment: .leading)
-                    .fixedSize(horizontal: !layout.isNarrow, vertical: false)
+                    .fixedSize(horizontal: !layout.isNarrow, vertical: false),
+                     "title", whole: false, leading: true, scales: true)
             }
             .padding(.leading, Space.pane)
             .padding(.trailing, Space.lg)
             .frame(height: SwarmBandLayout.tuckedBody)
-            .background(plate)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slimPlate = $0 }
             .layoutPriority(layout.isNarrow ? 0 : 1)
             HStack(spacing: Space.xxs / 2) {
                 ForEach(seats) { seat in
@@ -892,12 +1059,13 @@ struct SwarmBand: View {
                         SwarmBandMini(head: head, isPicked: picked == head.member.name,
                                       finished: swarm.isFinished,
                                       plays: plays[head.member.name] ?? HeadPlays(),
-                                      hidesHead: !headFlights.isEmpty) { pick(head.member.name) }
+                                      hidesHead: headFlights.contains { $0.name == head.member.name },
+                                      stowed: !tucked) { pick(head.member.name) }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: {
                                 miniFrames[head.member.name] = $0
                             }
                     } else {
-                        SwarmBandGhostMini(role: seat.role)
+                        lone(SwarmBandGhostMini(role: seat.role), whole: false)
                     }
                 }
             }
@@ -905,7 +1073,7 @@ struct SwarmBand: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Team")
             if let asking {
-                Button { setTucked(false) } label: {
+                twin(Button { setTucked(false) } label: {
                     HStack(spacing: Space.sm) {
                         Circle().fill(Theme.attention)
                             .frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
@@ -922,31 +1090,33 @@ struct SwarmBand: View {
                 .buttonStyle(.plain)
                 .hoverLift()
                 .fixedSize()
+                .accessibilityHint("Shows the whole band with its question open")
+                .accessibilityIdentifier("swarm-tucked-ask"), "ask", whole: false, leading: true)
                 .layoutPriority(2)
                 .transition(.opacity)
-                .accessibilityHint("Shows the whole band with its question open")
-                .accessibilityIdentifier("swarm-tucked-ask")
             } else {
-                readings(heads: heads, asking: 0, compact: true)
+                readings(heads: heads, asking: 0, compact: true, whole: false)
                     .layoutPriority(1)
             }
+            // The one line of the latest post is written out as its card rolls up.
             slimLatest
+                .writesOut(tucked, after: Motion.leaveDuration)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(layout.isNarrow ? 0 : 1)
             if swarm.finishedAt == nil {
-                ElapsedTime(since: swarm.createdAt, size: Typography.Size.caption)
-                    .accessibilityLabel("Time since the swarm started")
+                twin(ElapsedTime(since: swarm.createdAt, size: Typography.Size.caption)
+                    .accessibilityLabel("Time since the swarm started"), "clock", whole: false, leading: true)
                     .layoutPriority(1)
             }
             HStack(spacing: Space.xs) {
                 if leads {
-                    stopGlyph(side: ControlHeight.sm, enabled: !atWork.isEmpty)
+                    twin(stopGlyph(side: ControlHeight.sm, enabled: !atWork.isEmpty), "stop", whole: false)
                 }
-                boardButton(side: ControlHeight.sm)
-                GlyphButton(icon: "chevron.down", side: ControlHeight.sm, raised: true) { setTucked(false) }
+                twin(boardButton(side: ControlHeight.sm), "board", whole: false)
+                twin(GlyphButton(icon: "chevron.down", side: ControlHeight.sm, raised: true) { setTucked(false) }
                     .appTooltip("Show the whole band")
                     .accessibilityLabel("Show the whole band")
-                    .accessibilityIdentifier("swarm-untuck")
+                    .accessibilityIdentifier("swarm-untuck"), "chevron", whole: false)
             }
             .layoutPriority(2)
         }
@@ -1074,13 +1244,24 @@ struct SwarmBand: View {
                     .transition(.opacity.animation(Motion.leave))
                     .id(peek.tick.id)
             }
+            // Heads are flown here, over the band, so its clip never cuts them.
             ForEach(headFlights) { item in
-                FlightView(flight: item.flight) {
-                    headFlights.removeAll { $0.id == item.id }
-                } content: {
-                    BobbleHead(image: item.head.face.image, colour: item.head.face.colour, role: item.head.face.role,
-                               standing: SwarmSeatState(item.head, finished: swarm.isFinished).tile,
-                               width: item.flight.from.width)
+                let face = item.head.face
+                let standing = SwarmSeatState(item.head, finished: swarm.isFinished).tile
+                if let lifts = item.lifts {
+                    HeadFlight(flight: item.flight, lifts: lifts, streak: face.colour) {
+                        landed(item)
+                    } content: {
+                        BobbleHead(image: face.image, colour: face.colour, role: face.role, standing: standing,
+                                   width: max(item.flight.from.width, item.flight.to.width))
+                    }
+                } else {
+                    FlightView(flight: item.flight) {
+                        landed(item)
+                    } content: {
+                        BobbleHead(image: face.image, colour: face.colour, role: face.role, standing: standing,
+                                   width: item.flight.from.width)
+                    }
                 }
             }
             if bursts > 0, !reduceMotion,

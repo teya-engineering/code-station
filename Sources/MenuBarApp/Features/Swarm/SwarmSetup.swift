@@ -86,6 +86,12 @@ struct SwarmSetupBand: View {
     let room: CGSize
     // The middle of the Swarm seat over the band, which the floor floods out from.
     let seatX: CGFloat?
+    // The band has been put away and is on its way out: its rows leave, last first, and
+    // its floor drains back into the seat it flooded from.
+    var leaving = false
+    // A kept brief is still on its way down from the seat, so its words are not written
+    // out yet.
+    var holdsBrief = false
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
@@ -122,6 +128,12 @@ struct SwarmSetupBand: View {
                       width: SwarmMetrics.stageHead, height: height)
     }
 
+    // Where the words of the brief start, in the band's own space, which is where a kept
+    // brief leaves for the seat and lands when it comes back.
+    static var briefStart: CGPoint {
+        CGPoint(x: Space.pane + SwarmMetrics.bandGlyph + Space.md + Space.lg, y: Space.lg + ControlHeight.xl / 2)
+    }
+
     private var session: ChatSession? { store.session(sessionID) }
     private var lead: AgentKind { session?.agent ?? draft.agent }
     private var installed: [AgentKind] { runner.catalog.availableAgents }
@@ -139,12 +151,17 @@ struct SwarmSetupBand: View {
     var body: some View {
         VStack(spacing: 0) {
             briefRow
+                .stepsIn(!leaving, leavesAfter: Motion.stagger * 2)
                 // The explanation hangs from the brief's row over the team and the chat.
                 .zIndex(1)
             teamRow
                 .disabled(briefing)
+                .stepsIn(!leaving, leavesAfter: Motion.stagger)
             strip
+                .stepsIn(!leaving)
         }
+        .disabled(leaving)
+        .accessibilityHidden(leaving)
         .frame(height: opened ? height : 0, alignment: .top)
         .frame(maxWidth: .infinity)
         .background(SwarmBandFloor(seatX: seatX, flooded: opened))
@@ -161,7 +178,7 @@ struct SwarmSetupBand: View {
         .accessibilityIdentifier("swarm-setup")
         .background {
             // Escape puts the explanation away before it closes the band.
-            if dialogs.current == nil, !menus.isOpen, !briefing {
+            if dialogs.current == nil, !menus.isOpen, !briefing, !leaving {
                 Button("") { dismiss() }
                     .keyboardShortcut(.escape, modifiers: [])
                     .opacity(0)
@@ -181,7 +198,24 @@ struct SwarmSetupBand: View {
             withAnimation(Motion.arrive.delay(Motion.drawDuration / 3)) {
                 opened = true
             } completion: {
-                settled = true
+                settled = opened
+            }
+        }
+        .onChange(of: leaving) { _, leaving in
+            if leaving {
+                // The band shows only what is left of it while it closes.
+                settled = false
+                showsWhy = false
+                briefFocused = false
+                withAnimation(Motion.drain) { opened = false }
+            } else {
+                // Opened again before it had gone, so it unfolds from where it got to.
+                briefFocused = true
+                withAnimation(Motion.arrive) {
+                    opened = true
+                } completion: {
+                    settled = opened
+                }
             }
         }
         .task(id: briefing) {
@@ -284,6 +318,9 @@ struct SwarmSetupBand: View {
                         .allowsHitTesting(false)
                 }
             }
+            // A brief that is kept wipes away toward its first word as it leaves for the
+            // seat, and is written out again once it has come back down.
+            .writesOut(!(leaving && !draft.task.isBlank) && !holdsBrief)
             .padding(.vertical, (ControlHeight.xl - Self.briefLine) / 2)
             attachments
                 .frame(height: ControlHeight.xl)
@@ -635,7 +672,8 @@ struct SwarmSetupBand: View {
 }
 
 // The floor both bands lie on: the swarm's colour mixed into the card, even from edge to
-// edge. A band that has just opened floods it out from under the Swarm seat.
+// edge. A band that has just opened floods it out from under the Swarm seat, and one
+// that is put away drains it back there.
 struct SwarmBandFloor: View {
     // Where along the top edge the flood starts.
     let seatX: CGFloat?
@@ -648,9 +686,10 @@ struct SwarmBandFloor: View {
             let reach = hypot(max(centre, geometry.size.width - centre), geometry.size.height) + Space.xs
             ZStack {
                 Theme.card
+                // It drains back to the same place far quicker than it flooded out.
                 Theme.swarmFloor
                     .clipShape(Flood(centre: centre, radius: flooded ? reach : 0))
-                    .motion(Motion.wash, value: flooded)
+                    .motion(flooded ? Motion.wash : Motion.drain, value: flooded)
             }
         }
         .allowsHitTesting(false)
@@ -675,7 +714,8 @@ struct SwarmBandFloor: View {
 // What marks a band as the swarm's own over everything on it: a rule along its top and a
 // rail of the swarm's full colour down its leading edge, the way a post wears its author.
 struct SwarmBandEdges: View {
-    // False until the rail has drawn down, for a band that has just opened.
+    // False until the rail has drawn down, for a band that has just opened, and again
+    // for one that is put away, whose rail pulls back up.
     var drawn = true
 
     var body: some View {
@@ -685,7 +725,7 @@ struct SwarmBandEdges: View {
                 Rectangle()
                     .fill(Theme.swarmRail)
                     .frame(width: SwarmMetrics.bandRail, height: drawn ? geometry.size.height : 0)
-                    .motion(Motion.draw, value: drawn)
+                    .motion(drawn ? Motion.draw : Motion.leave, value: drawn)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -307,6 +307,7 @@ extension SessionView {
                                isWorking: working > 0 && !finished,
                                needsAttention: asking != nil && !isOpen,
                                isDone: finished,
+                               nudges: swarmBand.seatHops,
                                status: detail,
                                action: toggleSwarm)
                     .onGeometryChange(for: CGRect.self) {
@@ -314,19 +315,36 @@ extension SessionView {
                     } action: { swarmSeatFrame = $0 }
                     .accessibilityIdentifier("swarm-seat")
             } else {
+                // A brief put away with the band waits on the seat as a diamond, once it
+                // has landed there.
+                let keeps = swarms.keepsBrief(for: sessionID) && !swarmBand.briefAloft
                 HeaderDockSeat(icon: RailTool.swarm.symbol ?? "",
                                word: "Swarm",
                                isOpen: settingUp,
                                showsWord: showsWord,
                                keys: keys,
-                               detail: "Split a task across a team of agents on one shared board",
+                               detail: keeps ? "Your brief is kept"
+                                   : "Split a task across a team of agents on one shared board",
                                tool: .swarm,
+                               keeps: keeps,
+                               nudges: swarmBand.seatHops,
+                               status: keeps ? "Your brief is kept" : nil,
                                action: toggleSwarm)
                     .onGeometryChange(for: CGRect.self) {
                         $0.frame(in: .named(SecondOpinionAskCard.space))
                     } action: { swarmSeatFrame = $0 }
                     .accessibilityIdentifier("swarm-seat")
             }
+        }
+    }
+
+    // A kept brief on its way between the setup band and the Swarm seat, drawn over the
+    // header and the page so neither clips it.
+    @ViewBuilder var briefFlightLayer: some View {
+        if tab == .conversation, !reduceMotion, let flight = swarmBand.briefFlight {
+            PostFlight(arc: PostArc(from: flight.from, to: flight.to, flat: true), colour: RailTool.swarm.mark,
+                       diamond: true, delay: flight.delay, duration: flight.duration, threaded: false)
+                .id(flight.id)
         }
     }
 

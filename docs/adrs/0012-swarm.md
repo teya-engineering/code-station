@@ -6,7 +6,7 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 ## Decision
 
-**A swarm is started from a seat on the session's header dock, not from a command.** The Swarm seat is always on the Chat tab, so the feature can be found without knowing its name. With no swarm it opens the band under the tabs, and the band itself asks for the task and the team. Start turns that same band into the running one, so a swarm is set up where it will be watched. In a swarm it tucks the swarm's band away and brings it back, says how many members are working, and marks when one of them waits on the person while the band is tucked.
+**A swarm is started from a seat on the session's header dock, not from a command.** The Swarm seat is always on the Chat tab, so the feature can be found without knowing its name. With no swarm it opens the band under the tabs, and the band itself asks for the task and the team. Start turns that same band into the running one, so a swarm is set up where it will be watched. A band put away before it is started keeps its brief, and the seat marks that with a small diamond, the mark of a brief, so the person can see there is something to come back to. In a swarm it tucks the swarm's band away and brings it back, says how many members are working, and marks when one of them waits on the person while the band is tucked.
 
 **Starting a swarm turns the session into the team's coordinator.** The coordinator splits the task, adds named workers and verifiers, judges what comes back, and reports to the person. It is told not to do the technical work itself, so it stays free to answer while the others work. The person still talks only to the coordinator, in the chat. The board has no composer.
 

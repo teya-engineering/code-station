@@ -199,6 +199,19 @@ final class SwarmStore {
         settingUp.contains(sessionID) ? drafts[sessionID] : nil
     }
 
+    // Whether a brief the person wrote waits behind a band that has been put away.
+    func keepsBrief(for sessionID: UUID) -> Bool {
+        guard !settingUp.contains(sessionID), let draft = drafts[sessionID], draft.briefedAt == nil else {
+            return false
+        }
+        return !draft.task.isBlank
+    }
+
+    // The draft a session's band was last open on, for a band that is still on its way out.
+    func keptDraft(for sessionID: UUID) -> SwarmDraft? {
+        drafts[sessionID].flatMap { $0.briefedAt == nil ? $0 : nil }
+    }
+
     // Whether a turn is running in the session, so a swarm started now has to wait for it.
     func startsLater(_ sessionID: UUID) -> Bool {
         hands.isBusy(sessionID)

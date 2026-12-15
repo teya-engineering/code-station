@@ -35,6 +35,8 @@ enum BobbleheadArt {
     static var ghostRing: CGPath { circle(headCentre, 23.4) }
 
     static func headHeight(for width: CGFloat) -> CGFloat { width * headBox.height / headBox.width }
+    // Where a head turns when it leans or bobbles: low on the face, as if on a spring.
+    static let neck = UnitPoint(x: 0.5, y: 0.82)
 
     static func lightCentre(_ role: MemberTile.Role) -> CGPoint {
         CGPoint(x: 36, y: role == .lead ? 10.5 : 8)
@@ -233,15 +235,26 @@ struct GhostHead: View {
 }
 
 // What a head on its own does when something happens to its member. Each new value of
-// `hops` or `shakes` plays that act once, and `drops` lets it fall into place when it
-// first shows, for a member that has just joined. Under Reduce Motion it stands still.
+// `hops`, `shakes` or `bobbles` plays that act once, and `drops` lets it fall into place
+// when it first shows, for a member that has just joined. A bobble is for a head that has
+// just been set down: it rocks on its neck, first against the way it came (`leans` is
+// one for a head that came from the leading side and minus one from the trailing side),
+// and sends out one ring in `ring`. Under Reduce Motion it stands still.
 private struct HeadActs: ViewModifier {
     let hops: Int
     let shakes: Int
+    let bobbles: Int
+    let leans: CGFloat
+    let ring: Color?
     let drops: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var landed = false
+
+    private struct Ring {
+        var scale: CGFloat = 1
+        var opacity: Double = 0
+    }
 
     func body(content: Content) -> some View {
         if reduceMotion {
@@ -263,6 +276,41 @@ private struct HeadActs: ViewModifier {
                     LinearKeyframe(SwarmMetrics.headHop / 3, duration: Motion.shakeDuration / 5)
                     LinearKeyframe(0, duration: Motion.shakeDuration / 5)
                 }
+                .keyframeAnimator(initialValue: 0.0, trigger: bobbles) { view, turn in
+                    view.rotationEffect(.degrees(turn * Double(leans)), anchor: BobbleheadArt.neck)
+                } keyframes: { _ in
+                    CubicKeyframe(SwarmMetrics.headBobble[0], duration: Motion.figureHopDuration * 0.2)
+                    CubicKeyframe(SwarmMetrics.headBobble[1], duration: Motion.figureHopDuration * 0.25)
+                    CubicKeyframe(SwarmMetrics.headBobble[2], duration: Motion.figureHopDuration * 0.23)
+                    CubicKeyframe(SwarmMetrics.headBobble[3], duration: Motion.figureHopDuration * 0.18)
+                    CubicKeyframe(0, duration: Motion.figureHopDuration * 0.14)
+                }
+                .background {
+                    if let ring {
+                        GeometryReader { geometry in
+                            let scale = geometry.size.width / BobbleheadArt.headBox.width
+                            let side = BobbleheadArt.faceRadius * 2 * scale + Space.xs
+                            Circle()
+                                .stroke(ring, lineWidth: 1.5)
+                                .frame(width: side, height: side)
+                                .keyframeAnimator(initialValue: Ring(), trigger: bobbles) { view, ring in
+                                    view.scaleEffect(ring.scale).opacity(ring.opacity)
+                                } keyframes: { _ in
+                                    KeyframeTrack(\.scale) {
+                                        MoveKeyframe(1)
+                                        CubicKeyframe(SwarmMetrics.headRingReach, duration: Motion.ringDuration)
+                                    }
+                                    KeyframeTrack(\.opacity) {
+                                        MoveKeyframe(0.6)
+                                        CubicKeyframe(0, duration: Motion.ringDuration)
+                                    }
+                                }
+                                .position(x: geometry.size.width / 2,
+                                          y: (BobbleheadArt.headCentre.y - BobbleheadArt.headBox.minY) * scale)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
                 .offset(y: drops && !landed ? -SwarmMetrics.headDrop : 0)
                 .opacity(drops && !landed ? 0 : 1)
                 .onAppear {
@@ -274,7 +322,8 @@ private struct HeadActs: ViewModifier {
 }
 
 extension View {
-    func headActs(hops: Int = 0, shakes: Int = 0, drops: Bool = false) -> some View {
-        modifier(HeadActs(hops: hops, shakes: shakes, drops: drops))
+    func headActs(hops: Int = 0, shakes: Int = 0, bobbles: Int = 0, leans: CGFloat = 1, ring: Color? = nil,
+                  drops: Bool = false) -> some View {
+        modifier(HeadActs(hops: hops, shakes: shakes, bobbles: bobbles, leans: leans, ring: ring, drops: drops))
     }
 }

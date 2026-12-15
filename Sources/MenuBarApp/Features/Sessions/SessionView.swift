@@ -309,6 +309,7 @@ struct SessionView: View {
             }
             .background(Theme.background)
             .overlay(alignment: .topLeading) { opinionLayer(session) }
+            .overlay(alignment: .topLeading) { briefFlightLayer }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })
             .environment(\.secondOpinionLineup, SecondOpinionLineup.reviewers(

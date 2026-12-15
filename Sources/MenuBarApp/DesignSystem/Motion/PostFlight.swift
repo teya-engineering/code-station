@@ -37,6 +37,9 @@ struct PostArc: Shape, Equatable {
 // drawn behind it, and two rings where it lands. The thread stays for a moment and
 // fades. The bead is a diamond for a brief. It plays once when it appears and says when
 // it is over, so its owner can put it away. Leave it out under Reduce Motion.
+//
+// A brief that is carried and not said, such as one put away onto the seat it was opened
+// from, takes a `duration` of its own and leaves no thread, since nobody was spoken to.
 struct PostFlight: View {
     let arc: PostArc
     let colour: Color
@@ -45,6 +48,9 @@ struct PostFlight: View {
     // red for a problem.
     var ring: Color? = nil
     var delay: TimeInterval = 0
+    // Nil lets the distance set the time.
+    var duration: TimeInterval? = nil
+    var threaded = true
     var onDone: () -> Void = {}
 
     @State private var share: CGFloat = 0
@@ -57,7 +63,7 @@ struct PostFlight: View {
         ZStack {
             arc.trim(from: 0, to: landed ? 1 : share)
                 .stroke(colour, lineWidth: PostFlightMetrics.thread)
-                .opacity(faded ? 0 : PostFlightMetrics.threadOpacity)
+                .opacity(faded || !threaded ? 0 : PostFlightMetrics.threadOpacity)
             if !landed {
                 arc.trim(from: max(0, share - tail), to: share)
                     .stroke(colour, style: StrokeStyle(lineWidth: PostFlightMetrics.comet, lineCap: .round))
@@ -74,7 +80,8 @@ struct PostFlight: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            withAnimation(Motion.postFlight(over: arc.distance).delay(delay)) {
+            let flight = duration.map { Animation.easeInOut(duration: $0) } ?? Motion.postFlight(over: arc.distance)
+            withAnimation(flight.delay(delay)) {
                 share = 1
             } completion: {
                 landed = true

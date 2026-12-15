@@ -436,6 +436,9 @@ private struct ProblemGlyph: Shape {
 struct HeadPlays: Equatable {
     var hops = 0
     var shakes = 0
+    // Bobbles once each time it is set down after being carried, and which way it came.
+    var bobbles = 0
+    var leans: CGFloat = 1
 }
 
 enum SwarmHeads {

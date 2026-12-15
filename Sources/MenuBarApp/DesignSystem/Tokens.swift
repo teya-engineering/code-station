@@ -390,6 +390,13 @@ enum SwarmMetrics {
     static let seatGhost: CGFloat = 30
     static let headHop: CGFloat = 6
     static let headDrop: CGFloat = 26
+    // A head carried between the band's two sizes: how far it leans into the move, how far
+    // it rocks each way as it settles where it lands, how high it rises off its line on the
+    // way out and on the way back, and how far its one ring spreads.
+    static let headLean: Double = 10
+    static let headBobble: [Double] = [-11, 7, -4, 2]
+    static let headRise: (out: CGFloat, back: CGFloat) = (6, 9)
+    static let headRingReach: CGFloat = 1.75
     // The board as a branch graph. The trunk is the coordinator's lane, and each lane
     // after it stands a step further in. The step tightens for a team too large for the
     // usual one. The gutter keeps room past the last lane and is never narrower than the

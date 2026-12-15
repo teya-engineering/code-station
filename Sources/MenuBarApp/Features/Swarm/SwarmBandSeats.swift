@@ -135,6 +135,13 @@ struct SwarmBandSeat: View {
     var drops = false
     // Hidden while the head is flown between the band's two sizes.
     var hidesHead = false
+    // The band is tucked, so the seat is put away: its shelf pulled in and its words
+    // dropped. The head is carried to the slim line by the band.
+    var stowed = false
+    // How long after the band is shown whole this seat's head lands, which is when its
+    // shelf draws out, and how long this seat waits before it is put away.
+    var landsAfter: TimeInterval = 0
+    var leavesAfter: TimeInterval = 0
     let pick: () -> Void
     let hover: (Bool) -> Void
 
@@ -152,7 +159,8 @@ struct SwarmBandSeat: View {
             VStack(spacing: 0) {
                 figure(state)
                     .offset(y: pressed ? 1 : hovering ? -Space.xxs : 0)
-                SwarmShelf(state: state, colour: head.face.colour, finished: finished)
+                SwarmShelf(state: state, colour: head.face.colour, finished: finished, flows: !stowed)
+                    .writesOut(!stowed, from: .center, after: landsAfter, leavesAfter: leavesAfter)
                     .padding(.top, Space.xs)
                 if layout.showsNames {
                     Text(verbatim: "@\(head.member.name)")
@@ -162,12 +170,16 @@ struct SwarmBandSeat: View {
                         .truncationMode(.tail)
                         .frame(height: SwarmMetrics.seatName)
                         .padding(.top, Space.xs)
+                        .stepsIn(!stowed, after: landsAfter + Motion.wireStep, leavesAfter: leavesAfter,
+                                 drop: Space.xxs)
                 }
                 if layout.showsLines {
                     line(state)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(height: SwarmMetrics.seatLine)
+                        .stepsIn(!stowed, after: landsAfter + Motion.wireStep * 2, leavesAfter: leavesAfter,
+                                 drop: Space.xxs)
                 }
             }
             .padding(.horizontal, Space.xxs)
@@ -202,24 +214,26 @@ struct SwarmBandSeat: View {
         let centre = (BobbleheadArt.headCentre.y - BobbleheadArt.headBox.minY) * scale
         return BobbleHead(image: head.face.image, colour: head.face.colour, role: head.face.role,
                           standing: state.tile, width: layout.head)
-            .headActs(hops: plays.hops, shakes: plays.shakes, drops: drops)
-            .opacity(hidesHead ? 0 : 1)
+            .headActs(hops: plays.hops, shakes: plays.shakes, bobbles: plays.bobbles, leans: plays.leans,
+                      ring: head.face.colour, drops: drops)
+            .swapsAtOnce(hidden: hidesHead)
+            .stepsIn(!stowed, drop: 0)
             .background {
                 ZStack {
                     Circle()
                         .strokeBorder(Theme.attention, lineWidth: SwarmMetrics.laneLine)
                         .frame(width: face + SwarmMetrics.seatHalo * 2, height: face + SwarmMetrics.seatHalo * 2)
-                        .opacity(state == .needsYou ? 0.7 : 0)
+                        .opacity(state == .needsYou && !stowed ? 0.7 : 0)
                     Circle()
                         .strokeBorder(Theme.accent, lineWidth: SwarmMetrics.laneLine)
                         .frame(width: face + SwarmMetrics.seatPick * 2, height: face + SwarmMetrics.seatPick * 2)
-                        .opacity(isPicked ? 1 : 0)
+                        .opacity(isPicked && !stowed ? 1 : 0)
                 }
                 .position(x: layout.head / 2, y: centre)
             }
             .overlay(alignment: .top) {
                 // The light on the hat pings while the member works or waits.
-                if state == .working || state == .needsYou, !hidesHead {
+                if state == .working || state == .needsYou, !hidesHead, !stowed {
                     let light = BobbleheadArt.lightCentre(head.face.role)
                     let side = BobbleheadArt.lightRadius * 2 * scale * 3
                     BreathingCircle(colour: state == .needsYou ? Theme.attention : Theme.dotOn,
@@ -231,7 +245,7 @@ struct SwarmBandSeat: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if state == .merged {
+                if state == .merged, !stowed {
                     Circle().fill(Theme.accentFill)
                         .frame(width: SwarmMetrics.tileTick, height: SwarmMetrics.tileTick)
                         .overlay {
@@ -247,6 +261,8 @@ struct SwarmBandSeat: View {
             }
             .frame(width: layout.head, height: height)
             .motion(Motion.pop, value: state == .merged)
+            // What stands round the head leaves with it and comes back once it has landed.
+            .motion(stowed ? Motion.leave : Motion.reveal.delay(landsAfter + Motion.wireStep), value: stowed)
     }
 
     @ViewBuilder
@@ -261,7 +277,8 @@ struct SwarmBandSeat: View {
                 DiffPair(added: merge.added, removed: merge.removed, onWash: true).fixedSize()
             }
         case .working:
-            Text(activity).font(Typography.caption).foregroundStyle(Theme.secondaryTextOnWash)
+            // A seat that is put away does not follow each call its member makes.
+            Text(stowed ? "Working" : activity).font(Typography.caption).foregroundStyle(Theme.secondaryTextOnWash)
         case .standingBy:
             Text(finished ? (head.member.role == .coordinator ? "Finished" : "Stood down") : "Standing by")
                 .font(Typography.caption)
@@ -295,12 +312,14 @@ struct SwarmShelf: View {
     let state: SwarmSeatState
     let colour: Color
     var finished = false
+    // Off for a shelf that is not on show, so its dashes do not run unseen.
+    var flows = true
 
     var body: some View {
         let solid: Color? = finished ? Theme.accent : state == .merged ? Theme.dotOn : nil
         ZStack(alignment: .leading) {
             Capsule().fill(base)
-            if !finished, state == .working || state == .needsYou {
+            if flows, !finished, state == .working || state == .needsYou {
                 FlowingDashes(colour: state == .needsYou ? Theme.attention : colour,
                               lineWidth: SwarmMetrics.shelf, axis: .horizontal)
                     .transition(.opacity)
@@ -370,6 +389,8 @@ struct SwarmBandMini: View {
     var finished = false
     var plays = HeadPlays()
     var hidesHead = false
+    // The band is whole, so the small head is put away.
+    var stowed = false
     let pick: () -> Void
 
     @State private var hovering = false
@@ -380,8 +401,10 @@ struct SwarmBandMini: View {
         Button(action: pick) {
             BobbleHead(image: head.face.image, colour: head.face.colour, role: head.face.role,
                        standing: state.tile, width: SwarmMetrics.tuckedHead)
-                .headActs(hops: plays.hops, shakes: plays.shakes)
-                .opacity(hidesHead ? 0 : 1)
+                .headActs(hops: plays.hops, shakes: plays.shakes, bobbles: plays.bobbles, leans: plays.leans,
+                          ring: head.face.colour)
+                .swapsAtOnce(hidden: hidesHead)
+                .stepsIn(!stowed, drop: 0)
                 .offset(y: hovering ? -Space.xxs : 0)
                 .contentShape(Rectangle())
         }

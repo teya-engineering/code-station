@@ -26,6 +26,26 @@ struct RailSignatureTests {
         }
     }
 
+    // Something coming back to the swarm's seat makes its dots hop once. The count the
+    // glyph is first drawn with plays nothing, and a glyph under the pointer is already
+    // turning.
+    @Test func theSwarmHopsOnceForEachNewCount() {
+        let glyph = RailGlyphView(tool: .swarm)
+        glyph.frame = NSRect(x: 0, y: 0, width: RailGlyph.side, height: RailGlyph.side)
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false, hops: 3)
+        #expect(!glyph.isHopping)
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false, hops: 3)
+        #expect(!glyph.isHopping)
+        glyph.update(colour: .black, caret: nil, glow: .black, lit: false, playing: false, hops: 4)
+        #expect(glyph.isHopping)
+
+        let pointed = RailGlyphView(tool: .swarm)
+        pointed.frame = glyph.frame
+        pointed.update(colour: .black, caret: nil, glow: .black, lit: true, playing: true, hops: 0)
+        pointed.update(colour: .black, caret: nil, glow: .black, lit: true, playing: true, hops: 1)
+        #expect(!pointed.isHopping)
+    }
+
     // The swarm's dots light in turn for as long as its members work, pointed at or not,
     // and an act settling does not stop them.
     @Test func theSwarmBeatsWhileItsMembersWork() {

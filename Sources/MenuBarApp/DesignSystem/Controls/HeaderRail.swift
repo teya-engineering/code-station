@@ -225,9 +225,19 @@ struct HeaderDockSeat: View {
     var needsAttention = false
     // The work behind the panel is finished: a tick stands where the count was.
     var isDone = false
+    // Something the person wrote behind this panel is kept while it is closed: a small
+    // diamond in the tool's colour waits on the seat's corner. Say so in `status` too.
+    var keeps = false
+    // Each new value makes the tool's glyph play its part once, for something that
+    // came back to the seat without a click on it.
+    var nudges = 0
     // What a screen reader hears after the word, when open or closed says too little.
     var status: String? = nil
     let action: () -> Void
+
+    // How wide a seat with no word, count or second half stands, for anything that is
+    // flown to its glyph.
+    static var closedWidth: CGFloat { max(RailGlyph.side + Space.md * 2, height) }
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -279,6 +289,9 @@ struct HeaderDockSeat: View {
                     Circle()
                         .fill(Theme.attention)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+                } else if keeps {
+                    keptMark
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                 }
             }
             .frame(width: Space.sm, height: Space.sm)
@@ -286,6 +299,7 @@ struct HeaderDockSeat: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .motion(Motion.pop, value: needsAttention)
+            .motion(keeps ? Motion.pop : Motion.leave, value: keeps)
         }
         .overlay {
             if focused {
@@ -310,6 +324,16 @@ struct HeaderDockSeat: View {
     // Inside a rail the rail's wash stands in for the hover fill.
     private var washed: Bool { tool != nil && wash != nil && !isOpen }
 
+    // A diamond, the mark of a brief, ringed in card so it reads over the glyph.
+    private var keptMark: some View {
+        let shape = RoundedRectangle(cornerRadius: 1.5).rotation(.degrees(45))
+        let side = PostFlightMetrics.diamond
+        return shape
+            .fill(tool?.mark ?? Theme.accent)
+            .frame(width: side, height: side)
+            .background(shape.fill(Theme.card).padding(-Space.xxs))
+    }
+
     private var tint: Color {
         if isOpen { return Theme.accent }
         if let tool, pointed { return tool.tint.ink }
@@ -320,11 +344,11 @@ struct HeaderDockSeat: View {
         HStack(spacing: Space.sm) {
             if let tool, tool.draws(icon) {
                 RailGlyph(tool: tool, colour: tint, lit: pointed && !isOpen, playing: hovering,
-                          working: isWorking)
+                          working: isWorking, hops: nudges)
             } else {
                 Image(systemName: icon)
                     .font(Typography.body.weight(.semibold))
-                    .actOut(icon, trigger: actOuts)
+                    .actOut(icon, trigger: actOuts + nudges)
             }
             if isOpen && showsWord {
                 Text(word)

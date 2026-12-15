@@ -92,6 +92,30 @@ struct SwarmSetupTests {
         #expect(draft.workers == 5)
     }
 
+    // The seat marks a brief only while it waits behind a closed band.
+    @Test func aBriefIsKeptOnlyWhileItsBandIsPutAway() throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let session = try fixture.store.insertSession(in: project.id, seed: .init(agent: .codex)).get()
+        #expect(!fixture.swarms.keepsBrief(for: session.id))
+
+        // A band put away with nothing written keeps nothing.
+        fixture.swarms.openSetup(for: session.id)
+        fixture.swarms.editDraft(session.id) { $0.task = "  \n" }
+        fixture.swarms.closeSetup(for: session.id)
+        #expect(!fixture.swarms.keepsBrief(for: session.id))
+        #expect(fixture.swarms.keptDraft(for: session.id) != nil)
+
+        fixture.swarms.openSetup(for: session.id)
+        fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
+        #expect(!fixture.swarms.keepsBrief(for: session.id))
+        fixture.swarms.closeSetup(for: session.id)
+        #expect(fixture.swarms.keepsBrief(for: session.id))
+        fixture.swarms.openSetup(for: session.id)
+        #expect(!fixture.swarms.keepsBrief(for: session.id))
+    }
+
     @Test func anEmptyBriefIsRefusedWithAReason() throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
