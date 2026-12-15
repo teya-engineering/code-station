@@ -308,7 +308,6 @@ extension SessionView {
                                needsAttention: asking != nil && !isOpen,
                                isDone: finished,
                                status: detail,
-                               stem: swarmBand.ending == .folded ? nil : Self.swarmStem,
                                action: toggleSwarm)
                     .onGeometryChange(for: CGRect.self) {
                         $0.frame(in: .named(SecondOpinionAskCard.space))
@@ -322,7 +321,6 @@ extension SessionView {
                                keys: keys,
                                detail: "Split a task across a team of agents on one shared board",
                                tool: .swarm,
-                               stem: settingUp ? Self.swarmStem : nil,
                                action: toggleSwarm)
                     .onGeometryChange(for: CGRect.self) {
                         $0.frame(in: .named(SecondOpinionAskCard.space))
@@ -353,9 +351,6 @@ extension SessionView {
             swarms.openSetup(for: sessionID)
         }
     }
-
-    // How far the Swarm seat's stem reaches to meet the band under the tab deck.
-    static var swarmStem: CGFloat { (destinationDeckHeight - ControlHeight.md) / 2 }
 
     // The glyph toggles the drawer; the other ways to reach a shell sit behind the
     // chevron, so the most common one is a single click.

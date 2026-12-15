@@ -176,7 +176,7 @@ struct SwarmSetupBand: View {
                 settled = true
                 return
             }
-            // The stem comes down from the seat first, then the band unfolds from it.
+            // The band unfolds a beat after the seat takes its open state.
             withAnimation(Motion.arrive.delay(Motion.drawDuration / 3)) {
                 opened = true
             } completion: {
