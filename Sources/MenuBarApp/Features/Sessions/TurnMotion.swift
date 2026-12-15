@@ -601,6 +601,8 @@ private struct SwapTurn: ViewModifier {
 // back draws its bubbles where they are.
 struct PromptArrival<Outline: Shape>: ViewModifier {
     let active: Bool
+    // The prompt was written over the transcript, so it comes down into its bubble.
+    var fromAbove = false
     let ringColour: Color
     let outline: Outline
 
@@ -608,8 +610,9 @@ struct PromptArrival<Outline: Shape>: ViewModifier {
     @State private var flight: CGFloat
     @State private var ring: CGFloat = 0
 
-    init(active: Bool, ringColour: Color, outline: Outline) {
+    init(active: Bool, fromAbove: Bool = false, ringColour: Color, outline: Outline) {
         self.active = active
+        self.fromAbove = fromAbove
         self.ringColour = ringColour
         self.outline = outline
         _flight = State(initialValue: active ? 0 : 1)
@@ -629,7 +632,7 @@ struct PromptArrival<Outline: Shape>: ViewModifier {
                 }
                 // Only moved, never scaled: a bubble can hold attachment chips and code
                 // blocks with tooltips, which AppKit cannot lay out under a scale.
-                .offset(y: moves ? 56 * (1 - progress) : 0)
+                .offset(y: moves ? (fromAbove ? -56 : 56) * (1 - progress) : 0)
                 .opacity(min(1, progress * 2.5))
         }
         .onAppear {

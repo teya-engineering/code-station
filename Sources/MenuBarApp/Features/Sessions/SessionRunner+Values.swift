@@ -98,6 +98,8 @@ extension SessionRunner {
         var dictated = false
         // The task a swarm was started with, which the transcript marks as one.
         var swarmTask = false
+        // The team asked for with it, in one line.
+        var swarmTeam: String? = nil
 
         var prompt: String {
             let text = expansion ?? text
@@ -111,7 +113,10 @@ extension SessionRunner {
             guard !isAppCommand else { return [] }
             var userMessage = ChatMessage(role: .user, text: text)
             if dictated { userMessage.dictated = true }
-            if swarmTask { userMessage.swarmTask = true }
+            if swarmTask {
+                userMessage.swarmTask = true
+                userMessage.swarmTeam = swarmTeam
+            }
             if !attachments.isEmpty {
                 userMessage.attachments = attachments.map(\.url.path)
             }

@@ -4,27 +4,36 @@ import SwiftUI
 // placed by this, not measured, so a post can be thrown from one head to another and a
 // card hung under a head without reading the layout back.
 //
-// As the pane narrows the latest post gives way first, then the lines under the names
-// and the smaller readings. As the team grows the lines give way, then the names. The
-// team and the record never give way.
+// As the pane narrows the latest post gives way first, then the lines under the names,
+// the smaller readings and the words on the commands. As the team grows the lines give
+// way, then the names, which also go when a seat is too narrow for a full head. The team
+// and the record never give way.
 struct SwarmBandLayout: Equatable {
     // The band above its record, whole and tucked.
     static let body = SwarmMetrics.band - SwarmMetrics.record
     static let tuckedBody = SwarmMetrics.bandTucked - SwarmMetrics.recordTucked
-    // The column of buttons at the band's trailing end, with its insets.
-    static let actions = Space.xs + ControlHeight.sm + Space.md
+    // The column of glyph buttons at the band's trailing end, with its insets.
+    static let actions = Space.xs + ControlHeight.md + Space.xs
 
     let width: CGFloat
     let seats: Int
+    // Whether the band carries the commands only the coordinator has.
+    var commands = true
 
     var showsLatest: Bool { width >= SwarmMetrics.bandLatestBreak }
     var isNarrow: Bool { width < SwarmMetrics.bandNarrowBreak }
     var showsLines: Bool { !isNarrow && seats <= SwarmMetrics.seatsBeforeDense }
-    var showsNames: Bool { seats <= SwarmMetrics.seatsBeforeCrowd }
+    var showsNames: Bool { seats <= SwarmMetrics.seatsBeforeCrowd && seatWidth >= SwarmMetrics.stageHead }
     var head: CGFloat { showsNames ? SwarmMetrics.stageHead : SwarmMetrics.stageHeadCrowd }
 
+    // The commands stand beside the glyph buttons: in words, or as glyphs in a narrow
+    // pane, where the room goes to the team.
+    var commandsWidth: CGFloat {
+        commands ? (isNarrow ? ControlHeight.md : SwarmMetrics.bandCommands) + Space.sm : 0
+    }
+
     var trailing: CGFloat {
-        Self.actions + (showsLatest ? SwarmMetrics.bandLatest + Space.md : 0)
+        Self.actions + commandsWidth + (showsLatest ? SwarmMetrics.bandLatest + Space.md : 0)
     }
 
     // The lead block gives up room before a seat gets narrower than it can be.

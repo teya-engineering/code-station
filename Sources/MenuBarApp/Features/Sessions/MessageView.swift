@@ -107,7 +107,7 @@ struct MessageView: View, Equatable {
             Spacer(minLength: userBubbleLeadingSpace)
             VStack(alignment: .trailing, spacing: Space.sm) {
                 VStack(alignment: .leading, spacing: Space.md) {
-                    if message.swarmTask == true { SwarmTaskTag() }
+                    if message.swarmTask == true { SwarmTaskTag(team: message.swarmTeam) }
                     if let paths = message.attachments, !paths.isEmpty {
                         // An image that is still on disk shows itself; anything else - other
                         // files, or an image gone since - keeps the chip and its name.
@@ -160,7 +160,7 @@ struct MessageView: View, Equatable {
             .overlay(UnevenRoundedRectangle(topLeadingRadius: Radius.floating, bottomLeadingRadius: Radius.floating,
                                             bottomTrailingRadius: Radius.tag, topTrailingRadius: Radius.floating)
                 .stroke(bubble.ring))
-            .modifier(PromptArrival(active: arriving,
+            .modifier(PromptArrival(active: arriving || startsSwarmNow, fromAbove: message.swarmTask == true,
                                     ringColour: bubble.inverts ? bubble.fill : bubble.ring,
                                     outline: UnevenRoundedRectangle(
                                         topLeadingRadius: Radius.floating, bottomLeadingRadius: Radius.floating,
@@ -176,6 +176,12 @@ struct MessageView: View, Equatable {
     }
 
     private static let edgeWidth: CGFloat = 4
+
+    // The task of a swarm that has just started comes down from the band it was written
+    // in, not up from the composer.
+    private var startsSwarmNow: Bool {
+        message.swarmTask == true && Date().timeIntervalSince(message.date) < SwarmDraft.briefingHold
+    }
     private static let bubbleCopyDetail = "Puts your message on the clipboard"
 
     // Says the prompt went into a turn already under way, so the reply above it reads as
@@ -197,14 +203,25 @@ struct MessageView: View, Equatable {
     // Says the prompt is the task a swarm was started with, so the reply under it reads
     // as a team being put together rather than an answer.
     private struct SwarmTaskTag: View {
+        // The team that was asked for, in words. A swarm started before this was kept
+        // has none.
+        let team: String?
+
         var body: some View {
-            HStack(spacing: Space.sm) {
-                SwarmMark(colour: RailTool.swarm.mark, side: Typography.Size.detail)
-                Text("SWARM TASK").capsText()
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                HStack(spacing: Space.sm) {
+                    SwarmMark(colour: RailTool.swarm.mark, side: Typography.Size.detail)
+                    Text("STARTED A SWARM").capsText()
+                }
+                .foregroundStyle(RailTool.swarm.mark)
+                if let team {
+                    Text(team)
+                        .font(Typography.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                }
             }
-            .foregroundStyle(RailTool.swarm.mark)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Swarm task")
+            .accessibilityLabel(team.map { "Started a swarm. \($0)" } ?? "Started a swarm")
         }
     }
 

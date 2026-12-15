@@ -227,6 +227,10 @@ struct HeaderDockSeat: View {
     var isDone = false
     // What a screen reader hears after the word, when open or closed says too little.
     var status: String? = nil
+    // How far under the seat the surface it owns begins, for a seat that is the tab of a
+    // band under the deck. The seat then stands as a card joined to that band by a short
+    // stem, whether or not the band is at its full size.
+    var stem: CGFloat? = nil
     let action: () -> Void
 
     @Environment(\.isEnabled) private var isEnabled
@@ -262,9 +266,22 @@ struct HeaderDockSeat: View {
         // The seat and the face lift on their own rather than the whole seat at once,
         // since the buttons inside carry tooltips and AppKit cannot lay those out under
         // a scale.
-        .background { seat.hoverLift(hovering) }
+        .background { seat.hoverLift(hovering && stem == nil) }
+        .background(alignment: .top) {
+            // The stem draws down from the seat and covers the line under the deck, so
+            // the seat and its band read as one surface.
+            Rectangle()
+                .fill(Theme.card)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.border).frame(width: 0.5) }
+                .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 0.5) }
+                .frame(height: stem ?? 0, alignment: .top)
+                .offset(y: Self.height)
+                .opacity(stem == nil ? 0 : 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .overlay(alignment: .bottom) {
-            if isOpen {
+            if isOpen, stem == nil {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(Theme.accent.opacity(0.9))
                     .frame(width: 14, height: 2)
@@ -300,6 +317,7 @@ struct HeaderDockSeat: View {
         .motion(Motion.hover, value: hovering)
         .motion(Motion.hover, value: caretHovering)
         .motion(Motion.control, value: isOpen)
+        .motion(stem == nil ? Motion.leave : Motion.draw, value: stem)
         .motion(Motion.control, value: count)
         .motion(Motion.pop, value: isDone)
         .motion(HeaderMotion.slide, value: showsWord)
@@ -308,9 +326,10 @@ struct HeaderDockSeat: View {
     // Pointed at, or reached with the keyboard. Focus shows the colour but plays no act.
     private var pointed: Bool { (hovering || focused) && isEnabled }
     // Inside a rail the rail's wash stands in for the hover fill.
-    private var washed: Bool { tool != nil && wash != nil && !isOpen }
+    private var washed: Bool { tool != nil && wash != nil && !isOpen && stem == nil }
 
     private var tint: Color {
+        if stem != nil, let tool { return tool.tint.ink }
         if isOpen { return Theme.accent }
         if let tool, pointed { return tool.tint.ink }
         return hovering ? .primary : .secondary
@@ -326,7 +345,7 @@ struct HeaderDockSeat: View {
                     .font(Typography.body.weight(.semibold))
                     .actOut(icon, trigger: actOuts)
             }
-            if isOpen && showsWord {
+            if (isOpen || stem != nil) && showsWord {
                 Text(word)
                     .font(Typography.body.weight(.semibold))
                     .lineLimit(1)
@@ -354,12 +373,18 @@ struct HeaderDockSeat: View {
         .contentShape(Rectangle())
     }
 
+    // A seat joined to a band keeps its top corners and loses its bottom ones, where the
+    // stem carries its edges down.
     private var seat: some View {
-        RoundedRectangle(cornerRadius: Self.radius)
-            .fill(isOpen ? Theme.card : (hovering && !washed ? Theme.field : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: Self.radius)
-                .strokeBorder(isOpen ? Theme.border : Color.clear, lineWidth: 0.5))
-            .shadow(color: .black.opacity(isOpen ? 0.08 : 0), radius: 1, y: 1)
+        let raised = isOpen || stem != nil
+        let shape = UnevenRoundedRectangle(topLeadingRadius: Self.radius,
+                                           bottomLeadingRadius: stem == nil ? Self.radius : 0,
+                                           bottomTrailingRadius: stem == nil ? Self.radius : 0,
+                                           topTrailingRadius: Self.radius)
+        return shape
+            .fill(raised ? Theme.card : (hovering && !washed ? Theme.field : Color.clear))
+            .overlay(shape.strokeBorder(raised ? Theme.border : Color.clear, lineWidth: 0.5))
+            .shadow(color: .black.opacity(isOpen && stem == nil ? 0.08 : 0), radius: 1, y: 1)
     }
 
     private func caret(_ options: Options) -> some View {

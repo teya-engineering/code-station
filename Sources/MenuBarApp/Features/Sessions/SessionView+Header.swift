@@ -287,6 +287,7 @@ extension SessionView {
     private func swarmSeat(showsWord: Bool) -> some View {
         if let swarms, showsSwarmSeat {
             let keys = keyBindings.keys(for: .swarm)?.parts ?? []
+            let settingUp = swarms.openDraft(for: sessionID) != nil && tab == .conversation
             if let (swarm, _) = swarms.membership(of: sessionID) {
                 let isOpen = !swarms.isBandTucked(sessionID)
                 let working = swarm.live.count { swarms.state(of: $0) == .active }
@@ -307,6 +308,7 @@ extension SessionView {
                                needsAttention: asking != nil && !isOpen,
                                isDone: finished,
                                status: detail,
+                               stem: swarmBand.ending == .folded ? nil : Self.swarmStem,
                                action: toggleSwarm)
                     .onGeometryChange(for: CGRect.self) {
                         $0.frame(in: .named(SecondOpinionAskCard.space))
@@ -315,11 +317,12 @@ extension SessionView {
             } else {
                 HeaderDockSeat(icon: RailTool.swarm.symbol ?? "",
                                word: "Swarm",
-                               isOpen: swarmLaunch != nil,
+                               isOpen: settingUp,
                                showsWord: showsWord,
                                keys: keys,
                                detail: "Split a task across a team of agents on one shared board",
                                tool: .swarm,
+                               stem: settingUp ? Self.swarmStem : nil,
                                action: toggleSwarm)
                     .onGeometryChange(for: CGRect.self) {
                         $0.frame(in: .named(SecondOpinionAskCard.space))
@@ -336,83 +339,23 @@ extension SessionView {
     }
 
     // One click or key for the seat: it tucks and untucks the band of the swarm this
-    // session is in, and with no swarm it opens and closes the launch panel.
+    // session is in, and with no swarm it opens and closes the band a swarm is set up in.
+    // Closing keeps what was written.
     func toggleSwarm() {
-        guard let swarms, let session = store.session(sessionID) else { return }
+        guard let swarms else { return }
         if swarms.membership(of: sessionID) != nil {
-            swarmLaunch = nil
             swarms.setBandTucked(!swarms.isBandTucked(sessionID), for: sessionID)
-        } else if swarmLaunch != nil {
-            closeSwarmLaunch()
+        } else if swarms.openDraft(for: sessionID) != nil {
+            swarms.closeSetup(for: sessionID)
         } else {
             tab = .conversation
             secondOpinion.close()
-            swarmLaunch = SwarmLaunchDraft(lead: session.agent,
-                                           installed: runner.catalog.availableAgents,
-                                           composer: runner.composer.draft(sessionID))
-            // Return should start the swarm, not send what is in the composer.
-            composerFocused = false
+            swarms.openSetup(for: sessionID)
         }
     }
 
-    // A panel that closes on a session now in a swarm has just started it. The panel
-    // covered the seat while it said so, so the note says it again where the seat is.
-    func closeSwarmLaunch() {
-        if swarmLaunch != nil, swarms?.membership(of: sessionID) != nil {
-            showRailNote("Swarm started. The team is under the tabs.", icon: "checkmark")
-        }
-        swarmLaunch = nil
-        composerFocused = true
-    }
-
-    // The task goes to the coordinator as its next prompt. A draft the panel took from
-    // the composer leaves the composer with it, so it is not sent twice. The panel stays
-    // to show the team being briefed and closes itself. False when the start was refused.
-    private func startSwarm() -> Bool {
-        guard let draft = swarmLaunch else { return false }
-        if let failure = runner.startSwarm(task: draft.task, attachments: draft.attachments,
-                                           hints: draft.hints, sessionID: sessionID) {
-            swarmLaunch?.refusal = failure.message
-            return false
-        }
-        runner.composer.editDraft(sessionID) { composer in
-            if composer.text.trimmed == draft.task.trimmed { composer.text = "" }
-            composer.attachments.removeAll { item in draft.attachments.contains { $0.url == item.url } }
-        }
-        return true
-    }
-
-    // The launch panel, hung under the Swarm seat. A click anywhere else puts it away,
-    // the way a menu goes.
-    @ViewBuilder
-    func swarmLaunchLayer(_ session: ChatSession) -> some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .topLeading) {
-                if swarmLaunch != nil {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { closeSwarmLaunch() }
-                        .accessibilityHidden(true)
-                    SwarmLaunchPanel(
-                        draft: Binding(get: { swarmLaunch ?? SwarmLaunchDraft(lead: session.agent, installed: [],
-                                                                               composer: .init()) },
-                                       set: { if swarmLaunch != nil { swarmLaunch = $0 } }),
-                        lead: session.agent,
-                        installed: runner.catalog.availableAgents,
-                        baseBranch: swarms?.baseBranch(of: sessionID),
-                        nonGitProject: swarms?.nonGitProjectName(for: sessionID),
-                        queued: runner.state(sessionID).isBusy,
-                        start: startSwarm,
-                        close: closeSwarmLaunch)
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { swarmPanelSize = $0 }
-                        .offset(Self.place(swarmPanelSize, under: swarmSeatFrame, in: proxy.size, trailing: true))
-                        .transition(.popover(reduceMotion: reduceMotion))
-                }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-        }
-        .motion(swarmLaunch == nil ? Motion.leave : Motion.reveal, value: swarmLaunch != nil)
-    }
+    // How far the Swarm seat's stem reaches to meet the band under the tab deck.
+    static var swarmStem: CGFloat { (destinationDeckHeight - ControlHeight.md) / 2 }
 
     // The glyph toggles the drawer; the other ways to reach a shell sit behind the
     // chevron, so the most common one is a single click.

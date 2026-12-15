@@ -36,8 +36,14 @@ extension SessionView {
     }
 
     private func conversationContent(session: ChatSession, project: Project) -> some View {
-        SwarmBandHost(sessionID: sessionID, model: swarmBand) {
+        SwarmBandHost(sessionID: sessionID, model: swarmBand, seat: swarmSeatFrame,
+                      seatSpace: SecondOpinionAskCard.space) {
             chatColumn(session: session, project: project)
+        }
+        // The brief takes the keys while a swarm is set up, and the composer has them
+        // back when the band is put away.
+        .onChange(of: swarms?.openDraft(for: sessionID) != nil) { _, settingUp in
+            composerFocused = !settingUp
         }
     }
 

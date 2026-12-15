@@ -41,6 +41,11 @@ final class SwarmStore {
         var teamSettled: @MainActor (UUID) -> Void = { _ in }
         // The person's bots, by file name, in the order they keep them.
         var bots: @MainActor () -> [String] = { [] }
+        // Starts a swarm led by this session, with the brief as its next prompt. Nil when
+        // it started, or why it was refused.
+        var begin: @MainActor (UUID, String, [Attachment], Swarm.TeamHints) -> Swarm.Failure? = { _, _, _, _ in
+            Swarm.Failure("This session cannot start a swarm.")
+        }
     }
 
     struct NewMember: Equatable, Sendable {
@@ -55,6 +60,11 @@ final class SwarmStore {
     // Sessions whose swarm band the person tucked away. The band is whole by default, so
     // the team is in view from the moment a swarm starts.
     private(set) var tuckedBands: Set<UUID> = []
+    // The swarm each session is setting up in its band. A draft is kept while its band is
+    // closed, so the brief is still there when the band opens again.
+    private(set) var drafts: [UUID: SwarmDraft] = [:]
+    // Sessions whose band is open on its draft.
+    private(set) var settingUp: Set<UUID> = []
     private(set) var loadError: String?
     private(set) var saveError: String?
 
@@ -180,6 +190,81 @@ final class SwarmStore {
 
     func scratchDirectory(for sessionID: UUID) -> URL {
         scratchRoot.appendingPathComponent(sessionID.uuidString)
+    }
+
+    // MARK: - Setting up
+
+    // The draft a session's band shows now, if its band is open on one.
+    func openDraft(for sessionID: UUID) -> SwarmDraft? {
+        settingUp.contains(sessionID) ? drafts[sessionID] : nil
+    }
+
+    // Whether a turn is running in the session, so a swarm started now has to wait for it.
+    func startsLater(_ sessionID: UUID) -> Bool {
+        hands.isBusy(sessionID)
+    }
+
+    // Opens the session's band on its draft, and starts a draft if it has none.
+    func openSetup(for sessionID: UUID) {
+        guard membership(of: sessionID) == nil, let session = store.session(sessionID) else { return }
+        // A draft that already started a swarm has done its work.
+        if drafts[sessionID]?.briefedAt != nil { drafts[sessionID] = nil }
+        if drafts[sessionID] == nil {
+            drafts[sessionID] = SwarmDraft(lead: session.agent, installed: hands.availableAgents())
+        }
+        settingUp.insert(sessionID)
+    }
+
+    // Puts the band away and keeps the draft. A start that was waiting for the turn to
+    // end is called off, since nothing would show that it is still to come.
+    func closeSetup(for sessionID: UUID) {
+        settingUp.remove(sessionID)
+        drafts[sessionID]?.queued = false
+        drafts[sessionID]?.refusal = nil
+    }
+
+    func editDraft(_ sessionID: UUID, _ change: (inout SwarmDraft) -> Void) {
+        guard var draft = drafts[sessionID] else { return }
+        change(&draft)
+        drafts[sessionID] = draft
+    }
+
+    // Starts the swarm the session has set up. While a turn is running the start waits
+    // for it to end. False when the swarm did not start now, and a refusal is left in
+    // the draft.
+    @discardableResult
+    func startDraft(_ sessionID: UUID) -> Bool {
+        guard var draft = drafts[sessionID], draft.briefedAt == nil else { return false }
+        draft.refusal = nil
+        defer { drafts[sessionID] = draft }
+        if draft.task.isBlank {
+            draft.queued = false
+            draft.refusal = "Say what the team should do."
+            return false
+        }
+        if let blocker = startBlocker(for: sessionID) {
+            draft.queued = false
+            draft.refusal = blocker.message
+            return false
+        }
+        if hands.isBusy(sessionID) {
+            draft.queued = true
+            return false
+        }
+        draft.queued = false
+        if let failure = hands.begin(sessionID, draft.task, draft.attachments, draft.hints) {
+            draft.refusal = failure.message
+            return false
+        }
+        draft.briefedAt = Date()
+        return true
+    }
+
+    // The band has shown that the team is being briefed, so the draft has done its work.
+    func finishSetup(for sessionID: UUID) {
+        guard drafts[sessionID]?.briefedAt != nil else { return }
+        drafts[sessionID] = nil
+        settingUp.remove(sessionID)
     }
 
     // MARK: - Starting
@@ -333,6 +418,13 @@ final class SwarmStore {
     // A member's report wakes the coordinator before the member's turn ends, so a
     // coordinator still idle after the delivery means the whole swarm has stopped.
     func turnEnded(_ sessionID: UUID) {
+        if drafts[sessionID]?.queued == true {
+            Task { @MainActor [weak self] in
+                guard let self, drafts[sessionID]?.queued == true else { return }
+                startDraft(sessionID)
+            }
+            return
+        }
         guard let (swarm, member) = membership(of: sessionID) else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -705,6 +797,10 @@ final class SwarmStore {
     // the board hearing of it. Such a member is removed, so a post to it fails instead of
     // waiting for a session that will never take it.
     private func forgetDeletedSessions() {
+        for sessionID in drafts.keys where store.session(sessionID) == nil {
+            drafts[sessionID] = nil
+            settingUp.remove(sessionID)
+        }
         var changed = false
         for swarm in swarms {
             for member in swarm.live where store.session(member.sessionID) == nil {

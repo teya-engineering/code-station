@@ -372,7 +372,7 @@
   "SwarmBoardTests": 0.0,
   "SwarmBotsTests": 3.3,
   "SwarmCommandTests": 1.2,
-  "SwarmLaunchPanelTests": 0.7,
+  "SwarmSetupTests": 0.7,
   "SwarmLaunchTests": 0.0,
   "SwarmLoomTests": 0.0,
   "SwarmPostRowTests": 0.1,

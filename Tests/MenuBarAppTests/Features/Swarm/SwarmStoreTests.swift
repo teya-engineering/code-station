@@ -26,6 +26,7 @@ final class SwarmFixture {
     var defaults: [AgentKind: SessionSettings] = [:]
     var stopped: [UUID] = []
     var settled: [UUID] = []
+    var begun: [(task: String, hints: Swarm.TeamHints)] = []
     private(set) var swarms: SwarmStore!
 
     init(url: URL? = nil) {
@@ -58,7 +59,14 @@ final class SwarmFixture {
                 stopped.append($0)
                 busy.remove($0)
             },
-            teamSettled: { [unowned self] in settled.append($0) })
+            teamSettled: { [unowned self] in settled.append($0) },
+            begin: { [unowned self] sessionID, task, _, hints in
+                begun.append((task, hints))
+                if case .failure(let failure) = swarms.start(task: task, coordinator: sessionID, hints: hints) {
+                    return failure
+                }
+                return nil
+            })
     }
 
     // Git's own worktrees, under a scratch folder rather than the person's home.

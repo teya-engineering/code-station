@@ -996,7 +996,7 @@ final class SessionRunner {
             store.setMarkedUnread(false, for: sessionID)
             recordAddingIfMissing(sessionID).queue.append(
                 QueuedPrompt(text: task.trimmed, attachments: attachments, customInstructions: nil,
-                             expansion: brief, swarmTask: true))
+                             expansion: brief, swarmTask: true, swarmTeam: hints.summary))
             runQueue(sessionID)
             return nil
         }

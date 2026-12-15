@@ -291,19 +291,29 @@ enum SwarmMetrics {
     // strip that closes the band.
     static let band: CGFloat = 130
     static let bandTucked: CGFloat = 40
+    // The band while a swarm is set up in it, with a brief of one line, and the strip that
+    // closes it where the record will be. The brief grows to this many lines, and the band
+    // with it, before it scrolls.
+    static let bandSetup: CGFloat = 136
+    static let bandSetupStrip: CGFloat = 24
+    static let setupBriefLines = 4
+    // From one ghost head to the next in the row the team is shaped in.
+    static let setupHeadStep: CGFloat = 42
     static let record: CGFloat = 16
     static let recordTucked: CGFloat = 6
     // How much of the swarm's colour the band's surface takes in its leading corner.
     static let bandWash: (light: CGFloat, dark: CGFloat) = (0.1, 0.14)
     // The fill of the pill that names a waiting member on the tucked band.
     static let askWash: (light: CGFloat, dark: CGFloat) = (0.16, 0.22)
-    // The lead block at each width, the latest post beside the band's buttons, and the
+    // The lead block at each width, the latest post beside the band's commands, and the
     // pane widths under which the latest post and then the smaller readings give way.
     static let bandLead: CGFloat = 304
     static let bandLeadMin: CGFloat = 232
     static let bandLeadMedium: CGFloat = 236
     static let bandLeadNarrow: CGFloat = 176
-    static let bandLatest: CGFloat = 304
+    static let bandLatest: CGFloat = 224
+    // The column of worded commands between the latest post and the band's glyph buttons.
+    static let bandCommands: CGFloat = 106
     static let bandLatestBreak: CGFloat = 940
     static let bandNarrowBreak: CGFloat = 700
     // The tile behind the swarm's glyph, whole and tucked, and one segment of the meter
@@ -431,20 +441,6 @@ enum SwarmMetrics {
     static let crewPlaces = 9
     // The room the strip's count needs before it is shown.
     static let crewCountRoom: CGFloat = 78
-    // The panel a swarm is started from, and its task field.
-    static let launchWidth: CGFloat = 552
-    static let launchTaskHeight: CGFloat = 96
-    // The team card in that panel. Each role is one row: its name in the first lane, its
-    // tiles in the diagram, and its agent in the room that is left.
-    static let launchNameLane: CGFloat = 112
-    static let launchDiagram: CGFloat = 216
-    static let launchRow: CGFloat = 40
-    static let launchRowStep: CGFloat = 68
-    // From one worker slot to the next, and the most slots the card offers.
-    static let launchSlotStep: CGFloat = 37
-    static let launchSlots = 6
-    // How far a worker's tile jumps when its brief lands.
-    static let launchHop: CGFloat = 5
 }
 
 // A post thrown from one head to another: how high its arc rises over the heads (a share

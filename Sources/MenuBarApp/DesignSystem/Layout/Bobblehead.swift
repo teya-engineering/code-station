@@ -31,6 +31,8 @@ enum BobbleheadArt {
                width: faceRadius * 2, height: faceRadius * 2)
     }
     static let lightRadius: CGFloat = 2.6
+    // The dashed ring that stands where a head will be.
+    static var ghostRing: CGPath { circle(headCentre, 23.4) }
 
     static func headHeight(for width: CGFloat) -> CGFloat { width * headBox.height / headBox.width }
 
@@ -186,14 +188,47 @@ struct BobbleHead: View {
         .accessibilityHidden(true)
     }
 
-    private static func draw(_ part: BobbleheadArt.Part, in context: inout GraphicsContext,
-                             palette: BobbleheadPalette) {
+    fileprivate static func draw(_ part: BobbleheadArt.Part, in context: inout GraphicsContext,
+                                 palette: BobbleheadPalette) {
         let path = Path(part.path)
         if let fill = part.fill { context.fill(path, with: .color(palette.colour(fill))) }
         if let stroke = part.stroke {
             context.stroke(path, with: .color(palette.colour(stroke)),
                            style: StrokeStyle(lineWidth: part.lineWidth, lineCap: .round, lineJoin: .round))
         }
+    }
+}
+
+// The place a head will take before there is a member to wear it: a dashed ring in the
+// agent's colour under a faint hat. The hat still says the role. `mark` writes a sign in
+// the ring, such as a question mark while the size of a team is still open.
+struct GhostHead: View {
+    let colour: Color
+    let role: MemberTile.Role
+    var mark: String? = nil
+    var width: CGFloat = SwarmMetrics.stageHead
+
+    var body: some View {
+        let palette = BobbleheadPalette(colour: colour, standing: nil)
+        Canvas { context, size in
+            let box = BobbleheadArt.headBox
+            let scale = size.width / box.width
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: -box.minX, y: -box.minY)
+            let ring = Path(BobbleheadArt.ghostRing)
+            context.fill(ring, with: .color(colour.opacity(0.09)))
+            context.stroke(ring, with: .color(colour),
+                           style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3.4, 3.6]))
+            var hat = context
+            hat.opacity = 0.5
+            for part in BobbleheadArt.hat(role) { BobbleHead.draw(part, in: &hat, palette: palette) }
+            if let mark {
+                context.draw(Text(mark).font(.system(size: 17, weight: .semibold)).foregroundStyle(colour),
+                             at: BobbleheadArt.headCentre)
+            }
+        }
+        .frame(width: width, height: BobbleheadArt.headHeight(for: width))
+        .accessibilityHidden(true)
     }
 }
 

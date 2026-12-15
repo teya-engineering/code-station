@@ -389,3 +389,65 @@ struct ToggleChip: View {
         .contentShape(Capsule())
     }
 }
+
+// A small whole number picked a step at a time: minus, the number and plus in one
+// card-and-border pill. The number rolls to its new value. The caller is told which way a
+// click steps and decides what that does, so a stepper can also take a choice back from
+// something that was picking the number for the person.
+struct CountStepper: View {
+    let value: Int
+    let range: ClosedRange<Int>
+    // What the number counts, for a screen reader.
+    let label: String
+    // Drawn faint while something else decides the number, such as an Auto choice beside it.
+    var quiet = false
+    let step: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            StepButton(icon: "minus", label: "One fewer") { step(-1) }
+                .disabled(value <= range.lowerBound)
+            Text(verbatim: "\(value)")
+                .font(Typography.label)
+                .monospacedDigit()
+                .foregroundStyle(quiet ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                .contentTransition(.numericText(value: Double(value)))
+                .frame(minWidth: ControlHeight.xs)
+            StepButton(icon: "plus", label: "One more") { step(1) }
+                .disabled(value >= range.upperBound)
+        }
+        .frame(height: ControlHeight.md)
+        .surface(Theme.card, cornerRadius: Radius.control)
+        .motion(Motion.control, value: value)
+        .motion(Motion.control, value: quiet)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value)")
+    }
+
+    private struct StepButton: View {
+        let icon: String
+        let label: String
+        let action: () -> Void
+
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            Button(action: action) {
+                Image(systemName: icon)
+                    .font(Typography.micro)
+                    .foregroundStyle(hovering && isEnabled ? Color.primary : Color.secondary)
+                    .frame(width: ControlHeight.sm + Space.xxs, height: ControlHeight.md)
+                    .background(RoundedRectangle(cornerRadius: Radius.control)
+                        .fill(hovering && isEnabled ? Theme.field : .clear))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(isEnabled ? 1 : 0.3)
+            .onPointerHover { hovering = $0 }
+            .motion(Motion.hover, value: hovering)
+            .accessibilityLabel(label)
+        }
+    }
+}

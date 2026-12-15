@@ -82,6 +82,10 @@ enum Motion {
     // One burst of confetti: out fast, then falling as it fades.
     static let confettiDuration: TimeInterval = 1.3
     static let confetti = Animation.timingCurve(0.1, 0.7, 0.3, 1, duration: confettiDuration)
+    // A surface going up in smoke: how long the front takes to burn across it, and how
+    // long the last of the smoke hangs over where it was.
+    static let smokeSweepDuration: TimeInterval = 0.95
+    static let smokeLife: TimeInterval = 1.1
     // How long a button keeps the words that say its work is done before its panel closes.
     static let doneHold: TimeInterval = 0.85
 

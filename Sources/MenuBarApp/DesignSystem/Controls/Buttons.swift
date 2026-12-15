@@ -30,6 +30,10 @@ enum ButtonTone {
     case outlined
     // A control that has to stay quieter than the row it sits in.
     case sunken
+    // A command that calls work off, such as stopping every turn. A card-and-border pill
+    // like the controls beside it, which takes the warning wash under the pointer. A
+    // marked one wears the warning ink at rest too, for the command that cannot be undone.
+    case caution(marked: Bool = false)
 }
 
 struct ActionButton: View {
@@ -38,6 +42,8 @@ struct ActionButton: View {
     var height: CGFloat = ControlHeight.lg
     var size: CGFloat = Typography.Size.detail
     var icon: String? = nil
+    // Colours the icon alone, for a glyph that carries its own meaning, such as a red stop.
+    var iconTint: Color? = nil
     var trailingIcon: String? = nil
     // The key that does the same thing, drawn as a cap on the button that names it. Only
     // worth carrying where the key is the faster answer and the button is how it is learnt.
@@ -76,6 +82,7 @@ struct ActionButton: View {
             if let icon {
                 Image(systemName: icon)
                     .font(.system(size: size - 1, weight: .semibold))
+                    .foregroundStyle(iconTint ?? label)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             }
             Text(title)
@@ -120,6 +127,7 @@ struct ActionButton: View {
         case .attentionOutlined: Theme.attentionText
         case .dangerOutlined: Theme.deletion
         case .outlined, .sunken: Color.primary
+        case .caution(let marked): lit || marked ? Theme.warningText : Color.primary
         }
     }
 
@@ -135,6 +143,7 @@ struct ActionButton: View {
         case .dangerOutlined: lit ? Theme.deletion.opacity(0.08) : .clear
         case .outlined: lit ? Theme.field : .clear
         case .sunken: lit ? Theme.border : Theme.field
+        case .caution: lit ? Theme.warningBackground : Theme.card
         }
     }
 
@@ -144,6 +153,7 @@ struct ActionButton: View {
         case .attentionOutlined: Theme.attention.opacity(0.38)
         case .dangerOutlined: Theme.deletion.opacity(0.45)
         case .outlined, .sunken: Theme.border
+        case .caution: lit ? Theme.deletion.opacity(0.34) : Theme.border
         }
     }
 }
@@ -211,6 +221,12 @@ struct GlyphButton: View {
     // A toggle that is on wears the accent fill, the way a pressed tool does.
     var active = false
     var tint: Color? = nil
+    // Stands on a card of its own, for a button on a washed surface that a clear one
+    // would sink into.
+    var raised = false
+    // A toggle that opens something of a tool's own, which then wears that tool's wash
+    // while it is on instead of the accent fill.
+    var wash: Theme.RailTint? = nil
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
@@ -241,16 +257,18 @@ struct GlyphButton: View {
             // new one rather than being swapped.
             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             .actOut(icon, trigger: actOuts)
-            .foregroundStyle(active ? Color.white : tint ?? Color.secondary)
+            .foregroundStyle(active ? wash?.ink ?? Color.white : tint ?? (raised ? Color.primary : Color.secondary))
             .frame(width: side, height: side)
             .surface(fill, cornerRadius: circular ? side / 2 : side * 0.27,
-                     border: active ? .clear : Theme.border)
+                     border: active ? wash?.edge ?? .clear : Theme.border)
             .contentShape(RoundedRectangle(cornerRadius: circular ? side / 2 : side * 0.27))
     }
 
     private var fill: Color {
         let lit = hovering && isEnabled
+        if active, let wash { return wash.wash }
         if active { return lit ? Theme.accentFill.opacity(0.86) : Theme.accentFill }
+        if raised { return lit ? Theme.sunken : Theme.card }
         return lit ? Theme.field : circular ? Theme.card : .clear
     }
 }

@@ -127,6 +127,8 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     // The prompt that started a swarm with this session as its coordinator. Optional so
     // older conversations still decode.
     var swarmTask: Bool?
+    // The team that was asked for with that prompt, in one line.
+    var swarmTeam: String?
 
     mutating func recordAgentTask(_ record: AgentTaskRecord) {
         var record = record

@@ -16,11 +16,67 @@ final class SwarmBandModel {
         var serial = 0
     }
 
+    // How far the band has got in going up in smoke, once the person has ended the swarm.
+    enum Ending: Equatable {
+        // The band is hidden and the front is burning across its picture.
+        case burning
+        // The band is empty and has given its room back to the chat.
+        case folded
+    }
+
+    // What the smoke is drawn from: a picture of the band, how tall it stood, and where
+    // each head was.
+    struct Smoke {
+        var picture: CGImage
+        var height: CGFloat
+        var bursts: [SmokeAway.Burst]
+    }
+
     var picked: String?
     private(set) var board: Board?
+    private(set) var ending: Ending?
+    private(set) var smoke: Smoke?
+    // The person ended the swarm from this band, so the band says so once it is gone.
+    private(set) var owesEndNote = false
     private var serial = 0
+    private var burning: Task<Void, Never>?
 
     var hasSurface: Bool { picked != nil || board != nil }
+
+    // The swarm is being ended. With a picture of the band to burn, the band goes up in
+    // smoke while the members are removed, so the effect never holds the work up.
+    func beginEnding(_ smoke: Smoke?) {
+        closeAll()
+        owesEndNote = true
+        guard let smoke else { return }
+        self.smoke = smoke
+        ending = .burning
+        burning?.cancel()
+        burning = Task {
+            try? await Task.sleep(for: .seconds(Motion.smokeSweepDuration))
+            guard !Task.isCancelled else { return }
+            ending = .folded
+            try? await Task.sleep(for: .seconds(Motion.smokeLife * 2))
+            guard !Task.isCancelled else { return }
+            self.smoke = nil
+        }
+    }
+
+    // The swarm could not be ended after all, so the band comes back.
+    func cancelEnding() {
+        burning?.cancel()
+        ending = nil
+        smoke = nil
+        owesEndNote = false
+    }
+
+    // The swarm is gone. Smoke still in the air is left to clear.
+    func ended() {
+        closeAll()
+        ending = nil
+    }
+
+    func endNoteShown() { owesEndNote = false }
 
     func openBoard(row: String? = nil, member: String? = nil) {
         serial += 1
@@ -45,32 +101,93 @@ final class SwarmBandModel {
     }
 }
 
-// A session's chat under the band of the swarm it belongs to. The band takes a strip
-// across the top and never a column, so a swarm does not narrow the chat. Everything the
-// band opens floats over the chat from it.
+// A session's chat under its swarm band. With no swarm the band is where one is set up.
+// In a swarm it shows the team. The band takes a strip across the top and never a column,
+// so a swarm does not narrow the chat. Everything the band opens floats over the chat
+// from it.
 struct SwarmBandHost<Content: View>: View {
     let sessionID: UUID
     let model: SwarmBandModel
+    // Where the Swarm seat stands, in the space this view is told of, so the band's wash
+    // can sit under it.
+    let seat: CGRect
+    let seatSpace: String
     @ViewBuilder let content: Content
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
+    @Environment(\.showExternalNote) private var showExternalNote
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var room = CGSize.zero
+    @State private var leading: CGFloat = 0
+    // How tall the band stood while the swarm was set up, which the running band opens from.
+    @State private var setupHeight: CGFloat?
+
+    // Room over the band for the smoke to rise into when a swarm is ended.
+    private static var smokeRise: CGFloat { SwarmMetrics.band }
 
     var body: some View {
         let membership = swarms?.membership(of: sessionID)
+        let draft = swarms?.openDraft(for: sessionID)
+        // A draft that has started keeps the band for a moment to say the team is being
+        // briefed, then gives way to the running band.
+        let settingUp = draft.map { membership == nil || $0.isBriefing() } ?? false
+        let seatX = seat.isEmpty ? nil : seat.midX - leading
         VStack(spacing: 0) {
-            if let (swarm, member) = membership {
-                SwarmBand(swarm: swarm, viewer: member, sessionID: sessionID, model: model, room: room)
+            if settingUp, let draft {
+                SwarmSetupBand(sessionID: sessionID, draft: draft, room: room, seatX: seatX)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { setupHeight = $0 }
                     // What hangs from the band is drawn over the chat under it.
+                    .zIndex(1)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            } else if let (swarm, member) = membership {
+                let folded = model.ending == .folded
+                let height = swarms?.isBandTucked(sessionID) == true ? SwarmMetrics.bandTucked : SwarmMetrics.band
+                SwarmBand(swarm: swarm, viewer: member, sessionID: sessionID, model: model, room: room,
+                          opensFrom: setupHeight, seatX: seatX)
+                    // A band going up in smoke is hidden at once and only its picture
+                    // burns. It keeps its room until the picture is gone.
+                    .opacity(model.ending == nil ? 1 : 0)
+                    .allowsHitTesting(model.ending == nil)
+                    .frame(height: model.ending == nil ? nil : folded ? 0 : height, alignment: .top)
+                    .accessibilityHidden(model.ending != nil)
                     .zIndex(1)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             content
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(seatSpace)).minX } action: { leading = $0 }
         .motion(Motion.leave, value: membership != nil)
+        .motion(Motion.leave, value: settingUp)
+        .motion(Motion.arrive, value: model.ending)
+        .overlay(alignment: .topLeading) {
+            if let smoke = model.smoke {
+                SmokeAway(picture: smoke.picture,
+                          surface: CGRect(x: 0, y: Self.smokeRise, width: room.width, height: smoke.height),
+                          bursts: smoke.bursts)
+                    .frame(width: room.width, height: Self.smokeRise + smoke.height)
+                    .offset(y: -Self.smokeRise)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity.animation(Motion.reveal))
+            }
+        }
+        // A draft left behind by a start nobody watched has done its work.
+        .onChange(of: draft?.briefedAt != nil && !settingUp, initial: true) { _, stale in
+            if stale { swarms?.finishSetup(for: sessionID) }
+        }
+        .onChange(of: draft == nil) { _, closed in
+            if closed, membership == nil { setupHeight = nil }
+        }
+        // The click that ended the swarm did its work outside the band, which is gone,
+        // so a note says it once the smoke has cleared.
+        .onChange(of: model.owesEndNote && membership == nil && model.smoke == nil, initial: true) { _, due in
+            guard due else { return }
+            model.endNoteShown()
+            showExternalNote("Swarm ended", "checkmark")
+        }
         .background {
             // Escape closes what the band has open before it reaches the running turn.
             if model.hasSurface, dialogs.current == nil, !menus.isOpen {
@@ -81,7 +198,7 @@ struct SwarmBandHost<Content: View>: View {
             }
         }
         .onChange(of: membership == nil) { _, ended in
-            if ended { model.closeAll() }
+            if ended { model.ended() }
         }
     }
 }
@@ -100,6 +217,11 @@ struct SwarmBand: View {
     let model: SwarmBandModel
     // The room the band and what hangs from it may take: the whole conversation page.
     let room: CGSize
+    // How tall the band stood while this swarm was set up in it. A band that has just
+    // started opens from there, so the chat barely moves.
+    let opensFrom: CGFloat?
+    // The middle of the Swarm seat over the band, where the wash sat during setup.
+    let seatX: CGFloat?
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
@@ -120,6 +242,11 @@ struct SwarmBand: View {
     // False only for a band that has just been started, until it has opened.
     @State private var arrived: Bool
     @State private var playsArrival: Bool
+    // The wash has slid from under the seat to the band's leading corner.
+    @State private var washHome: Bool
+    // How many turns the Stop command has just called off, while its button says so.
+    @State private var told: Int?
+    @State private var picture = SurfacePicture()
     @FocusState private var focusedSeat: String?
     @FocusState private var cardFocused: Bool
 
@@ -147,23 +274,30 @@ struct SwarmBand: View {
         var x: CGFloat
     }
 
-    init(swarm: Swarm, viewer: Swarm.Member, sessionID: UUID, model: SwarmBandModel, room: CGSize) {
+    init(swarm: Swarm, viewer: Swarm.Member, sessionID: UUID, model: SwarmBandModel, room: CGSize,
+         opensFrom: CGFloat? = nil, seatX: CGFloat? = nil) {
         self.swarm = swarm
         self.viewer = viewer
         self.sessionID = sessionID
         self.model = model
         self.room = room
+        self.seatX = seatX
         let fresh = Date().timeIntervalSince(swarm.createdAt) < SwarmBoard.fresh
+        self.opensFrom = fresh ? opensFrom : nil
         _arrived = State(initialValue: !fresh)
         _playsArrival = State(initialValue: fresh)
+        _washHome = State(initialValue: !(fresh && opensFrom != nil && seatX != nil))
     }
+
+    // Only the session that leads the swarm can stop its turns or end it.
+    private var leads: Bool { viewer.role == .coordinator }
 
     private var tucked: Bool { swarms?.isBandTucked(sessionID) == true }
 
     var body: some View {
         let tucked = tucked
         let seats = swarm.seats
-        let layout = SwarmBandLayout(width: room.width, seats: seats.count)
+        let layout = SwarmBandLayout(width: room.width, seats: seats.count, commands: leads)
         let heads = heads()
         let picked = model.picked.flatMap { heads[$0] == nil ? nil : $0 }
         let asking = swarm.live.filter { runner.question($0.sessionID) != nil }
@@ -197,9 +331,10 @@ struct SwarmBand: View {
                 }
             }
         }
-        .frame(height: arrived ? height : 0, alignment: .top)
+        .frame(height: arrived ? height : opensFrom ?? 0, alignment: .top)
         .frame(maxWidth: .infinity)
         .background(surface)
+        .background(SurfacePictureProbe(source: picture))
         .clipped()
         .coordinateSpace(.named(Self.space))
         .overlay(alignment: .topLeading) {
@@ -213,6 +348,12 @@ struct SwarmBand: View {
         .onAppear {
             guard !arrived else { return }
             withAnimation(reduceMotion ? nil : Motion.arrive) { arrived = true }
+            withAnimation(reduceMotion ? nil : Motion.wash) { washHome = true }
+            // The coordinator's head is carried from where it stood during setup.
+            guard opensFrom != nil, !reduceMotion, let lead = swarm.coordinator, let head = heads[lead.name],
+                  let index = seats.firstIndex(where: { $0.member == lead.name }) else { return }
+            headFlights = [HeadFlight(head: head, flight: Flight(from: SwarmSetupBand.leadHead,
+                                                                 to: layout.headFrame(index)))]
         }
         .onChange(of: swarm.posts.count) { old, new in
             guard new > old, let post = swarm.posts.last else { return }
@@ -243,9 +384,7 @@ struct SwarmBand: View {
     private var surface: some View {
         ZStack {
             Theme.card
-            RadialGradient(colors: [Theme.wash(NSColor(RailTool.swarm.mark), light: SwarmMetrics.bandWash.light,
-                                               dark: SwarmMetrics.bandWash.dark), .clear],
-                           center: .topLeading, startRadius: 0, endRadius: max(room.width / 2, 1))
+            SwarmBandWash(centre: washHome ? 0 : seatX ?? 0, reach: max(room.width / 2, 1))
         }
     }
 
@@ -381,7 +520,8 @@ struct SwarmBand: View {
                                           dimmed: picked != nil && picked != head.member.name,
                                           finished: swarm.isFinished,
                                           plays: plays[head.member.name] ?? HeadPlays(),
-                                          drops: isFresh(head.member), hidesHead: !headFlights.isEmpty) {
+                                          drops: isFresh(head.member) && !(opensFrom != nil && head.isViewer),
+                                          hidesHead: !headFlights.isEmpty) {
                                 pick(head.member.name)
                             } hover: { inside in
                                 if inside {
@@ -403,15 +543,18 @@ struct SwarmBand: View {
             .frame(width: layout.stage, height: SwarmBandLayout.body, alignment: .topLeading)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Team")
-            HStack(spacing: Space.md) {
+            HStack(spacing: Space.sm) {
                 if layout.showsLatest {
                     latest(heads: heads)
                         .frame(width: SwarmMetrics.bandLatest)
+                        .padding(.trailing, Space.xxs)
+                }
+                if layout.commands {
+                    commands(compact: layout.isNarrow)
                 }
                 actions
             }
-            .padding(.leading, Space.xs)
-            .padding(.trailing, Space.md)
+            .padding(.horizontal, Space.xs)
             .frame(width: layout.trailing, alignment: .trailing)
             .arrivesInTurn(seats.count + 1, active: playsArrival)
         }
@@ -590,23 +733,22 @@ struct SwarmBand: View {
         .motion(Motion.reveal, value: swarm.posts.last?.number)
     }
 
+    // The board and tuck buttons stand in a column beside the two commands, so each row
+    // of the pair lines up.
     private var actions: some View {
-        VStack(spacing: Space.xxs) {
-            boardButton
-            GlyphButton(icon: "ellipsis", side: ControlHeight.sm)
-                .appTooltip("Swarm actions")
-                .appMenu { menu() }
-                .accessibilityLabel("Swarm actions")
-                .accessibilityIdentifier("swarm-actions")
-            GlyphButton(icon: "chevron.up", side: ControlHeight.sm) { setTucked(true) }
+        VStack(spacing: Space.sm) {
+            boardButton(side: ControlHeight.md)
+            GlyphButton(icon: "chevron.up", raised: true) { setTucked(true) }
                 .appTooltip("Tuck the band away")
                 .accessibilityLabel("Tuck the band away")
                 .accessibilityIdentifier("swarm-tuck")
         }
     }
 
-    private var boardButton: some View {
-        GlyphButton(icon: "text.bubble", side: ControlHeight.sm, active: model.board != nil) {
+    // The button holds the swarm's wash while the board is open.
+    private func boardButton(side: CGFloat) -> some View {
+        GlyphButton(icon: "text.bubble", side: side, active: model.board != nil, raised: true,
+                    wash: RailTool.swarm.tint) {
             model.toggleBoard()
         }
         .appTooltip(model.board == nil ? "Open the board" : "Close the board")
@@ -614,26 +756,99 @@ struct SwarmBand: View {
         .accessibilityIdentifier("swarm-board-toggle")
     }
 
-    private func menu() -> [MenuEntry] {
-        var entries: [MenuEntry] = [
-            .item("Copy the board as text", icon: "doc.on.doc", disabled: swarm.posts.isEmpty) {
-                Pasteboard.copy(Swarm.transcript(of: swarm.posts))
-                note.show("Copied the board", icon: "doc.on.doc")
-            }]
-        // Only the session that leads the swarm can stop it or end it.
-        guard viewer.role == .coordinator, let swarms else { return entries }
-        let running = swarm.live.count { swarms.state(of: $0) == .active }
-        if running > 0 {
-            entries.append(.item("Stop every member's turn", icon: "stop.circle") {
-                let stopped = swarms.stopAll(swarm.id)
-                note.show("Stopped \(counted(stopped, "turn"))", icon: "stop.circle")
+    // MARK: - Commands
+
+    // The members with a turn that is running or waiting on the person.
+    private var atWork: [Swarm.Member] {
+        guard !swarm.isFinished, let swarms else { return [] }
+        return swarm.live.filter { swarms.state(of: $0) == .active }
+    }
+
+    // The two commands only the coordinator has, said in words so neither hides in a
+    // menu. In a narrow pane they keep their glyphs and give the room to the team.
+    @ViewBuilder
+    private func commands(compact: Bool) -> some View {
+        let canStop = !atWork.isEmpty
+        VStack(spacing: Space.sm) {
+            if compact {
+                stopGlyph(side: ControlHeight.md, enabled: canStop)
+                GlyphButton(icon: "xmark", tint: Theme.warningText, raised: true, action: confirmEnd)
+                    .appTooltip("End swarm…")
+                    .accessibilityLabel("End swarm")
+                    .accessibilityIdentifier("swarm-end")
+            } else {
+                Group {
+                    if let told {
+                        ActionButton(title: "Stopped \(told)", tone: .sunken, height: ControlHeight.md,
+                                     icon: "checkmark", fills: true)
+                            .accessibilityLabel("Stopped \(counted(told, "turn"))")
+                            .transition(.fadeIn)
+                    } else {
+                        ActionButton(title: "Stop turns", tone: .caution(), height: ControlHeight.md,
+                                     icon: "stop.fill", iconTint: Theme.deletion, fills: true, action: stopTurns)
+                            .disabled(!canStop)
+                            .appTooltip(canStop ? "Stop every turn that is running or waiting on you. The swarm stays."
+                                        : "No turn is running")
+                            .accessibilityLabel("Stop every member's turn")
+                            .accessibilityIdentifier("swarm-stop")
+                    }
+                }
+                ActionButton(title: "End swarm…", tone: .caution(marked: true), height: ControlHeight.md,
+                             fills: true, action: confirmEnd)
+                    .accessibilityIdentifier("swarm-end")
+            }
+        }
+        .frame(width: compact ? ControlHeight.md : SwarmMetrics.bandCommands)
+        .motion(Motion.reveal, value: told)
+    }
+
+    private func stopGlyph(side: CGFloat, enabled: Bool) -> some View {
+        GlyphButton(icon: told == nil ? "stop.fill" : "checkmark", side: side,
+                    tint: told == nil ? Theme.deletion : nil, raised: true, action: stopTurns)
+            .disabled(!enabled)
+            .opacity(enabled || told != nil ? 1 : 0.38)
+            .appTooltip(enabled ? "Stop every turn that is running or waiting on you" : "No turn is running")
+            .accessibilityLabel("Stop every member's turn")
+            .accessibilityValue(told.map { "Stopped \(counted($0, "turn"))" } ?? "")
+            .accessibilityIdentifier("swarm-stop")
+    }
+
+    // Calls off every turn that is running or waiting on the person. The swarm, its board
+    // and what was merged stay. Each stopped head shakes, one a step after another, and
+    // the button says how many it stopped before it goes quiet.
+    private func stopTurns() {
+        guard let swarms, told == nil else { return }
+        let names = atWork.map(\.name)
+        let stopped = swarms.stopAll(swarm.id)
+        guard stopped > 0 else { return }
+        model.picked = nil
+        told = stopped
+        AccessibilityNotification.Announcement("Stopped \(counted(stopped, "turn"))").post()
+        if !reduceMotion {
+            for (order, name) in names.enumerated() {
+                play(after: Motion.wireStep * Double(order)) { plays[name, default: HeadPlays()].shakes += 1 }
+            }
+        }
+        play(after: Motion.doneHold) { told = nil }
+    }
+
+    // The picture of the band is taken before the dialog covers it. Once the person
+    // confirms, the band burns from that picture while the members are removed.
+    private func confirmEnd() {
+        guard let swarms else { return }
+        let seats = swarm.seats
+        let layout = SwarmBandLayout(width: room.width, seats: seats.count, commands: leads)
+        let heads = heads()
+        let height = tucked ? SwarmMetrics.bandTucked : SwarmMetrics.band
+        let smoke: SwarmBandModel.Smoke? = reduceMotion ? nil : picture.take().map { picture in
+            SwarmBandModel.Smoke(picture: picture, height: height, bursts: seats.compactMap { seat in
+                guard let name = seat.member, let head = heads[name],
+                      let frame = headFrame(name, seats: seats, layout: layout) else { return nil }
+                return SmokeAway.Burst(point: CGPoint(x: frame.midX, y: frame.midY), colour: head.face.colour)
             })
         }
-        entries.append(.separator)
-        entries.append(.item("End swarm…", kind: .destructive, icon: "xmark") {
-            SwarmActions.confirmEnd(swarm, sessionID: sessionID, store: store, swarms: swarms, dialogs: dialogs)
-        })
-        return entries
+        SwarmActions.confirmEnd(swarm, sessionID: sessionID, store: store, swarms: swarms, dialogs: dialogs,
+                                began: { model.beginEnding(smoke) }, failed: { model.cancelEnding() })
     }
 
     // MARK: - Tucked
@@ -705,8 +920,11 @@ struct SwarmBand: View {
                     .layoutPriority(1)
             }
             HStack(spacing: Space.xs) {
-                boardButton
-                GlyphButton(icon: "chevron.down", side: ControlHeight.sm) { setTucked(false) }
+                if leads {
+                    stopGlyph(side: ControlHeight.sm, enabled: !atWork.isEmpty)
+                }
+                boardButton(side: ControlHeight.sm)
+                GlyphButton(icon: "chevron.down", side: ControlHeight.sm, raised: true) { setTucked(false) }
                     .appTooltip("Show the whole band")
                     .accessibilityLabel("Show the whole band")
                     .accessibilityIdentifier("swarm-untuck")

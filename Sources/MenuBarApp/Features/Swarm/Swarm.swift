@@ -93,7 +93,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // The team the person asked for when they started the swarm. The coordinator is told
     // of it in its brief. It is a wish, not a limit the board holds the coordinator to.
     struct TeamHints: Equatable, Sendable {
-        static let workerChoices = 2...6
+        static let workerChoices = 1...8
 
         // Nil leaves the number of workers to the coordinator.
         var workers: Int?
@@ -108,6 +108,13 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         }
 
         var wish: Wish { Wish(workers: workers ?? 0, verifier: verifierAgent != nil) }
+
+        // The team in one line, for the message that started the swarm.
+        var summary: String {
+            let workers = workers.map { "\(counted($0, "worker")) on \(workerAgent.title)" }
+                ?? "Workers on \(workerAgent.title), as many as the coordinator picks"
+            return workers + (verifierAgent.map { ", verifier on \($0.title)" } ?? "")
+        }
     }
 
     // The part of the asked-for team the board keeps: how many places to hold before

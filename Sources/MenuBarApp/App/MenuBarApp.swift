@@ -194,7 +194,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defaults: { [runner] agent in runner.catalog.defaults(for: agent) },
             stop: { [runner] id in runner.stop(id) },
             teamSettled: { [runner] id in runner.swarmSettled(id) },
-            bots: { [appSettings] in appSettings.agentAvatars.map { $0.url.lastPathComponent } })
+            bots: { [appSettings] in appSettings.agentAvatars.map { $0.url.lastPathComponent } },
+            begin: { [runner] id, task, attachments, hints in
+                runner.startSwarm(task: task, attachments: attachments, hints: hints, sessionID: id)
+            })
         swarms.dealMissingBots()
         runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
         runner.isTeamMember = { [swarms] id in swarms.coordinator(of: id) != nil }

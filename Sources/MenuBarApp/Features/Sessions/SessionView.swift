@@ -69,11 +69,8 @@ struct SessionView: View {
     // Where the header's second opinion control sits and how big the ask card drew, so
     // the card can be hung under whatever opened it.
     @State var headerOpinionFrame = CGRect.zero
-    // What is being picked in the Swarm seat's launch panel, while it is open, and where
-    // the seat sits, so the panel can be hung under it.
-    @State var swarmLaunch: SwarmLaunchDraft?
+    // Where the Swarm seat sits, so the band under the tabs can put its wash under it.
     @State var swarmSeatFrame = CGRect.zero
-    @State var swarmPanelSize = CGSize.zero
     @State var swarmBand = SwarmBandModel()
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
@@ -312,7 +309,6 @@ struct SessionView: View {
             }
             .background(Theme.background)
             .overlay(alignment: .topLeading) { opinionLayer(session) }
-            .overlay(alignment: .topLeading) { swarmLaunchLayer(session) }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })
             .environment(\.secondOpinionLineup, SecondOpinionLineup.reviewers(
@@ -320,7 +316,8 @@ struct SessionView: View {
             .onChange(of: tab) {
                 if tab != .explorer { fileReferenceReturn = false }
                 secondOpinion.close()
-                swarmLaunch = nil
+                // The band a swarm is set up in lives on the conversation. The draft is kept.
+                swarms?.closeSetup(for: sessionID)
                 // Choosing a tab asks to see it, so a maximized terminal gives the room back.
                 terminals.setMaximized(false, for: terminalScope)
             }
@@ -678,8 +675,8 @@ struct SessionView: View {
     // for themselves.
     private var escapeIsUnclaimed: Bool {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
-            && !findFocused && !previewAddressFocused && swarmLaunch == nil
-            && !swarmBand.hasSurface
+            && !findFocused && !previewAddressFocused
+            && swarms?.openDraft(for: sessionID) == nil && !swarmBand.hasSurface
     }
 
     // The Swarm seat's key works wherever the seat is on the rail.

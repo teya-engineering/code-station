@@ -34,6 +34,8 @@ struct SwarmBoard: View {
     @State private var feedHeight: CGFloat = 0
     // How many times each post has been asked for by a tick or the latest post.
     @State private var shown: [String: Int] = [:]
+    // The board has just been copied, which its copy button shows as a tick.
+    @State private var copied = false
     @Namespace private var filter
 
     var body: some View {
@@ -100,6 +102,21 @@ struct SwarmBoard: View {
                 .accessibilityLabel(allOpen ? "Fold every post" : "Open every post")
                 .disabled(swarm.posts.isEmpty)
                 .accessibilityIdentifier("swarm-fold-all")
+                GlyphButton(icon: copied ? "checkmark" : "doc.on.doc", side: ControlHeight.sm,
+                            tint: copied ? Theme.addition : nil) {
+                    Pasteboard.copy(Swarm.transcript(of: swarm.posts))
+                    copied = true
+                    AccessibilityNotification.Announcement("Copied the board").post()
+                }
+                .appTooltip(copied ? "Copied" : "Copy the board as text")
+                .accessibilityLabel("Copy the board as text")
+                .disabled(swarm.posts.isEmpty)
+                .accessibilityIdentifier("swarm-board-copy")
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(Motion.doneHold))
+                    copied = false
+                }
                 GlyphButton(icon: "xmark", side: ControlHeight.sm, action: close)
                     .appTooltip("Close the board")
                     .accessibilityLabel("Close the board")

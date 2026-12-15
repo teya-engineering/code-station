@@ -251,6 +251,15 @@ enum Theme {
         light: NSColor(srgbRed: 0.98, green: 0.90, blue: 0.88, alpha: 1),
         dark: NSColor(srgbRed: 0.27, green: 0.14, blue: 0.13, alpha: 1))
 
+    // Smoke rising off something that has just been ended, and the thinner smoke mixed
+    // into it. Dark on paper and pale on charcoal, so it shows in both.
+    static let smoke = adaptive(
+        light: NSColor(srgbRed: 0.29, green: 0.28, blue: 0.25, alpha: 1),
+        dark: NSColor(srgbRed: 0.86, green: 0.85, blue: 0.80, alpha: 1))
+    static let smokeThin = adaptive(
+        light: NSColor(srgbRed: 0.49, green: 0.48, blue: 0.44, alpha: 1),
+        dark: NSColor(srgbRed: 0.66, green: 0.65, blue: 0.61, alpha: 1))
+
     // The terminal a command's output is read in. Dark in both appearances, so a command
     // reads as a shell would print it rather than as another card, and so the same run of
     // text looks the same whichever appearance the reader is in.
