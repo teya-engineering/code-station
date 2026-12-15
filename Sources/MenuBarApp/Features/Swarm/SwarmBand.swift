@@ -158,7 +158,7 @@ struct SwarmBandHost<Content: View>: View {
             content
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(seatSpace)).minX } action: { leading = $0 }
+        .onGeometryChange(for: CGFloat.self) { [seatSpace] in $0.frame(in: .named(seatSpace)).minX } action: { leading = $0 }
         .motion(Motion.leave, value: membership != nil)
         .motion(Motion.leave, value: settingUp)
         .motion(Motion.arrive, value: model.ending)
