@@ -240,7 +240,7 @@ struct SwarmBandSeat: View {
                                                                          lineCap: .round, lineJoin: .round))
                                 .padding(Space.xs)
                         }
-                        .background(Circle().fill(Theme.card).padding(-Space.xxs))
+                        .background(Circle().fill(Theme.swarmFloor).padding(-Space.xxs))
                         .offset(x: Space.xs, y: Space.xxs)
                         .transition(.opacity)
                 }
@@ -258,10 +258,10 @@ struct SwarmBandSeat: View {
             Text("Removed").font(Typography.caption).foregroundStyle(.tertiary)
         case .merged:
             if let merge = head.member.merged {
-                DiffPair(added: merge.added, removed: merge.removed).fixedSize()
+                DiffPair(added: merge.added, removed: merge.removed, onWash: true).fixedSize()
             }
         case .working:
-            Text(activity).font(Typography.caption).foregroundStyle(.secondary)
+            Text(activity).font(Typography.caption).foregroundStyle(Theme.secondaryTextOnWash)
         case .standingBy:
             Text(finished ? (head.member.role == .coordinator ? "Finished" : "Stood down") : "Standing by")
                 .font(Typography.caption)

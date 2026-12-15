@@ -11,13 +11,15 @@ struct DiffPair: View {
     var size: CGFloat = Typography.Size.caption
     var spacing: CGFloat = Space.xs
     var weight: Font.Weight = .semibold
+    // The pair lies on a wash of colour and not on a card or the canvas.
+    var onWash = false
 
     var body: some View {
         HStack(spacing: spacing) {
             // Verbatim, or a four-figure count is read as a localised number and comes
             // out grouped: +1,234 beside −86.
             Text(verbatim: "+\(added)").foregroundStyle(Theme.addition)
-            Text(verbatim: "−\(removed)").foregroundStyle(Theme.deletion)
+            Text(verbatim: "−\(removed)").foregroundStyle(onWash ? Theme.deletionTextOnWash : Theme.deletion)
         }
         .font(.mono(size, weight))
     }

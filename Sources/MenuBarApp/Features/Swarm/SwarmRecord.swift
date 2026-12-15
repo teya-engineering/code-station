@@ -98,11 +98,11 @@ struct SwarmRecordStrip: View {
         .background {
             ZStack {
                 if !tucked {
-                    Theme.sunken
+                    Theme.swarmStrip
                     HStack {
                         Text(record.start, format: .dateTime.hour().minute())
                             .capsText()
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Theme.secondaryTextOnWash)
                         Spacer(minLength: 0)
                         Text(finished ? "END" : "NOW").capsText().foregroundStyle(Theme.accent)
                     }
@@ -113,8 +113,8 @@ struct SwarmRecordStrip: View {
                 }
             }
         }
-        .overlay(alignment: .top) { if !tucked { Hairline() } }
-        .overlay(alignment: .bottom) { Hairline(Theme.border) }
+        .overlay(alignment: .top) { if !tucked { Hairline(Theme.swarmEdge) } }
+        .overlay(alignment: .bottom) { Hairline(Theme.swarmEdge) }
         .motion(Motion.hover, value: lit)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Posts over time")

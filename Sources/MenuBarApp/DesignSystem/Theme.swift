@@ -58,12 +58,12 @@ enum Theme {
     static let secondaryText = adaptive(
         light: NSColor(srgbRed: 106.0 / 255, green: 108.0 / 255, blue: 96.0 / 255, alpha: 1),
         dark: .secondaryLabelColor)
-    // The quieter text where it lies on a faint wash of colour, such as a post on a
-    // swarm's board. A wash darkens paper, so the grey is a step deeper there to stay
-    // readable.
+    // The quieter text where it lies on a wash of colour, such as a post on a swarm's
+    // board or the swarm band. A wash darkens paper and lightens charcoal, so the grey
+    // is a step deeper on one and a step brighter on the other to stay readable.
     static let secondaryTextOnWash = adaptive(
         light: NSColor(srgbRed: 96.0 / 255, green: 98.0 / 255, blue: 87.0 / 255, alpha: 1),
-        dark: .secondaryLabelColor)
+        dark: NSColor(white: 1, alpha: 0.7))
     static let field = adaptive(
         light: NSColor(srgbRed: 0.102, green: 0.102, blue: 0.082, alpha: 0.05),
         dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.05))
@@ -212,6 +212,12 @@ enum Theme {
     static let deletionText = adaptive(
         light: deletionLight,
         dark: NSColor(srgbRed: 0.928, green: 0.544, blue: 0.513, alpha: 1))
+
+    // Removed lines counted on a wash of colour, such as the swarm band. A wash on
+    // charcoal is lighter than the card, so the red is lifted once more to stay readable.
+    static let deletionTextOnWash = adaptive(
+        light: deletionLight,
+        dark: NSColor(srgbRed: 0.960, green: 0.660, blue: 0.630, alpha: 1))
 
     // A merged pull request, in GitHub's merge purple. Only a pull request wears it.
     static let mergedNSColor = adaptiveNSColor(
@@ -438,6 +444,20 @@ enum Theme {
                     blue: CGFloat(hex & 0xFF) / 255,
                     alpha: alpha)
         }
+    }
+
+    // What the swarm band is made of: a floor of the swarm's colour mixed into the card,
+    // the record strip a step deeper and the plate under the task deepest, with a rail of
+    // the full colour. Each is solid, so a mark can cut its edge out of the one it sits
+    // on. WarningContrastTests measures the words on them.
+    static let swarmFloor = swarmSurface(SwarmMetrics.bandFloor)
+    static let swarmStrip = swarmSurface(SwarmMetrics.bandStrip)
+    static let swarmPlate = swarmSurface(SwarmMetrics.bandPlate)
+    static let swarmRail = RailTint.swarm.colour ?? RailTint.swarm.ink
+    static let swarmEdge = RailTint.swarm.edge
+
+    private static func swarmSurface(_ share: (light: CGFloat, dark: CGFloat)) -> Color {
+        solid(wash(NSColor(swarmRail), light: share.light, dark: share.dark), on: card)
     }
 
     private static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {

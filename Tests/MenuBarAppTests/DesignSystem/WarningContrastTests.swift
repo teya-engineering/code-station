@@ -284,4 +284,41 @@ struct WarningContrastTests {
             }
         }
     }
+
+    // The swarm band is a floor of the swarm's colour, with a deeper strip for its record
+    // and a deeper plate under its task. Everything written on the band has to read on
+    // the surface it lies on.
+    @Test func everySwarmBandSurfaceIsReadableInBothAppearances() throws {
+        for appearance in try appearances() {
+            let floor = try swatch(Theme.swarmFloor, in: appearance)
+            let strip = try swatch(Theme.swarmStrip, in: appearance)
+            let plate = try swatch(Theme.swarmPlate, in: appearance)
+            let pairs: [(String, Color, Swatch)] = [
+                ("task on the plate", Color(nsColor: .labelColor), plate),
+                ("readings on the plate", Theme.secondaryTextOnWash, plate),
+                ("needs you on the plate", Theme.attentionText, plate),
+                ("added lines on the plate", Theme.addition, plate),
+                ("removed lines on the plate", Theme.deletionTextOnWash, plate),
+                ("names on the floor", Color(nsColor: .labelColor), floor),
+                ("state lines on the floor", Theme.secondaryTextOnWash, floor),
+                ("needs you on the floor", Theme.attentionText, floor),
+                ("a problem on the floor", Theme.warningText, floor),
+                ("added lines on the floor", Theme.addition, floor),
+                ("removed lines on the floor", Theme.deletionTextOnWash, floor),
+                ("the start on the strip", Theme.secondaryTextOnWash, strip),
+                ("now on the strip", Theme.accent, strip)
+            ]
+            for (part, colour, surface) in pairs {
+                let words = try swatch(colour, in: appearance).over(surface)
+                #expect(words.contrast(against: surface) >= 4.5,
+                        "\(part) on \(appearance.name.rawValue)")
+            }
+            // The rail and the floor are what tell the band from the paper round it.
+            let card = try swatch(Theme.card, in: appearance)
+            #expect(try swatch(Theme.swarmRail, in: appearance).contrast(against: card) >= 2,
+                    "rail on \(appearance.name.rawValue)")
+            #expect(plate.contrast(against: floor) > 1 && floor.contrast(against: card) > 1,
+                    "steps on \(appearance.name.rawValue)")
+        }
+    }
 }

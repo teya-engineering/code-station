@@ -84,7 +84,7 @@ struct SwarmSetupBand: View {
     let draft: SwarmDraft
     // The room the band and what hangs from it may take: the whole conversation page.
     let room: CGSize
-    // The middle of the Swarm seat over the band, which the wash sits under.
+    // The middle of the Swarm seat over the band, which the floor floods out from.
     let seatX: CGFloat?
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
@@ -147,7 +147,8 @@ struct SwarmSetupBand: View {
         }
         .frame(height: opened ? height : 0, alignment: .top)
         .frame(maxWidth: .infinity)
-        .background(surface)
+        .background(SwarmBandFloor(seatX: seatX, flooded: opened))
+        .overlay { SwarmBandEdges(drawn: opened) }
         // While it opens the band shows only as much as it has unfolded. Once open, what
         // hangs from it is drawn over the chat under it.
         .clipShape(Rectangle().size(width: max(room.width, 0),
@@ -192,13 +193,6 @@ struct SwarmSetupBand: View {
         }
     }
 
-    private var surface: some View {
-        ZStack {
-            Theme.card
-            SwarmBandWash(centre: seatX ?? room.width, reach: max(room.width / 2, 1))
-        }
-    }
-
     private func edit(_ change: (inout SwarmDraft) -> Void) {
         swarms?.editDraft(sessionID, change)
     }
@@ -230,7 +224,7 @@ struct SwarmSetupBand: View {
         HStack(alignment: .top, spacing: Space.md) {
             RailGlyph(tool: .swarm, colour: RailTool.swarm.mark, playing: true)
                 .frame(width: SwarmMetrics.bandGlyph, height: SwarmMetrics.bandGlyph)
-                .surface(RailTool.swarm.tint.wash, cornerRadius: Radius.control, border: RailTool.swarm.tint.edge)
+                .surface(Theme.card, cornerRadius: Radius.control, border: Theme.swarmEdge)
                 .padding(.top, (ControlHeight.xl - SwarmMetrics.bandGlyph) / 2)
             Tweened(progress: CGFloat(refusals)) { progress in
                 briefField.offset(x: TurnMotion.shake(TurnMotion.stage(progress)))
@@ -451,7 +445,7 @@ struct SwarmSetupBand: View {
                     AgentSquare(colour: lead.tint)
                     Text(lead.title)
                         .font(Typography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryTextOnWash)
                 }
             }
             .lineLimit(1)
@@ -554,7 +548,7 @@ struct SwarmSetupBand: View {
             if let note {
                 Text(note)
                     .font(Typography.caption)
-                    .foregroundStyle(warns ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(warns ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(Theme.secondaryTextOnWash))
                     .contentTransition(.opacity)
                     .motion(Motion.reveal, value: note)
             }
@@ -605,7 +599,7 @@ struct SwarmSetupBand: View {
                     .foregroundStyle(.tertiary)
                 Text(baseBranch == nil ? "Each worker forks this session's checkout" : "Each worker forks")
                     .font(Typography.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryTextOnWash)
                     .fixedSize()
                 if let baseBranch {
                     Text(baseBranch)
@@ -615,7 +609,7 @@ struct SwarmSetupBand: View {
                 Spacer(minLength: Space.md)
                 Text(status.text)
                     .font(Typography.caption)
-                    .foregroundStyle(status.warns ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(status.warns ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(Theme.secondaryTextOnWash))
                     .contentTransition(.opacity)
                     .layoutPriority(1)
                 if draft.queued {
@@ -632,32 +626,69 @@ struct SwarmSetupBand: View {
         .padding(.trailing, Space.xl)
         .frame(height: SwarmMetrics.bandSetupStrip)
         .frame(maxWidth: .infinity)
-        .background(nonGitProject == nil ? Color.clear : Theme.warningBackground)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-        }
+        .background(nonGitProject == nil ? Theme.swarmStrip : Theme.warningBackground)
+        .overlay(alignment: .top) { Hairline(Theme.swarmEdge) }
+        .overlay(alignment: .bottom) { Hairline(Theme.swarmEdge) }
         .motion(Motion.reveal, value: status)
         .accessibilityElement(children: .combine)
     }
 }
 
-// The swarm's colour washed into the band's surface, round one point on its top edge:
-// under the Swarm seat while a swarm is set up, and in the leading corner once it runs.
-struct SwarmBandWash: View {
-    // How far along the band's top edge the wash is centred.
-    let centre: CGFloat
-    let reach: CGFloat
+// The floor both bands lie on: the swarm's colour mixed into the card, even from edge to
+// edge. A band that has just opened floods it out from under the Swarm seat.
+struct SwarmBandFloor: View {
+    // Where along the top edge the flood starts.
+    let seatX: CGFloat?
+    let flooded: Bool
 
     var body: some View {
         GeometryReader { geometry in
-            RadialGradient(colors: [Theme.wash(NSColor(RailTool.swarm.mark), light: SwarmMetrics.bandWash.light,
-                                               dark: SwarmMetrics.bandWash.dark), .clear],
-                           center: .center, startRadius: 0, endRadius: reach)
-                .frame(width: reach * 2, height: reach * 2)
-                .position(x: centre, y: 0)
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-                .clipped()
+            let centre = seatX ?? 0
+            // Far enough to pass the corner furthest from the seat.
+            let reach = hypot(max(centre, geometry.size.width - centre), geometry.size.height) + Space.xs
+            ZStack {
+                Theme.card
+                Theme.swarmFloor
+                    .clipShape(Flood(centre: centre, radius: flooded ? reach : 0))
+                    .motion(Motion.wash, value: flooded)
+            }
         }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private struct Flood: Shape {
+        let centre: CGFloat
+        var radius: CGFloat
+
+        var animatableData: CGFloat {
+            get { radius }
+            set { radius = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            Path(ellipseIn: CGRect(x: centre - radius, y: -radius, width: radius * 2, height: radius * 2))
+        }
+    }
+}
+
+// What marks a band as the swarm's own over everything on it: a rule along its top and a
+// rail of the swarm's full colour down its leading edge, the way a post wears its author.
+struct SwarmBandEdges: View {
+    // False until the rail has drawn down, for a band that has just opened.
+    var drawn = true
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Hairline(Theme.swarmEdge)
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(Theme.swarmRail)
+                    .frame(width: SwarmMetrics.bandRail, height: drawn ? geometry.size.height : 0)
+                    .motion(Motion.draw, value: drawn)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

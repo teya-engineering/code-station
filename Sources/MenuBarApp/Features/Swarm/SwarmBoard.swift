@@ -333,6 +333,9 @@ struct SwarmPostRow: View {
     var open: (() -> Void)? = nil
     // Arrives from below instead of from the side, for a row that takes another's place.
     var rolls = false
+    // Lays paper under the card's wash, for a post shown on a floor of colour. The wash
+    // is see-through, so without it the card would sink into the floor.
+    let paper: Bool
     var hover: (Bool) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -343,7 +346,7 @@ struct SwarmPostRow: View {
     @FocusState private var focused: Bool
 
     init(post: Swarm.Post, viewer: String, isUnfolded: Binding<Bool>, face: SwarmFace? = nil, dimmed: Bool = false,
-         fresh: Bool = false, open: (() -> Void)? = nil, rolls: Bool = false,
+         fresh: Bool = false, open: (() -> Void)? = nil, rolls: Bool = false, paper: Bool = false,
          hover: @escaping (Bool) -> Void = { _ in }) {
         self.post = post
         self.viewer = viewer
@@ -352,6 +355,7 @@ struct SwarmPostRow: View {
         self.dimmed = dimmed
         self.open = open
         self.rolls = rolls
+        self.paper = paper
         self.hover = hover
         _landed = State(initialValue: !fresh)
         _railDrawn = State(initialValue: !fresh)
@@ -380,6 +384,7 @@ struct SwarmPostRow: View {
         .padding(.trailing, Space.md + Space.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(wash(hovering ? SwarmMetrics.postWashLit : SwarmMetrics.postWash))
+        .background(paper ? Theme.card : Color.clear)
         // A post that has just landed is marked once in its author's colour.
         .washes(on: arrived, colour: tint, strength: 0.2, cornerRadius: 0, outset: 0)
         .overlay(alignment: .leading) {

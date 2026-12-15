@@ -301,8 +301,15 @@ enum SwarmMetrics {
     static let setupHeadStep: CGFloat = 42
     static let record: CGFloat = 16
     static let recordTucked: CGFloat = 6
-    // How much of the swarm's colour the band's surface takes in its leading corner.
-    static let bandWash: (light: CGFloat, dark: CGFloat) = (0.1, 0.14)
+    // How much of the swarm's colour each of the band's surfaces takes over the card, on
+    // paper and on charcoal: the floor from edge to edge, the record strip a step deeper,
+    // and the plate under the lead block deepest. The plate is as deep as it can go on
+    // paper before the amber of a waiting member stops reading on it.
+    static let bandFloor: (light: CGFloat, dark: CGFloat) = (0.14, 0.10)
+    static let bandStrip: (light: CGFloat, dark: CGFloat) = (0.19, 0.15)
+    static let bandPlate: (light: CGFloat, dark: CGFloat) = (0.24, 0.21)
+    // The rail of the swarm's full colour down the band's leading edge.
+    static let bandRail: CGFloat = 3
     // The fill of the pill that names a waiting member on the tucked band.
     static let askWash: (light: CGFloat, dark: CGFloat) = (0.16, 0.22)
     // The lead block at each width, the latest post beside the band's commands, and the

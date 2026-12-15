@@ -108,8 +108,8 @@ final class SwarmBandModel {
 struct SwarmBandHost<Content: View>: View {
     let sessionID: UUID
     let model: SwarmBandModel
-    // Where the Swarm seat stands, in the space this view is told of, so the band's wash
-    // can sit under it.
+    // Where the Swarm seat stands, in the space this view is told of, so the band's floor
+    // can flood out from under it.
     let seat: CGRect
     let seatSpace: String
     @ViewBuilder let content: Content
@@ -220,7 +220,7 @@ struct SwarmBand: View {
     // How tall the band stood while this swarm was set up in it. A band that has just
     // started opens from there, so the chat barely moves.
     let opensFrom: CGFloat?
-    // The middle of the Swarm seat over the band, where the wash sat during setup.
+    // The middle of the Swarm seat over the band, which the floor floods out from.
     let seatX: CGFloat?
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
@@ -242,8 +242,9 @@ struct SwarmBand: View {
     // False only for a band that has just been started, until it has opened.
     @State private var arrived: Bool
     @State private var playsArrival: Bool
-    // The wash has slid from under the seat to the band's leading corner.
-    @State private var washHome: Bool
+    // False only for a band that opens on its own, until its floor has flooded out and
+    // its rail has drawn. One that opens from setup takes over a floor that is there.
+    @State private var surfaced: Bool
     // How many turns the Stop command has just called off, while its button says so.
     @State private var told: Int?
     @State private var picture = SurfacePicture()
@@ -286,7 +287,7 @@ struct SwarmBand: View {
         self.opensFrom = fresh ? opensFrom : nil
         _arrived = State(initialValue: !fresh)
         _playsArrival = State(initialValue: fresh)
-        _washHome = State(initialValue: !(fresh && opensFrom != nil && seatX != nil))
+        _surfaced = State(initialValue: !(fresh && opensFrom == nil))
     }
 
     // Only the session that leads the swarm can stop its turns or end it.
@@ -333,8 +334,9 @@ struct SwarmBand: View {
         }
         .frame(height: arrived ? height : opensFrom ?? 0, alignment: .top)
         .frame(maxWidth: .infinity)
-        .background(surface)
+        .background(SwarmBandFloor(seatX: seatX, flooded: surfaced))
         .background(SurfacePictureProbe(source: picture))
+        .overlay { SwarmBandEdges(drawn: surfaced) }
         .clipped()
         .coordinateSpace(.named(Self.space))
         .overlay(alignment: .topLeading) {
@@ -346,9 +348,9 @@ struct SwarmBand: View {
         .accessibilityLabel("Swarm")
         .accessibilityIdentifier("swarm-band")
         .onAppear {
+            surfaced = true
             guard !arrived else { return }
             withAnimation(reduceMotion ? nil : Motion.arrive) { arrived = true }
-            withAnimation(reduceMotion ? nil : Motion.wash) { washHome = true }
             // The coordinator's head is carried from where it stood during setup.
             guard opensFrom != nil, !reduceMotion, let lead = swarm.coordinator, let head = heads[lead.name],
                   let index = seats.firstIndex(where: { $0.member == lead.name }) else { return }
@@ -378,13 +380,6 @@ struct SwarmBand: View {
         .task(id: progressKey) {
             guard let swarms else { return }
             progress = await swarms.progress(in: swarm.id)
-        }
-    }
-
-    private var surface: some View {
-        ZStack {
-            Theme.card
-            SwarmBandWash(centre: washHome ? 0 : seatX ?? 0, reach: max(room.width / 2, 1))
         }
     }
 
@@ -556,6 +551,14 @@ struct SwarmBand: View {
             }
             .padding(.horizontal, Space.xs)
             .frame(width: layout.trailing, alignment: .trailing)
+            // A short rule parts the team from what it last said.
+            .overlay(alignment: .leading) {
+                if layout.showsLatest {
+                    Hairline(Theme.swarmEdge, axis: .vertical)
+                        .padding(.vertical, Space.xl)
+                        .accessibilityHidden(true)
+                }
+            }
             .arrivesInTurn(seats.count + 1, active: playsArrival)
         }
         .frame(height: SwarmBandLayout.body)
@@ -610,10 +613,10 @@ struct SwarmBand: View {
                     }
                 }
                 .font(Typography.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryTextOnWash)
                 .fixedSize()
                 if !layout.isNarrow, let total = swarm.mergedTotal, total.added + total.removed > 0 {
-                    DiffPair(added: total.added, removed: total.removed).fixedSize()
+                    DiffPair(added: total.added, removed: total.removed, onWash: true).fixedSize()
                 }
                 Spacer(minLength: 0)
                 if swarm.finishedAt == nil {
@@ -626,17 +629,26 @@ struct SwarmBand: View {
         .padding(.leading, layout.isNarrow ? Space.lg : Space.pane)
         .padding(.trailing, Space.lg)
         .frame(height: SwarmBandLayout.body)
+        .background(plate)
     }
 
-    // The swarm's glyph on a tile of its own colour. It beats while anyone works.
+    // The deeper surface the task sits on, closed by an edge on its trailing side, so
+    // the band's leading end reads as the swarm's own and not as a third header row.
+    private var plate: some View {
+        Theme.swarmPlate
+            .overlay(alignment: .trailing) { Hairline(Theme.swarmEdge, axis: .vertical) }
+            .accessibilityHidden(true)
+    }
+
+    // The swarm's glyph on a tile of paper with the swarm's edge, so it lifts off the
+    // plate. It beats while anyone works.
     private func glyph(side: CGFloat, heads: [String: SwarmHeads.Head]) -> some View {
-        let tint = RailTool.swarm.tint
         let shape = RoundedRectangle(cornerRadius: side > ControlHeight.sm ? Radius.control : Radius.inset)
         return RailGlyph(tool: .swarm, colour: RailTool.swarm.mark,
                          working: !swarm.isFinished && heads.values.contains { $0.standing == .working })
             .frame(width: side, height: side)
-            .background(shape.fill(tint.wash))
-            .overlay(shape.strokeBorder(tint.edge))
+            .background(shape.fill(Theme.card))
+            .overlay(shape.strokeBorder(Theme.swarmEdge))
     }
 
     private func readings(heads: [String: SwarmHeads.Head], asking: Int, compact: Bool) -> some View {
@@ -685,7 +697,7 @@ struct SwarmBand: View {
                 .contentTransition(.numericText(value: Double(count)))
             Text(word)
                 .font(Typography.caption)
-                .foregroundStyle(ink ?? Color.secondary)
+                .foregroundStyle(ink ?? Theme.secondaryTextOnWash)
         }
         .fixedSize()
         .accessibilityElement(children: .combine)
@@ -706,7 +718,8 @@ struct SwarmBand: View {
                 SwarmPostRow(post: post, viewer: viewer.name, isUnfolded: .constant(false),
                              face: heads[post.from]?.face,
                              fresh: Date().timeIntervalSince(post.date) < SwarmBoard.fresh,
-                             open: { model.openBoard(row: Swarm.FeedItem.postID(post.number)) }, rolls: true)
+                             open: { model.openBoard(row: Swarm.FeedItem.postID(post.number)) }, rolls: true,
+                             paper: true)
                     .id(post.number)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(Motion.leave)))
             } else {
@@ -718,7 +731,7 @@ struct SwarmBand: View {
                         Text("No posts yet").font(Typography.label)
                         Text("The coordinator is reading the code to split the task.")
                             .font(Typography.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.secondaryTextOnWash)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -859,14 +872,20 @@ struct SwarmBand: View {
     private func slim(seats: [Swarm.Seat], heads: [String: SwarmHeads.Head], layout: SwarmBandLayout,
                       picked: String?, asking: Swarm.Member?) -> some View {
         HStack(spacing: Space.lg) {
-            glyph(side: SwarmMetrics.bandGlyphTucked, heads: heads)
-            Text(swarm.title)
-                .font(Typography.body.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: SwarmMetrics.bandLeadNarrow, alignment: .leading)
-                .fixedSize(horizontal: !layout.isNarrow, vertical: false)
-                .layoutPriority(layout.isNarrow ? 0 : 1)
+            HStack(spacing: Space.lg) {
+                glyph(side: SwarmMetrics.bandGlyphTucked, heads: heads)
+                Text(swarm.title)
+                    .font(Typography.body.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: SwarmMetrics.bandLeadNarrow, alignment: .leading)
+                    .fixedSize(horizontal: !layout.isNarrow, vertical: false)
+            }
+            .padding(.leading, Space.pane)
+            .padding(.trailing, Space.lg)
+            .frame(height: SwarmBandLayout.tuckedBody)
+            .background(plate)
+            .layoutPriority(layout.isNarrow ? 0 : 1)
             HStack(spacing: Space.xxs / 2) {
                 ForEach(seats) { seat in
                     if let head = seat.member.flatMap({ heads[$0] }) {
@@ -931,7 +950,6 @@ struct SwarmBand: View {
             }
             .layoutPriority(2)
         }
-        .padding(.leading, Space.pane)
         .padding(.trailing, Space.md)
         .frame(height: SwarmBandLayout.tuckedBody)
         .motion(Motion.pop, value: asking?.name)
@@ -942,21 +960,21 @@ struct SwarmBand: View {
             if swarm.isFinished, let total = swarm.mergedTotal {
                 Text("\(counted(swarm.team.count { $0.merged != nil }, "branch", plural: "branches")) merged")
                     .font(Typography.detail.weight(.semibold))
-                DiffPair(added: total.added, removed: total.removed).fixedSize()
+                DiffPair(added: total.added, removed: total.removed, onWash: true).fixedSize()
             } else if let post = swarm.posts.last {
                 Text(verbatim: "@\(post.from)").font(Typography.detail.weight(.semibold)).fixedSize()
                 Image(systemName: "arrow.right").font(Typography.caption).foregroundStyle(.tertiary)
                 Text(verbatim: post.to.map { "@" + $0 }.joined(separator: ", "))
                     .font(Typography.detail)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryTextOnWash)
                     .layoutPriority(1)
                 Text(verbatim: post.text.split(whereSeparator: \.isNewline).joined(separator: " "))
                     .font(Typography.detail)
                     .foregroundStyle(post.kind == .problem ? AnyShapeStyle(Theme.warningText)
-                        : AnyShapeStyle(.secondary))
+                        : AnyShapeStyle(Theme.secondaryTextOnWash))
                     .truncationMode(.tail)
             } else {
-                Text("No posts yet").font(Typography.detail).foregroundStyle(.secondary)
+                Text("No posts yet").font(Typography.detail).foregroundStyle(Theme.secondaryTextOnWash)
             }
         }
         .lineLimit(1)
