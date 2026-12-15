@@ -370,6 +370,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | Need | Use |
 | --- | --- |
 | A small tag or value | `MonoChip`. A value that can run long sets `truncates` so it loses its middle instead of widening the pane, and shows its full text on hover only when it was cut. |
+| An installed version beside an update | `VersionComparison`: the version in use and, when an update is offered, the available version with an arrow between them. Versions use mono type and change with a numeric content transition. Agent updates sit inside the agent's `SettingsCard`, use an attention badge for an available release and a warning only for a failed update or an unsupported version. The check and update buttons answer immediately; only checks requested by the person animate their results. Update details unfold on demand, with command output capped by `.scrollCap(ScrollCap.short)`. |
 | A command and its arguments | `CommandChips`: one bordered chip per part. The parts wrap, and a part too long for a line of its own is cut in the middle. |
 | A run of chips or pills that should wrap rather than scroll | `FlowRow` (`Layout/FlowRow.swift`). A part wider than a whole line is offered the line's width, so a truncating part shortens. Set beside a label on `.firstTextBaseline`, it lines up with its first line. |
 | A small tag the person can take off, such as the LEAD mark on a picked project | `RemovableChip`: the chip with a cross inside it that brightens under the pointer. Give it a `removeLabel` that says what taking it off does. |

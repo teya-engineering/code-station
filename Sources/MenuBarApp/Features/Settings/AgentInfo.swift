@@ -22,6 +22,7 @@ final class AgentInfo {
     }
 
     let agent: AgentKind
+    let update: AgentUpdate
     private(set) var path: String?
     private(set) var version: String?
     private(set) var account: Account?
@@ -37,9 +38,12 @@ final class AgentInfo {
 
     // Making one costs nothing, since a view makes a spare each time it is redrawn.
     // Whoever keeps it calls refresh to look the agent up.
-    init(_ agent: AgentKind) { self.agent = agent }
+    init(_ agent: AgentKind) {
+        self.agent = agent
+        update = AgentUpdate(agent)
+    }
 
-    func refresh(readingUsage: Bool = false) {
+    func refresh(readingUsage: Bool = false, readingUpdates: Bool = false) {
         checks.forEach { $0.cancel() }
         checks = []
         path = ProcessManager.resolve(agent.command)
@@ -69,6 +73,9 @@ final class AgentInfo {
             self.version = version
             self.versionCheckFailed = version == nil
             self.isCheckingVersion = false
+            if readingUpdates {
+                await update.check(path: path, installedVersion: version)
+            }
         })
         if asksForAccount {
             checks.append(Task {
@@ -101,6 +108,16 @@ final class AgentInfo {
                        failed: versionCheckFailed || accountCheckFailed)
     }
 
+    func checkForUpdates() async {
+        guard !isCheckingVersion, !update.isWorking, !update.isChecking, let path else { return }
+        isCheckingVersion = true
+        let output = await cliVersion(at: path, searchPath: ProcessManager.searchPath)
+        version = output.flatMap { Self.version(in: $0, of: agent) }
+        versionCheckFailed = version == nil
+        isCheckingVersion = false
+        await update.check(path: path, installedVersion: version, force: true)
+    }
+
     // Nil until the answer is in. A check that could not reach the agent says nothing
     // either way about the sign-in.
     var signedIn: Bool? {
@@ -116,9 +133,9 @@ final class AgentInfo {
         let firstLine = output.split(whereSeparator: \.isNewline).first
         switch agent {
         case .claudeCode:
-            return output.split(separator: " ").first.map(String.init)
+            return firstLine?.split(separator: " ").first.map(String.init)
         case .codex:
-            return output.split(separator: " ").last.map(String.init)
+            return firstLine?.split(separator: " ").last.map(String.init)
         case .copilot:
             return firstLine?.split(separator: " ").last
                 .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
@@ -248,9 +265,11 @@ struct AgentInfoSet {
         all.first { $0.agent == agent }!
     }
 
-    func refresh(readingUsage: Bool = false) {
-        all.forEach { $0.refresh(readingUsage: readingUsage) }
+    func refresh(readingUsage: Bool = false, readingUpdates: Bool = false) {
+        all.forEach { $0.refresh(readingUsage: readingUsage, readingUpdates: readingUpdates) }
     }
+
+    var isUpdating: Bool { all.contains { $0.update.isWorking } }
 
     var readiness: [AgentKind: AgentReadiness] {
         Dictionary(uniqueKeysWithValues: all.map { ($0.agent, $0.readiness) })

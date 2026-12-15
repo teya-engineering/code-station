@@ -4,6 +4,8 @@ import Observation
 @MainActor
 @Observable
 final class AgentCatalog {
+    let agentInfo = AgentInfoSet()
+
     var agent: AgentKind {
         didSet { Preferences.agent.write(agent, in: preferences) }
     }
@@ -97,6 +99,11 @@ final class AgentCatalog {
     func refreshDiscoveredModels() async {
         catalogsAsked.formUnion(AgentKind.allCases)
         await readModels(for: AgentKind.allCases)
+    }
+
+    func refreshModels(for agent: AgentKind) async {
+        catalogsAsked.insert(agent)
+        await readModels(for: [agent])
     }
 
     // A read started while another is still asking wins: the older answer is dropped when

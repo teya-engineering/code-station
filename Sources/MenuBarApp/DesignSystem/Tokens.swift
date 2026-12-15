@@ -227,6 +227,7 @@ enum FormMetrics {
     static let guidanceHeight: CGFloat = 96
     static let pairedFieldsWidth: CGFloat = 340
     static let rowLabelWidth: CGFloat = 68
+    static let wideRowLabelWidth: CGFloat = 96
     static let inlineRowWidth: CGFloat = 360
 }
 
