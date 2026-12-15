@@ -305,13 +305,29 @@ final class SwarmStore {
     // MARK: - Ending
 
     // Calls off every turn the swarm is running, the coordinator's among them. Returns
-    // how many it stopped.
+    // how many it stopped. The board keeps the stop, so whoever is woken next is told
+    // their work was cut off rather than picking up as if nothing had happened.
     @discardableResult
     func stopAll(_ swarmID: UUID) -> Int {
         guard let swarm = swarm(swarmID) else { return 0 }
         let running = swarm.live.filter { store.session($0.sessionID) != nil && hands.isBusy($0.sessionID) }
+        guard !running.isEmpty else { return 0 }
+        // Kept before the turns stop, since a stopped turn ending is what sends a member
+        // its waiting posts.
+        update(swarmID) { $0.recordStop(of: running.map(\.name)) }
+        save()
         running.forEach { hands.stop($0.sessionID) }
         return running.count
+    }
+
+    // What a member's next turn is told about a stop it has not heard of. Taken once:
+    // the note is cleared as it is handed over.
+    func takeStopNote(for sessionID: UUID) -> String? {
+        guard let (swarm, member) = membership(of: sessionID),
+              let note = swarm.stopNote(for: member.name) else { return nil }
+        update(swarm.id) { $0.clearStop(of: member.name) }
+        save()
+        return note
     }
 
     // The members whose work would be lost if the swarm ended now: uncommitted changes,
@@ -440,13 +456,20 @@ final class SwarmStore {
               store.session(member.sessionID) != nil, !hands.isBusy(member.sessionID) else { return }
         let posts = swarm.unread(for: name)
         guard let last = posts.last else { return }
+        // A member the person stopped is not set going again by posts it was already
+        // owed. Only something posted after the stop wakes it.
+        if let stopped = member.stoppedAt, !posts.contains(where: { $0.date > stopped }) { return }
         // The prompt itself goes to the agent unseen, so the transcript says what woke it.
         store.append(ChatMessage(role: .system, text: "Swarm board\n\n" + Swarm.transcript(of: posts)),
                      to: member.sessionID)
         // Posts count as read only once they are on their way, so a dropped delivery
         // leaves them for the member's next wake.
-        guard hands.deliver(member.sessionID, SwarmInstructions.wake(member, posts: posts)) else { return }
-        update(swarmID) { $0.markRead(name, through: last.number) }
+        let note = swarm.stopNote(for: name)
+        guard hands.deliver(member.sessionID, SwarmInstructions.wake(member, posts: posts, stopNote: note)) else { return }
+        update(swarmID) {
+            $0.markRead(name, through: last.number)
+            $0.clearStop(of: name)
+        }
         save()
     }
 

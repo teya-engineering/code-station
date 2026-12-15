@@ -166,6 +166,8 @@ final class SessionRunner {
     @ObservationIgnored var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
     // Whether the swarm a session leads has a member with a turn running.
     @ObservationIgnored var isTeamAtWork: (UUID) -> Bool = { _ in false }
+    // Hands over, once, what a swarm member's next turn should be told about a stop.
+    @ObservationIgnored var takeSwarmNote: (UUID) -> String? = { _ in nil }
     // Whether a session is a swarm's worker or verifier rather than a session of its own.
     @ObservationIgnored var isTeamMember: (UUID) -> Bool = { _ in false }
 
@@ -971,7 +973,8 @@ final class SessionRunner {
             attachments: attachments,
             customInstructions: instructions?.isEmpty == false ? instructions : nil,
             expansion: expansion(of: text, sessionID: sessionID),
-            dictated: dictated)
+            dictated: dictated,
+            swarmNote: takeSwarmNote(sessionID))
         if (delivery ?? midTurnPromptDelivery()) == .now,
            steer(queued, sessionID: sessionID) { return }
         recordAddingIfMissing(sessionID).queue.append(queued)

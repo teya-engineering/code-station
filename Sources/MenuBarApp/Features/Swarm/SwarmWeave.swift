@@ -207,6 +207,15 @@ struct LoomGutter: View {
                         .position(x: layout.x(0), y: y)
                 case .removed:
                     cap.position(x: layout.x(lane), y: y)
+                case .stopped:
+                    ForEach(row.to, id: \.self) { stopped in
+                        Rectangle()
+                            .fill(Theme.deletion)
+                            .frame(width: SwarmMetrics.joinDot, height: SwarmMetrics.joinDot)
+                            .scaleEffect(landing.node ? 1 : LoomInk.seed)
+                            .opacity(landing.node ? 1 : 0)
+                            .position(x: layout.x(stopped), y: y)
+                    }
                 }
             }
         case .now:

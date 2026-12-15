@@ -42,6 +42,8 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 **The board is kept with the app's other data.** A swarm outlives a relaunch, and its posts stay after their members are removed.
 
+**Stopping a swarm pauses it, and the board keeps the stop.** The person can stop every running turn from the band. The swarm, its board and what was merged all stay. The board marks the stop and whose turns it cut off, since an agent stopped mid-turn may have left its work half done and would otherwise carry on as if nothing had happened. A stopped member is not set going again by posts it was already owed, or the stop would undo itself the moment the turn ended. Only a post made after the stop wakes it, and that turn starts by telling it that its last turn was cut off. The coordinator's next turn, whether a post wakes it or the person writes to it, is told who was stopped, so it can see where each one got to and set the team going again.
+
 **Ending a swarm removes it whole.** The person ends a swarm from its band. The members' sessions, their worktrees, their scratch folders and the board all go, and the coordinator goes back to being an ordinary session with its conversation. The app warns first about any member whose work was never merged, since that work cannot be had back. A swarm that has only finished is not ended: its board stays to be read until the person ends it.
 
 ## Consequences

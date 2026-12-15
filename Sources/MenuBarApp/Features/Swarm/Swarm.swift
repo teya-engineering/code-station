@@ -41,6 +41,9 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         // a member that is gone still has its face. Nil for the coordinator, which wears
         // its session's bot, and for a member of a board saved before bots were dealt.
         var bot: String?
+        // When the person last stopped the member's turn, kept until a later turn has been
+        // told, so the member knows its work may be half done.
+        var stoppedAt: Date?
 
         var id: String { name }
 
@@ -90,6 +93,12 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         var id: Int { number }
     }
 
+    // The person stopping every turn the swarm had running, and whose turns those were.
+    struct Stop: Codable, Equatable, Sendable {
+        var date: Date
+        var members: [String]
+    }
+
     // The team the person asked for when they started the swarm. The coordinator is told
     // of it in its brief. It is a wish, not a limit the board holds the coordinator to.
     struct TeamHints: Equatable, Sendable {
@@ -135,15 +144,20 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
 
     // Something that happened to the team, shown between the posts it happened among.
     struct Event: Identifiable, Equatable, Sendable {
-        enum Kind: String, Sendable { case joined, merged, removed }
+        enum Kind: String, Sendable { case joined, merged, removed, stopped }
 
         var kind: Kind
         var member: String
         var agent: AgentKind
         var date: Date
         var merge: Merge?
+        // For a stop, every member whose turn it cut off. The event itself sits on the
+        // coordinator, since the person stops the swarm through it.
+        var stopped: [String] = []
+        // Tells apart the stops, since one swarm can be stopped many times.
+        var number = 0
 
-        var id: String { "\(kind.rawValue)-\(member)" }
+        var id: String { kind == .stopped ? "stopped-\(number)" : "\(kind.rawValue)-\(member)" }
     }
 
     // One line of the board as the person reads it: a post, or something that happened
@@ -172,7 +186,7 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
         func involves(_ name: String) -> Bool {
             switch self {
             case .post(let post): post.from == name || post.to.contains(name)
-            case .event(let event): event.member == name
+            case .event(let event): event.member == name || event.stopped.contains(name)
             }
         }
     }
@@ -218,6 +232,8 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // Nil where the person left the team to the coordinator, and on a board saved before
     // the wish was kept.
     var wish: Wish?
+    // Optional so a board saved before stops were kept still loads.
+    var stops: [Stop]?
 
     init(id: UUID, task: String, coordinator: Member, createdAt: Date = Date()) {
         self.id = id
@@ -300,6 +316,12 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
             }
             if member.removed, let date = member.removedAt {
                 events.append(Event(kind: .removed, member: member.name, agent: member.agent, date: date))
+            }
+        }
+        if let lead = coordinator {
+            for (number, stop) in (stops ?? []).enumerated() {
+                events.append(Event(kind: .stopped, member: lead.name, agent: lead.agent, date: stop.date,
+                                    stopped: stop.members, number: number))
             }
         }
         let items = events.map(FeedItem.event) + posts.map(FeedItem.post)
@@ -473,6 +495,43 @@ struct Swarm: Identifiable, Codable, Equatable, Sendable {
     mutating func markRead(_ name: String, through number: Int) {
         guard let index = members.firstIndex(where: { $0.name == name }) else { return }
         members[index].readThrough = max(members[index].readThrough, number)
+    }
+
+    // The person stopped these members' turns. The coordinator is marked even when its
+    // own turn was not running, since it is the one that has to set the team going again.
+    mutating func recordStop(of names: [String], at date: Date = Date()) {
+        guard !names.isEmpty else { return }
+        stops = (stops ?? []) + [Stop(date: date, members: names)]
+        for index in members.indices
+        where names.contains(members[index].name) || members[index].role == .coordinator {
+            members[index].stoppedAt = members[index].stoppedAt ?? date
+        }
+    }
+
+    // What a member is told at the start of its next turn about the stops it has not
+    // heard of, or nil when there are none.
+    func stopNote(for name: String) -> String? {
+        guard let member = member(named: name), let since = member.stoppedAt else { return nil }
+        let time = since.formatted(date: .omitted, time: .shortened)
+        guard member.role == .coordinator else {
+            return "The person stopped your last turn at \(time) before it ended, so its work may be half done. "
+                + "Check where you got to before you carry on."
+        }
+        var stopped: [String] = []
+        for stop in stops ?? [] where stop.date >= since {
+            for name in stop.members where !stopped.contains(name) { stopped.append(name) }
+        }
+        let others = stopped.filter { $0 != name }.map { "@\($0)" }
+        let whose = others.isEmpty ? "your own turn" : others.joined(separator: ", ")
+            + (stopped.contains(name) ? " and your own turn" : "")
+        return "The person stopped the swarm at \(time), cutting off \(whose). That work may be half done. "
+            + "A stopped member stays stopped until a new post names it. Unless the person says otherwise, "
+            + "check where each one got to and post what it should do next."
+    }
+
+    mutating func clearStop(of name: String) {
+        guard let index = members.firstIndex(where: { $0.name == name }) else { return }
+        members[index].stoppedAt = nil
     }
 
     mutating func add(_ member: Member) {

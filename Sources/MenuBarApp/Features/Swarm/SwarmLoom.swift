@@ -94,6 +94,7 @@ struct Loom: Equatable {
                 return Row(id: item.id, content: .post(post), lanes: lanes, from: from, to: to, crossed: crossed)
             case .event(let event):
                 return Row(id: item.id, content: .event(event), lanes: lanes,
+                           to: event.stopped.compactMap { names.firstIndex(of: $0) },
                            lane: names.firstIndex(of: event.member))
             }
         }
@@ -125,7 +126,7 @@ struct Loom: Equatable {
                 return Focus(rows: [row.id], lanes: Set([row.from].compactMap { $0 } + row.to))
             case .event:
                 // What happens to a member is the coordinator's doing.
-                return Focus(rows: [row.id], lanes: Set([row.lane ?? 0, 0]))
+                return Focus(rows: [row.id], lanes: Set([row.lane ?? 0, 0] + row.to))
             case .now, .receipt:
                 break
             }

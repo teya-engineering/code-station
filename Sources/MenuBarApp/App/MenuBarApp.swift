@@ -202,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
         runner.isTeamMember = { [swarms] id in swarms.coordinator(of: id) != nil }
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
+        runner.takeSwarmNote = { [swarms] id in swarms.takeStopNote(for: id) }
         runner.beginSwarm = { [swarms] task, hints, id in
             swarms.start(task: task, coordinator: id, hints: hints)
         }

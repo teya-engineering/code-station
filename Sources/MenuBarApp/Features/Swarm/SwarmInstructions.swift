@@ -126,8 +126,8 @@ enum SwarmInstructions {
     }
 
     // What a member is sent when posts that mention it arrive while it waits.
-    static func wake(_ member: Swarm.Member, posts: [Swarm.Post]) -> String {
-        """
+    static func wake(_ member: Swarm.Member, posts: [Swarm.Post], stopNote: String? = nil) -> String {
+        (stopNote.map { $0 + "\n\n" } ?? "") + """
         New posts on the swarm board for @\(member.name):
 
         \(Swarm.transcript(of: posts))

@@ -593,7 +593,7 @@ struct SwarmEventRow: View {
         HStack(spacing: Space.sm) {
             Image(systemName: icon)
                 .font(Typography.caption.weight(.semibold))
-                .foregroundStyle(event.kind == .merged ? Theme.addition : Color(nsColor: .tertiaryLabelColor))
+                .foregroundStyle(iconColour)
                 .frame(width: Space.lg)
             words
                 .font(Typography.caption)
@@ -630,6 +630,15 @@ struct SwarmEventRow: View {
         case .joined: "plus"
         case .merged: "arrow.triangle.merge"
         case .removed: "minus"
+        case .stopped: "stop.fill"
+        }
+    }
+
+    private var iconColour: Color {
+        switch event.kind {
+        case .merged: Theme.addition
+        case .stopped: Theme.deletion
+        case .joined, .removed: Color(nsColor: .tertiaryLabelColor)
         }
     }
 
@@ -644,6 +653,12 @@ struct SwarmEventRow: View {
             return Text("Merged ") + name + Text(base.map { " into \($0)" } ?? "") + Text(commits)
         case .removed:
             return name + Text(" stood down")
+        case .stopped:
+            let names = event.stopped.map { Text("@\($0)").fontWeight(.semibold).foregroundStyle(.primary) }
+            let list = names.enumerated().reduce(Text("")) { line, next in
+                line + Text(next.offset == 0 ? "" : ", ") + next.element
+            }
+            return Text("You stopped ") + list
         }
     }
 }

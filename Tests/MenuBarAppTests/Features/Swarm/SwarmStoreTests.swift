@@ -515,6 +515,56 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.state(of: try #require(fixture.swarms.swarm(lead.id)?.member(named: "parser"))) == .waiting)
     }
 
+    @Test func aStopIsKeptOnTheBoardAndToldToWhoeverWakesNext() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let parser = try await fixture.add("parser", to: lead.id)
+        let verifier = try await fixture.add("verifier", role: .verifier, agent: .codex, to: lead.id)
+        fixture.delivered = []
+        fixture.busy = [parser.id, lead.id]
+        func to(_ id: UUID) -> [String] { fixture.delivered.filter { $0.sessionID == id }.map(\.prompt) }
+
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@parser also cover empty input").get()
+        #expect(fixture.swarms.stopAll(lead.id) == 2)
+        var swarm = try #require(fixture.swarms.swarm(lead.id))
+        #expect(swarm.stops?.map(\.members) == [["coordinator", "parser"]])
+        let stop = try #require(swarm.feed.last)
+        #expect(stop.id == "stopped-0" && stop.involves("parser") && !stop.involves("verifier"))
+
+        // A stop is not undone by the posts the member was already owed.
+        fixture.swarms.turnEnded(parser.id)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(to(parser.id).isEmpty)
+
+        // A new post wakes it, told first that its last turn was cut off.
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@parser check where you got to").get()
+        let wake = try #require(to(parser.id).first)
+        #expect(wake.hasPrefix("The person stopped your last turn"))
+        #expect(wake.contains("empty input") && wake.contains("check where you got to"))
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@verifier stand by").get()
+        #expect(to(verifier.id).first?.contains("The person stopped") == false)
+
+        // The coordinator's next turn hears who was stopped, once.
+        let note = try #require(fixture.swarms.takeStopNote(for: lead.id))
+        #expect(note.contains("@parser and your own turn"))
+        #expect(fixture.swarms.takeStopNote(for: lead.id) == nil)
+        swarm = try #require(fixture.swarms.swarm(lead.id))
+        #expect(swarm.members.allSatisfy { $0.stoppedAt == nil })
+    }
+
+    @Test func stoppingNothingLeavesNoMark() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("parser", to: lead.id)
+        fixture.busy = []
+
+        #expect(fixture.swarms.stopAll(lead.id) == 0)
+        #expect(fixture.swarms.swarm(lead.id)?.stops == nil)
+        #expect(fixture.swarms.takeStopNote(for: lead.id) == nil)
+    }
+
     @Test func theTeamIsAtWorkWhileAnyMemberHasATurnRunning() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }

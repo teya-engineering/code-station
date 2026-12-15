@@ -100,9 +100,12 @@ extension SessionRunner {
         var swarmTask = false
         // The team asked for with it, in one line.
         var swarmTeam: String? = nil
+        // What the agent is told first about a swarm stop it has not heard of. The
+        // person already sees the stop on the board, so it stays out of the transcript.
+        var swarmNote: String? = nil
 
         var prompt: String {
-            let text = expansion ?? text
+            let text = (swarmNote.map { $0 + "\n\n" } ?? "") + (expansion ?? text)
             guard let customInstructions else { return text }
             guard !text.isEmpty else { return customInstructions }
             return "\(text)\n\n\(customInstructions)"
