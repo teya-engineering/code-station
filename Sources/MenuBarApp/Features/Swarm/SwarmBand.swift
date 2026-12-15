@@ -123,7 +123,7 @@ struct SwarmBand: View {
     @FocusState private var focusedSeat: String?
     @FocusState private var cardFocused: Bool
 
-    private static let space = "swarm-band"
+    nonisolated private static let space = "swarm-band"
 
     // A post or a merge on its way between two members.
     private struct Bead: Identifiable {
