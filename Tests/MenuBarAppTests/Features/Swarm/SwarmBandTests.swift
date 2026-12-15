@@ -240,18 +240,19 @@ struct SwarmBandRenderingTests {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
+        // AppKit can shorten the window to fit the screen, so use the host's actual height.
         for width in [1200.0, 900.0, 620.0] {
             window.setContentSize(CGSize(width: width, height: 700))
             fixture.swarms.setBandTucked(false, for: coordinator.id)
             await settle(host.view)
             #expect(abs(room.chat.width - width) < 1)
-            #expect(abs(room.chat.height - (700 - SwarmMetrics.band)) < 1)
+            #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.band)) < 1)
             try capture(host.view, name: "band-\(Int(width))", reduceMotion: reduceMotion)
 
             fixture.swarms.setBandTucked(true, for: coordinator.id)
             await settle(host.view)
             #expect(abs(room.chat.width - width) < 1)
-            #expect(abs(room.chat.height - (700 - SwarmMetrics.bandTucked)) < 1)
+            #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandTucked)) < 1)
             try capture(host.view, name: "band-tucked-\(Int(width))", reduceMotion: reduceMotion)
         }
 
@@ -261,7 +262,7 @@ struct SwarmBandRenderingTests {
         model.openBoard(row: Swarm.FeedItem.postID(1))
         await settle(host.view)
         #expect(abs(room.chat.width - 1200) < 1)
-        #expect(abs(room.chat.height - (700 - SwarmMetrics.band)) < 1)
+        #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.band)) < 1)
         try capture(host.view, name: "band-board", reduceMotion: reduceMotion)
         model.picked = "api-contract"
         await settle(host.view)
