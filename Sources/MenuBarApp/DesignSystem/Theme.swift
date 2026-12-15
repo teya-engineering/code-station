@@ -100,6 +100,9 @@ enum Theme {
     static let attentionText = adaptive(
         light: NSColor(srgbRed: 0.541, green: 0.365, blue: 0.063, alpha: 1),
         dark: NSColor(srgbRed: 0.90, green: 0.72, blue: 0.36, alpha: 1))
+    // The amber laid faintly behind its own words, and the line round that wash.
+    static let attentionWash = wash(NSColor(attention), light: 0.11, dark: 0.14)
+    static let attentionEdge = attention.opacity(0.38)
 
     // An agent that only reads and proposes. Blue sits apart from the green, plain and
     // amber of the levels that let it act, so a session that can change nothing is never
@@ -250,6 +253,8 @@ enum Theme {
     static let warningBackground = adaptive(
         light: NSColor(srgbRed: 0.98, green: 0.90, blue: 0.88, alpha: 1),
         dark: NSColor(srgbRed: 0.27, green: 0.14, blue: 0.13, alpha: 1))
+    // The line round a warning surface, or between it and the card it closes.
+    static let warningEdge = warningText.opacity(0.30)
 
     // Smoke rising off something that has just been ended, and the thinner smoke mixed
     // into it. Dark on paper and pale on charcoal, so it shows in both.

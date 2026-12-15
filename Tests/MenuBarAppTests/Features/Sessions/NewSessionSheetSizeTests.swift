@@ -88,4 +88,37 @@ struct NewSessionSheetSizeTests {
         host.layoutSubtreeIfNeeded()
         #expect(measured.value <= 200)
     }
+
+    // A workspace with many projects folds the ready ones to a line each, and the strip
+    // above them is pinned, so the sheet still has to give its height up to a short window.
+    @MainActor
+    @Test func theWorkspaceSheetGivesUpHeightToAShortWindow() throws {
+        let (store, scratch) = TestStore.make()
+        defer { withExtendedLifetime(scratch) {} }
+        let projects = try (0..<9).map { try TestStore.project(in: store, named: "member-\($0)") }
+        let workspace = ProjectWorkspace(name: "Retention", projectIDs: projects.map(\.id),
+                                         leadProjectID: projects[0].id)
+        let settings = AppSettings(
+            agentAvatarURL: URL(fileURLWithPath: NSTemporaryDirectory())
+                .appendingPathComponent("avatar.png"),
+            preferences: scratchDefaults())
+        let measured = MeasuredHeight()
+        let host = NSHostingView(rootView: HeightProbe(report: { height in MainActor.assumeIsolated { measured.value = height } }) {
+            NewWorkspaceSessionView(workspace: workspace) { _ in }
+                .environment(store)
+                .environment(SessionRunner(store: store, preferences: testPreferences.store, paths: [:]))
+                .environment(DialogPresenter())
+                .environment(MenuPresenter())
+                .environment(TooltipPresenter())
+                .environment(settings)
+        })
+
+        host.frame = NSRect(x: 0, y: 0, width: 780, height: 900)
+        host.layoutSubtreeIfNeeded()
+        #expect(measured.value > 400)
+
+        host.frame = NSRect(x: 0, y: 0, width: 780, height: 240)
+        host.layoutSubtreeIfNeeded()
+        #expect(measured.value <= 240)
+    }
 }

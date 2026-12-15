@@ -18,6 +18,10 @@ struct NewSessionFooter: View {
     // The sheet's own condition on top of the shared ones, such as having enough
     // projects.
     var ready = true
+    // A check that failed, said once more as the last thing read before creating, with
+    // the way to its project. It does not hold the button.
+    var warning: String? = nil
+    var showWarning: (() -> Void)? = nil
     // Leaving the agent unset is deliberate: the app-wide choice remains the default
     // until this one launch says otherwise, so cancelling the sheet cannot change it.
     @Binding var selectedAgent: AgentKind?
@@ -27,6 +31,7 @@ struct NewSessionFooter: View {
 
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var appSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Only the fetch itself is bounded, and every git command in the app shares one
     // queue, so the first pass can take longer than the sheet should ever hold the
@@ -39,13 +44,31 @@ struct NewSessionFooter: View {
         VStack(spacing: 0) {
             Divider().overlay(Theme.hairline)
             VStack(alignment: .leading, spacing: Space.lg) {
-                HStack(spacing: Space.md) {
-                    if waitingOn != nil { LoopSpinner(size: 14) }
-                    Text(waitingOn ?? (chosenAgent == nil ? "No coding agent found on PATH." : note))
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    if let warning {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .accessibilityHidden(true)
+                            Text(warning)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let showWarning {
+                                InlineLink(title: "Show", tint: Theme.warningText, action: showWarning)
+                                    .accessibilityLabel("Show the project that could not reach origin")
+                            }
+                        }
                         .font(Typography.detail)
-                        .foregroundStyle(chosenAgent == nil ? Theme.deletion : Theme.accent)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(Theme.warningText)
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .fadeIn, removal: .fold))
+                    }
+                    HStack(spacing: Space.md) {
+                        if waitingOn != nil { LoopSpinner(size: 14) }
+                        Text(waitingOn ?? (chosenAgent == nil ? "No coding agent found on PATH." : note))
+                            .font(Typography.detail)
+                            .foregroundStyle(chosenAgent == nil ? Theme.deletion : Theme.accent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .smoothlyResizes(when: warning)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: Space.lg) {
                         selectors

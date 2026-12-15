@@ -55,6 +55,22 @@ struct WarningContrastTests {
         }
     }
 
+    // A concern's words sit on its own wash: as a chip on the strip, a badge on a card
+    // and the headline of a notice. The strip's mark stands on the card itself.
+    @Test func everyConcernToneIsReadableInBothAppearances() throws {
+        for appearance in try appearances() {
+            let card = try swatch(Theme.card, in: appearance)
+            for (name, tone) in [("failed", ConcernTone.failed), ("choice", .choice)] {
+                let wash = try swatch(tone.wash, in: appearance).over(card)
+                let ink = try swatch(tone.ink, in: appearance)
+                #expect(ink.contrast(against: wash) >= 4.5,
+                        "\(name) words on \(appearance.name.rawValue)")
+                #expect(ink.contrast(against: card) >= 4.5,
+                        "\(name) words on the card on \(appearance.name.rawValue)")
+            }
+        }
+    }
+
     // The card a tool call is drawn as: the state word on the tinted band of a running
     // call, and the terminal body underneath, which stays dark in both appearances.
     @Test func toolCallCardIsReadableInBothAppearances() throws {

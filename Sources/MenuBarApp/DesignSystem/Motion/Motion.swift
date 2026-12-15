@@ -88,6 +88,8 @@ enum Motion {
     static let smokeLife: TimeInterval = 1.1
     // How long a button keeps the words that say its work is done before its panel closes.
     static let doneHold: TimeInterval = 0.85
+    // How long the ring round the target of a jump stays before it fades.
+    static let jumpHold: TimeInterval = 0.6
 
     // The step between rows that arrive together, such as a folder's files, so they
     // read as a list unfolding rather than a block appearing.

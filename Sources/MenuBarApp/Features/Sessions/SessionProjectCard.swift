@@ -1,5 +1,8 @@
 import SwiftUI
 
+// The accent line down the leading edge of the project that leads the session.
+private let leadRailWidth: CGFloat = 3
+
 struct SessionProjectCard: View {
     let project: Project
     var lead: Bool? = nil
@@ -22,56 +25,26 @@ struct SessionProjectCard: View {
     var showsName = true
     // What the card is still waiting to hear about this project, while it waits.
     var waiting: String? = nil
+    // Changes each time a link jumps to this card, which rings it once.
+    var ring: Int? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var showsNotice: Bool {
-        guard let report else { return false }
-        return report.isStale || report.dirty || report.fetchFailed
-    }
+    private var concern: SessionProjectConcern? { SessionProjectConcern(report) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Space.lg) {
-                if showsName {
-                    HStack(spacing: Space.md) {
-                        ProjectDot(tint: Theme.projectTint(for: project.name), size: 10)
-                        Text(project.name)
-                            .font(Typography.title)
-                            .lineLimit(1)
-                        if let lead {
-                            if lead {
-                                MonoChip(text: project.kind == .folder ? "Lead folder" : "Lead project",
-                                         size: Typography.Size.micro, tint: Theme.accent)
-                            } else {
-                                Text("Attached").font(Typography.detail).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if let detach {
-                            Button(action: detach) {
-                                Image(systemName: "xmark")
-                                    .font(Typography.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 28, height: 28)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .hoverLift(amount: Motion.smallLift)
-                            .accessibilityLabel("Detach \(project.name) from this session")
-                            .appTooltip("Detach from this session")
-                        }
-                    }
+            SessionProjectLine(project: project, lead: lead, usesWorktree: usesWorktree,
+                               selectWorktree: selectWorktree,
+                               selectProjectFolder: selectProjectFolder, detach: detach,
+                               showsName: showsName, nameFont: Typography.title) {
+                // The fetched line already says the trouble is over.
+                if let concern, !reachedOrigin {
+                    ReasonBadge(text: concern.reason, tone: concern.tone)
+                        .transition(.opacity)
                 }
-                CheckoutModePicker(usesWorktree: usesWorktree,
-                                   supportsWorktree: project.isGitRepository,
-                                   selectWorktree: selectWorktree,
-                                   selectProjectFolder: selectProjectFolder)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Checkout mode for \(project.name)")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Space.xl)
+            .frame(minHeight: Theme.subHeaderHeight)
             if reachedOrigin, let report {
                 ReachedOriginRow(report: report)
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .fadeIn, removal: .fold))
@@ -92,9 +65,9 @@ struct SessionProjectCard: View {
                 .accessibilityElement(children: .combine)
                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .fadeIn, removal: .fold))
             }
-            if let report, showsNotice {
+            if let report, let concern {
                 VStack(spacing: 0) {
-                    Rectangle().fill(Theme.attention.opacity(0.38)).frame(height: 1)
+                    Hairline(concern.tone.edge)
                     FreshnessNotice(report: report, forWorktree: usesWorktree,
                                     projectPath: project.path, startPoint: $startPoint,
                                     carryChanges: $carryChanges,
@@ -104,15 +77,159 @@ struct SessionProjectCard: View {
                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .fadeIn, removal: .fold))
             }
         }
-        .smoothlyResizes(when: showsNotice)
+        .smoothlyResizes(when: concern)
         .smoothlyResizes(when: reachedOrigin)
         .smoothlyResizes(when: waiting)
         .background(Theme.card)
         .overlay(alignment: .leading) {
-            if lead == true { Rectangle().fill(Theme.accent).frame(width: 3) }
+            if lead == true { Rectangle().fill(Theme.accent).frame(width: leadRailWidth) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
         .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+        .jumpRing(ring, cornerRadius: Radius.floating)
+    }
+}
+
+// Projects with nothing to look at, one line each inside one card, so a long workspace
+// keeps its room for the projects that do need a look.
+struct SessionReadyList<Row: View>: View {
+    let ids: [UUID]
+    @ViewBuilder let row: (UUID) -> Row
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(ids, id: \.self) { id in
+                VStack(spacing: 0) {
+                    if id != ids.first { Hairline() }
+                    row(id)
+                }
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .fadeIn, removal: .fold))
+            }
+        }
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+    }
+}
+
+// One ready project folded to a line: what it is, the state its check found, and the two
+// things that can still be changed about it.
+struct SessionReadyRow: View {
+    let project: Project
+    let lead: Bool
+    let usesWorktree: Bool
+    let report: GitFreshness.Report?
+    // The check against origin has not come back yet.
+    let checking: Bool
+    let selectWorktree: () -> Void
+    let selectProjectFolder: () -> Void
+    var detach: (() -> Void)? = nil
+
+    private var state: (text: String, ok: Bool) {
+        guard project.isGitRepository else { return ("Not a Git repository", false) }
+        guard let report else { return ("Not checked", false) }
+        if let remote = report.remoteRef, report.fetched { return ("Up to date with \(remote)", true) }
+        if let branch = report.currentBranch { return ("On \(branch)", true) }
+        return ("Ready", true)
+    }
+
+    var body: some View {
+        SessionProjectLine(project: project, lead: lead, usesWorktree: usesWorktree,
+                           selectWorktree: selectWorktree,
+                           selectProjectFolder: selectProjectFolder, detach: detach,
+                           nameFont: Typography.body.weight(.semibold)) {
+            HStack(spacing: Space.xs) {
+                if checking {
+                    LoopSpinner()
+                    Text("Checking origin")
+                } else {
+                    if state.ok {
+                        Image(systemName: "checkmark")
+                            .font(Typography.micro)
+                            .foregroundStyle(Theme.addition)
+                            .accessibilityHidden(true)
+                    }
+                    Text(state.text)
+                }
+            }
+            .font(Typography.caption)
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .contentTransition(.opacity)
+            .motion(Motion.control, value: checking)
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.vertical, Space.sm)
+        .hoverFill(cornerRadius: 0)
+        .overlay(alignment: .leading) {
+            if lead { Rectangle().fill(Theme.accent).frame(width: leadRailWidth) }
+        }
+    }
+}
+
+// The line every project in a new session leads with, as a card's header or as a whole
+// row: its dot and name, what is known about it, then how it is checked out and the way
+// to take it off the session.
+private struct SessionProjectLine<Facts: View>: View {
+    let project: Project
+    let lead: Bool?
+    let usesWorktree: Bool
+    let selectWorktree: () -> Void
+    let selectProjectFolder: () -> Void
+    let detach: (() -> Void)?
+    var showsName = true
+    let nameFont: Font
+    @ViewBuilder let facts: Facts
+
+    var body: some View {
+        HStack(spacing: Space.md) {
+            if showsName {
+                ProjectDot(tint: Theme.projectTint(for: project.name), size: 10)
+                Text(project.name)
+                    .font(nameFont)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                // Every other project in the session is attached, so only the lead is marked.
+                if lead == true {
+                    MonoChip(text: project.kind == .folder ? "Lead folder" : "Lead project",
+                             size: Typography.Size.micro, tint: Theme.accent)
+                }
+                facts
+                Spacer(minLength: Space.md)
+            }
+            CheckoutModePicker(usesWorktree: usesWorktree,
+                               supportsWorktree: project.isGitRepository,
+                               selectWorktree: selectWorktree,
+                               selectProjectFolder: selectProjectFolder)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Checkout mode for \(project.name)")
+            // With no name to lead the line, the pills lead it and the facts follow.
+            if !showsName {
+                facts
+                Spacer(minLength: 0)
+            }
+            if let detach {
+                Button(action: detach) {
+                    Image(systemName: "xmark")
+                        .font(Typography.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: ControlHeight.md, height: ControlHeight.md)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverFill()
+                .accessibilityLabel("Detach \(project.name) from this session")
+                .appTooltip("Detach from this session")
+            } else if lead != nil {
+                // The lead cannot come off, and its pills still line up with the rest.
+                Color.clear.frame(width: ControlHeight.md, height: ControlHeight.md)
+            }
+        }
+        .padding(.leading, Space.xl)
+        .padding(.trailing, Space.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

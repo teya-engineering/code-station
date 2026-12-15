@@ -216,6 +216,9 @@ struct ChoicePill: View {
     // A third line the machine made, such as the size of what the choice carries. Only
     // drawn under a detail.
     var reading: String? = nil
+    // A step from `ControlHeight`, for a pill that shares a row with other controls.
+    // Without one the pill is as tall as its words and padding make it.
+    var height: CGFloat? = nil
     let choose: () -> Void
 
     @State private var hovering = false
@@ -309,7 +312,8 @@ struct ChoicePill: View {
         }
         .foregroundStyle(selected ? Color.white : Color.secondary)
         .padding(.horizontal, Space.lg)
-        .padding(.vertical, detail == nil ? 6 : 7)
+        .padding(.vertical, height == nil ? (detail == nil ? 6 : 7) : 0)
+        .frame(height: height)
         // A counted filter shares its track evenly, so its words sit in the middle.
         .frame(maxWidth: fills ? .infinity : nil, alignment: count == nil ? .leading : .center)
     }

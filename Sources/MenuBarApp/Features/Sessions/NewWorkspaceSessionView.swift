@@ -37,8 +37,13 @@ struct NewWorkspaceSessionView: View {
     // Repositories whose default branch is moved up to the remote tip their worktree
     // forks from.
     @State private var fastForwarded: Set<UUID> = []
-    // Fetch passes still running, which hold the footer's button.
-    @State private var activeFetches = 0
+    // Repositories whose check against origin has not come back, which hold the
+    // footer's button.
+    @State private var pending: Set<UUID> = []
+    // The list of projects with nothing to look at can be closed, to leave the room to
+    // the ones that do.
+    @State private var readyOpen = true
+    @State private var jump: SessionProjectJump?
     // Fetches the user asked to run again, one per project. They hold the footer's
     // button too, for as long as they run.
     @State private var retries = FreshnessRetries()
@@ -61,7 +66,13 @@ struct NewWorkspaceSessionView: View {
             header
                 .zIndex(1)
             readings
+            if !projectIDs.isEmpty {
+                ConcernStrip(status: checks.status(checkable: gitProjects.count),
+                             chips: checks.chips) { show($0) }
+                    .transition(.opacity)
+            }
 
+            ScrollViewReader { scroller in
             ScrollView {
                 VStack(spacing: Space.md) {
                     HStack {
@@ -77,12 +88,7 @@ struct NewWorkspaceSessionView: View {
                                 .appMenu { attachMenu }
                         }
                     }
-                    ForEach(projectIDs, id: \.self) { id in
-                        if let project = store.project(id) {
-                            projectCard(project, lead: id == leadID)
-                                .transition(cardTransition)
-                        }
-                    }
+                    projectList
                     if projectIDs.isEmpty {
                         Text("No project in this session. The agent works in a folder of the workspace's own, with your MCP servers and skills. Attach a project to give it code to read.")
                             .font(Typography.body)
@@ -119,15 +125,26 @@ struct NewWorkspaceSessionView: View {
                 }
                 .padding(Space.pane)
                 .smoothlyResizes(when: worktreeProjects.isEmpty)
+                .smoothlyResizes(when: readyOpen)
+                .smoothlyResizes(when: retries.reached)
             }
             .frame(maxHeight: 470)
+            .onChange(of: jump) {
+                guard let jump else { return }
+                withAnimation(reduceMotion ? nil : Motion.reveal) {
+                    scroller.scrollTo(jump.id, anchor: .center)
+                }
+            }
+            }
 
             NewSessionFooter(sessionID: sessionID,
                              note: footerNote,
-                             fetching: activeFetches > 0,
+                             fetching: !pending.isEmpty,
                              retrying: retryingNames,
                              updating: pulling ? "checkouts" : nil,
                              ready: canCreate,
+                             warning: checks.footerWarning,
+                             showWarning: { checks.failed.first.map { show($0.id) } },
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,
@@ -202,16 +219,123 @@ struct NewWorkspaceSessionView: View {
         workspace.worksInOwnFolder ? nil : workspace.leadProjectID ?? projectIDs.first
     }
 
+    private var checks: SessionProjectChecks {
+        SessionProjectChecks(entries: projectIDs.compactMap { id in
+            guard let project = store.project(id) else { return nil }
+            return .init(id: id, name: project.name,
+                         concern: SessionProjectConcern(freshness[id]),
+                         reachedOrigin: retries.reached.contains(id),
+                         checking: pending.contains(id))
+        })
+    }
+
     private func check(_ projects: [Project]) async {
-        activeFetches += 1
-        defer { activeFetches -= 1 }
+        let ids = Set(projects.map(\.id))
+        pending.formUnion(ids)
+        defer { pending.subtract(ids) }
         let repositories = projects.map { (id: $0.id, path: $0.path) }
         for fetch in [false, true] {
             await GitFreshness.checkAll(repositories, fetch: fetch) { id, report in
-                freshness[id] = report
-                selectRecommendedStartPoint(for: id)
+                setReport(report, for: id)
+                if fetch { pending.remove(id) }
             }
         }
+    }
+
+    // A report can move its project between the two groups, so it lands with the
+    // motion that carries the card across.
+    private func setReport(_ report: GitFreshness.Report, for id: UUID) {
+        withAnimation(reduceMotion ? nil : Motion.reveal) { freshness[id] = report }
+        selectRecommendedStartPoint(for: id)
+    }
+
+    private func show(_ id: UUID) {
+        jump = .to(id, after: jump)
+    }
+
+    // Projects that need a look come first, as full cards. The rest fold to a line
+    // each. With nothing flagged there are no groups, only the one list.
+    @ViewBuilder private var projectList: some View {
+        let checks = checks
+        if !checks.flagged.isEmpty {
+            groupHeading { groupLabel("Needs a look", count: checks.flagged.count) }
+            ForEach(checks.flagged) { entry in
+                if let project = store.project(entry.id) {
+                    projectCard(project, lead: entry.id == leadID)
+                        .id(entry.id)
+                        .transition(cardTransition)
+                }
+            }
+        }
+        if !checks.ready.isEmpty {
+            if !checks.flagged.isEmpty {
+                groupHeading {
+                    DisclosureHeader(isExpanded: $readyOpen) {
+                        groupLabel(checks.isChecking ? "Projects" : "Ready", count: checks.ready.count)
+                    }
+                    .accessibilityValue(readyOpen ? "Expanded" : "Collapsed")
+                }
+                .padding(.top, Space.md)
+            }
+            if readyOpen || checks.flagged.isEmpty {
+                SessionReadyList(ids: checks.ready.map(\.id)) { id in
+                    if let project = store.project(id) {
+                        projectRow(project, lead: id == leadID)
+                    }
+                }
+                .transition(cardTransition)
+            }
+        }
+    }
+
+    private func groupHeading(@ViewBuilder label: () -> some View) -> some View {
+        HStack(spacing: Space.md) {
+            label()
+            Hairline()
+        }
+        .transition(cardTransition)
+    }
+
+    private func groupLabel(_ title: String, count: Int) -> some View {
+        HStack(spacing: Space.md) {
+            Text(title)
+                .font(Typography.label)
+                .contentTransition(.opacity)
+            Text("\(count)")
+                .font(Typography.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(count)))
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(counted(count, "project"))")
+    }
+
+    private func selectWorktree(_ id: UUID) {
+        worktrees.insert(id)
+        selectRecommendedStartPoint(for: id)
+    }
+
+    private func selectProjectFolder(_ id: UUID) {
+        worktrees.remove(id)
+        selectRecommendedStartPoint(for: id)
+        if startPoints[id] == .remote { startPoints[id] = .currentCheckout }
+    }
+
+    // The workspace's own lead stays. One attached here alone can come off again.
+    private func detachAction(_ id: UUID) -> (() -> Void)? {
+        id == workspace.leadProjectID ? nil : { detach(id) }
+    }
+
+    private func projectRow(_ project: Project, lead: Bool) -> some View {
+        SessionReadyRow(
+            project: project, lead: lead,
+            usesWorktree: project.isGitRepository && worktrees.contains(project.id),
+            report: freshness[project.id], checking: pending.contains(project.id),
+            selectWorktree: { selectWorktree(project.id) },
+            selectProjectFolder: { selectProjectFolder(project.id) },
+            detach: detachAction(project.id))
     }
 
     private func projectCard(_ project: Project, lead: Bool) -> some View {
@@ -226,30 +350,20 @@ struct NewWorkspaceSessionView: View {
             updateDefaultBranch: Binding(get: { fastForwarded.contains(project.id) }, set: { update in
                 if update { fastForwarded.insert(project.id) } else { fastForwarded.remove(project.id) }
             }),
-            selectWorktree: {
-                worktrees.insert(project.id)
-                selectRecommendedStartPoint(for: project.id)
-            },
-            selectProjectFolder: {
-                worktrees.remove(project.id)
-                selectRecommendedStartPoint(for: project.id)
-                if startPoints[project.id] == .remote {
-                    startPoints[project.id] = .currentCheckout
-                }
-            },
+            selectWorktree: { selectWorktree(project.id) },
+            selectProjectFolder: { selectProjectFolder(project.id) },
             onChoose: { chosenStartPoints.insert(project.id) },
             retry: retries.attempts[project.id],
             reachedOrigin: retries.reached.contains(project.id),
             retryFetch: {
                 guard let report = freshness[project.id] else { return }
                 retries.start(project.id, path: project.path, after: report) { report in
-                    freshness[project.id] = report
-                    selectRecommendedStartPoint(for: project.id)
+                    setReport(report, for: project.id)
                 }
             },
             stopFetch: { retries.stop(project.id) },
-            // The workspace's own lead stays. One attached here alone can come off again.
-            detach: project.id == workspace.leadProjectID ? nil : { detach(project.id) })
+            detach: detachAction(project.id),
+            ring: jump?.id == project.id ? jump?.count : nil)
     }
 
     private var retryingNames: String? {
@@ -311,6 +425,7 @@ struct NewWorkspaceSessionView: View {
             projectIDs.removeAll { $0 == id }
         }
         worktrees.remove(id)
+        pending.remove(id)
         retries.stop(id)
         startPoints.removeValue(forKey: id)
         chosenStartPoints.remove(id)

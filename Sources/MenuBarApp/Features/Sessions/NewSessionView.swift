@@ -46,6 +46,7 @@ struct NewSessionView: View {
     @State private var selectedAvatarName = AgentAvatarSelection.defaultName
     @State private var branchName = ""
     @State private var branchAccepted = true
+    @State private var jump: SessionProjectJump?
 
     init(project: Project, onCreate: @escaping (NewSessionChoice) -> Void) {
         self.project = project
@@ -88,7 +89,8 @@ struct NewSessionView: View {
                                        retry: retries.attempts[project.id],
                                        reachedOrigin: retries.reached.contains(project.id),
                                        retryFetch: retryFetch,
-                                       stopFetch: { retries.stop(project.id) })
+                                       stopFetch: { retries.stop(project.id) },
+                                       ring: jump?.count)
                     SessionCheckoutPaths(entries: [
                         .init(name: project.name,
                               branch: project.isGitRepository
@@ -119,6 +121,8 @@ struct NewSessionView: View {
                              retrying: retries.isEmpty ? nil : project.name,
                              updating: pulling ? (freshness?.defaultBranch ?? "the checkout") : nil,
                              ready: branchReady,
+                             warning: checks.footerWarning,
+                             showWarning: { jump = .to(project.id, after: jump) },
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,
@@ -161,6 +165,13 @@ struct NewSessionView: View {
         }
         .accessibilityElement(children: .combine)
         .statusBand(padding: Space.pane)
+    }
+
+    private var checks: SessionProjectChecks {
+        SessionProjectChecks(entries: [
+            .init(id: project.id, name: project.name, concern: SessionProjectConcern(freshness),
+                  reachedOrigin: retries.reached.contains(project.id), checking: fetching)
+        ])
     }
 
     private var footerNote: String {
@@ -304,6 +315,9 @@ struct FreshnessNotice: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var retryActOuts = 0
+
+    // A check that failed went wrong. Anything else only waits for a look.
+    private var tone: ConcernTone { report.fetchFailed ? .failed : .choice }
     // Nil while the check runs, or when there is nothing to check.
     @State private var preview: GitCarryOver.Preview?
 
@@ -332,14 +346,13 @@ struct FreshnessNotice: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.md) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(Typography.caption)
-                    .foregroundStyle(Theme.attentionText)
+                    .foregroundStyle(tone.ink)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    if let concern {
-                        Text(concern)
-                            .foregroundStyle(Theme.attentionText)
-                            .font(Typography.body)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(concern ?? Self.dirtyHeadline)
+                        .foregroundStyle(tone.ink)
+                        .font(Typography.body.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     if report.fetchFailed && retry == nil {
                         if let advice = report.fetchAdvice {
                             Text(advice)
@@ -362,9 +375,7 @@ struct FreshnessNotice: View {
                         }
                     }
                     if report.dirty {
-                        Text(forWorktree
-                             ? "The project folder has uncommitted changes. A worktree starts from the last commit, so they stay behind unless you bring them along."
-                             : "The project folder has uncommitted changes. This session edits them directly.")
+                        Text(dirtyDetail)
                             .font(Typography.detail)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -411,7 +422,7 @@ struct FreshnessNotice: View {
         .padding(Space.lg)
         .motion(Motion.reveal, value: retry)
         .motion(Motion.reveal, value: report)
-        .background(Theme.attention.opacity(0.10))
+        .background(tone.wash)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Checkout start point")
         .task(id: PreviewRequest(carry: carryChanges && offersCarry, base: carryBase,
@@ -421,6 +432,16 @@ struct FreshnessNotice: View {
             let result = await GitCarryOver.preview(at: projectPath, onto: base)
             if !Task.isCancelled { preview = result }
         }
+    }
+
+    private static let dirtyHeadline = "The project folder has uncommitted changes."
+
+    // The headline already says it when the uncommitted work is the only trouble.
+    private var dirtyDetail: String {
+        let consequence = forWorktree
+            ? "A worktree starts from the last commit, so they stay behind unless you bring them along."
+            : "This session edits them directly."
+        return concern == nil ? consequence : "\(Self.dirtyHeadline) \(consequence)"
     }
 
     // A longer wait is only offered when origin was slow. When it said no, the same
@@ -657,30 +678,22 @@ private struct FetchRetryProgress: View {
     }
 }
 
+// How one project is checked out for the session. What each choice means is a hover
+// away, so the pair fits on a project's own line.
 struct CheckoutModePicker: View {
     let usesWorktree: Bool
     let supportsWorktree: Bool
     let selectWorktree: () -> Void
     let selectProjectFolder: () -> Void
 
-    private var detail: String {
-        if usesWorktree {
-            return "Work in an isolated checkout"
-        }
-        if supportsWorktree {
-            return "Work directly in your existing folder"
-        }
-        return "This folder is not a Git repository, so the session uses it directly."
-    }
-
     private var worktreeTooltip: Tooltip {
         supportsWorktree
             ? Tooltip(
                 title: "Worktree",
-                subtitle: "Use an isolated checkout so several sessions for this project can run at once.")
+                subtitle: "Work in an isolated checkout, so several sessions for this project can run at once.")
             : Tooltip(
                 title: "Worktree unavailable",
-                subtitle: "This folder is not a Git repository, so it cannot use a worktree.")
+                subtitle: "This folder is not a Git repository, so the session uses it directly.")
     }
 
     private var worktreeAccessibilityHint: String {
@@ -690,36 +703,16 @@ struct CheckoutModePicker: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.lg) {
-                choices
-                helper
-            }
-            VStack(alignment: .leading, spacing: Space.sm) {
-                choices
-                helper
-            }
-        }
-    }
-
-    private var helper: some View {
-        Text(detail)
-            .font(Typography.detail)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var choices: some View {
-        HStack(spacing: Space.md) {
+        HStack(spacing: Space.xs) {
             ChoicePill(title: "Worktree", selected: usesWorktree,
-                       enabled: supportsWorktree, choose: selectWorktree)
+                       enabled: supportsWorktree, height: ControlHeight.sm, choose: selectWorktree)
                 .appTooltip { worktreeTooltip }
                 .accessibilityHint(worktreeAccessibilityHint)
             ChoicePill(title: "Project folder", selected: !usesWorktree,
-                       choose: selectProjectFolder)
+                       height: ControlHeight.sm, choose: selectProjectFolder)
                 .appTooltip {
                     Tooltip(title: "Project folder",
-                            subtitle: "Edit the existing checkout directly. Sessions that share this folder cannot run together.")
+                            subtitle: "Work directly in your existing folder. Sessions that share this folder cannot run together.")
                 }
                 .accessibilityHint("Edits the existing checkout directly, one session at a time.")
         }
