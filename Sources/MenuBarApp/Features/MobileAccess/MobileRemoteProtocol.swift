@@ -12,6 +12,7 @@ struct RemoteCommand: Codable, Equatable {
         case authenticate, openSession, closeSession, createSession, resync
         case sendPrompt, stopTurn, answerPermission, openConversation
         case readChanges, readDiff, readFolder, readFile
+        case openTerminal, terminalInput, resizeTerminal, closeTerminal
     }
 
     enum Answer: String, Codable {
@@ -42,6 +43,11 @@ struct RemoteCommand: Codable, Equatable {
     // The file or folder asked for. A diff names it as the list of changes did; a folder or
     // file names it relative to the session's folder.
     var path: String?
+    // Keys typed into a shell, as base64, since they can be any bytes.
+    var data: String?
+    // A shell's size in characters.
+    var columns: Int?
+    var rows: Int?
 }
 
 // The list a phone opens on. It is compared with the last one sent before it goes out, so

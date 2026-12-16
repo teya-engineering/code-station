@@ -269,6 +269,76 @@ struct RemoteEngineLinkTests {
         #expect(fixture.link.file == nil)
     }
 
+    private func screen(_ terminal: RemoteTerminal?) -> String {
+        guard let terminal else { return "" }
+        return String(decoding: terminal.surface.getBufferAsData(), as: UTF8.self)
+    }
+
+    @Test func aShellOnTheOtherMacRunsInTheSessionsFolder() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.openTerminal()
+        let terminal = try #require(fixture.link.terminal)
+        terminal.surface.send(txt: "printf 'in:%s\\n' \"$(basename \"$PWD\")\"\n")
+
+        let expected = "in:\(repo.url.lastPathComponent)"
+        #expect(await waitUntil(timeout: .seconds(30)) { self.screen(fixture.link.terminal).contains(expected) })
+
+        terminal.surface.send(txt: "exit 3\n")
+        #expect(await waitUntil(timeout: .seconds(30)) { !terminal.isRunning })
+        #expect(terminal.exitStatus == 3)
+    }
+
+    @Test func leavingTheSessionHangsUpItsShell() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+        fixture.link.openTerminal()
+        let terminal = try #require(fixture.link.terminal)
+        terminal.surface.send(txt: "printf 'pid:%s:\\n' $$\n")
+        #expect(await waitUntil(timeout: .seconds(30)) {
+            self.screen(fixture.link.terminal).range(of: #"pid:\d+:"#, options: .regularExpression) != nil
+        })
+        let match = try #require(screen(terminal).firstMatch(of: /pid:(\d+):/))
+        let pid = try #require(pid_t(String(match.1)))
+        #expect(kill(pid, 0) == 0)
+
+        fixture.link.close()
+
+        #expect(fixture.link.terminal == nil)
+        #expect(await waitUntil(timeout: .seconds(10)) { kill(pid, 0) != 0 })
+    }
+
+    // The phone is only paired, not signed in to the Mac, so it never gets a shell.
+    @Test func thePhoneCannotOpenAShell() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: Self.works)
+        defer { harness.tearDown() }
+        let engine = SessionEngine(store: harness.store, runner: harness.runner, gitStats: GitStatsCache())
+        var sent: [String] = []
+        let clients = EngineClients(store: harness.store, runner: harness.runner, engine: engine,
+                                    opensShells: false) { text, _ in sent.append(text) }
+        let phone = UUID()
+        clients.admit(phone)
+        clients.handle(RemoteCommand(type: .openSession, sessionID: harness.session.id.uuidString), from: phone)
+        sent = []
+
+        clients.handle(RemoteCommand(type: .openTerminal, sessionID: harness.session.id.uuidString), from: phone)
+
+        #expect(sent.count == 1)
+        #expect(sent.first?.contains("That command is not supported.") == true)
+        clients.removeAll()
+    }
+
     @Test func aWrongTokenFailsWithTheOtherMacsReason() async throws {
         let fixture = try Fixture()
         defer { fixture.tearDown() }

@@ -188,6 +188,15 @@ final class SessionEngine {
         }
     }
 
+    // A client's shell opens where the agent works.
+    func shellFolder(for sessionID: UUID) -> Result<String, Failure> {
+        if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
+        guard let session = store.session(sessionID), let root = store.workingDirectory(for: session) else {
+            return refuse("This session has no folder to open a shell in.", in: sessionID)
+        }
+        return .success(root)
+    }
+
     // A client names a place by its path inside the session's folder. Anything that leads
     // out of it, by ".." or through a link, is turned away, and so is git's own folder,
     // which can hold credentials. A client can read what the agent works on and nothing else.

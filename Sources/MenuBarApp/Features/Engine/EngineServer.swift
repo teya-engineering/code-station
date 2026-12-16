@@ -40,7 +40,7 @@ final class EngineServer {
     init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine,
          preferences: UserDefaults = .standard) {
         self.preferences = preferences
-        clients = EngineClients(store: store, runner: runner, engine: engine) { [weak self] text, connectionID in
+        clients = EngineClients(store: store, runner: runner, engine: engine, opensShells: true) { [weak self] text, connectionID in
             self?.server?.send(text, to: connectionID)
         }
     }

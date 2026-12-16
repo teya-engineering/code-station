@@ -42,6 +42,8 @@ final class RemoteEngineLink {
     private(set) var loadingFolders: Set<String> = []
     private(set) var file: RemoteFile?
     private(set) var readingFile: String?
+    // A shell in the open session's folder over there, once one has been asked for.
+    private(set) var terminal: RemoteTerminal?
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var tunnel: Task<Void, Never>?
@@ -203,6 +205,23 @@ final class RemoteEngineLink {
         send(RemoteCommand(type: .readFile, sessionID: sessionID, path: path))
     }
 
+    // Starts a shell over there, hanging up any earlier one, which the other Mac does too.
+    func openTerminal() {
+        guard let sessionID = session?.sessionID else { return }
+        let terminal = RemoteTerminal(sessionID: sessionID) { [weak self] command in self?.send(command) }
+        self.terminal = terminal
+        let size = terminal.size
+        send(RemoteCommand(type: .openTerminal, sessionID: sessionID, columns: size.columns, rows: size.rows))
+    }
+
+    func closeTerminal() {
+        guard terminal != nil else { return }
+        terminal = nil
+        send(RemoteCommand(type: .closeTerminal))
+    }
+
+    // The other Mac hangs up a client's shell when it leaves the session, so the one here
+    // goes with everything else read for it.
     private func forgetReads() {
         changes = nil
         diff = nil
@@ -212,6 +231,7 @@ final class RemoteEngineLink {
         loadingFolders = []
         file = nil
         readingFile = nil
+        terminal = nil
     }
 
     func send(prompt: String) {
@@ -247,6 +267,8 @@ final class RemoteEngineLink {
         case diff(RemoteDiff)
         case folder(RemoteFolder)
         case file(RemoteFile)
+        case terminalOutput(RemoteTerminalOutput)
+        case terminalExit(RemoteTerminalExit)
         case error(String, code: String?)
         case other
     }
@@ -281,6 +303,13 @@ final class RemoteEngineLink {
             guard file.sessionID == session?.sessionID, file.path == readingFile else { return }
             self.file = file
             readingFile = nil
+        case .terminalOutput(let output)?:
+            guard let terminal, terminal.sessionID == output.sessionID,
+                  let data = Data(base64Encoded: output.data) else { return }
+            terminal.receive(data)
+        case .terminalExit(let exit)?:
+            guard let terminal, terminal.sessionID == exit.sessionID else { return }
+            terminal.ended(status: exit.status)
         case .update(let update)?:
             guard session != nil else { return }
             if session?.apply(update) == false {
@@ -413,6 +442,8 @@ final class RemoteEngineLink {
         case "diff": return (try? decoder.decode(RemoteDiff.self, from: data)).map(Incoming.diff)
         case "folder": return (try? decoder.decode(RemoteFolder.self, from: data)).map(Incoming.folder)
         case "file": return (try? decoder.decode(RemoteFile.self, from: data)).map(Incoming.file)
+        case "terminalOutput": return (try? decoder.decode(RemoteTerminalOutput.self, from: data)).map(Incoming.terminalOutput)
+        case "terminalExit": return (try? decoder.decode(RemoteTerminalExit.self, from: data)).map(Incoming.terminalExit)
         case "error": return .error(envelope.message ?? "The other Mac turned that away.", code: envelope.code)
         default: return .other
         }

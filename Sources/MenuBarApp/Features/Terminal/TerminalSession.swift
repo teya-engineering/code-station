@@ -32,12 +32,24 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private let registry: ShellRegistry
     @ObservationIgnored private let onExit: ((TerminalSession) -> Void)?
 
-    private static let shell: String = {
+    static let shell: String = {
         // The login shell is what the user actually configured; fall back to zsh, the
         // macOS default, when the environment does not say.
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         return FileManager.default.isExecutableFile(atPath: shell) ? shell : "/bin/zsh"
     }()
+
+    // -i so the shell reads the user's rc files and behaves like their terminal.
+    static let shellArguments = ["-i"]
+
+    static var environment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["TERM"] = "xterm-256color"
+        environment["TERM_PROGRAM"] = "TeyaCodeStation"
+        environment["PATH"] = ProcessManager.searchPath
+        environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
+        return environment
+    }
 
     init(directory: String, name: String, registry: ShellRegistry = .shared,
          scrollback: Int = Preferences.terminalScrollback.read(),
@@ -77,17 +89,10 @@ final class TerminalSession: Identifiable {
             })
         pty = terminal
 
-        var environment = ProcessInfo.processInfo.environment
-        environment["TERM"] = "xterm-256color"
-        environment["TERM_PROGRAM"] = "TeyaCodeStation"
-        environment["PATH"] = ProcessManager.searchPath
-        environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
-
         do {
             let screen = surface.terminalDimensions
-            // -i so the shell reads the user's rc files and behaves like their terminal.
-            try terminal.start(shell: Self.shell, arguments: ["-i"], directory: directory,
-                               environment: environment,
+            try terminal.start(shell: Self.shell, arguments: Self.shellArguments, directory: directory,
+                               environment: Self.environment,
                                columns: screen.cols, rows: screen.rows)
             isRunning = true
             failure = nil

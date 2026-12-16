@@ -37,6 +37,10 @@ final class EngineClients {
     // may have no way to show that its tap landed, so a second one is refused rather than run.
     @ObservationIgnored private var creating: Set<UUID> = []
     @ObservationIgnored private var ticking: Task<Void, Never>?
+    // A client's shell, in the session it has open. A shell runs any command at all, so
+    // only a transport whose clients could already sign in to this Mac offers one.
+    private let opensShells: Bool
+    @ObservationIgnored private var shells: [UUID: EngineShell] = [:]
 
     // After a client has been sent a whole conversation.
     @ObservationIgnored var onSnapshot: (UUID) -> Void = { _ in }
@@ -45,11 +49,12 @@ final class EngineClients {
     // On every pass over the clients, for anything a transport checks on the same beat.
     @ObservationIgnored var onRefresh: () -> Void = {}
 
-    init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine,
+    init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine, opensShells: Bool,
          send: @escaping (String, UUID) -> Void) {
         self.store = store
         self.runner = runner
         self.engine = engine
+        self.opensShells = opensShells
         self.send = send
     }
 
@@ -88,6 +93,7 @@ final class EngineClients {
         guard let reader = readers.removeValue(forKey: connectionID) else { return nil }
         lists[connectionID] = nil
         creating.remove(connectionID)
+        closeShell(of: connectionID)
         if let watch = reader.watch { engine.feed.stopWatching(watch) }
         if readers.isEmpty {
             ticking?.cancel()
@@ -164,6 +170,22 @@ final class EngineClients {
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
             let path = command.path ?? ""
             reply(to: connectionID, about: sessionID) { await $0.file(at: path, in: sessionID) }
+        case .openTerminal:
+            guard opensShells else {
+                send(Self.error("That command is not supported."), connectionID)
+                return
+            }
+            guard openSession(of: connectionID, command: command) != nil,
+                  let sessionID = readers[connectionID]?.openSession else { return }
+            openShell(in: sessionID, for: connectionID, columns: command.columns, rows: command.rows)
+        case .terminalInput:
+            guard let shell = shells[connectionID], let text = command.data,
+                  text.count <= Self.inputLimit, let data = Data(base64Encoded: text) else { return }
+            shell.write(data)
+        case .resizeTerminal:
+            shells[connectionID]?.resize(columns: Self.clamp(command.columns, 80), rows: Self.clamp(command.rows, 24))
+        case .closeTerminal:
+            closeShell(of: connectionID)
         }
     }
 
@@ -229,6 +251,50 @@ final class EngineClients {
         }
     }
 
+    // MARK: - Shells
+
+    // Room for a long paste, while a runaway client still cannot hand the shell gigabytes.
+    private static let inputLimit = 4 << 20
+
+    private static func clamp(_ value: Int?, _ fallback: Int) -> Int {
+        min(max(value ?? fallback, 1), 1000)
+    }
+
+    // A client has one shell at a time. Opening another hangs up the first, so a client
+    // that lost track of its shell cannot leave one running here.
+    private func openShell(in sessionID: UUID, for connectionID: UUID, columns: Int?, rows: Int?) {
+        closeShell(of: connectionID)
+        let folder: String
+        switch engine.shellFolder(for: sessionID) {
+        case .failure(let failure):
+            send(Self.error(failure.message), connectionID)
+            return
+        case .success(let path):
+            folder = path
+        }
+        let session = sessionID.uuidString
+        let shell = EngineShell(sessionID: sessionID) { [weak self] data in
+            guard let text = Self.encode(RemoteTerminalOutput(sessionID: session, data: data.base64EncodedString())) else { return }
+            self?.send(text, connectionID)
+        } onExit: { [weak self] status in
+            guard let self else { return }
+            if let text = Self.encode(RemoteTerminalExit(sessionID: session, status: status)) {
+                send(text, connectionID)
+            }
+            if shells[connectionID]?.sessionID == sessionID { shells[connectionID] = nil }
+        }
+        do {
+            try shell.start(in: folder, columns: Self.clamp(columns, 80), rows: Self.clamp(rows, 24))
+            shells[connectionID] = shell
+        } catch {
+            send(Self.error(error.localizedDescription), connectionID)
+        }
+    }
+
+    private func closeShell(of connectionID: UUID) {
+        shells.removeValue(forKey: connectionID)?.stop()
+    }
+
     // MARK: - Moving between sessions
 
     private func open(_ sessionID: String?, for connectionID: UUID,
@@ -250,8 +316,10 @@ final class EngineClients {
         }
 
         // The feed keeps the transcript in memory while it is watched, so it moves with the
-        // client rather than piling up one session at a time.
+        // client rather than piling up one session at a time. A shell stays with the
+        // session it was opened in.
         if let watch = reader.watch { engine.feed.stopWatching(watch) }
+        if reader.openSession != id { closeShell(of: connectionID) }
         reader.openSession = id
         reader.conversation = conversation
         reader.conversationID = target.id
@@ -292,6 +360,7 @@ final class EngineClients {
         guard var reader = readers[connectionID] else { return }
         if let message { send(Self.error(message), connectionID) }
         if let watch = reader.watch { engine.feed.stopWatching(watch) }
+        closeShell(of: connectionID)
         reader.openSession = nil
         reader.conversationID = nil
         reader.conversation = .main

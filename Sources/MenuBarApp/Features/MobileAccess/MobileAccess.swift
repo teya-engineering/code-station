@@ -94,7 +94,7 @@ final class MobileAccessController {
         self.store = store
         let engine = engine ?? SessionEngine(store: store, runner: runner, gitStats: gitStats)
         self.engine = engine
-        clients = EngineClients(store: store, runner: runner, engine: engine) { [weak self] text, connectionID in
+        clients = EngineClients(store: store, runner: runner, engine: engine, opensShells: false) { [weak self] text, connectionID in
             self?.server?.send(text, to: connectionID)
         }
         clients.onSnapshot = { [weak self] connectionID in self?.sendDesign(to: connectionID) }
