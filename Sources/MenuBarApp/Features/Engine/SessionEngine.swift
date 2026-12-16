@@ -144,6 +144,71 @@ final class SessionEngine {
         }
     }
 
+    // MARK: - The session's folder
+
+    func folder(at path: String, in sessionID: UUID) async -> Result<RemoteFolder, Failure> {
+        switch place(path, in: sessionID) {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let url):
+            let listing = await FileTree.listing(of: url, includeHidden: true)
+            return .success(RemoteFolder(sessionID: sessionID.uuidString, path: path,
+                                         entries: listing.nodes.map(RemoteFileEntry.init),
+                                         note: listing.error))
+        }
+    }
+
+    func file(at path: String, in sessionID: UUID) async -> Result<RemoteFile, Failure> {
+        guard !path.isEmpty else { return refuse("Say which file to read.", in: sessionID) }
+        switch place(path, in: sessionID) {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let url):
+            let session = sessionID.uuidString
+            let file: RemoteFile = switch await FileTree.preview(of: url) {
+            case .text(let text):
+                RemoteFile(sessionID: session, path: path, size: Int64(text.utf8.count),
+                           text: text, image: nil, note: nil)
+            case .image(let data):
+                RemoteFile(sessionID: session, path: path, size: Int64(data.count),
+                           text: nil, image: data.base64EncodedString(), note: nil)
+            case .binary(let size):
+                RemoteFile(sessionID: session, path: path, size: size, text: nil, image: nil,
+                           note: "This file is not text, so it is not shown.")
+            case .tooLarge(let size):
+                RemoteFile(sessionID: session, path: path, size: size, text: nil, image: nil,
+                           note: "This file is too large to show.")
+            case .empty:
+                RemoteFile(sessionID: session, path: path, size: 0, text: nil, image: nil,
+                           note: "This file is empty.")
+            case .unreadable(let message):
+                RemoteFile(sessionID: session, path: path, size: 0, text: nil, image: nil, note: message)
+            }
+            return .success(file)
+        }
+    }
+
+    // A client names a place by its path inside the session's folder. Anything that leads
+    // out of it, by ".." or through a link, is turned away, and so is git's own folder,
+    // which can hold credentials. A client can read what the agent works on and nothing else.
+    private func place(_ path: String, in sessionID: UUID) -> Result<URL, Failure> {
+        if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
+        guard let session = store.session(sessionID), let root = store.workingDirectory(for: session) else {
+            return refuse("This session has no folder to read.", in: sessionID)
+        }
+        let parts = path.split(separator: "/")
+        guard !path.hasPrefix("/"), !parts.contains(".."), !parts.contains(".git") else {
+            return refuse("That path is outside the session's folder.", in: sessionID)
+        }
+        let rootURL = URL(fileURLWithPath: root)
+        let url = path.isEmpty ? rootURL : rootURL.appendingPathComponent(path)
+        let resolvedRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        guard url.resolvingSymlinksInPath().standardizedFileURL.path.isInside(resolvedRoot) else {
+            return refuse("That link leads outside the session's folder.", in: sessionID)
+        }
+        return .success(url)
+    }
+
     private func snapshot(of sessionID: UUID) async -> Result<GitSnapshot, Failure> {
         if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
         guard let session = store.session(sessionID), let root = store.workingDirectory(for: session) else {

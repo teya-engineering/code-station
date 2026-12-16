@@ -36,6 +36,12 @@ final class RemoteEngineLink {
     private(set) var diff: RemoteDiff?
     private(set) var readingChanges = false
     private(set) var readingDiff: String?
+    // The folders of the open session read so far, by their path inside its folder, and
+    // the one file open. Read when asked for, like the changes.
+    private(set) var folders: [String: RemoteFolder] = [:]
+    private(set) var loadingFolders: Set<String> = []
+    private(set) var file: RemoteFile?
+    private(set) var readingFile: String?
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var tunnel: Task<Void, Never>?
@@ -154,7 +160,7 @@ final class RemoteEngineLink {
         projects = []
         session = nil
         opening = nil
-        forgetChanges()
+        forgetReads()
         status = .off
     }
 
@@ -168,7 +174,7 @@ final class RemoteEngineLink {
     func close() {
         session = nil
         opening = nil
-        forgetChanges()
+        forgetReads()
         send(RemoteCommand(type: .closeSession))
     }
 
@@ -184,11 +190,28 @@ final class RemoteEngineLink {
         send(RemoteCommand(type: .readDiff, sessionID: sessionID, path: path))
     }
 
-    private func forgetChanges() {
+    // An empty path is the session's folder itself.
+    func readFolder(_ path: String) {
+        guard let sessionID = session?.sessionID else { return }
+        loadingFolders.insert(path)
+        send(RemoteCommand(type: .readFolder, sessionID: sessionID, path: path))
+    }
+
+    func readFile(_ path: String) {
+        guard let sessionID = session?.sessionID else { return }
+        readingFile = path
+        send(RemoteCommand(type: .readFile, sessionID: sessionID, path: path))
+    }
+
+    private func forgetReads() {
         changes = nil
         diff = nil
         readingChanges = false
         readingDiff = nil
+        folders = [:]
+        loadingFolders = []
+        file = nil
+        readingFile = nil
     }
 
     func send(prompt: String) {
@@ -222,6 +245,8 @@ final class RemoteEngineLink {
         case update(RemoteUpdate)
         case changes(RemoteChanges)
         case diff(RemoteDiff)
+        case folder(RemoteFolder)
+        case file(RemoteFile)
         case error(String, code: String?)
         case other
     }
@@ -233,9 +258,9 @@ final class RemoteEngineLink {
             projects = directory.projects
             session = nil
             opening = nil
-            forgetChanges()
+            forgetReads()
         case .snapshot(let snapshot)?:
-            if session?.sessionID != snapshot.sessionID { forgetChanges() }
+            if session?.sessionID != snapshot.sessionID { forgetReads() }
             session = RemoteSessionMirror(snapshot)
             opening = nil
         case .changes(let changes)?:
@@ -248,6 +273,14 @@ final class RemoteEngineLink {
             guard diff.sessionID == session?.sessionID, diff.path == readingDiff else { return }
             self.diff = diff
             readingDiff = nil
+        case .folder(let folder)?:
+            guard folder.sessionID == session?.sessionID else { return }
+            folders[folder.path] = folder
+            loadingFolders.remove(folder.path)
+        case .file(let file)?:
+            guard file.sessionID == session?.sessionID, file.path == readingFile else { return }
+            self.file = file
+            readingFile = nil
         case .update(let update)?:
             guard session != nil else { return }
             if session?.apply(update) == false {
@@ -260,6 +293,8 @@ final class RemoteEngineLink {
                 opening = nil
                 readingChanges = false
                 readingDiff = nil
+                loadingFolders = []
+                readingFile = nil
                 refusal = Refusal(message: message)
             }
         case .other?, nil:
@@ -376,6 +411,8 @@ final class RemoteEngineLink {
         case "update": return (try? decoder.decode(RemoteUpdate.self, from: data)).map(Incoming.update)
         case "changes": return (try? decoder.decode(RemoteChanges.self, from: data)).map(Incoming.changes)
         case "diff": return (try? decoder.decode(RemoteDiff.self, from: data)).map(Incoming.diff)
+        case "folder": return (try? decoder.decode(RemoteFolder.self, from: data)).map(Incoming.folder)
+        case "file": return (try? decoder.decode(RemoteFile.self, from: data)).map(Incoming.file)
         case "error": return .error(envelope.message ?? "The other Mac turned that away.", code: envelope.code)
         default: return .other
         }

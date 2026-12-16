@@ -278,16 +278,7 @@ extension ExplorerView {
         // spelled out in the header once it is picked, which is where there is room for it.
         if node.isLink { return "arrow.turn.down.right" }
         if node.isDirectory { return tree.expanded.contains(node.path) ? "folder.fill" : "folder" }
-        if FileTree.imageKinds.contains(node.kind) { return "photo" }
-        return switch node.kind {
-        case "swift", "kt", "java", "rs", "go", "py", "rb", "js", "ts", "c", "h", "cpp": "chevron.left.forwardslash.chevron.right"
-        case "json", "yml", "yaml", "toml", "xml", "plist", "lock": "curlybraces"
-        case "md", "markdown", "txt", "rtf": "doc.text"
-        case "sh", "zsh", "bash", "fish": "terminal"
-        case "pdf": "doc.richtext"
-        case "zip", "gz", "tar", "jar": "shippingbox"
-        default: "doc"
-        }
+        return FileTree.symbol(forKind: node.kind)
     }
 
     private func sectionLabel(_ title: String) -> some View {

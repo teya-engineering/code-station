@@ -11,7 +11,7 @@ struct RemoteCommand: Codable, Equatable {
     enum Kind: String, Codable {
         case authenticate, openSession, closeSession, createSession, resync
         case sendPrompt, stopTurn, answerPermission, openConversation
-        case readChanges, readDiff
+        case readChanges, readDiff, readFolder, readFile
     }
 
     enum Answer: String, Codable {
@@ -39,7 +39,8 @@ struct RemoteCommand: Codable, Equatable {
     var sessionID: String?
     var projectID: String?
     var worktree: Bool?
-    // The file a diff is asked for, as the list of changes named it.
+    // The file or folder asked for. A diff names it as the list of changes did; a folder or
+    // file names it relative to the session's folder.
     var path: String?
 }
 

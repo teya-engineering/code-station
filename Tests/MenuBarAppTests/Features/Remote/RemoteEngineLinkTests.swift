@@ -191,6 +191,84 @@ struct RemoteEngineLinkTests {
         #expect(fixture.link.changes?.note == "This session's folder is not a git repository.")
     }
 
+    @Test func aSessionsFolderCanBeBrowsedOneFolderAtATime() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try repo.write("Sources/App.swift", "print(1)\n")
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readFolder("")
+        #expect(await waitUntil { fixture.link.folders[""] != nil })
+        let root = try #require(fixture.link.folders[""])
+        #expect(root.entries.map(\.name) == ["Sources", "notes.txt", "README.md"])
+        #expect(root.entries.first?.isDirectory == true)
+        #expect(fixture.link.loadingFolders.isEmpty)
+
+        fixture.link.readFolder("Sources")
+        #expect(await waitUntil { fixture.link.folders["Sources"] != nil })
+        #expect(fixture.link.folders["Sources"]?.entries.map(\.name) == ["App.swift"])
+    }
+
+    @Test func aFileInTheFolderComesBackAsText() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readFile("README.md")
+
+        #expect(await waitUntil { fixture.link.file != nil })
+        #expect(fixture.link.file?.text == "hello\nworld\n")
+        #expect(fixture.link.file?.note == nil)
+        #expect(fixture.link.readingFile == nil)
+    }
+
+    @Test(arguments: ["../outside.txt", "/etc/hosts", ".git/config"])
+    func aPathOutOfTheFolderIsTurnedAway(path: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readFile(path)
+
+        #expect(await waitUntil { fixture.link.refusal != nil })
+        #expect(fixture.link.refusal?.message == "That path is outside the session's folder.")
+        #expect(fixture.link.file == nil)
+        #expect(fixture.link.readingFile == nil)
+    }
+
+    @Test func aLinkThatLeadsOutOfTheFolderIsNotFollowed() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("outside-\(UUID().uuidString)")
+        try "secret\n".write(to: outside, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(at: repo.url.appendingPathComponent("shared.txt"),
+                                                   withDestinationURL: outside)
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readFile("shared.txt")
+
+        #expect(await waitUntil { fixture.link.refusal != nil })
+        #expect(fixture.link.refusal?.message == "That link leads outside the session's folder.")
+        #expect(fixture.link.file == nil)
+    }
+
     @Test func aWrongTokenFailsWithTheOtherMacsReason() async throws {
         let fixture = try Fixture()
         defer { fixture.tearDown() }

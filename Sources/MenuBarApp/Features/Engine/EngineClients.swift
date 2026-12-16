@@ -156,6 +156,14 @@ final class EngineClients {
                 return
             }
             reply(to: connectionID, about: sessionID) { await $0.diff(of: path, in: sessionID) }
+        case .readFolder:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            let path = command.path ?? ""
+            reply(to: connectionID, about: sessionID) { await $0.folder(at: path, in: sessionID) }
+        case .readFile:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            let path = command.path ?? ""
+            reply(to: connectionID, about: sessionID) { await $0.file(at: path, in: sessionID) }
         }
     }
 

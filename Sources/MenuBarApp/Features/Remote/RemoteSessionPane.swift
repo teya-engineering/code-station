@@ -45,7 +45,7 @@ private struct RemoteConversation: View {
     @State private var page = Page.conversation
     @Namespace private var pageThumb
 
-    private enum Page { case conversation, changes }
+    private enum Page { case conversation, changes, files }
 
     private var header: RemoteHeader { session.header }
 
@@ -59,6 +59,9 @@ private struct RemoteConversation: View {
                         .transition(.headerPage(reduceMotion: reduceMotion))
                 case .changes:
                     RemoteChangesView(header: header)
+                        .transition(.headerPage(reduceMotion: reduceMotion))
+                case .files:
+                    RemoteFilesView(header: header)
                         .transition(.headerPage(reduceMotion: reduceMotion))
                 }
             }
@@ -110,6 +113,10 @@ private struct RemoteConversation: View {
                 ChoicePill(title: "Changes", selected: page == .changes, thumb: pageThumb,
                            count: link.changes?.files.count, height: ControlHeight.sm) {
                     page = .changes
+                }
+                ChoicePill(title: "Files", selected: page == .files, thumb: pageThumb,
+                           height: ControlHeight.sm) {
+                    page = .files
                 }
             }
             .padding(Space.xxs)

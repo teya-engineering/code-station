@@ -258,6 +258,20 @@ enum FileTree {
             linkDestination: destination ?? "")
     }
 
+    // The symbol a file is drawn with in a tree, picked by its extension.
+    static func symbol(forKind kind: String) -> String {
+        if imageKinds.contains(kind) { return "photo" }
+        return switch kind {
+        case "swift", "kt", "java", "rs", "go", "py", "rb", "js", "ts", "c", "h", "cpp": "chevron.left.forwardslash.chevron.right"
+        case "json", "yml", "yaml", "toml", "xml", "plist", "lock": "curlybraces"
+        case "md", "markdown", "txt", "rtf": "doc.text"
+        case "sh", "zsh", "bash", "fish": "terminal"
+        case "pdf": "doc.richtext"
+        case "zip", "gz", "tar", "jar": "shippingbox"
+        default: "doc"
+        }
+    }
+
     static func ancestorDirectories(of file: URL, beneath root: URL) -> [String] {
         guard let relativePath = file.path.pathRelative(to: root.path) else { return [] }
         let parent = (relativePath as NSString).deletingLastPathComponent
