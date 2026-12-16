@@ -365,6 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             win.isReleasedWhenClosed = false
             win.delegate = self
             win.center()
+            win.setFrameAutosaveName("MainWindow")
             window = win
         }
         NSApp.activate(ignoringOtherApps: true)
