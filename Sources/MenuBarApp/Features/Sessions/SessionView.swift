@@ -285,7 +285,9 @@ struct SessionView: View {
                                              selectRoot: { root in
                                                  explorerShowsDesignFiles = root == explorerDesignFilesURL?.path
                                                  if !explorerShowsDesignFiles { selectWorkspaceRoot(root, in: session) }
-                                             })
+                                             },
+                                             openChanges: { tab = .changes })
+                                    .environment(\.askAgent, askAgent)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }

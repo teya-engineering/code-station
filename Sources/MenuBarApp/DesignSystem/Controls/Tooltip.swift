@@ -16,17 +16,21 @@ struct Tooltip {
         let value: String
     }
 
-    // A hint with a layout of its own, hung below or above its source with a caret
-    // pointing at it. It is held between the horizontal edges given, so a card asked for
-    // by a chart stays over the chart rather than drifting past it.
+    // A hint with a layout of its own, hung below, above or beside its source with a
+    // caret pointing at it. It is held between the horizontal edges given, so a card
+    // asked for by a chart stays over the chart rather than drifting past it. One hung
+    // beside its source goes to the other side when there is no room.
     struct Hanging {
-        enum Side { case below, above }
+        enum Side { case below, above, beside }
 
         let width: CGFloat
         let edges: ClosedRange<CGFloat>
         let content: AnyView
         var side: Side = .below
         var arrival: Animation = Motion.reveal
+        // Holds buttons of its own, so the pointer can move into it, a click inside it
+        // does not take it down, and it is read out like any other part of the window.
+        var interactive = false
     }
 
     // One more sentence under the rows, led by a glyph, for something about the thing's
@@ -54,7 +58,7 @@ struct Tooltip {
     // of sources read one after another, such as the shortcuts on the header rail.
     var glides = false
 
-    var acceptsHover: Bool { action != nil || persistsOnHover }
+    var acceptsHover: Bool { action != nil || persistsOnHover || hanging?.interactive == true }
 
     // A hint that is only words needs no panel around it, so it is drawn as a plain line
     // instead.
@@ -98,6 +102,8 @@ final class TooltipPresenter {
     @ObservationIgnored private var held = false
     @ObservationIgnored private var dismissal: Any?
     @ObservationIgnored private var pendingHide: Task<Void, Never>?
+    // Whether the pointer is on a hint that takes clicks, so a click there is the hint's.
+    @ObservationIgnored private var pointerOverHint = false
     // Counts the times a window lost focus. A source waiting out its delay notes the
     // count when the wait began and gives up if it has moved, so a hint never comes up
     // after the person has gone to another window. One watcher here does that for every
@@ -178,18 +184,31 @@ final class TooltipPresenter {
 
     func keepInteractiveTooltipVisible() {
         guard current?.acceptsHover == true else { return }
+        pointerOverHint = true
         pendingHide?.cancel()
         pendingHide = nil
     }
 
     func hideInteractiveTooltip() {
+        pointerOverHint = false
         guard current?.acceptsHover == true else { return }
-        hideAll()
+        // A card with buttons waits a moment, so the pointer can go back to its source.
+        guard current?.hanging?.interactive == true else {
+            hideAll()
+            return
+        }
+        pendingHide?.cancel()
+        pendingHide = Task { [weak self] in
+            try? await Task.sleep(for: Self.interactiveDismissalDelay)
+            guard !Task.isCancelled else { return }
+            self?.hideAll()
+        }
     }
 
     func hideAll() {
         pendingHide?.cancel()
         pendingHide = nil
+        pointerOverHint = false
         owner = nil
         current = nil
         if let dismissal {
@@ -216,9 +235,9 @@ final class TooltipPresenter {
                 }
                 // Removing an interactive hint on mouse-down also removes its button
                 // before mouse-up can perform the action.
-                if event.type != .leftMouseDown || self?.current?.action == nil {
-                    self?.hideAll()
-                }
+                let ownClick = event.type == .leftMouseDown
+                    && (self?.current?.action != nil || self?.pointerOverHint == true)
+                if !ownClick { self?.hideAll() }
                 return false
             }
             return consumed ? nil : event
@@ -353,10 +372,19 @@ struct TooltipHost: View {
     var body: some View {
         ZStack {
             if let tooltip = presenter.current, let hanging = tooltip.hanging {
-                HangingCard(hanging: hanging, anchor: presenter.anchor)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .allowsHitTesting(false)
-                    .ignoresSafeArea()
+                GeometryReader { geometry in
+                    HangingCard(hanging: hanging, anchor: presenter.anchor, bounds: geometry.size)
+                        .onHover { inside in
+                            guard hanging.interactive else { return }
+                            if inside {
+                                presenter.keepInteractiveTooltipVisible()
+                            } else {
+                                presenter.hideInteractiveTooltip()
+                            }
+                        }
+                }
+                .allowsHitTesting(hanging.interactive)
+                .ignoresSafeArea()
             } else if let tooltip = presenter.current {
                 GeometryReader { geometry in
                     card(tooltip)
@@ -541,13 +569,70 @@ struct TooltipHost: View {
 private struct HangingCard: View {
     let hanging: Tooltip.Hanging
     let anchor: CGRect
+    var bounds: CGSize = .zero
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
+    // Only a card hung beside its source needs its height, to stay inside the window.
+    @State private var height: CGFloat = 0
 
     private static let gap: CGFloat = 10
     private static let caretWidth: CGFloat = 14
     private static let caretHeight: CGFloat = 7
+    private static let margin: CGFloat = 8
+    // How far above the middle of its source a card hung beside it starts, so its first
+    // line sits level with the source.
+    private static let rise: CGFloat = 26
+    private static let lift: CGFloat = 4
+
+    // A card beside its source hangs off the trailing edge, and off the leading one
+    // when the window ends first.
+    private var flipped: Bool {
+        anchor.maxX + Self.gap + hanging.width > min(bounds.width - Self.margin, hanging.edges.upperBound)
+    }
+
+    private var besideX: CGFloat {
+        flipped ? max(Self.margin, anchor.minX - Self.gap - hanging.width) : anchor.maxX + Self.gap
+    }
+
+    private var besideY: CGFloat {
+        max(Self.margin, min(anchor.midY - Self.rise, bounds.height - height - Self.margin))
+    }
+
+    private var beside: some View {
+        let settled = arrived || reduceMotion
+        let caret = max(Self.caretWidth, min(max(Self.caretWidth, height - Self.caretWidth), anchor.midY - besideY))
+        return hanging.content
+            .frame(width: hanging.width, alignment: .leading)
+            .floatingCard(cornerRadius: Radius.floating)
+            .overlay(alignment: flipped ? .topTrailing : .topLeading) {
+                ZStack {
+                    SideCaretShape(closed: true, pointsLeft: !flipped)
+                        .fill(Theme.card)
+                        .frame(width: Self.caretHeight + 1, height: Self.caretWidth)
+                        .offset(x: flipped ? -0.5 : 0.5)
+                    SideCaretShape(closed: false, pointsLeft: !flipped)
+                        .stroke(Theme.border)
+                        .frame(width: Self.caretHeight, height: Self.caretWidth)
+                }
+                .frame(width: Self.caretHeight + 1, height: Self.caretWidth,
+                       alignment: flipped ? .leading : .trailing)
+                .offset(x: flipped ? Self.caretHeight : -Self.caretHeight,
+                        y: caret - Self.caretWidth / 2)
+                .accessibilityHidden(true)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            // Moved and faded, never scaled: the card holds buttons.
+            .offset(x: besideX, y: besideY + (settled ? 0 : Self.lift))
+            .opacity(arrived ? 1 : 0)
+            .motion(Motion.control, value: anchor)
+            .accessibilityHidden(!hanging.interactive)
+            .onAppear {
+                withAnimation(reduceMotion ? Motion.reveal : hanging.arrival) {
+                    arrived = true
+                }
+            }
+    }
 
     private var x: CGFloat {
         let centred = anchor.midX - hanging.width / 2
@@ -562,6 +647,14 @@ private struct HangingCard: View {
     }
 
     var body: some View {
+        if hanging.side == .beside {
+            beside
+        } else {
+            stacked
+        }
+    }
+
+    private var stacked: some View {
         let above = hanging.side == .above
         let settled = arrived || reduceMotion
         // A card above is pinned by its bottom edge, so it needs no measuring first.
@@ -613,6 +706,23 @@ private struct CaretShape: Shape {
         path.move(to: CGPoint(x: rect.minX, y: base))
         path.addLine(to: CGPoint(x: rect.midX, y: tip))
         path.addLine(to: CGPoint(x: rect.maxX, y: base))
+        if closed { path.closeSubpath() }
+        return path
+    }
+}
+
+// The same point for a card hung beside its source.
+private struct SideCaretShape: Shape {
+    let closed: Bool
+    var pointsLeft = true
+
+    func path(in rect: CGRect) -> Path {
+        let base = pointsLeft ? rect.maxX : rect.minX
+        let tip = pointsLeft ? rect.minX : rect.maxX
+        var path = Path()
+        path.move(to: CGPoint(x: base, y: rect.minY))
+        path.addLine(to: CGPoint(x: tip, y: rect.midY))
+        path.addLine(to: CGPoint(x: base, y: rect.maxY))
         if closed { path.closeSubpath() }
         return path
     }

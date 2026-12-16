@@ -193,6 +193,12 @@ extension ExplorerView {
                     }
                     if let status = git.statuses[node.path] { ExplorerStatusMark(status: status) }
                 }
+                lastChangeMark(for: node)
+                // Room for the switch, which is laid over the row so it is not a button
+                // inside a button.
+                if node.isDirectory, blame.showsLastChanges(in: node.path) {
+                    Color.clear.frame(width: ControlHeight.xs, height: 1)
+                }
             }
             .padding(.vertical, Space.sm)
             .padding(.trailing, Space.md)
@@ -212,7 +218,9 @@ extension ExplorerView {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityLabel(row.name)
         .accessibilityValue(node.isDirectory ? (isOpen ? "Expanded" : "Collapsed") : (git.statuses[node.path]?.label ?? "Unchanged"))
-        .appTooltip(node.path)
+        // A row with a last-change mark leaves the hint to the mark's card.
+        .appTooltip(blame.lastChange(of: node.path) == nil ? node.path : nil)
+        .overlay(alignment: .trailing) { lastChangeSwitch(for: node) }
         .draggable(node.url)
         .dropDestination(for: URL.self) { urls, _ in
             drop(urls, into: folder)
@@ -229,8 +237,9 @@ extension ExplorerView {
                     .item("Copy", detail: "⌘C", action: { copy(node) })]
                 + paste
                 + (node.isDirectory ? [] : [.item(isPinned(node) ? "Unpin file" : "Pin file", icon: "pin") { togglePin(node) }])
-                + [.item("Copy Path") { copyPath(node) },
-                   .separator,
+                + [.item("Copy Path") { copyPath(node) }]
+                + blameEntries(for: row)
+                + [.separator,
                    .item("Reveal in Finder") { revealInFinder(node) },
                    .item("Open with default app") { openExternally(node) },
                    .separator,

@@ -614,3 +614,42 @@ enum RemoteMetrics {
     static let readingWidth: CGFloat = 760
     static let composerHeight: CGFloat = 64
 }
+
+// Blame in the Explorer: the column beside the line numbers, the rail that says how old
+// a commit is, the commit card, and the mark a tree row wears for its last change.
+enum BlameMetrics {
+    static let column: CGFloat = 196
+    static let rail: CGFloat = 3
+    // The rail of the commit under the pointer.
+    static let railLit: CGFloat = 4
+    static let railInset: CGFloat = 1
+    static let date: CGFloat = 74
+    static let labelLeading: CGFloat = 13
+    static let labelTrailing: CGFloat = 10
+    static let labelGap: CGFloat = 10
+    static let card: CGFloat = 344
+    // How strong a rail is for each step of its commit's age, newest first.
+    static let heat: [Double] = [1, 0.66, 0.42, 0.27, 0.16]
+    // The washes laid across the lines of the commit under the pointer.
+    static let wash: Double = 0.07
+    static let uncommittedWash: Double = 0.09
+    // The line under the pointer: the same fill a row takes there.
+    static let lineFill: Double = 0.05
+    static let flash: Double = 0.22
+    // Labels and rails take turns to land, and stop counting after this many.
+    static let turnLimit = 16
+    static let labelTravel: CGFloat = 10
+    // How long the pointer rests on a line before its card opens.
+    static let rest: TimeInterval = 0.32
+    // The author's tile on the card and on a tree row, and the card's file strip.
+    static let tile: CGFloat = 30
+    static let rowTile: CGFloat = 16
+    static let strip: CGFloat = 8
+    static let stripMark: CGFloat = 2
+    static let stripSegment: CGFloat = 4
+    static let age: CGFloat = 22
+    // The room kept above a line that is jumped to.
+    static let jumpRoom: CGFloat = 80
+
+    static func heat(step: Int) -> Double { heat[min(max(step, 0), heat.count - 1)] }
+}

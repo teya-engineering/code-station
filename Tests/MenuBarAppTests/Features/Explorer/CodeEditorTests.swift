@@ -365,8 +365,10 @@ struct CodeEditorTests {
         // The first number showing is the first line actually in the viewport ...
         let textView = pane.textView
         let layoutManager = textView.layoutManager!
-        let glyphs = layoutManager.glyphRange(forBoundingRect: textView.visibleRect,
-                                              in: textView.textContainer!)
+        // The layout measures from the top of the text, below the view's top by the inset,
+        // so a line showing only a sliver at the top edge still counts.
+        let showing = textView.visibleRect.offsetBy(dx: 0, dy: -textView.textContainerInset.height)
+        let glyphs = layoutManager.glyphRange(forBoundingRect: showing, in: textView.textContainer!)
         let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         #expect(first.number == LineIndex(textView.string as NSString).line(at: characters.location) + 1)
 

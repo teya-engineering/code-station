@@ -14,7 +14,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
     case switchAgent, changeModel, changeEffort, swarm
     case dictate, stopDictating, throwAwayTake
     case branches, commitSelected, askWholeChange, stepFindings, triageFinding, toggleViewed, nextNotViewed
-    case saveFile, findInFile, findInFiles, findFileNames, closeFile, renameFile, trashFile
+    case saveFile, findInFile, findInFiles, findFileNames, closeFile, renameFile, trashFile, toggleBlame
     case findMatchCase, findWholeWords, findPattern
     case searchDocker, switchDockerKind, deleteDockerSelection
     case findRequest, sendRequest
@@ -235,6 +235,9 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         case .trashFile:
             Info(title: "Move to Trash", detail: "Move the file or folder picked in the Explorer's list to the Trash.",
                  keys: KeyCombo(KeyCombo.delete), scope: .pane(.explorer))
+        case .toggleBlame:
+            Info(title: "Show blame", detail: "Show or hide who last changed each line of the file open in the Explorer.",
+                 keys: KeyCombo("b", [.command, .option]), scope: .pane(.explorer, firstClaim: true), canChange: true)
         case .searchDocker:
             Info(title: "Filter Docker", detail: "Type a name or an image to narrow the list.",
                  keys: KeyCombo("f"), scope: .pane(.docker), canChange: true)
@@ -288,7 +291,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         ("Changes", [.branches, .commitSelected, .askWholeChange, .stepFindings, .triageFinding,
                      .toggleViewed, .nextNotViewed]),
         ("Files", [.saveFile, .findInFile, .findInFiles, .findFileNames, .findMatchCase, .findWholeWords,
-                   .findPattern, .closeFile, .renameFile, .trashFile]),
+                   .findPattern, .closeFile, .renameFile, .trashFile, .toggleBlame]),
         ("Docker", [.searchDocker, .switchDockerKind, .deleteDockerSelection]),
         ("Dispatch", [.findRequest, .sendRequest]),
         ("The app", [.settings, .biggerText, .smallerText, .actualSize, .fullScreen, .closeWindow,
