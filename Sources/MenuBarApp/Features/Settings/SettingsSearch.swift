@@ -173,7 +173,7 @@ enum SettingsSearchIndex {
         result("Session log", .advanced, .advancedSessionLog,
                "system open reveal stuck diagnostics debug troubleshoot"),
         result("Experimental features", .advanced, .advancedExperimental,
-               "experimental engine remote machine server preview beta flag"),
+               "experimental engine remote machine server preview beta flag socket ssh tunnel token clients connect"),
         result("Mobile access", .mobile, .mobileAccess,
                "qr code phone wifi remote share iphone android"),
         result("Keep a code working", .mobile, .mobilePairingLifetime,

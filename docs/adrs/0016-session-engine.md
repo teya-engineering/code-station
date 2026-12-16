@@ -16,6 +16,10 @@ A command from another device can arrive late. The session may have been deleted
 
 **A refusal is a sentence.** Each one says what went wrong in words a client can show as it is, and goes in the session log, so a command turned away leaves a trace even when the client shows nothing.
 
+**Every client outside the window speaks one protocol, handled in one place.** The phone and any other client send the same commands and get the same list of sessions and the same feed. One piece of code admits a client, keeps track of which session it has open, and turns its commands into engine calls. The only thing a link adds is how a client gets in.
+
+**Other clients get in through a socket on this Mac only.** An experimental setting opens a socket that listens on loopback, so nothing on the network can reach it. A client on another machine reaches it through a tunnel it sets up itself, such as `ssh -L`, which already gives sign-in and encryption, so the app does not build its own. The client must send a token in its first message, and anything else is turned away and the socket closed. The token is made fresh each time the socket opens and is never written down, so turning the setting off and on again shuts out everyone who had it. The port is remembered, so a tunnel set up once keeps working across launches. Any number of clients can be in at once.
+
 **The phone always uses the engine. The Mac uses it behind an experimental setting.** With the setting on, the Mac's chat sends, stops and answers through the engine, so the path a remote client will use is tried every day. With it off, the Mac calls the runner directly as before. Other places that send prompts, such as Design, the swarm band and Home, still call the runner.
 
 ## Consequences
@@ -26,4 +30,6 @@ A command from another device can arrive late. The session may have been deleted
 - The feed carries the last 200 messages. A client that wants older ones has no way to ask yet.
 - The feed's shape is what the phone reads today. Any new client reads the same shape, and a change to it is a change every client must follow.
 - The Mac's own window still reads the store directly, not the feed. The feed is for clients that are not inside the app.
-- The engine runs inside the app. Running it on another machine needs its own decision about transport, sign-in and where data lives, and [ADR 0004](0004-local-data-and-processes.md) changes when that happens.
+- Anyone with the address and the token can read and drive every session, much like someone at the keyboard. The socket has no notion of separate people or rights yet.
+- A client must be reachable over SSH, or sit on the same Mac, to connect. That suits one person with several machines, not a shared team server.
+- The engine runs inside the app. Running it on another machine with no app around it needs its own decision about where data lives, and [ADR 0004](0004-local-data-and-processes.md) changes when that happens.

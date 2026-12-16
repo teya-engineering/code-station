@@ -14,6 +14,7 @@ struct RootView: View {
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(SessionRunner.self) private var runner
     @Environment(MobileAccessController.self) private var mobileAccess
+    @Environment(EngineServer.self) private var engineServer: EngineServer?
     @Environment(CleanupCoordinator.self) private var cleanup
     @Environment(PullRequestReviewStore.self) private var pullRequestReviews
     @Environment(AppUpdateChecker.self) private var appUpdates
@@ -159,6 +160,12 @@ struct RootView: View {
             }
             .onChange(of: attention) { oldValue, newValue in
                 if oldValue != newValue { dismissedAttention = nil }
+            }
+            .task {
+                await engineServer?.setEnabled(settings.engineServerEnabled)
+            }
+            .onChange(of: settings.engineServerEnabled) { _, enabled in
+                Task { await engineServer?.setEnabled(enabled) }
             }
             .onAppear {
                 mobileAccess.setEnabled(settings.mobileAccessEnabled)

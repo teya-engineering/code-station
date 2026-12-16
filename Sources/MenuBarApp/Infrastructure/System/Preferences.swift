@@ -607,6 +607,13 @@ enum Preferences {
     // Sends the Mac's own chat commands through the engine a remote client would use.
     static let engineCommandsEnabled = Preference("experimentalEngineCommands", fallback: false)
 
+    // Lets clients outside the app reach the engine on a loopback socket.
+    static let engineServerEnabled = Preference("experimentalEngineServer", fallback: false)
+
+    // The engine socket's port from last time, kept so a tunnel set up for it keeps working.
+    // Zero means none has been picked yet.
+    static let engineServerPort = Preference("engineServerPort", fallback: 0, range: 0...65_535)
+
     // Whether what a session has spent is shown. Kept per agent, like the session
     // defaults are, because what a CLI reports about cost is its own business. On unless
     // it is turned off: the figure is still recorded either way, so this only decides

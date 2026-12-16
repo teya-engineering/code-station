@@ -257,6 +257,12 @@ final class AppSettings {
         }
     }
 
+    var engineServerEnabled: Bool {
+        didSet {
+            Preferences.engineServerEnabled.write(engineServerEnabled, in: preferences)
+        }
+    }
+
     // What Return does with a prompt typed while a turn runs.
     var midTurnPromptDelivery: SessionRunner.PromptDelivery {
         didSet {
@@ -323,6 +329,7 @@ final class AppSettings {
         sessionTitlesEnabled = Preferences.sessionTitlesEnabled.read(in: preferences)
         promptSuggestionsEnabled = Preferences.promptSuggestionsEnabled.read(in: preferences)
         engineCommandsEnabled = Preferences.engineCommandsEnabled.read(in: preferences)
+        engineServerEnabled = Preferences.engineServerEnabled.read(in: preferences)
         midTurnPromptDelivery = Preferences.midTurnPromptDelivery.read(in: preferences)
         sessionFinishedSound = Preferences.sessionFinishedSound.read(in: preferences)
         designAmbition = Preferences.designAmbition.read(in: preferences)

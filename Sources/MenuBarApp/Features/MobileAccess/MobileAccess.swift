@@ -1,8 +1,5 @@
-import AppKit
-import Darwin
 import Foundation
 import Observation
-import Security
 
 // The one code that is out. It always reaches every project, so a phone either has the
 // whole app or nothing.
@@ -65,39 +62,24 @@ final class MobileAccessController {
         let secret: String
         // Where the phone had got to when it last dropped, so a reconnect lands back on
         // the session it was reading rather than at the top of the list.
-        var openSession: UUID?
-        var conversation: RemoteCommand.Conversation = .main
-    }
-
-    // One connected phone and the session it is reading, if any. A phone on the list is
-    // reading nothing.
-    private struct Reader {
-        var openSession: UUID?
-        var conversation: RemoteCommand.Conversation = .main
-        var conversationID: UUID?
-        // The engine's feed of the conversation being read.
-        var watch: SessionFeed.Watch?
-        let designToken = UUID().uuidString
+        var position: EngineClients.Position?
     }
 
     private let store: ProjectStore
-    private let runner: SessionRunner
     private let engine: SessionEngine
-    private let gitStats: GitStatsCache
     private var server: LANWebSocketServer?
     private var port: UInt16?
     private var pairing: Pairing?
     // Sockets that opened on the current code and have not yet sent its secret.
     private var pendingConnections: Set<UUID> = []
-    private var readers: [UUID: Reader] = [:]
-    private var designs: [UUID: RemoteDesign] = [:]
-    private var lastDesignCheck = Date.distantPast
-    private var lists: [UUID: RemoteDirectory] = [:]
-    // Making a session can take a while when git has to lay down a worktree, and the phone
-    // has no way to see that its tap landed, so a second one is refused rather than run.
-    private var creating: Set<UUID> = []
+    // Once a phone has proved itself, it is one of the engine's clients like any other.
+    @ObservationIgnored private var clients: EngineClients!
+    // Each phone's own part of the design preview address, so one phone cannot ask for
+    // another's files.
+    @ObservationIgnored private var designTokens: [UUID: String] = [:]
+    @ObservationIgnored private var designs: [UUID: RemoteDesign] = [:]
+    @ObservationIgnored private var lastDesignCheck = Date.distantPast
     private var expiryTask: Task<Void, Never>?
-    private var streamTask: Task<Void, Never>?
     private(set) var enabled = false
 
     // A new length applies to a code that is waiting right now, not only to the next one.
@@ -110,9 +92,14 @@ final class MobileAccessController {
 
     init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine? = nil, gitStats: GitStatsCache) {
         self.store = store
-        self.runner = runner
-        self.engine = engine ?? SessionEngine(store: store, runner: runner, gitStats: gitStats)
-        self.gitStats = gitStats
+        let engine = engine ?? SessionEngine(store: store, runner: runner, gitStats: gitStats)
+        self.engine = engine
+        clients = EngineClients(store: store, runner: runner, engine: engine) { [weak self] text, connectionID in
+            self?.server?.send(text, to: connectionID)
+        }
+        clients.onSnapshot = { [weak self] connectionID in self?.sendDesign(to: connectionID) }
+        clients.onLeave = { [weak self] connectionID in self?.designs[connectionID] = nil }
+        clients.onRefresh = { [weak self] in self?.checkDesigns() }
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -125,10 +112,10 @@ final class MobileAccessController {
 
     // The session the phone is reading. Nil while it is on the list, and while no phone is
     // connected.
-    var openSession: UUID? { readers.values.first?.openSession }
+    var openSession: UUID? { clients.connections.first.flatMap(clients.openSession(of:)) }
 
     func isConnected(session sessionID: UUID) -> Bool {
-        readers.values.contains { $0.openSession == sessionID }
+        clients.isReading(sessionID)
     }
 
     // Asking again while a code is out hands back that code.
@@ -146,7 +133,7 @@ final class MobileAccessController {
         }
 
         let pairingID = UUID()
-        let secret = try Self.makeSecret()
+        let secret = try EngineToken.make()
         var components = URLComponents()
         components.scheme = "http"
         components.host = address
@@ -158,7 +145,7 @@ final class MobileAccessController {
         }
 
         let share = MobileShare(id: pairingID, url: url, connectionID: nil)
-        pairing = Pairing(share: share, secret: secret, openSession: nil)
+        pairing = Pairing(share: share, secret: secret)
         scheduleExpiry()
         return share
     }
@@ -169,39 +156,34 @@ final class MobileAccessController {
         expiryTask = nil
         pairing = nil
         pendingConnections.removeAll()
-        for connectionID in Array(readers.keys) { drop(connectionID) }
+        for connectionID in clients.connections { drop(connectionID) }
         stopServer()
-        stopStreamIfIdle()
     }
 
     func stop() {
-        for connectionID in Array(readers.keys) { drop(connectionID) }
+        for connectionID in clients.connections { drop(connectionID) }
         pendingConnections.removeAll()
         pairing = nil
         expiryTask?.cancel()
         expiryTask = nil
         stopServer()
-        streamTask?.cancel()
-        streamTask = nil
     }
 
     // Forgets a phone and lets go of whatever it was holding. The socket closing comes
     // back as `closed`, which finds nothing left to do.
     private func drop(_ connectionID: UUID) {
         guard forget(connectionID) != nil else { return }
-        server?.send(Self.error("Sharing ended. Scan a fresh QR code on your Mac.", code: "pairingEnded"), to: connectionID)
+        server?.send(EngineClients.error("Sharing ended. Scan a fresh QR code on your Mac.", code: "pairingEnded"),
+                     to: connectionID)
         server?.close(connectionID)
     }
 
-    // Lets go of everything kept for one phone, and says which phone it was so the caller
-    // can act on the code it came in on. Nil for a phone that was not being read.
-    private func forget(_ connectionID: UUID) -> Reader? {
-        guard let reader = readers.removeValue(forKey: connectionID) else { return nil }
+    // Lets go of everything kept for one phone, and says where it was so the caller can
+    // put it back there on the code it came in on. Nil for a phone that was not admitted.
+    private func forget(_ connectionID: UUID) -> EngineClients.Position? {
         designs[connectionID] = nil
-        lists[connectionID] = nil
-        creating.remove(connectionID)
-        if let watch = reader.watch { engine.feed.stopWatching(watch) }
-        return reader
+        designTokens[connectionID] = nil
+        return clients.remove(connectionID)
     }
 
     private func ensureServer() async throws -> UInt16 {
@@ -234,7 +216,8 @@ final class MobileAccessController {
 
     private func opened(_ connectionID: UUID, pairingID: String) {
         guard let id = UUID(uuidString: pairingID), id == pairing?.share.id else {
-            server?.send(Self.error("This QR code has expired or was revoked. Scan a fresh code on your Mac.", code: "pairingEnded"), to: connectionID)
+            server?.send(EngineClients.error("This QR code has expired or was revoked. Scan a fresh code on your Mac.", code: "pairingEnded"),
+                         to: connectionID)
             server?.close(connectionID)
             return
         }
@@ -242,13 +225,15 @@ final class MobileAccessController {
     }
 
     private func received(_ message: String, from connectionID: UUID) {
+        let admitted = clients.isAdmitted(connectionID)
         // A phone that has not proved itself has one short thing to say. Anything else
         // is turned away unread, so a stranger on the network cannot make the app decode
         // megabytes on the main actor.
-        if readers[connectionID] == nil {
+        if !admitted {
             guard pendingConnections.contains(connectionID),
-                  message.utf8.count <= Self.unprovenMessageLimit else {
-                server?.send(Self.error("This QR code is not valid. Scan a fresh code on your Mac.", code: "pairingEnded"), to: connectionID)
+                  message.utf8.count <= EngineToken.unprovenMessageLimit else {
+                server?.send(EngineClients.error("This QR code is not valid. Scan a fresh code on your Mac.", code: "pairingEnded"),
+                             to: connectionID)
                 server?.close(connectionID)
                 return
             }
@@ -256,81 +241,16 @@ final class MobileAccessController {
 
         guard let data = message.data(using: .utf8),
               let command = try? JSONDecoder().decode(RemoteCommand.self, from: data) else {
-            server?.send(Self.error("The phone sent a message Code Station could not read."),
+            server?.send(EngineClients.error("The phone sent a message Code Station could not read."),
                          to: connectionID)
             return
         }
 
-        guard let reader = readers[connectionID] else {
+        if admitted {
+            clients.handle(command, from: connectionID)
+        } else {
             authenticate(command, connectionID: connectionID)
-            return
         }
-
-        switch command.type {
-        case .authenticate:
-            server?.send(Self.error("That mobile command is not supported."), to: connectionID)
-        case .openConversation:
-            changeConversation(command.conversation ?? .main, for: connectionID)
-        case .openSession:
-            open(command.sessionID, for: connectionID, conversation: command.conversation ?? .main)
-        case .closeSession:
-            leaveSession(connectionID)
-        case .createSession:
-            create(command, for: connectionID)
-        case .resync:
-            if let watch = reader.watch {
-                engine.feed.resync(watch)
-            } else {
-                sendDirectory(to: connectionID, force: true)
-            }
-        case .sendPrompt:
-            guard let sessionID = openSession(of: connectionID, command: command) else { return }
-            let prompt = command.prompt?.trimmed ?? ""
-            let uploads = command.attachments ?? []
-            guard !prompt.isEmpty || !uploads.isEmpty, prompt.count <= 100_000 else {
-                server?.send(Self.error(prompt.count > 100_000 ? "That prompt is too long."
-                                                               : "Write a prompt first."),
-                             to: connectionID)
-                return
-            }
-            var attachments: [Attachment] = []
-            for upload in uploads {
-                guard let data = Data(base64Encoded: upload.data),
-                      let attachment = Attachments.fromUpload(name: upload.name, data: data) else {
-                    server?.send(Self.error("\(upload.name) could not be saved on the Mac."),
-                                 to: connectionID)
-                    return
-                }
-                attachments.append(attachment)
-            }
-            report(engine.send(prompt, attachments: attachments, to: sessionID), to: connectionID)
-        case .stopTurn:
-            guard let sessionID = openSession(of: connectionID, command: command) else { return }
-            report(engine.stop(sessionID), to: connectionID)
-        case .answerPermission:
-            guard let sessionID = openSession(of: connectionID, command: command) else { return }
-            answer(command, sessionID: sessionID, connectionID: connectionID)
-        }
-    }
-
-    // The session a command that speaks to a session lands in. Nothing of the kind can
-    // run from the list, so a phone on the list is told so, and one whose session has
-    // gone is moved off it.
-    private func openSession(of connectionID: UUID, command: RemoteCommand) -> UUID? {
-        guard let reader = readers[connectionID], let sessionID = reader.conversationID ?? reader.openSession else {
-            server?.send(Self.error("Open a session first."), to: connectionID)
-            return nil
-        }
-        guard command.conversation ?? .main == reader.conversation,
-              command.sessionID == nil || command.sessionID == reader.openSession?.uuidString else {
-            server?.send(Self.error("The conversation changed. Try again."), to: connectionID)
-            return nil
-        }
-        guard store.session(sessionID) != nil else {
-            sessionVanished(connectionID)
-            return nil
-        }
-        return sessionID
     }
 
     private func authenticate(_ command: RemoteCommand, connectionID: UUID) {
@@ -339,200 +259,37 @@ final class MobileAccessController {
               pendingConnections.contains(connectionID),
               var pairing,
               let secret = command.secret,
-              Self.securelyEqual(secret, pairing.secret) else {
-            server?.send(Self.error("This QR code is not valid. Scan a fresh code on your Mac.", code: "pairingEnded"), to: connectionID)
+              EngineToken.matches(secret, pairing.secret) else {
+            server?.send(EngineClients.error("This QR code is not valid. Scan a fresh code on your Mac.", code: "pairingEnded"),
+                         to: connectionID)
             server?.close(connectionID)
             return
         }
 
-        // One code, one phone: a second scan takes the code over rather than doubling it.
+        // One code, one phone: a second scan takes the code over rather than doubling it,
+        // and carries on from where the first phone was.
         if let previous = pairing.share.connectionID, previous != connectionID {
+            pairing.position = clients.position(of: previous) ?? pairing.position
             drop(previous)
         }
         pendingConnections.remove(connectionID)
-        readers[connectionID] = Reader(openSession: nil)
         pairing.share.connectionID = connectionID
         self.pairing = pairing
         expiryTask?.cancel()
         expiryTask = nil
-
-        // A phone that dropped while reading is put back where it was rather than at the
-        // top of the list.
-        if let resume = pairing.openSession, store.session(resume) != nil {
-            let conversation = pairing.conversation == .design && store.designConversation(for: resume) != nil
-                ? RemoteCommand.Conversation.design : .main
-            open(resume.uuidString, for: connectionID, conversation: conversation)
-        } else {
-            sendDirectory(to: connectionID, force: true)
-        }
-        startStream()
-    }
-
-    private func answer(_ command: RemoteCommand, sessionID: UUID, connectionID: UUID) {
-        let answer: PermissionAnswer? = switch command.answer {
-        case .allowOnce?: .allowOnce
-        case .allowAlways?: .allowAlways
-        case .deny?: .deny
-        case .answers?: .answers(command.answers ?? [:])
-        case nil: nil
-        }
-        guard let answer, let requestID = command.requestID else {
-            server?.send(Self.error("That answer is not valid for this question."),
-                         to: connectionID)
-            return
-        }
-        let reason = command.prompt.flatMap { $0.count <= 100_000 ? $0.trimmed : nil }
-        report(engine.answer(requestID, with: answer, reason: reason, in: sessionID), to: connectionID)
-    }
-
-    private func report(_ result: Result<Void, SessionEngine.Failure>, to connectionID: UUID) {
-        if case .failure(let failure) = result {
-            server?.send(Self.error(failure.message), to: connectionID)
-        }
+        designTokens[connectionID] = UUID().uuidString
+        clients.admit(connectionID, at: pairing.position)
     }
 
     private func closed(_ connectionID: UUID) {
         pendingConnections.remove(connectionID)
-        guard let reader = forget(connectionID) else { return }
+        guard let position = forget(connectionID) else { return }
         if var pairing, pairing.share.connectionID == connectionID {
             pairing.share.connectionID = nil
-            pairing.openSession = reader.openSession
-            pairing.conversation = reader.conversation
+            pairing.position = position
             self.pairing = pairing
             scheduleExpiry()
         }
-        stopStreamIfIdle()
-    }
-
-    // MARK: - Moving between sessions
-
-    private func open(_ sessionID: String?, for connectionID: UUID,
-                      conversation: RemoteCommand.Conversation = .main) {
-        guard var reader = readers[connectionID] else { return }
-        guard let id = sessionID.flatMap(UUID.init(uuidString:)),
-              let session = store.session(id) else {
-            server?.send(Self.error("That session is no longer available."),
-                         to: connectionID)
-            return
-        }
-        let target = conversation == .main ? session : store.designConversation(for: id)
-        guard let target else {
-            server?.send(Self.error("There is no Design conversation for this session."), to: connectionID)
-            return
-        }
-        if reader.openSession == id, reader.conversationID == target.id, let watch = reader.watch {
-            engine.feed.resync(watch)
-            return
-        }
-
-        // The feed keeps the transcript in memory while it is watched, so it moves with the
-        // phone rather than piling up one session at a time.
-        if let watch = reader.watch { engine.feed.stopWatching(watch) }
-        reader.openSession = id
-        reader.conversation = conversation
-        reader.conversationID = target.id
-        reader.watch = nil
-        readers[connectionID] = reader
-        pairing?.openSession = id
-        pairing?.conversation = conversation
-        lists[connectionID] = nil
-        // The snapshot is delivered before the watch comes back, which is why the reader
-        // already names the conversation it is for.
-        let watch = engine.feed.watch(target.id) { [weak self] event in
-            self?.deliver(event, to: connectionID)
-        }
-        readers[connectionID]?.watch = watch
-    }
-
-    private func deliver(_ event: SessionFeed.Event, to connectionID: UUID) {
-        guard let reader = readers[connectionID] else { return }
-        switch event {
-        case .snapshot(let snapshot):
-            let sessionID = reader.openSession ?? reader.conversationID
-            guard let sessionID,
-                  let text = Self.encode(RemoteSnapshot(sessionID: sessionID.uuidString,
-                                                        conversation: reader.conversation,
-                                                        header: snapshot.header,
-                                                        messages: snapshot.messages,
-                                                        queued: snapshot.queued,
-                                                        permission: snapshot.permission)) else { return }
-            server?.send(text, to: connectionID)
-            sendDesign(to: connectionID)
-        case .update(let update):
-            guard let text = Self.encode(update) else { return }
-            server?.send(text, to: connectionID)
-        case .ended:
-            readers[connectionID]?.watch = nil
-            sessionVanished(connectionID)
-        }
-    }
-
-    private func leaveSession(_ connectionID: UUID, because message: String? = nil) {
-        guard var reader = readers[connectionID] else { return }
-        if let message { server?.send(Self.error(message), to: connectionID) }
-        if let watch = reader.watch { engine.feed.stopWatching(watch) }
-        reader.openSession = nil
-        reader.conversationID = nil
-        reader.conversation = .main
-        reader.watch = nil
-        designs[connectionID] = nil
-        readers[connectionID] = reader
-        pairing?.openSession = nil
-        sendDirectory(to: connectionID, force: true)
-    }
-
-    // The session went away under the phone, so it falls back to the list.
-    private func sessionVanished(_ connectionID: UUID) {
-        leaveSession(connectionID, because: "This session is no longer available.")
-    }
-
-    private func create(_ command: RemoteCommand, for connectionID: UUID) {
-        guard readers[connectionID] != nil else { return }
-        guard let projectID = command.projectID.flatMap(UUID.init(uuidString:)) else {
-            server?.send(Self.error("That project is no longer available."),
-                         to: connectionID)
-            return
-        }
-        let prompt = command.prompt?.trimmed ?? ""
-        guard prompt.count <= 100_000 else {
-            server?.send(Self.error("That prompt is too long."), to: connectionID)
-            return
-        }
-        guard creating.insert(connectionID).inserted else { return }
-
-        Task { @MainActor in
-            defer { creating.remove(connectionID) }
-            switch await engine.createSession(in: projectID, worktree: command.worktree == true,
-                                              prompt: prompt) {
-            case .success(let created):
-                guard readers[connectionID] != nil else { return }
-                open(created.id.uuidString, for: connectionID)
-            case .failure(let failure):
-                server?.send(Self.error(failure.message), to: connectionID)
-            }
-        }
-    }
-
-    // MARK: - Streaming
-
-    private func startStream() {
-        guard streamTask == nil else { return }
-        streamTask = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.refreshConnections()
-                do {
-                    try await Task.sleep(for: .milliseconds(150))
-                } catch {
-                    return
-                }
-            }
-        }
-    }
-
-    private func stopStreamIfIdle() {
-        guard readers.isEmpty else { return }
-        streamTask?.cancel()
-        streamTask = nil
     }
 
     private func scheduleExpiry() {
@@ -551,121 +308,16 @@ final class MobileAccessController {
         }
     }
 
-    private func refreshConnections() {
-        let checkDesign = Date().timeIntervalSince(lastDesignCheck) >= 1
-        if checkDesign { lastDesignCheck = Date() }
-        for (connectionID, reader) in readers {
-            if checkDesign { sendDesign(to: connectionID) }
-            guard let mainID = reader.openSession else {
-                sendDirectory(to: connectionID, force: false)
-                continue
-            }
-            // The engine's feed follows the conversation being read, and says when that goes.
-            // A Design conversation's session can go on its own, which ends the reading too.
-            if store.session(mainID) == nil { sessionVanished(connectionID) }
-        }
+    // MARK: - Design previews
+
+    private func checkDesigns() {
+        guard Date().timeIntervalSince(lastDesignCheck) >= 1 else { return }
+        lastDesignCheck = Date()
+        for connectionID in clients.connections { sendDesign(to: connectionID) }
     }
 
-    // MARK: - The list
-
-    private func sendDirectory(to connectionID: UUID, force: Bool) {
-        guard readers[connectionID] != nil else { return }
-        let next = directory()
-        guard force || lists[connectionID] != next else { return }
-        guard let text = Self.encode(next) else { return }
-        lists[connectionID] = next
-        server?.send(text, to: connectionID)
-    }
-
-    // Every project, grouped the way the rail groups it: a project, then the sessions that
-    // have run in it, newest first. A session in a workspace is listed under the project
-    // that leads it and says which workspace it belongs to.
-    private func directory() -> RemoteDirectory {
-        var rows: [UUID: [RemoteSessionRow]] = [:]
-        for session in store.sidebarSessions.sorted(by: { $0.lastActivity > $1.lastActivity }) {
-            rows[session.projectID, default: []].append(row(session))
-        }
-
-        let ordered = store.projects.sorted { first, second in
-            let left = rows[first.id]?.first?.lastActivity ?? .distantPast
-            let right = rows[second.id]?.first?.lastActivity ?? .distantPast
-            guard left != right else {
-                return first.name.localizedCaseInsensitiveCompare(second.name) == .orderedAscending
-            }
-            return left > right
-        }
-
-        return RemoteDirectory(
-            projects: ordered.map { project in
-                RemoteProject(id: project.id.uuidString,
-                              name: project.name,
-                              path: project.collapsedPath,
-                              tint: Self.projectTint(project.name),
-                              tintInk: Self.projectTint(project.name, ink: true),
-                              isGit: project.isGitRepository,
-                              isMissing: store.isMissing(project),
-                              sessions: rows[project.id] ?? [])
-            })
-    }
-
-    private func row(_ session: ChatSession) -> RemoteSessionRow {
-        RemoteSessionRow(
-            id: session.id.uuidString,
-            title: session.title,
-            agent: session.agent.title,
-            workspace: session.workspaceID.flatMap(store.workspace)?.name,
-            branch: session.worktreeBranch
-                ?? session.sessionProjects?.compactMap(\.worktreeBranch).first,
-            state: SessionTone(session.id, store: store, runner: runner).word,
-            conversation: LiveConversation.id(of: session.id, store: store, runner: runner) == session.id ? .main : .design,
-            lastActivity: session.lastActivity,
-            added: session.summary.added,
-            removed: session.summary.removed)
-    }
-
-    private static func encode(_ value: some Encodable) -> String? {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .withoutEscapingSlashes
-        guard let data = try? encoder.encode(value) else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    private static func makeSecret() throws -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        let status = bytes.withUnsafeMutableBytes {
-            SecRandomCopyBytes(kSecRandomDefault, $0.count, $0.baseAddress!)
-        }
-        guard status == errSecSuccess else {
-            throw LANServerFailure(message: "A secure pairing code could not be created.")
-        }
-        return Data(bytes).base64URLEncoded
-    }
-
-    private static func securelyEqual(_ first: String, _ second: String) -> Bool {
-        let left = [UInt8](first.utf8)
-        let right = [UInt8](second.utf8)
-        guard left.count == right.count else { return false }
-        return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
-    }
-
-    private static func projectTint(_ name: String, ink: Bool = false) -> String {
-        let tint = Theme.projectTint(for: name)
-        var color = NSColor.gray
-        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
-            color = NSColor(ink ? tint.ink : tint.colour).usingColorSpace(.sRGB) ?? .gray
-        }
-        return String(format: "#%02X%02X%02X", Int(color.redComponent * 255),
-                      Int(color.greenComponent * 255), Int(color.blueComponent * 255))
-    }
-
-    private func changeConversation(_ conversation: RemoteCommand.Conversation, for connectionID: UUID) {
-        guard let mainID = readers[connectionID]?.openSession else { return }
-        open(mainID.uuidString, for: connectionID, conversation: conversation)
-    }
-
-    private func designDirectory(for reader: Reader) -> URL? {
-        guard let id = reader.openSession, let session = store.session(id) else { return nil }
+    private func designDirectory(for connectionID: UUID) -> URL? {
+        guard let id = clients.openSession(of: connectionID), let session = store.session(id) else { return nil }
         if let reference = store.implementationDesignDirectory(for: session) { return reference }
         guard let owner = store.designOwner(for: session) else { return nil }
         return store.designDirectory(for: owner)
@@ -675,14 +327,15 @@ final class MobileAccessController {
         if let asset = MobilePage.resource(path) { return asset }
         let parts = path.split(separator: "/", maxSplits: 2).map(String.init)
         guard parts.count == 3, parts[0] == "design",
-              let reader = readers.values.first(where: { $0.designToken == parts[1] }),
-              let directory = designDirectory(for: reader) else { return nil }
+              let connectionID = designTokens.first(where: { $0.value == parts[1] })?.key,
+              let directory = designDirectory(for: connectionID) else { return nil }
         return RemoteDesignArtifacts.resource(parts[2], in: directory)
     }
 
     private func sendDesign(to connectionID: UUID) {
-        guard let reader = readers[connectionID], let id = reader.openSession else { return }
-        let directory = designDirectory(for: reader)
+        guard let id = clients.openSession(of: connectionID),
+              let token = designTokens[connectionID] else { return }
+        let directory = designDirectory(for: connectionID)
         let revision = directory.flatMap(DesignArtifactRevision.read)
         let screens = directory.map { directory in
             DesignManifest.read(from: directory).screens.compactMap { screen -> RemoteDesign.Screen? in
@@ -690,8 +343,7 @@ final class MobileAccessController {
                 var allowed = CharacterSet.urlPathAllowed
                 allowed.remove(charactersIn: "?#%")
                 guard let path = screen.path.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-                return .init(id: screen.id, title: screen.title,
-                             url: "/design/\(reader.designToken)/\(path)")
+                return .init(id: screen.id, title: screen.title, url: "/design/\(token)/\(path)")
             }
         } ?? []
         let stamp = revision?.files.map { "\($0.path):\($0.modified.timeIntervalSince1970):\($0.size)" }
@@ -702,15 +354,6 @@ final class MobileAccessController {
                                   screens: screens)
         guard designs[connectionID] != design else { return }
         designs[connectionID] = design
-        if let text = Self.encode(design) { server?.send(text, to: connectionID) }
-    }
-
-    // Room for the version and the secret many times over.
-    private static let unprovenMessageLimit = 4096
-
-    private static func error(_ message: String, code: String = "commandFailed") -> String {
-        let data = try? JSONEncoder().encode(RemoteError(message: message, code: code))
-        return data.flatMap { String(data: $0, encoding: .utf8) }
-            ?? #"{"type":"error","message":"Mobile access failed."}"#
+        if let text = EngineClients.encode(design) { server?.send(text, to: connectionID) }
     }
 }

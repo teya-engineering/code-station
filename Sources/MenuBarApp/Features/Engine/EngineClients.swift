@@ -1,0 +1,409 @@
+import AppKit
+import Foundation
+import Observation
+
+// Everything a client outside the app does once it has proved who it is: the list of
+// projects and sessions, moving into a session and out again, the commands, and the
+// session feed. The phone and the engine socket both hand their clients over to one of
+// these, so the two speak the same protocol by construction. How a client proves itself,
+// and whatever else a transport offers on the side, stays with the transport.
+@MainActor
+@Observable
+final class EngineClients {
+    // Where a client was when it left, so a transport can put it back there.
+    struct Position: Equatable {
+        let openSession: UUID?
+        let conversation: RemoteCommand.Conversation
+    }
+
+    // One client and the session it is reading, if any. A client on the list is reading
+    // nothing.
+    private struct Reader {
+        var openSession: UUID?
+        var conversation: RemoteCommand.Conversation = .main
+        var conversationID: UUID?
+        var watch: SessionFeed.Watch?
+    }
+
+    private let store: ProjectStore
+    private let runner: SessionRunner
+    private let engine: SessionEngine
+    @ObservationIgnored private let send: (String, UUID) -> Void
+    private var readers: [UUID: Reader] = [:]
+    // The list each client was last sent, so one sitting on the list costs nothing until
+    // something in it moves.
+    @ObservationIgnored private var lists: [UUID: RemoteDirectory] = [:]
+    // Making a session can take a while when git has to lay down a worktree, and a client
+    // may have no way to show that its tap landed, so a second one is refused rather than run.
+    @ObservationIgnored private var creating: Set<UUID> = []
+    @ObservationIgnored private var ticking: Task<Void, Never>?
+
+    // After a client has been sent a whole conversation.
+    @ObservationIgnored var onSnapshot: (UUID) -> Void = { _ in }
+    // After a client has gone back to the list.
+    @ObservationIgnored var onLeave: (UUID) -> Void = { _ in }
+    // On every pass over the clients, for anything a transport checks on the same beat.
+    @ObservationIgnored var onRefresh: () -> Void = {}
+
+    init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine,
+         send: @escaping (String, UUID) -> Void) {
+        self.store = store
+        self.runner = runner
+        self.engine = engine
+        self.send = send
+    }
+
+    var connections: [UUID] { Array(readers.keys) }
+
+    func isAdmitted(_ connectionID: UUID) -> Bool { readers[connectionID] != nil }
+
+    func isReading(_ sessionID: UUID) -> Bool {
+        readers.values.contains { $0.openSession == sessionID }
+    }
+
+    func openSession(of connectionID: UUID) -> UUID? { readers[connectionID]?.openSession }
+
+    func position(of connectionID: UUID) -> Position? {
+        readers[connectionID].map { Position(openSession: $0.openSession, conversation: $0.conversation) }
+    }
+
+    // Takes a client that has proved itself. One coming back is put where it was, rather
+    // than at the top of the list, as long as that session is still there.
+    func admit(_ connectionID: UUID, at position: Position? = nil) {
+        readers[connectionID] = Reader()
+        if let sessionID = position?.openSession, store.session(sessionID) != nil {
+            let conversation = position?.conversation == .design
+                && store.designConversation(for: sessionID) != nil
+                ? RemoteCommand.Conversation.design : .main
+            open(sessionID.uuidString, for: connectionID, conversation: conversation)
+        } else {
+            sendDirectory(to: connectionID, force: true)
+        }
+        startTicking()
+    }
+
+    // Lets go of everything kept for one client. Nil for one that was never admitted.
+    @discardableResult
+    func remove(_ connectionID: UUID) -> Position? {
+        guard let reader = readers.removeValue(forKey: connectionID) else { return nil }
+        lists[connectionID] = nil
+        creating.remove(connectionID)
+        if let watch = reader.watch { engine.feed.stopWatching(watch) }
+        if readers.isEmpty {
+            ticking?.cancel()
+            ticking = nil
+        }
+        return Position(openSession: reader.openSession, conversation: reader.conversation)
+    }
+
+    func removeAll() {
+        for connectionID in connections { remove(connectionID) }
+    }
+
+    func handle(_ command: RemoteCommand, from connectionID: UUID) {
+        guard let reader = readers[connectionID] else { return }
+        switch command.type {
+        case .authenticate:
+            send(Self.error("That command is not supported."), connectionID)
+        case .openConversation:
+            if let mainID = reader.openSession {
+                open(mainID.uuidString, for: connectionID, conversation: command.conversation ?? .main)
+            }
+        case .openSession:
+            open(command.sessionID, for: connectionID, conversation: command.conversation ?? .main)
+        case .closeSession:
+            leaveSession(connectionID)
+        case .createSession:
+            create(command, for: connectionID)
+        case .resync:
+            if let watch = reader.watch {
+                engine.feed.resync(watch)
+            } else {
+                sendDirectory(to: connectionID, force: true)
+            }
+        case .sendPrompt:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            let prompt = command.prompt?.trimmed ?? ""
+            let uploads = command.attachments ?? []
+            guard !prompt.isEmpty || !uploads.isEmpty, prompt.count <= 100_000 else {
+                send(Self.error(prompt.count > 100_000 ? "That prompt is too long." : "Write a prompt first."),
+                     connectionID)
+                return
+            }
+            var attachments: [Attachment] = []
+            for upload in uploads {
+                guard let data = Data(base64Encoded: upload.data),
+                      let attachment = Attachments.fromUpload(name: upload.name, data: data) else {
+                    send(Self.error("\(upload.name) could not be saved on the Mac."), connectionID)
+                    return
+                }
+                attachments.append(attachment)
+            }
+            report(engine.send(prompt, attachments: attachments, to: sessionID), to: connectionID)
+        case .stopTurn:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            report(engine.stop(sessionID), to: connectionID)
+        case .answerPermission:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            answer(command, sessionID: sessionID, connectionID: connectionID)
+        }
+    }
+
+    // The session a command that speaks to a session lands in. Nothing of the kind can run
+    // from the list, so a client on the list is told so, and one whose session has gone is
+    // moved off it.
+    private func openSession(of connectionID: UUID, command: RemoteCommand) -> UUID? {
+        guard let reader = readers[connectionID],
+              let sessionID = reader.conversationID ?? reader.openSession else {
+            send(Self.error("Open a session first."), connectionID)
+            return nil
+        }
+        guard command.conversation ?? .main == reader.conversation,
+              command.sessionID == nil || command.sessionID == reader.openSession?.uuidString else {
+            send(Self.error("The conversation changed. Try again."), connectionID)
+            return nil
+        }
+        guard store.session(sessionID) != nil else {
+            sessionVanished(connectionID)
+            return nil
+        }
+        return sessionID
+    }
+
+    private func answer(_ command: RemoteCommand, sessionID: UUID, connectionID: UUID) {
+        let answer: PermissionAnswer? = switch command.answer {
+        case .allowOnce?: .allowOnce
+        case .allowAlways?: .allowAlways
+        case .deny?: .deny
+        case .answers?: .answers(command.answers ?? [:])
+        case nil: nil
+        }
+        guard let answer, let requestID = command.requestID else {
+            send(Self.error("That answer is not valid for this question."), connectionID)
+            return
+        }
+        let reason = command.prompt.flatMap { $0.count <= 100_000 ? $0.trimmed : nil }
+        report(engine.answer(requestID, with: answer, reason: reason, in: sessionID), to: connectionID)
+    }
+
+    private func report(_ result: Result<Void, SessionEngine.Failure>, to connectionID: UUID) {
+        if case .failure(let failure) = result {
+            send(Self.error(failure.message), connectionID)
+        }
+    }
+
+    // MARK: - Moving between sessions
+
+    private func open(_ sessionID: String?, for connectionID: UUID,
+                      conversation: RemoteCommand.Conversation = .main) {
+        guard var reader = readers[connectionID] else { return }
+        guard let id = sessionID.flatMap(UUID.init(uuidString:)),
+              let session = store.session(id) else {
+            send(Self.error("That session is no longer available."), connectionID)
+            return
+        }
+        let target = conversation == .main ? session : store.designConversation(for: id)
+        guard let target else {
+            send(Self.error("There is no Design conversation for this session."), connectionID)
+            return
+        }
+        if reader.openSession == id, reader.conversationID == target.id, let watch = reader.watch {
+            engine.feed.resync(watch)
+            return
+        }
+
+        // The feed keeps the transcript in memory while it is watched, so it moves with the
+        // client rather than piling up one session at a time.
+        if let watch = reader.watch { engine.feed.stopWatching(watch) }
+        reader.openSession = id
+        reader.conversation = conversation
+        reader.conversationID = target.id
+        reader.watch = nil
+        readers[connectionID] = reader
+        lists[connectionID] = nil
+        // The snapshot is delivered before the watch comes back, which is why the reader
+        // already names the conversation it is for.
+        let watch = engine.feed.watch(target.id) { [weak self] event in
+            self?.deliver(event, to: connectionID)
+        }
+        readers[connectionID]?.watch = watch
+    }
+
+    private func deliver(_ event: SessionFeed.Event, to connectionID: UUID) {
+        guard let reader = readers[connectionID] else { return }
+        switch event {
+        case .snapshot(let snapshot):
+            guard let sessionID = reader.openSession ?? reader.conversationID,
+                  let text = Self.encode(RemoteSnapshot(sessionID: sessionID.uuidString,
+                                                        conversation: reader.conversation,
+                                                        header: snapshot.header,
+                                                        messages: snapshot.messages,
+                                                        queued: snapshot.queued,
+                                                        permission: snapshot.permission)) else { return }
+            send(text, connectionID)
+            onSnapshot(connectionID)
+        case .update(let update):
+            guard let text = Self.encode(update) else { return }
+            send(text, connectionID)
+        case .ended:
+            readers[connectionID]?.watch = nil
+            sessionVanished(connectionID)
+        }
+    }
+
+    private func leaveSession(_ connectionID: UUID, because message: String? = nil) {
+        guard var reader = readers[connectionID] else { return }
+        if let message { send(Self.error(message), connectionID) }
+        if let watch = reader.watch { engine.feed.stopWatching(watch) }
+        reader.openSession = nil
+        reader.conversationID = nil
+        reader.conversation = .main
+        reader.watch = nil
+        readers[connectionID] = reader
+        onLeave(connectionID)
+        sendDirectory(to: connectionID, force: true)
+    }
+
+    // The session went away under the client, so it falls back to the list.
+    private func sessionVanished(_ connectionID: UUID) {
+        leaveSession(connectionID, because: "This session is no longer available.")
+    }
+
+    private func create(_ command: RemoteCommand, for connectionID: UUID) {
+        guard let projectID = command.projectID.flatMap(UUID.init(uuidString:)) else {
+            send(Self.error("That project is no longer available."), connectionID)
+            return
+        }
+        let prompt = command.prompt?.trimmed ?? ""
+        guard prompt.count <= 100_000 else {
+            send(Self.error("That prompt is too long."), connectionID)
+            return
+        }
+        guard creating.insert(connectionID).inserted else { return }
+
+        Task { @MainActor in
+            defer { creating.remove(connectionID) }
+            switch await engine.createSession(in: projectID, worktree: command.worktree == true,
+                                              prompt: prompt) {
+            case .success(let created):
+                guard readers[connectionID] != nil else { return }
+                open(created.id.uuidString, for: connectionID)
+            case .failure(let failure):
+                send(Self.error(failure.message), connectionID)
+            }
+        }
+    }
+
+    // MARK: - Keeping clients current
+
+    private func startTicking() {
+        guard ticking == nil else { return }
+        ticking = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.refresh()
+                do {
+                    try await Task.sleep(for: .milliseconds(150))
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    // The feed keeps a client's open conversation current. This keeps the list current for
+    // clients on it, and moves a client off a session that has gone. A Design conversation's
+    // session can go on its own, which ends the reading too.
+    func refresh() {
+        onRefresh()
+        for (connectionID, reader) in readers {
+            guard let mainID = reader.openSession else {
+                sendDirectory(to: connectionID, force: false)
+                continue
+            }
+            if store.session(mainID) == nil { sessionVanished(connectionID) }
+        }
+    }
+
+    // MARK: - The list
+
+    private func sendDirectory(to connectionID: UUID, force: Bool) {
+        guard readers[connectionID] != nil else { return }
+        let next = directory()
+        guard force || lists[connectionID] != next else { return }
+        guard let text = Self.encode(next) else { return }
+        lists[connectionID] = next
+        send(text, connectionID)
+    }
+
+    // Every project, grouped the way the rail groups it: a project, then the sessions that
+    // have run in it, newest first. A session in a workspace is listed under the project
+    // that leads it and says which workspace it belongs to.
+    private func directory() -> RemoteDirectory {
+        var rows: [UUID: [RemoteSessionRow]] = [:]
+        for session in store.sidebarSessions.sorted(by: { $0.lastActivity > $1.lastActivity }) {
+            rows[session.projectID, default: []].append(row(session))
+        }
+
+        let ordered = store.projects.sorted { first, second in
+            let left = rows[first.id]?.first?.lastActivity ?? .distantPast
+            let right = rows[second.id]?.first?.lastActivity ?? .distantPast
+            guard left != right else {
+                return first.name.localizedCaseInsensitiveCompare(second.name) == .orderedAscending
+            }
+            return left > right
+        }
+
+        return RemoteDirectory(
+            projects: ordered.map { project in
+                RemoteProject(id: project.id.uuidString,
+                              name: project.name,
+                              path: project.collapsedPath,
+                              tint: Self.projectTint(project.name),
+                              tintInk: Self.projectTint(project.name, ink: true),
+                              isGit: project.isGitRepository,
+                              isMissing: store.isMissing(project),
+                              sessions: rows[project.id] ?? [])
+            })
+    }
+
+    private func row(_ session: ChatSession) -> RemoteSessionRow {
+        RemoteSessionRow(
+            id: session.id.uuidString,
+            title: session.title,
+            agent: session.agent.title,
+            workspace: session.workspaceID.flatMap(store.workspace)?.name,
+            branch: session.worktreeBranch
+                ?? session.sessionProjects?.compactMap(\.worktreeBranch).first,
+            state: SessionTone(session.id, store: store, runner: runner).word,
+            conversation: LiveConversation.id(of: session.id, store: store, runner: runner) == session.id ? .main : .design,
+            lastActivity: session.lastActivity,
+            added: session.summary.added,
+            removed: session.summary.removed)
+    }
+
+    // MARK: - Messages
+
+    static func encode(_ value: some Encodable) -> String? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let data = try? encoder.encode(value) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func error(_ message: String, code: String = "commandFailed") -> String {
+        let data = try? JSONEncoder().encode(RemoteError(message: message, code: code))
+        return data.flatMap { String(data: $0, encoding: .utf8) }
+            ?? #"{"type":"error","message":"The command failed."}"#
+    }
+
+    private static func projectTint(_ name: String, ink: Bool = false) -> String {
+        let tint = Theme.projectTint(for: name)
+        var color = NSColor.gray
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            color = NSColor(ink ? tint.ink : tint.colour).usingColorSpace(.sRGB) ?? .gray
+        }
+        return String(format: "#%02X%02X%02X", Int(color.redComponent * 255),
+                      Int(color.greenComponent * 255), Int(color.blueComponent * 255))
+    }
+}

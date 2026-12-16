@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store: projects, runner: runner, agentAvatarName: { [appSettings] in appSettings.defaultAgentAvatarName })
     private let dictation = Dictation()
     private lazy var engine = SessionEngine(store: projects, runner: runner, gitStats: gitStats)
+    private lazy var engineServer = EngineServer(store: projects, runner: runner, engine: engine)
     private lazy var mobileAccess = MobileAccessController(store: projects, runner: runner,
                                                            engine: engine, gitStats: gitStats)
     private let workingTrees = WorkingTreeWatch()
@@ -326,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .environment(projects)
                     .environment(runner)
                     .environment(engine)
+                    .environment(engineServer)
                     .environment(swarms)
                     .environment(scheduledTasks)
                     .environment(dictation)
@@ -386,6 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         stats.flush()
         terminals.stopEverything()
         mobileAccess.stop()
+        engineServer.stop()
         // Blocking here is deliberate. While the main thread waits, nothing can react to
         // a process ending by starting the next one, such as a queued prompt.
         let swept = leftovers.finish()

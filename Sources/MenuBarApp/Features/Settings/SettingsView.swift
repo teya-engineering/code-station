@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var settings
+    @Environment(EngineServer.self) private var engineServer: EngineServer?
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(AppUpdateChecker.self) private var appUpdates
     @Environment(\.dismiss) private var dismiss
@@ -379,13 +380,75 @@ struct SettingsView: View {
         @Bindable var settings = settings
         return ChoiceBlock("EXPERIMENTAL FEATURES") {
             SettingsCard {
-                SettingsToggleRow(
-                    "Send chat through the engine",
-                    detail: "Your prompts, stops and answers in a session go through the same path a phone or another machine uses. This is the first step toward running sessions on a remote machine. Nothing should look different.",
-                    isOn: $settings.engineCommandsEnabled)
-                    .padding(.horizontal, Space.lg)
-                    .padding(.vertical, Space.lg)
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsToggleRow(
+                        "Send chat through the engine",
+                        detail: "Your prompts, stops and answers in a session go through the same path a phone or another machine uses. This is the first step toward running sessions on a remote machine. Nothing should look different.",
+                        isOn: $settings.engineCommandsEnabled)
+                        .padding(.horizontal, Space.lg)
+                        .padding(.vertical, Space.lg)
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        "Let other clients connect",
+                        detail: "Opens a socket on this Mac only. A client on another machine reaches it through an SSH tunnel, then signs in with the token. Anyone with both can read and run every session.",
+                        isOn: $settings.engineServerEnabled)
+                        .padding(.horizontal, Space.lg)
+                        .padding(.vertical, Space.lg)
+                    engineServerDetails
+                }
+                .motion(Motion.reveal, value: engineServer?.status)
             }
+        }
+    }
+
+    @ViewBuilder private var engineServerDetails: some View {
+        switch engineServer?.status {
+        case .listening(let address)?:
+            VStack(alignment: .leading, spacing: Space.md) {
+                Grid(alignment: .leading, horizontalSpacing: Space.md, verticalSpacing: Space.md) {
+                    engineServerValue("Address", shown: address.url, copied: address.url)
+                    engineServerValue("Token", shown: String(repeating: "•", count: 12), copied: address.token)
+                }
+                Text(engineServerClientsLine)
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .motion(Motion.control, value: engineServer?.clientCount)
+            }
+            .padding(.horizontal, Space.lg)
+            .padding(.bottom, Space.lg)
+            .transition(.fold)
+        case .failed(let message)?:
+            Text(message)
+                .font(Typography.detail)
+                .foregroundStyle(Theme.deletion)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Space.lg)
+                .padding(.bottom, Space.lg)
+                .transition(.fold)
+        case .off?, .starting?, nil:
+            EmptyView()
+        }
+    }
+
+    private var engineServerClientsLine: String {
+        let count = engineServer?.clientCount ?? 0
+        return count == 0 ? "No clients connected" : "\(counted(count, "client")) connected"
+    }
+
+    private func engineServerValue(_ title: String, shown: String, copied: String) -> some View {
+        GridRow {
+            Text(title)
+                .font(Typography.detail.weight(.semibold))
+            Text(shown)
+                .font(Typography.code)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            CopyButton("Copy") { copied }
+                .accessibilityLabel("Copy the engine \(title.lowercased())")
         }
     }
 

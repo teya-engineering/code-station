@@ -14,8 +14,10 @@ struct LANResource: Sendable {
     let contentType: String
 }
 
-// The phone's way in to mobile access, on one port of the local network: the page, its
-// assets and design previews over plain HTTP, and the session itself over a WebSocket.
+// A way in for clients outside the app, on one port: a page, its assets and design
+// previews over plain HTTP, and the session itself over a WebSocket. The phone's listener
+// is open to the local network. The engine socket listens on loopback only and serves no
+// page, since its clients bring their own.
 final class LANWebSocketServer: Sendable {
     typealias ConnectionID = UUID
 
@@ -27,21 +29,24 @@ final class LANWebSocketServer: Sendable {
         var listener: Channel?
         var starting = false
         var stopped = false
+        var listenerClosed: EventLoopFuture<Void>?
         var sockets: [ConnectionID: Channel] = [:]
     }
 
-    private let page: Data
+    private let host: String
+    private let page: Data?
     private let resource: @Sendable (String) async -> LANResource?
     private let onOpen: @Sendable (ConnectionID, String) -> Void
     private let onMessage: @Sendable (ConnectionID, String) -> Void
     private let onClose: @Sendable (ConnectionID) -> Void
     private let state = Mutex(State())
 
-    init(page: Data,
+    init(host: String = "0.0.0.0", page: Data?,
          resource: @escaping @Sendable (String) async -> LANResource? = { _ in nil },
          onOpen: @escaping @Sendable (ConnectionID, String) -> Void,
          onMessage: @escaping @Sendable (ConnectionID, String) -> Void,
          onClose: @escaping @Sendable (ConnectionID) -> Void) {
+        self.host = host
         self.page = page
         self.resource = resource
         self.onOpen = onOpen
@@ -49,16 +54,17 @@ final class LANWebSocketServer: Sendable {
         self.onClose = onClose
     }
 
-    func start() async throws -> UInt16 {
+    // Port 0 lets the system pick one.
+    func start(port: Int = 0) async throws -> UInt16 {
         let busy = state.withLock { state in
             defer { state.starting = true }
             return state.starting || state.listener != nil || state.stopped
         }
-        guard !busy else { throw LANServerFailure(message: "Mobile access is already listening.") }
+        guard !busy else { throw LANServerFailure(message: "The listener is already running.") }
 
         let listener: Channel
         do {
-            // The phone is given this Mac's IPv4 address, so IPv4 is all that has to listen.
+            // Clients are given an IPv4 address, so IPv4 is all that has to listen.
             listener = try await ServerBootstrap(group: LocalHTTP.eventLoops)
                 .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
                 .childChannelInitializer { [weak self] channel in
@@ -68,11 +74,11 @@ final class LANWebSocketServer: Sendable {
                         try server.prepare(channel)
                     }
                 }
-                .bind(host: "0.0.0.0", port: 0)
+                .bind(host: host, port: port)
                 .get()
         } catch {
             state.withLock { $0.starting = false }
-            throw LANServerFailure(message: "Mobile access could not start: \(error)")
+            throw LANServerFailure(message: "Could not listen on \(host):\(port): \(error)")
         }
 
         let kept = state.withLock { state in
@@ -84,9 +90,14 @@ final class LANWebSocketServer: Sendable {
         guard kept, let port = listener.localAddress?.port else {
             listener.close(promise: nil)
             throw LANServerFailure(message: kept ? "The listening port could not be read."
-                                                 : "Mobile access stopped.")
+                                                 : "The listener stopped.")
         }
         return UInt16(port)
+    }
+
+    // The address the listener is bound to, once it is listening.
+    var boundHost: String? {
+        state.withLock { $0.listener?.localAddress?.ipAddress }
     }
 
     func send(_ text: String, to connectionID: ConnectionID) {
@@ -110,11 +121,21 @@ final class LANWebSocketServer: Sendable {
             }
             return (state.listener, state.sockets)
         }
-        listener?.close(promise: nil)
+        if let listener {
+            let closed = listener.close()
+            state.withLock { $0.listenerClosed = closed }
+        }
         for (connectionID, socket) in sockets {
             onClose(connectionID)
             Self.sayGoodbye(on: socket)
         }
+    }
+
+    // The port is only free again once the listener has closed, which happens a moment
+    // after `stop` returns. A new listener that wants the same port waits for this first.
+    func waitUntilStopped() async {
+        guard let closed = state.withLock({ $0.listenerClosed }) else { return }
+        try? await closed.get()
     }
 
     // Writes on a channel go out in order, so a close sent after an error message still
@@ -200,7 +221,7 @@ final class LANWebSocketServer: Sendable {
                       contentType: found?.contentType ?? "text/plain",
                       design: path.hasPrefix("/design/"))
             }
-        } else if path.hasPrefix("/mobile/") {
+        } else if path.hasPrefix("/mobile/"), let page {
             reply(on: channel, status: .ok, body: page, contentType: "text/html; charset=utf-8")
         } else {
             reply(on: channel, status: .notFound, body: Data("Not found".utf8))
