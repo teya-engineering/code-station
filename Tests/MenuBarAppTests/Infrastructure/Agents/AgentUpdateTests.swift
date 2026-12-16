@@ -86,12 +86,12 @@ struct AgentUpdateTests {
         AgentUpdatePlan.make(for: agent, path: path, resolvedPath: path)
     }
 
-    @Test func newerReleaseIsOfferedEvenWhenTheCLIMeetsTheSessionMinimum() async {
+    @Test func aNewerReleaseMarksTheCLIOutOfDateEvenWhenItMeetsTheSessionMinimum() async {
         let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, makePlan: plan)
         await update.check(path: path, installedVersion: "0.153.4")
         #expect(!update.isUnsupported)
         #expect(update.hasUpdate)
-        #expect(update.canUpdate)
+        #expect(update.isOutOfDate)
         #expect(update.announcements == 0)
     }
 
@@ -100,7 +100,7 @@ struct AgentUpdateTests {
             let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, makePlan: plan)
             await update.check(path: path, installedVersion: installed)
             #expect(!update.hasUpdate)
-            #expect(!update.canUpdate)
+            #expect(!update.isOutOfDate)
         }
     }
 
@@ -125,7 +125,7 @@ struct AgentUpdateTests {
         #expect(update.latestVersion == nil)
         #expect(update.checkedAt == nil)
         #expect(update.problem != nil)
-        #expect(!update.canUpdate)
+        #expect(!update.isOutOfDate)
     }
 
     @Test func anUnreadableInstalledVersionDoesNotLookCurrent() async {
@@ -133,80 +133,14 @@ struct AgentUpdateTests {
         await update.check(path: path, installedVersion: nil)
         #expect(update.phase == .failed)
         #expect(update.latestVersion == nil)
-        #expect(!update.canUpdate)
+        #expect(!update.isOutOfDate)
     }
 
-    @Test func anUnsupportedCLIStillOffersItsUpdaterWhenTheReleaseServiceIsDown() async {
+    @Test func anUnsupportedCLIIsOutOfDateEvenWhenTheReleaseServiceIsDown() async {
         let update = AgentUpdate(.codex, release: { _ in throw URLError(.notConnectedToInternet) }, makePlan: plan)
         await update.check(path: path, installedVersion: "0.140.0")
         #expect(update.isUnsupported)
-        #expect(update.canUpdate)
-    }
-
-    @Test func successRequiresTheExactExecutableToReportTheUpdatedVersion() async {
-        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, version: { path in
-            #expect(path == "/test/codex")
-            return "codex-cli 0.177.4"
-        }, run: { plan in
-            #expect(plan.executable == "/test/codex")
-            #expect(plan.arguments == ["update"])
-            return Self.output()
-        }, makePlan: plan)
-        await update.check(path: path, installedVersion: "0.153.4")
-        #expect(await update.install())
-        #expect(update.phase == .updated)
-        #expect(update.installedVersion == "0.177.4")
-        #expect(!update.hasUpdate)
-    }
-
-    @Test func aZeroExitWithAnUnchangedVersionIsNotSuccess() async {
-        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, version: { _ in "codex-cli 0.153.4" },
-                                 run: { _ in Self.output() }, makePlan: plan)
-        await update.check(path: path, installedVersion: "0.153.4")
-        #expect(await !update.install())
-        #expect(update.phase == .failed)
-        #expect(update.hasUpdate)
-        #expect(update.problem?.contains("still on 0.153.4") == true)
-    }
-
-    @Test func failurePreservesTheUpdaterOutputAndAllowsRetry() async {
-        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, run: { _ in
-            Self.output(status: 1, error: "Permission denied")
-        }, makePlan: plan)
-        await update.check(path: path, installedVersion: "0.153.4")
-        #expect(await !update.install())
-        #expect(update.phase == .failed)
-        #expect(update.output.contains("Permission denied"))
-        #expect(update.canUpdate)
-    }
-
-    @Test func anUnverifiableUpdateIsNotSuccess() async {
-        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, version: { _ in nil },
-                                 run: { _ in Self.output() }, makePlan: plan)
-        await update.check(path: path, installedVersion: "0.153.4")
-        #expect(await !update.install())
-        #expect(update.phase == .failed)
-        #expect(update.problem?.contains("could not be read") == true)
-    }
-
-    @Test func repeatedClicksCannotStartTwoUpdaters() async throws {
-        let calls = Counter()
-        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, version: { _ in "codex-cli 0.177.4" }, run: { _ in
-            await calls.increment()
-            try await Task.sleep(for: .milliseconds(100))
-            return Self.output()
-        }, makePlan: plan)
-        await update.check(path: path, installedVersion: "0.153.4")
-        let task = Task { await update.install() }
-        #expect(await waitUntil { update.isWorking })
-        #expect(await !update.install())
-        #expect(await task.value)
-        #expect(await calls.value == 1)
-    }
-
-    private nonisolated static func output(status: Int32 = 0, error: String = "") -> CommandRunner.Output {
-        .init(output: "Update complete", errorOutput: error, status: status,
-              outputTruncated: false, errorOutputTruncated: false)
+        #expect(update.isOutOfDate)
     }
 
     private actor Counter {

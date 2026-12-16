@@ -117,23 +117,19 @@ private struct ToolsMenuModifier: ViewModifier {
         }
     }
 
-    // Updating runs in Settings, where the card shows its progress and output, so the row
-    // only takes the person there.
+    // The app does not update agents, so the row only says the CLI is behind and opens
+    // its card in Settings, which names the command to run.
     private func agentUpdateItem(_ update: AgentUpdate) -> MenuEntry {
         let agent = update.agent
-        let label = [agent.title, update.hasUpdate ? update.latestVersion : nil]
-            .compactMap { $0 }.joined(separator: " ")
-        let subtitle: String = if update.isWorking {
-            "Updating…"
-        } else if update.isUnsupported {
-            "Too old for Code Station - update it"
-        } else if let installed = update.installedVersion {
-            "Update from \(installed)"
+        let subtitle: String = if update.isUnsupported {
+            "Too old for Code Station"
+        } else if let installed = update.installedVersion, let latest = update.latestVersion {
+            "\(installed) installed, \(latest) is out"
         } else {
-            "Update the CLI"
+            "Out of date"
         }
-        return .item(label,
-                     icon: update.isUnsupported ? "exclamationmark.triangle" : "arrow.down.circle",
+        return .item(agent.title,
+                     icon: update.isUnsupported ? "exclamationmark.triangle" : "exclamationmark.circle",
                      iconTint: update.isUnsupported ? Theme.warningText : nil,
                      showsUpdate: true,
                      subtitle: subtitle,
