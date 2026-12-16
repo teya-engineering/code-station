@@ -1,10 +1,11 @@
 import Foundation
 
 // What a client watching a session is sent: the header strip, the messages, the queue and
-// the open question, and the patches that move them along. The phone reads these as JSON,
-// so a change to any type here is a change every client has to understand.
+// the open question, and the patches that move them along. The phone reads these as JSON and
+// another Mac decodes them, so a change to any type here is a change every client has to
+// understand.
 
-struct RemoteHeader: Encodable, Equatable {
+struct RemoteHeader: Codable, Equatable {
     let title: String
     let project: String
     let agent: String
@@ -24,9 +25,9 @@ struct RemoteHeader: Encodable, Equatable {
 
 // Only the parts that moved. An absent field means the client should keep what it has, which
 // is why a cleared permission needs a flag of its own rather than a missing one.
-struct RemoteUpdate: Encodable {
-    let type = "update"
-    let version = 1
+struct RemoteUpdate: Codable {
+    var type = "update"
+    var version = 1
     var header: RemoteHeader?
     var order: [String]?
     var changed: [RemoteChange]?
@@ -40,7 +41,7 @@ struct RemoteUpdate: Encodable {
     }
 }
 
-struct RemoteQueuedPrompt: Encodable, Equatable {
+struct RemoteQueuedPrompt: Codable, Equatable {
     let id: String
     let text: String
     let attachments: [String]
@@ -54,7 +55,7 @@ struct RemoteQueuedPrompt: Encodable, Equatable {
 
 // A "full" change replaces the message outright. A "patch" carries only the fields it names:
 // text to add to the end, and the tools whose contents moved.
-struct RemoteChange: Encodable, Equatable {
+struct RemoteChange: Codable, Equatable {
     let kind: String
     let id: String
     var role: String?
@@ -76,13 +77,13 @@ struct RemoteChange: Encodable, Equatable {
     }
 }
 
-struct RemoteMessage: Encodable {
+struct RemoteMessage: Codable {
     let id: String
     let role: String
-    let text: String
+    var text: String
     let date: Date
     let attachments: [String]
-    let blocks: [RemoteBlock]
+    var blocks: [RemoteBlock]
 
     var tools: [RemoteTool] { blocks.flatMap { $0.tools ?? [] } }
 
@@ -99,6 +100,16 @@ struct RemoteMessage: Encodable {
         return hasher.finalize()
     }
 
+    init(id: String, role: String, text: String, date: Date, attachments: [String],
+         blocks: [RemoteBlock]) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.date = date
+        self.attachments = attachments
+        self.blocks = blocks
+    }
+
     init(_ message: ChatMessage, projectPath: String = "") {
         id = message.id.uuidString
         role = message.role.rawValue
@@ -112,10 +123,16 @@ struct RemoteMessage: Encodable {
 // The Mac has already rebuilt the separate text, thought and tool streams in their true
 // order. Sending that result keeps every client on the same ordering rules, including Unicode
 // text offsets and calls made by child agents.
-struct RemoteBlock: Encodable, Equatable {
+struct RemoteBlock: Codable, Equatable {
     let kind: String
-    let text: String?
-    let tools: [RemoteTool]?
+    var text: String?
+    var tools: [RemoteTool]?
+
+    init(kind: String, text: String?, tools: [RemoteTool]?) {
+        self.kind = kind
+        self.text = text
+        self.tools = tools
+    }
 
     init(_ block: MessageBlock, projectPath: String) {
         switch block {
@@ -142,7 +159,7 @@ struct RemoteBlock: Encodable, Equatable {
     }
 }
 
-struct RemoteTool: Encodable, Equatable {
+struct RemoteTool: Codable, Equatable {
     let id: String
     let name: String
     // The one argument the row is about, read the way the desktop spine reads it, so a
@@ -177,9 +194,9 @@ struct RemoteTool: Encodable, Equatable {
     }
 }
 
-struct RemotePermission: Encodable {
-    struct Question: Encodable {
-        struct Option: Encodable {
+struct RemotePermission: Codable, Equatable {
+    struct Question: Codable, Equatable {
+        struct Option: Codable, Equatable {
             let label: String
             let description: String
         }

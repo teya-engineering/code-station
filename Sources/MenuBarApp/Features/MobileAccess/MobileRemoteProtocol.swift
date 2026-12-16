@@ -1,19 +1,19 @@
 import Foundation
 
-// The wire format between the Mac and a paired browser: what the phone is sent, and the
-// commands it sends back. A change to any type here is a change the phone has to
-// understand, which is why they are kept apart from the controller that fills them in.
+// The wire format between the Mac and its clients: what a phone or another Mac is sent, and
+// the commands it sends back. A change to any type here is a change every client has to
+// understand, which is why they are kept apart from the code that fills them in.
 
 // What the phone asks for. The type names the command and says which of the other
 // fields matter; a command the Mac does not know fails to decode rather than being
 // guessed at.
-struct RemoteCommand: Decodable, Equatable {
-    enum Kind: String, Decodable {
+struct RemoteCommand: Codable, Equatable {
+    enum Kind: String, Codable {
         case authenticate, openSession, closeSession, createSession, resync
         case sendPrompt, stopTurn, answerPermission, openConversation
     }
 
-    enum Answer: String, Decodable {
+    enum Answer: String, Codable {
         case allowOnce, allowAlways, deny, answers
     }
 
@@ -21,7 +21,7 @@ struct RemoteCommand: Decodable, Equatable {
 
     // A file picked or pasted on the phone. The browser cannot hand over a path, so the
     // bytes travel inside the command as base64 and are written to disk on the Mac.
-    struct Upload: Decodable, Equatable {
+    struct Upload: Codable, Equatable {
         let name: String
         let data: String
     }
@@ -42,13 +42,13 @@ struct RemoteCommand: Decodable, Equatable {
 
 // The list a phone opens on. It is compared with the last one sent before it goes out, so
 // a phone sitting on the list costs nothing until something in it moves.
-struct RemoteDirectory: Encodable, Equatable {
-    let type = "directory"
-    let version = 1
+struct RemoteDirectory: Codable, Equatable {
+    var type = "directory"
+    var version = 1
     let projects: [RemoteProject]
 }
 
-struct RemoteProject: Encodable, Equatable {
+struct RemoteProject: Codable, Equatable {
     let id: String
     let name: String
     let path: String
@@ -61,7 +61,7 @@ struct RemoteProject: Encodable, Equatable {
     let sessions: [RemoteSessionRow]
 }
 
-struct RemoteSessionRow: Encodable, Equatable {
+struct RemoteSessionRow: Codable, Equatable {
     let id: String
     let title: String
     let agent: String
@@ -74,9 +74,9 @@ struct RemoteSessionRow: Encodable, Equatable {
     let removed: Int
 }
 
-struct RemoteSnapshot: Encodable {
-    let type = "snapshot"
-    let version = 1
+struct RemoteSnapshot: Codable {
+    var type = "snapshot"
+    var version = 1
     let sessionID: String
     var conversation: RemoteCommand.Conversation = .main
     let header: RemoteHeader
@@ -85,8 +85,8 @@ struct RemoteSnapshot: Encodable {
     let permission: RemotePermission?
 }
 
-struct RemoteError: Encodable {
-    let type = "error"
+struct RemoteError: Codable {
+    var type = "error"
     let message: String
     var code: String = "commandFailed"
 }

@@ -189,6 +189,11 @@ struct AppSidebar: View {
             SidebarBrandBar(runningCount: notices.count { $0.notice == .running },
                             isHome: store.selection == .home,
                             selectHome: store.selectHome)
+            if appSettings.remoteMacEnabled {
+                SidebarRemoteMacRow(isSelected: store.selection == .remote, select: store.selectRemote)
+                    .padding(.horizontal, Space.md)
+                    .transition(.fold)
+            }
             if !waiting.isEmpty {
                 SidebarNeedsYouStack(waiting: waiting, open: openNoticedSession)
                     .transition(.opacity)
@@ -206,6 +211,7 @@ struct AppSidebar: View {
         }
         .motion(Motion.reveal, value: waiting.isEmpty)
         .motion(Motion.reveal, value: picks.isActive)
+        .motion(Motion.reveal, value: appSettings.remoteMacEnabled)
     }
 
     private var sessionNotices: [NoticedSession] {
@@ -1518,7 +1524,7 @@ struct AppSidebar: View {
                 return .workspace(workspace)
             }
             return store.project(session.projectID).map(Container.project)
-        case .home:
+        case .home, .remote:
             return nil
         case nil:
             return store.selectedProject.map(Container.project)

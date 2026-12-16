@@ -344,7 +344,7 @@ final class ProjectStore {
         switch selection {
         case .workspace(let id): workspace(id)
         case .session(let id): session(id)?.workspaceID.flatMap(workspace)
-        case .home, nil: nil
+        case .home, .remote, nil: nil
         }
     }
 
@@ -358,7 +358,7 @@ final class ProjectStore {
             return workspace(id).map { SidebarDestination(containerID: $0.id) }
         case nil:
             return selectedProjectID.flatMap(project).map { SidebarDestination(containerID: $0.id) }
-        case .home:
+        case .home, .remote:
             return nil
         }
     }
@@ -366,7 +366,7 @@ final class ProjectStore {
     var selectedProject: Project? {
         switch selection {
         case .session(let id): return session(id).flatMap { project($0.projectID) }
-        case .home, .workspace: return nil
+        case .home, .remote, .workspace: return nil
         case nil: return selectedProjectID.flatMap(project)
         }
     }
@@ -380,6 +380,11 @@ final class ProjectStore {
     // Home takes the user back to the same working context instead of changing their place.
     func selectHome() {
         selection = .home
+        navigation.arrived()
+    }
+
+    func selectRemote() {
+        selection = .remote
         navigation.arrived()
     }
 
@@ -446,6 +451,7 @@ final class ProjectStore {
         navigation.walk(place) { place in
             switch place {
             case .home: selectHome()
+            case .remote: selectRemote()
             case .project(let id): selectProject(id)
             case .session(let id): selectSession(id, destination: lastTab(of: id))
             case .workspace(let id): selectWorkspace(id)
@@ -465,7 +471,7 @@ final class ProjectStore {
 
     private func stillExists(_ place: NavigationPlace) -> Bool {
         switch place {
-        case .home: true
+        case .home, .remote: true
         case .project(let id): project(id) != nil
         case .session(let id): session(id) != nil
         case .workspace(let id): workspace(id) != nil

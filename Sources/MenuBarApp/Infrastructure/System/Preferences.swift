@@ -614,6 +614,14 @@ enum Preferences {
     // Zero means none has been picked yet.
     static let engineServerPort = Preference("engineServerPort", fallback: 0, range: 0...65_535)
 
+    // Shows the sessions of another Mac, reached through its engine socket.
+    static let remoteMacEnabled = Preference("experimentalRemoteMac", fallback: false)
+
+    // Where the other Mac was last reached. Its token is never kept, since the other Mac
+    // makes a new one each time its socket opens.
+    static let remoteMacSSHHost = Preference<String?>("remoteMacSSHHost", fallback: nil)
+    static let remoteMacAddress = Preference<String?>("remoteMacAddress", fallback: nil)
+
     // Whether what a session has spent is shown. Kept per agent, like the session
     // defaults are, because what a CLI reports about cost is its own business. On unless
     // it is turned off: the figure is still recorded either way, so this only decides

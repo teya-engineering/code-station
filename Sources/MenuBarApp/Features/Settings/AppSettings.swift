@@ -263,6 +263,24 @@ final class AppSettings {
         }
     }
 
+    var remoteMacEnabled: Bool {
+        didSet {
+            Preferences.remoteMacEnabled.write(remoteMacEnabled, in: preferences)
+        }
+    }
+
+    var remoteMacSSHHost: String {
+        didSet {
+            Preferences.remoteMacSSHHost.write(remoteMacSSHHost.isEmpty ? nil : remoteMacSSHHost, in: preferences)
+        }
+    }
+
+    var remoteMacAddress: String {
+        didSet {
+            Preferences.remoteMacAddress.write(remoteMacAddress.isEmpty ? nil : remoteMacAddress, in: preferences)
+        }
+    }
+
     // What Return does with a prompt typed while a turn runs.
     var midTurnPromptDelivery: SessionRunner.PromptDelivery {
         didSet {
@@ -330,6 +348,9 @@ final class AppSettings {
         promptSuggestionsEnabled = Preferences.promptSuggestionsEnabled.read(in: preferences)
         engineCommandsEnabled = Preferences.engineCommandsEnabled.read(in: preferences)
         engineServerEnabled = Preferences.engineServerEnabled.read(in: preferences)
+        remoteMacEnabled = Preferences.remoteMacEnabled.read(in: preferences)
+        remoteMacSSHHost = Preferences.remoteMacSSHHost.read(in: preferences) ?? ""
+        remoteMacAddress = Preferences.remoteMacAddress.read(in: preferences) ?? ""
         midTurnPromptDelivery = Preferences.midTurnPromptDelivery.read(in: preferences)
         sessionFinishedSound = Preferences.sessionFinishedSound.read(in: preferences)
         designAmbition = Preferences.designAmbition.read(in: preferences)

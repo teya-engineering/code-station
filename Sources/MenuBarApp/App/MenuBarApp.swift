@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let dictation = Dictation()
     private lazy var engine = SessionEngine(store: projects, runner: runner, gitStats: gitStats)
     private lazy var engineServer = EngineServer(store: projects, runner: runner, engine: engine)
+    private let remoteMac = RemoteEngineLink()
     private lazy var mobileAccess = MobileAccessController(store: projects, runner: runner,
                                                            engine: engine, gitStats: gitStats)
     private let workingTrees = WorkingTreeWatch()
@@ -328,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .environment(runner)
                     .environment(engine)
                     .environment(engineServer)
+                    .environment(remoteMac)
                     .environment(swarms)
                     .environment(scheduledTasks)
                     .environment(dictation)
@@ -389,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         terminals.stopEverything()
         mobileAccess.stop()
         engineServer.stop()
+        remoteMac.disconnect()
         // Blocking here is deliberate. While the main thread waits, nothing can react to
         // a process ending by starting the next one, such as a queued prompt.
         let swept = leftovers.finish()

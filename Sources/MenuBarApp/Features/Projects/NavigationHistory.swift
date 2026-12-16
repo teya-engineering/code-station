@@ -5,6 +5,7 @@ import Foundation
 // both as one value, so a trail of them can be walked back and forward.
 enum NavigationPlace: Hashable {
     case home
+    case remote
     case project(UUID)
     case session(UUID)
     case workspace(UUID)

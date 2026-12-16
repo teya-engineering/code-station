@@ -395,6 +395,13 @@ struct SettingsView: View {
                         .padding(.horizontal, Space.lg)
                         .padding(.vertical, Space.lg)
                     engineServerDetails
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        "Use sessions on another Mac",
+                        detail: "Adds Other Mac under Home. It reaches Code Station on another Mac through an SSH tunnel and lets you read and run its sessions from here.",
+                        isOn: $settings.remoteMacEnabled)
+                        .padding(.horizontal, Space.lg)
+                        .padding(.vertical, Space.lg)
                 }
                 .motion(Motion.reveal, value: engineServer?.status)
             }

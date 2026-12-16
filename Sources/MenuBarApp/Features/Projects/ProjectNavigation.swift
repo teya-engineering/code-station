@@ -44,6 +44,7 @@ final class ProjectNavigation {
     var currentPlace: NavigationPlace? {
         switch selection {
         case .home: .home
+        case .remote: .remote
         case .session(let id): .session(id)
         case .workspace(let id): .workspace(id)
         case nil: selectedProjectID.map(NavigationPlace.project)

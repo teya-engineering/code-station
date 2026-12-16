@@ -140,10 +140,17 @@ struct EngineServerTests {
         await fixture.server.start()
         let before = try listening(fixture.server)
 
-        fixture.server.stop()
-        #expect(fixture.server.status == .off)
-        await fixture.server.start()
-        let after = try listening(fixture.server)
+        // A freed port can be taken by any other socket on the machine in the moment before
+        // the restart, and then a new one is the right answer. A few tries tell that apart
+        // from a restart that never keeps the port.
+        var after = before
+        for _ in 0..<3 {
+            fixture.server.stop()
+            #expect(fixture.server.status == .off)
+            await fixture.server.start()
+            after = try listening(fixture.server)
+            if after.port == before.port { break }
+        }
 
         #expect(after.port == before.port)
         #expect(after.token != before.token)

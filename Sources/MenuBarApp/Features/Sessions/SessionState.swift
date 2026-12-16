@@ -54,6 +54,8 @@ enum SessionNotice: Int, Equatable {
 // What the left sidebar can have selected.
 enum SidebarSelection: Hashable {
     case home
+    // The sessions on another Mac, reached through its engine socket.
+    case remote
     case session(UUID)
     case workspace(UUID)
 }

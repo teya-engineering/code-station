@@ -15,6 +15,7 @@ struct RootView: View {
     @Environment(SessionRunner.self) private var runner
     @Environment(MobileAccessController.self) private var mobileAccess
     @Environment(EngineServer.self) private var engineServer: EngineServer?
+    @Environment(RemoteEngineLink.self) private var remoteMac: RemoteEngineLink?
     @Environment(CleanupCoordinator.self) private var cleanup
     @Environment(PullRequestReviewStore.self) private var pullRequestReviews
     @Environment(AppUpdateChecker.self) private var appUpdates
@@ -166,6 +167,11 @@ struct RootView: View {
             }
             .onChange(of: settings.engineServerEnabled) { _, enabled in
                 Task { await engineServer?.setEnabled(enabled) }
+            }
+            .onChange(of: settings.remoteMacEnabled) { _, enabled in
+                guard !enabled else { return }
+                remoteMac?.disconnect()
+                if store.selection == .remote { store.selectHome() }
             }
             .onAppear {
                 mobileAccess.setEnabled(settings.mobileAccessEnabled)
@@ -399,6 +405,9 @@ struct RootView: View {
             switch store.selection {
             case .home:
                 home
+            case .remote:
+                RemoteMacView()
+                    .transition(.headerPage(reduceMotion: reduceMotion))
             case .session(let id):
                 let opening = store.sessionOpenRequest?.sessionID == id
                     ? store.sessionOpenRequest?.destination ?? .conversation

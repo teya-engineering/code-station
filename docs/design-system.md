@@ -156,6 +156,8 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `SkillsMetrics` sets the width of each agent's column in the skills list.
 
+`RemoteMetrics` sets the Other Mac page: the width of its list of sessions, how wide the open conversation reads, and the height of its prompt field.
+
 `DisclosureMetrics` sizes a chevron that opens and closes a row, and its answer to the pointer: the slot and the seat, the glyph, how far it leans (24 degrees) and sinks under a press, the lift of the tile beside it, the slips under that tile, and how far the open cards gather.
 
 `PairedMenuMetrics` supplies the sizes of a `PairedMenu`: its width, the height of a row, the tile behind a row's mark, the gap the wire crosses between the two columns, a column's heading, the tick, the marks at the wire's ends, and the room kept for the foot under a list long enough to scroll.

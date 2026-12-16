@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+@testable import MenuBarApp
+
+@MainActor
+struct RemoteEngineLinkTests {
+    private static let works = #"""
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Working on it."}]}}'
+    wait_for "$folder/finish"
+    """#
+
+    // The other Mac, played by an engine socket in this process. The link reaches it
+    // directly, the way it would through the near end of a tunnel.
+    @MainActor
+    private final class Fixture {
+        let harness: RunnerHarness
+        let server: EngineServer
+        let link: RemoteEngineLink
+
+        init(tunnelProgram: String = "/usr/bin/ssh") throws {
+            harness = try RunnerHarness(agent: .claudeCode, script: RemoteEngineLinkTests.works)
+            let engine = SessionEngine(store: harness.store, runner: harness.runner, gitStats: GitStatsCache())
+            server = EngineServer(store: harness.store, runner: harness.runner, engine: engine,
+                                  preferences: harness.scratch.preferences.store)
+            link = RemoteEngineLink(tunnelProgram: tunnelProgram, readyTimeout: .seconds(2))
+        }
+
+        func listening() async throws -> EngineServer.Address {
+            await server.start()
+            guard case .listening(let address) = server.status else {
+                Issue.record("expected the socket to be listening, got \(server.status)")
+                throw CancellationError()
+            }
+            return address
+        }
+
+        func connect() async throws {
+            let address = try await listening()
+            await link.connect(address: address.url, token: address.token, sshHost: "")
+            #expect(link.status == .connected)
+        }
+
+        func openSession() async throws -> RemoteSessionMirror {
+            link.open(harness.session.id.uuidString)
+            #expect(await waitUntil { self.link.session != nil })
+            return try #require(link.session)
+        }
+
+        func tearDown() {
+            link.disconnect()
+            server.stop()
+            harness.tearDown()
+        }
+    }
+
+    @Test func itSignsInAndListsTheOtherMacsSessions() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+
+        try await fixture.connect()
+
+        let sessions = fixture.link.projects.flatMap(\.sessions)
+        #expect(sessions.map(\.id) == [fixture.harness.session.id.uuidString])
+        #expect(fixture.server.clientCount == 1)
+    }
+
+    @Test func aPromptSentFromHereRunsThereAndItsAnswerComesBack() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        try await fixture.connect()
+        let opened = try await fixture.openSession()
+        #expect(opened.sessionID == fixture.harness.session.id.uuidString)
+        #expect(opened.messages.isEmpty)
+
+        fixture.link.send(prompt: "Start")
+
+        #expect(await waitUntil {
+            fixture.link.session?.messages.contains { $0.text.contains("Working on it.") } == true
+        })
+        let messages = try #require(fixture.link.session?.messages)
+        #expect(messages.first?.role == "user")
+        #expect(messages.first?.text == "Start")
+        #expect(fixture.harness.store.transcript(of: fixture.harness.session.id).contains { $0.text == "Start" })
+    }
+
+    @Test func aCommandTheOtherMacTurnsAwayIsShown() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        try await fixture.connect()
+        _ = try await fixture.openSession()
+
+        fixture.link.send(prompt: "   ")
+
+        #expect(await waitUntil { fixture.link.refusal != nil })
+        #expect(fixture.link.refusal?.message == "Write a prompt first.")
+        #expect(fixture.link.status == .connected)
+    }
+
+    @Test func closingASessionGoesBackToTheList() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        try await fixture.connect()
+        _ = try await fixture.openSession()
+
+        fixture.link.close()
+
+        #expect(fixture.link.session == nil)
+        #expect(await waitUntil { fixture.server.clientCount == 1 && !fixture.link.projects.isEmpty })
+    }
+
+    @Test func aWrongTokenFailsWithTheOtherMacsReason() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let address = try await fixture.listening()
+
+        await fixture.link.connect(address: address.url, token: "not-the-token", sshHost: "")
+
+        guard case .failed(let message) = fixture.link.status else {
+            Issue.record("expected the link to fail, got \(fixture.link.status)")
+            return
+        }
+        #expect(message.contains("token is not valid"))
+        #expect(fixture.server.clientCount == 0)
+    }
+
+    @Test func losingTheOtherMacFailsTheLink() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        try await fixture.connect()
+
+        fixture.server.stop()
+
+        #expect(await waitUntil { fixture.link.status == .failed("The connection to the other Mac was lost.") })
+        #expect(fixture.link.projects.isEmpty)
+    }
+
+    @Test func anAddressOrHostOfTheWrongShapeIsRefusedBeforeAnythingRuns() async throws {
+        let link = RemoteEngineLink(tunnelProgram: "/nonexistent")
+
+        await link.connect(address: "http://example.com/socket/x", token: "t", sshHost: "")
+        #expect(link.status == .failed("That address does not look like one from Code Station's settings."))
+
+        let address = "ws://127.0.0.1:4000/socket/\(UUID().uuidString)"
+        await link.connect(address: address, token: "t", sshHost: "-oProxyCommand=touch /tmp/x")
+        #expect(link.status == .failed("That SSH host is not valid."))
+
+        await link.connect(address: address, token: " ", sshHost: "")
+        #expect(link.status == .failed("Paste the token from Code Station's settings on the other Mac."))
+    }
+
+    @Test func theTunnelForwardsALocalPortToTheOtherMacsLoopback() async throws {
+        let scratch = ScratchDirectory(prefix: "remote-tunnel")
+        let record = scratch.path("arguments")
+        let program = scratch.path("ssh")
+        try "#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(record.path)'\nsleep 30\n"
+            .write(to: program, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        let link = RemoteEngineLink(tunnelProgram: program.path, readyTimeout: .seconds(60))
+        defer { link.disconnect() }
+
+        let connecting = Task {
+            await link.connect(address: "ws://127.0.0.1:4123/socket/\(UUID().uuidString)", token: "t",
+                               sshHost: "me@studio.local")
+        }
+        // The fake ssh writes what it was given and then waits, like a tunnel that is up.
+        #expect(await waitUntil {
+            (try? String(contentsOf: record, encoding: .utf8))?.hasSuffix("me@studio.local\n") == true
+        })
+        #expect(link.status == .connecting)
+        link.disconnect()
+        await connecting.value
+
+        let arguments = try String(contentsOf: record, encoding: .utf8).split(separator: "\n").map(String.init)
+        let forward = try #require(arguments.firstIndex(of: "-L").map { arguments[$0 + 1] })
+        #expect(forward.hasPrefix("127.0.0.1:"))
+        #expect(forward.hasSuffix(":127.0.0.1:4123"))
+        #expect(arguments.contains("BatchMode=yes"))
+        #expect(Array(arguments.suffix(2)) == ["--", "me@studio.local"])
+        #expect(link.status == .off)
+    }
+
+    @Test func aTunnelThatCannotOpenSaysWhy() async throws {
+        let scratch = ScratchDirectory(prefix: "remote-tunnel")
+        let program = scratch.path("ssh")
+        try "#!/bin/sh\necho 'ssh: Could not resolve hostname studio.local: nodename nor servname provided' >&2\nexit 255\n"
+            .write(to: program, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        // Long enough that ssh's own answer always comes first, even on a busy machine.
+        let link = RemoteEngineLink(tunnelProgram: program.path, readyTimeout: .seconds(120))
+
+        await link.connect(address: "ws://127.0.0.1:4123/socket/\(UUID().uuidString)", token: "t",
+                           sshHost: "studio.local")
+
+        #expect(link.status == .failed(
+            "The SSH tunnel closed: ssh: Could not resolve hostname studio.local: nodename nor servname provided"))
+    }
+}
