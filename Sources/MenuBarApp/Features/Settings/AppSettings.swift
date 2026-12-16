@@ -303,6 +303,9 @@ final class AppSettings {
     // choice sits with the agent because only some CLIs report a cost at all.
     private var costShown: [AgentKind: Bool]
 
+    // Whether each agent's CLI is checked for a newer release without being asked.
+    private var updateChecks: [AgentKind: Bool]
+
     private(set) var agentAvatars: [AgentAvatar]
     private(set) var defaultAgentAvatarName: String
     private(set) var hasCompletedOnboarding: Bool
@@ -357,6 +360,9 @@ final class AppSettings {
         hasCompletedOnboarding = Preferences.hasCompletedOnboarding.read(in: preferences)
         costShown = Dictionary(uniqueKeysWithValues: AgentKind.allCases.map {
             ($0, Preferences.showCost(for: $0, in: preferences))
+        })
+        updateChecks = Dictionary(uniqueKeysWithValues: AgentKind.allCases.map {
+            ($0, Preferences.checkUpdates(for: $0, in: preferences))
         })
         let avatars = AgentAvatarFile.loadAll(from: agentAvatarURL)
         let preferredName = Preferences.defaultAgentAvatarName.read(in: preferences)
@@ -419,6 +425,13 @@ final class AppSettings {
     func setShowsCost(_ shown: Bool, for agent: AgentKind) {
         costShown[agent] = shown
         Preferences.setShowCost(shown, for: agent, in: preferences)
+    }
+
+    func checksForUpdates(for agent: AgentKind) -> Bool { updateChecks[agent] ?? true }
+
+    func setChecksForUpdates(_ enabled: Bool, for agent: AgentKind) {
+        updateChecks[agent] = enabled
+        Preferences.setCheckUpdates(enabled, for: agent, in: preferences)
     }
 
     func importAgentAvatars(from urls: [URL], personality: AgentPersonality = .standard) throws {

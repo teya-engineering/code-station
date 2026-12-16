@@ -277,8 +277,8 @@ struct AgentInfoSet {
         all.first { $0.agent == agent }!
     }
 
-    func refresh(readingUsage: Bool = false, readingUpdates: Bool = false) {
-        all.forEach { $0.refresh(readingUsage: readingUsage, readingUpdates: readingUpdates) }
+    func refresh(readingUsage: Bool = false, readingUpdates: (AgentKind) -> Bool = { _ in false }) {
+        all.forEach { $0.refresh(readingUsage: readingUsage, readingUpdates: readingUpdates($0.agent)) }
     }
 
     var isUpdating: Bool { all.contains { $0.update.isWorking } }
@@ -290,9 +290,10 @@ struct AgentInfoSet {
 
     // The CLIs update themselves, so the version is read again on every pass. Each
     // release service is only asked once its last answer has gone stale.
-    func keepCheckingForUpdates(every interval: Duration = .seconds(3_600)) async {
+    func keepCheckingForUpdates(every interval: Duration = .seconds(3_600),
+                                checks: (AgentKind) -> Bool) async {
         while !Task.isCancelled {
-            for info in all { await info.checkForUpdatesQuietly() }
+            for info in all where checks(info.agent) { await info.checkForUpdatesQuietly() }
             try? await Task.sleep(for: interval)
         }
     }

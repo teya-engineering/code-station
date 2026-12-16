@@ -36,12 +36,12 @@ struct AgentSettingsView: View {
         .onChange(of: requestedAgent) { _, agent in
             if let agent { selectedAgent = agent }
         }
-        .onAppear { agents.refresh(readingUsage: true, readingUpdates: true) }
+        .onAppear { agents.refresh(readingUsage: true, readingUpdates: appSettings.checksForUpdates) }
     }
 
     private func refresh() {
         runner.catalog.refreshAvailableAgents()
-        agents.refresh(readingUsage: true, readingUpdates: true)
+        agents.refresh(readingUsage: true, readingUpdates: appSettings.checksForUpdates)
         Task { await runner.catalog.refreshDiscoveredModels() }
     }
 
@@ -257,6 +257,17 @@ struct AgentSettingsView: View {
                     await runner.catalog.refreshModels(for: agent)
                 }
             }
+            SettingsRowDivider()
+            SettingsToggleRow(
+                "Check for updates automatically",
+                detail: "Looks for a newer \(agent.title) release every hour and shows it in the menu.",
+                isOn: Binding(get: { appSettings.checksForUpdates(for: agent) },
+                              set: { enabled in
+                                  appSettings.setChecksForUpdates(enabled, for: agent)
+                                  if enabled { Task { await info.checkForUpdatesQuietly() } }
+                              }))
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.lg)
             SettingsRowDivider()
             detailRow("Account", account ?? "Signed out.")
             if let plan = info.account?.plan {

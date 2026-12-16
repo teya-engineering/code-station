@@ -644,6 +644,27 @@ enum Preferences {
         "showCost-\(agent.rawValue)"
     }
 
+    // Whether the app looks for a newer release of an agent's CLI on its own. Kept per
+    // agent, since some people update one CLI by hand and want no prompts about it. On
+    // unless it is turned off. A check the person asks for runs either way.
+    static func checkUpdates(for agent: AgentKind, in store: UserDefaults = .standard) -> Bool {
+        let key = checkUpdatesKey(agent)
+        guard store.object(forKey: key) != nil else { return true }
+        return store.bool(forKey: key)
+    }
+
+    static func setCheckUpdates(
+        _ enabled: Bool,
+        for agent: AgentKind,
+        in store: UserDefaults = .standard
+    ) {
+        store.set(enabled, forKey: checkUpdatesKey(agent))
+    }
+
+    private static func checkUpdatesKey(_ agent: AgentKind) -> String {
+        "checkUpdates-\(agent.rawValue)"
+    }
+
     private static func text(_ key: String, in store: UserDefaults) -> String? {
         store.string(forKey: key).flatMap { $0.isEmpty ? nil : $0 }
     }

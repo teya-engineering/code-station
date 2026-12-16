@@ -213,7 +213,9 @@ struct RootView: View {
                 }
             }
             .task { await appUpdates.keepChecking() }
-            .task { await runner.catalog.agentInfo.keepCheckingForUpdates() }
+            .task {
+                await runner.catalog.agentInfo.keepCheckingForUpdates { settings.checksForUpdates(for: $0) }
+            }
             // Only Claude's own report counts: another agent's would merge Claude's older
             // windows back over a newer read of the account.
             .onChange(of: runner.rateLimitsUpdatedAt[.claudeCode]) { _, _ in
