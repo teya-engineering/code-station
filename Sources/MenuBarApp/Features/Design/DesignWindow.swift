@@ -38,6 +38,7 @@ final class DesignWindow {
         win.isReleasedWhenClosed = false
         win.collectionBehavior.insert(.fullScreenPrimary)
         win.center()
+        win.setFrameAutosaveName("DesignWindow")
         window = win
         isOpen = true
         watch(win)
