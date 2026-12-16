@@ -124,6 +124,7 @@ final class MobileAccessController {
 
     private let store: ProjectStore
     private let runner: SessionRunner
+    private let engine: SessionEngine
     private let gitStats: GitStatsCache
     private var server: LANWebSocketServer?
     private var port: UInt16?
@@ -150,9 +151,10 @@ final class MobileAccessController {
         }
     }
 
-    init(store: ProjectStore, runner: SessionRunner, gitStats: GitStatsCache) {
+    init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine? = nil, gitStats: GitStatsCache) {
         self.store = store
         self.runner = runner
+        self.engine = engine ?? SessionEngine(store: store, runner: runner)
         self.gitStats = gitStats
     }
 
@@ -345,10 +347,10 @@ final class MobileAccessController {
                 }
                 attachments.append(attachment)
             }
-            runner.send(prompt, attachments: attachments, sessionID: sessionID)
+            report(engine.send(prompt, attachments: attachments, to: sessionID), to: connectionID)
         case .stopTurn:
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
-            runner.stop(sessionID)
+            report(engine.stop(sessionID), to: connectionID)
         case .answerPermission:
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
             answer(command, sessionID: sessionID, connectionID: connectionID)
@@ -411,38 +413,25 @@ final class MobileAccessController {
     }
 
     private func answer(_ command: RemoteCommand, sessionID: UUID, connectionID: UUID) {
-        guard let request = runner.question(sessionID), request.id == command.requestID else {
-            server?.send(Self.error("That question is no longer waiting for an answer."),
-                         to: connectionID)
-            return
+        let answer: PermissionAnswer? = switch command.answer {
+        case .allowOnce?: .allowOnce
+        case .allowAlways?: .allowAlways
+        case .deny?: .deny
+        case .answers?: .answers(command.answers ?? [:])
+        case nil: nil
         }
-        let answer: PermissionAnswer?
-        switch command.answer {
-        case .allowOnce? where !request.isQuestion:
-            answer = .allowOnce
-        case .allowAlways? where !request.isQuestion && request.alwaysTitle != nil:
-            answer = .allowAlways
-        case .deny? where !request.isQuestion:
-            answer = .deny
-        case .answers? where request.isQuestion:
-            let given = command.answers ?? [:]
-            answer = request.questions.allSatisfy { given[$0.text]?.isBlank == false }
-                ? .answers(given) : nil
-        case .allowOnce?, .allowAlways?, .deny?, .answers?, nil:
-            answer = nil
-        }
-        guard let answer else {
+        guard let answer, let requestID = command.requestID else {
             server?.send(Self.error("That answer is not valid for this question."),
                          to: connectionID)
             return
         }
-        runner.answer(request, with: answer, sessionID: sessionID)
+        let reason = command.prompt.flatMap { $0.count <= 100_000 ? $0.trimmed : nil }
+        report(engine.answer(requestID, with: answer, reason: reason, in: sessionID), to: connectionID)
+    }
 
-        // Saying no is rarely the whole answer: the reason typed with it goes on as a
-        // prompt, so the agent hears why rather than only that it was refused.
-        let reason = command.prompt?.trimmed ?? ""
-        if answer == .deny, !reason.isEmpty, reason.count <= 100_000 {
-            runner.send(reason, sessionID: sessionID)
+    private func report(_ result: Result<Void, SessionEngine.Failure>, to connectionID: UUID) {
+        if case .failure(let failure) = result {
+            server?.send(Self.error(failure.message), to: connectionID)
         }
     }
 
@@ -516,14 +505,9 @@ final class MobileAccessController {
 
     private func create(_ command: RemoteCommand, for connectionID: UUID) {
         guard readers[connectionID] != nil else { return }
-        guard let projectID = command.projectID.flatMap(UUID.init(uuidString:)),
-              let project = store.project(projectID) else {
+        guard let projectID = command.projectID.flatMap(UUID.init(uuidString:)) else {
             server?.send(Self.error("That project is no longer available."),
                          to: connectionID)
-            return
-        }
-        guard !store.isMissing(project) else {
-            server?.send(Self.error("\(project.name) is missing from disk."), to: connectionID)
             return
         }
         let prompt = command.prompt?.trimmed ?? ""
@@ -533,40 +517,16 @@ final class MobileAccessController {
         }
         guard creating.insert(connectionID).inserted else { return }
 
-        // The phone has no room for the choices the desktop sheet offers, so a session
-        // made there starts on the app's own defaults.
-        let agent = runner.catalog.agent
-        let model = runner.catalog.defaults(for: agent).model
-        let avatar = Preferences.defaultAgentAvatarName.read()
-        let worktree = command.worktree == true && project.isGitRepository
-
         Task { @MainActor in
             defer { creating.remove(connectionID) }
-            let created: ChatSession?
-            var failure: String?
-            if worktree {
-                switch await SessionLifecycle.createWorktreeSession(
-                    in: project, id: UUID(), base: nil, agent: agent, model: model,
-                    agentAvatarName: avatar, store: store) {
-                case .success(let session): created = session
-                case .failure(let error): created = nil; failure = error.message
-                }
-            } else {
-                switch store.insertSession(
-                    in: project.id,
-                    seed: .init(agent: agent, model: model, agentAvatarName: avatar)) {
-                case .success(let session): created = session
-                case .failure(let error): created = nil; failure = error.message
-                }
+            switch await engine.createSession(in: projectID, worktree: command.worktree == true,
+                                              prompt: prompt) {
+            case .success(let created):
+                guard readers[connectionID] != nil else { return }
+                open(created.id.uuidString, for: connectionID)
+            case .failure(let failure):
+                server?.send(Self.error(failure.message), to: connectionID)
             }
-            guard let created else {
-                server?.send(Self.error(failure ?? "The session could not be created."),
-                             to: connectionID)
-                return
-            }
-            guard readers[connectionID] != nil else { return }
-            open(created.id.uuidString, for: connectionID)
-            if !prompt.isEmpty { runner.send(prompt, sessionID: created.id) }
         }
     }
 

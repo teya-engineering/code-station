@@ -604,6 +604,9 @@ enum Preferences {
     static let mobilePairingLifetime = Preference(
         "mobilePairingLifetime", fallback: MobilePairingLifetime.standard)
 
+    // Sends the Mac's own chat commands through the engine a remote client would use.
+    static let engineCommandsEnabled = Preference("experimentalEngineCommands", fallback: false)
+
     // Whether what a session has spent is shown. Kept per agent, like the session
     // defaults are, because what a CLI reports about cost is its own business. On unless
     // it is turned off: the figure is still recorded either way, so this only decides

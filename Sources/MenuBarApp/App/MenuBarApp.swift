@@ -57,8 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var scheduledTasks = ScheduledTaskService(
         store: projects, runner: runner, agentAvatarName: { [appSettings] in appSettings.defaultAgentAvatarName })
     private let dictation = Dictation()
+    private lazy var engine = SessionEngine(store: projects, runner: runner)
     private lazy var mobileAccess = MobileAccessController(store: projects, runner: runner,
-                                                           gitStats: gitStats)
+                                                           engine: engine, gitStats: gitStats)
     private let workingTrees = WorkingTreeWatch()
     // Named after the store's own transcript folder, so a second copy of the app reads
     // the conversations it actually owns.
@@ -324,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .environment(copilot)
                     .environment(projects)
                     .environment(runner)
+                    .environment(engine)
                     .environment(swarms)
                     .environment(scheduledTasks)
                     .environment(dictation)

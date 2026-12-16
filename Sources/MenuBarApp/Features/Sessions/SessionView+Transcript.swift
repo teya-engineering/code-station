@@ -417,7 +417,7 @@ extension SessionView {
                     Spacer(minLength: 0)
                     ActionButton(title: "Stop", tone: .outlined,
                                  height: ControlHeight.md, size: Typography.Size.detail) {
-                        runner.stop(sessionID)
+                        stop(sessionID)
                     }
                     if runner.canRetryStalled(sessionID) {
                         ActionButton(title: "Retry turn", height: ControlHeight.md, size: Typography.Size.detail) {
@@ -603,7 +603,11 @@ extension SessionView {
                                    { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: store.messages(of: session.id)),
                                                          anchor: store.messages(of: session.id).last(where: { !$0.isEmpty })?.id) }
                                } : nil) { answer in
-                runner.answer(request, with: answer, sessionID: sessionID)
+                if let engine = commandEngine {
+                    engine.answer(request.id, with: answer, in: sessionID)
+                } else {
+                    runner.answer(request, with: answer, sessionID: sessionID)
+                }
             }
             .subjectRail(secondOpinion.ask?.stop == .answer
                          && secondOpinion.ask?.chatSubject?.id == SessionSecondOpinion.planID(request))

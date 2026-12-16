@@ -12,6 +12,7 @@ import SwiftUI
 struct Composer<Above: View, Accessory: View>: View {
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
+    @Environment(SessionEngine.self) private var engine: SessionEngine?
     @Environment(AppSettings.self) private var appSettings
     // Optional so a pane hosted without them simply has no microphone.
     @Environment(Dictation.self) private var dictation: Dictation?
@@ -391,7 +392,7 @@ struct Composer<Above: View, Accessory: View>: View {
             : busy ? (asking ? Theme.attention : Theme.deletion)
             : Theme.accentFill.opacity(canSend ? 1 : 0.45)
         return Button {
-            if busy { runner.stop(sessionID) } else { send(delivery: appSettings.midTurnPromptDelivery) }
+            if busy { stop() } else { send(delivery: appSettings.midTurnPromptDelivery) }
         } label: {
             ZStack {
                 Circle().fill(fill)
@@ -533,18 +534,34 @@ struct Composer<Above: View, Accessory: View>: View {
         isFocused = true
     }
 
+    // While the experimental engine path is on, the chat goes the way a remote client's
+    // commands would, so the Mac tries that path out every day.
+    private var commandEngine: SessionEngine? {
+        appSettings.engineCommandsEnabled ? engine : nil
+    }
+
+    private func stop() {
+        if let engine = commandEngine { engine.stop(sessionID) } else { runner.stop(sessionID) }
+    }
+
     private func send(delivery: SessionRunner.PromptDelivery) {
         let draft = runner.composer.draft(sessionID)
         guard !blocked, !draft.isEmpty else { return }
         guard dictationHere?.isListening(sessionID) != true,
               dictationHere?.isPreparing(sessionID) != true else { return }
         onSend?()
-        runner.send(draft.text.trimmed,
-                    attachments: draft.attachments,
-                    customInstructions: draft.customInstructions,
-                    dictated: draft.dictated,
-                    delivery: delivery,
-                    sessionID: sessionID)
+        if let engine = commandEngine {
+            engine.send(draft.text.trimmed, attachments: draft.attachments,
+                        customInstructions: draft.customInstructions, dictated: draft.dictated,
+                        delivery: delivery, to: sessionID)
+        } else {
+            runner.send(draft.text.trimmed,
+                        attachments: draft.attachments,
+                        customInstructions: draft.customInstructions,
+                        dictated: draft.dictated,
+                        delivery: delivery,
+                        sessionID: sessionID)
+        }
         runner.composer.clearDraft(sessionID)
         dictationHere?.sent(sessionID)
     }

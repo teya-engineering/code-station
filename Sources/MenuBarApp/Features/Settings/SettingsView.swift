@@ -370,6 +370,21 @@ struct SettingsView: View {
                     }
                 }
                 .id(SettingsSearchTarget.advancedSessionLog.id)
+                experimentalFeatures.id(SettingsSearchTarget.advancedExperimental.id)
+            }
+        }
+    }
+
+    private var experimentalFeatures: some View {
+        @Bindable var settings = settings
+        return ChoiceBlock("EXPERIMENTAL FEATURES") {
+            SettingsCard {
+                SettingsToggleRow(
+                    "Send chat through the engine",
+                    detail: "Your prompts, stops and answers in a session go through the same path a phone or another machine uses. This is the first step toward running sessions on a remote machine. Nothing should look different.",
+                    isOn: $settings.engineCommandsEnabled)
+                    .padding(.horizontal, Space.lg)
+                    .padding(.vertical, Space.lg)
             }
         }
     }
