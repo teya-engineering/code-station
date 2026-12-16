@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var scheduledTasks = ScheduledTaskService(
         store: projects, runner: runner, agentAvatarName: { [appSettings] in appSettings.defaultAgentAvatarName })
     private let dictation = Dictation()
-    private lazy var engine = SessionEngine(store: projects, runner: runner)
+    private lazy var engine = SessionEngine(store: projects, runner: runner, gitStats: gitStats)
     private lazy var mobileAccess = MobileAccessController(store: projects, runner: runner,
                                                            engine: engine, gitStats: gitStats)
     private let workingTrees = WorkingTreeWatch()

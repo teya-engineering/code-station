@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-// The commands that drive sessions, in one place for every client. The phone always comes
-// through here, and so does the Mac's own chat when the experimental engine path is on.
+// The commands that drive sessions, and the feed that shows them, in one place for every
+// client. The phone always comes through here, and so does the Mac's own chat when the
+// experimental engine path is on.
 // A command that comes from another device can be late: the session may have gone, or
 // the question it answers may already be settled. The engine checks for that and says
 // so in words, rather than letting the command land somewhere it no longer fits.
@@ -19,12 +20,15 @@ final class SessionEngine {
     private let store: ProjectStore
     private let runner: SessionRunner
     private let defaultAgentAvatarName: () -> String?
+    let feed: SessionFeed
 
-    init(store: ProjectStore, runner: SessionRunner,
+    init(store: ProjectStore, runner: SessionRunner, gitStats: GitStatsCache,
+         feedInterval: Duration = .milliseconds(150),
          defaultAgentAvatarName: @escaping () -> String? = { Preferences.defaultAgentAvatarName.read() }) {
         self.store = store
         self.runner = runner
         self.defaultAgentAvatarName = defaultAgentAvatarName
+        feed = SessionFeed(store: store, runner: runner, gitStats: gitStats, interval: feedInterval)
     }
 
     @discardableResult

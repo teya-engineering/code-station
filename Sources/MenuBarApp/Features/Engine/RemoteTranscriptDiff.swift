@@ -26,7 +26,7 @@ enum RemoteTranscriptDiff {
     }
 
     // A live answer grows one chunk at a time, so the usual change is a longer text with
-    // everything else untouched. Anything that rewrites what the phone already drew falls
+    // everything else untouched. Anything that rewrites what the client already drew falls
     // back to the whole message, since patching it would need the old text to undo.
     static func change(from previous: RemoteMessageDigest, to current: RemoteMessageDigest,
                        message: RemoteMessage) -> RemoteChange {

@@ -75,51 +75,9 @@ final class MobileAccessController {
         var openSession: UUID?
         var conversation: RemoteCommand.Conversation = .main
         var conversationID: UUID?
+        // The engine's feed of the conversation being read.
+        var watch: SessionFeed.Watch?
         let designToken = UUID().uuidString
-    }
-
-    private struct Marker: Equatable {
-        let transcript: Int
-        let session: String
-        let project: String
-        let agent: String
-        let branch: String
-        let state: String
-        let failure: String
-        let added: Int
-        let removed: Int
-        let context: Double
-        let question: String?
-        let queued: [UUID]
-    }
-
-    // What the status strip says about the working tree: the branch it is on and the
-    // lines it has gained and lost. Read from the same cache the desktop strip reads, so
-    // both surfaces answer "what has this session done" with one number.
-    private struct WorkingTree {
-        let branch: String?
-        let added: Int
-        let removed: Int
-    }
-
-    // What one phone has already drawn. Holding digests rather than a copy of the transcript
-    // keeps the cost of a connected phone flat as the session grows.
-    private struct RemoteView {
-        var marker: Marker
-        var header: RemoteHeader
-        var order: [String]
-        var messages: [String: RemoteMessageDigest]
-        var queued: [RemoteQueuedPrompt]
-        var permissionID: String?
-    }
-
-    private struct RemoteState {
-        let header: RemoteHeader
-        let order: [String]
-        let messages: [RemoteMessage]
-        let digests: [String: RemoteMessageDigest]
-        let queued: [RemoteQueuedPrompt]
-        let permission: RemotePermission?
     }
 
     private let store: ProjectStore
@@ -132,7 +90,6 @@ final class MobileAccessController {
     // Sockets that opened on the current code and have not yet sent its secret.
     private var pendingConnections: Set<UUID> = []
     private var readers: [UUID: Reader] = [:]
-    private var views: [UUID: RemoteView] = [:]
     private var designs: [UUID: RemoteDesign] = [:]
     private var lastDesignCheck = Date.distantPast
     private var lists: [UUID: RemoteDirectory] = [:]
@@ -154,7 +111,7 @@ final class MobileAccessController {
     init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine? = nil, gitStats: GitStatsCache) {
         self.store = store
         self.runner = runner
-        self.engine = engine ?? SessionEngine(store: store, runner: runner)
+        self.engine = engine ?? SessionEngine(store: store, runner: runner, gitStats: gitStats)
         self.gitStats = gitStats
     }
 
@@ -240,11 +197,10 @@ final class MobileAccessController {
     // can act on the code it came in on. Nil for a phone that was not being read.
     private func forget(_ connectionID: UUID) -> Reader? {
         guard let reader = readers.removeValue(forKey: connectionID) else { return nil }
-        views[connectionID] = nil
         designs[connectionID] = nil
         lists[connectionID] = nil
         creating.remove(connectionID)
-        if let open = reader.conversationID ?? reader.openSession { store.release(open, for: .remote) }
+        if let watch = reader.watch { engine.feed.stopWatching(watch) }
         return reader
     }
 
@@ -322,8 +278,8 @@ final class MobileAccessController {
         case .createSession:
             create(command, for: connectionID)
         case .resync:
-            if let open = reader.openSession {
-                sendSnapshot(to: connectionID, sessionID: reader.conversationID ?? open)
+            if let watch = reader.watch {
+                engine.feed.resync(watch)
             } else {
                 sendDirectory(to: connectionID, force: true)
             }
@@ -464,37 +420,64 @@ final class MobileAccessController {
             server?.send(Self.error("There is no Design conversation for this session."), to: connectionID)
             return
         }
-        guard reader.openSession != id || reader.conversationID != target.id else {
-            sendSnapshot(to: connectionID, sessionID: target.id)
+        if reader.openSession == id, reader.conversationID == target.id, let watch = reader.watch {
+            engine.feed.resync(watch)
             return
         }
 
-        // The transcript is only kept in memory while something is reading it, so the hold
-        // moves with the phone rather than piling up one session at a time.
-        if let previous = reader.conversationID ?? reader.openSession { store.release(previous, for: .remote) }
-        store.hold(target.id, for: .remote)
+        // The feed keeps the transcript in memory while it is watched, so it moves with the
+        // phone rather than piling up one session at a time.
+        if let watch = reader.watch { engine.feed.stopWatching(watch) }
         reader.openSession = id
         reader.conversation = conversation
         reader.conversationID = target.id
+        reader.watch = nil
         readers[connectionID] = reader
         pairing?.openSession = id
         pairing?.conversation = conversation
-        views[connectionID] = nil
         lists[connectionID] = nil
-        sendSnapshot(to: connectionID, sessionID: target.id)
+        // The snapshot is delivered before the watch comes back, which is why the reader
+        // already names the conversation it is for.
+        let watch = engine.feed.watch(target.id) { [weak self] event in
+            self?.deliver(event, to: connectionID)
+        }
+        readers[connectionID]?.watch = watch
+    }
+
+    private func deliver(_ event: SessionFeed.Event, to connectionID: UUID) {
+        guard let reader = readers[connectionID] else { return }
+        switch event {
+        case .snapshot(let snapshot):
+            let sessionID = reader.openSession ?? reader.conversationID
+            guard let sessionID,
+                  let text = Self.encode(RemoteSnapshot(sessionID: sessionID.uuidString,
+                                                        conversation: reader.conversation,
+                                                        header: snapshot.header,
+                                                        messages: snapshot.messages,
+                                                        queued: snapshot.queued,
+                                                        permission: snapshot.permission)) else { return }
+            server?.send(text, to: connectionID)
+            sendDesign(to: connectionID)
+        case .update(let update):
+            guard let text = Self.encode(update) else { return }
+            server?.send(text, to: connectionID)
+        case .ended:
+            readers[connectionID]?.watch = nil
+            sessionVanished(connectionID)
+        }
     }
 
     private func leaveSession(_ connectionID: UUID, because message: String? = nil) {
         guard var reader = readers[connectionID] else { return }
         if let message { server?.send(Self.error(message), to: connectionID) }
-        if let open = reader.conversationID ?? reader.openSession { store.release(open, for: .remote) }
+        if let watch = reader.watch { engine.feed.stopWatching(watch) }
         reader.openSession = nil
         reader.conversationID = nil
         reader.conversation = .main
+        reader.watch = nil
         designs[connectionID] = nil
         readers[connectionID] = reader
         pairing?.openSession = nil
-        views[connectionID] = nil
         sendDirectory(to: connectionID, force: true)
     }
 
@@ -573,55 +556,14 @@ final class MobileAccessController {
         if checkDesign { lastDesignCheck = Date() }
         for (connectionID, reader) in readers {
             if checkDesign { sendDesign(to: connectionID) }
-            guard let sessionID = reader.conversationID ?? reader.openSession else {
+            guard let mainID = reader.openSession else {
                 sendDirectory(to: connectionID, force: false)
                 continue
             }
-            guard let mainID = reader.openSession, store.session(mainID) != nil,
-                  store.session(sessionID) != nil else {
-                sessionVanished(connectionID)
-                continue
-            }
-            // The marker is the cheap gate: an idle session must not cost a walk of the
-            // transcript on every tick just to learn that nothing moved.
-            guard views[connectionID]?.marker != marker(for: sessionID) else { continue }
-            sendUpdate(to: connectionID, sessionID: sessionID)
+            // The engine's feed follows the conversation being read, and says when that goes.
+            // A Design conversation's session can go on its own, which ends the reading too.
+            if store.session(mainID) == nil { sessionVanished(connectionID) }
         }
-    }
-
-    private func marker(for sessionID: UUID) -> Marker {
-        let session = store.session(sessionID)
-        let tree = session.map(workingTree) ?? WorkingTree(branch: nil, added: 0, removed: 0)
-        return Marker(transcript: store.transcriptRevision(sessionID),
-                      session: session?.title ?? "",
-                      project: session.flatMap { store.project($0.projectID)?.name } ?? "",
-                      agent: session?.agent.title ?? "",
-                      branch: tree.branch ?? "",
-                      state: conversationTone(sessionID).word,
-                      failure: Self.failure(runner.state(sessionID)) ?? "",
-                      added: tree.added,
-                      removed: tree.removed,
-                      context: session.flatMap { $0.usage?.contextFraction(for: $0.agent) } ?? -1,
-                      question: runner.question(sessionID)?.id,
-                      queued: runner.queued(sessionID).map(\.id))
-    }
-
-    // Mirrors the desktop strip: git's own count of the tree once it has answered, and the
-    // transcript's running total until then, so the phone shows a number from the first
-    // frame rather than growing one a few seconds in.
-    private func workingTree(_ session: ChatSession) -> WorkingTree {
-        let snapshots = store.workingDirectories(for: session).compactMap { gitStats.snapshot(at: $0) }
-        let branch = snapshots.first?.branch
-            ?? session.worktreeBranch
-            ?? session.sessionProjects?.compactMap(\.worktreeBranch).first
-        guard !snapshots.isEmpty else {
-            return WorkingTree(branch: branch,
-                               added: session.summary.added,
-                               removed: session.summary.removed)
-        }
-        return WorkingTree(branch: branch,
-                           added: snapshots.reduce(0) { $0 + $1.totalAdded },
-                           removed: snapshots.reduce(0) { $0 + $1.totalRemoved })
     }
 
     // MARK: - The list
@@ -681,129 +623,12 @@ final class MobileAccessController {
             removed: session.summary.removed)
     }
 
-    // MARK: - The session
-
-    private func conversationTone(_ sessionID: UUID) -> SessionTone {
-        let state = runner.state(sessionID)
-        return SessionTone(busy: state.isBusy, needsInput: runner.question(sessionID) != nil,
-                           finished: store.isUnread(sessionID), waiting: state == .waiting,
-                           waitIsStale: runner.waitIsStale(sessionID))
-    }
-
-    private func remoteState(_ sessionID: UUID) -> RemoteState? {
-        guard let session = store.session(sessionID),
-              let project = store.project(session.projectID) else { return nil }
-        let allMessages = store.transcript(of: sessionID)
-        let projectPath = store.workingDirectories(for: session).first ?? project.path
-        let visibleMessages = allMessages.suffix(200)
-            .map { RemoteMessage($0, projectPath: projectPath) }
-        let queued = runner.queued(sessionID)
-        let state = runner.state(sessionID)
-        let tone = conversationTone(sessionID)
-        let tree = workingTree(session)
-        return RemoteState(
-            header: RemoteHeader(
-                title: session.title,
-                project: project.name,
-                agent: session.agent.title,
-                branch: tree.branch,
-                state: tone.word,
-                // The phone counts the elapsed time itself so a running session does not
-                // need a fresh header every minute just to age its own label.
-                since: tone == .running
-                    ? (allMessages.last { $0.role == .user }?.date ?? session.lastActivity)
-                    : session.lastActivity,
-                failure: Self.failure(state),
-                isBusy: state.isBusy,
-                added: tree.added,
-                removed: tree.removed,
-                context: session.usage?.contextFraction(for: session.agent),
-                queuedPrompts: queued.count,
-                hasEarlierMessages: allMessages.count > visibleMessages.count),
-            order: visibleMessages.map(\.id),
-            messages: visibleMessages,
-            digests: Dictionary(visibleMessages.map { ($0.id, RemoteTranscriptDiff.digest(of: $0)) },
-                                uniquingKeysWith: { first, _ in first }),
-            queued: queued.map(RemoteQueuedPrompt.init),
-            permission: runner.question(sessionID).map {
-                RemotePermission($0, runsIn: [project.name, tree.branch].compactMap { $0 }.joined(separator: " / "))
-            })
-    }
-
-    private func sendSnapshot(to connectionID: UUID, sessionID: UUID) {
-        guard let reader = readers[connectionID], let state = remoteState(sessionID) else { return }
-        let snapshot = RemoteSnapshot(sessionID: (reader.openSession ?? sessionID).uuidString,
-                                      conversation: reader.conversation,
-                                      header: state.header,
-                                      messages: state.messages,
-                                      queued: state.queued,
-                                      permission: state.permission)
-        guard let text = Self.encode(snapshot) else { return }
-        remember(state, for: connectionID, sessionID: sessionID)
-        server?.send(text, to: connectionID)
-        sendDesign(to: connectionID)
-    }
-
-    private func sendUpdate(to connectionID: UUID, sessionID: UUID) {
-        guard let view = views[connectionID] else {
-            sendSnapshot(to: connectionID, sessionID: sessionID)
-            return
-        }
-        guard let state = remoteState(sessionID) else { return }
-
-        var changed: [RemoteChange] = []
-        for message in state.messages {
-            guard let current = state.digests[message.id] else { continue }
-            guard let previous = view.messages[message.id] else {
-                changed.append(.full(message))
-                continue
-            }
-            guard previous != current else { continue }
-            changed.append(RemoteTranscriptDiff.change(from: previous, to: current,
-                                                       message: message))
-        }
-
-        let update = RemoteUpdate(
-            header: view.header == state.header ? nil : state.header,
-            order: view.order == state.order ? nil : state.order,
-            changed: changed.isEmpty ? nil : changed,
-            queued: view.queued == state.queued ? nil : state.queued,
-            permission: view.permissionID == state.permission?.id ? nil : state.permission,
-            permissionCleared: view.permissionID != nil && state.permission == nil ? true : nil)
-
-        // A revision can bump for something the phone never sees, such as a saved token
-        // count. Recording the marker without sending keeps that from being rechecked.
-        guard !update.isEmpty else {
-            views[connectionID]?.marker = marker(for: sessionID)
-            return
-        }
-        guard let text = Self.encode(update) else { return }
-        remember(state, for: connectionID, sessionID: sessionID)
-        server?.send(text, to: connectionID)
-    }
-
-    private func remember(_ state: RemoteState, for connectionID: UUID, sessionID: UUID) {
-        views[connectionID] = RemoteView(marker: marker(for: sessionID),
-                                         header: state.header,
-                                         order: state.order,
-                                         messages: state.digests,
-                                         queued: state.queued,
-                                         permissionID: state.permission?.id)
-    }
-
     private static func encode(_ value: some Encodable) -> String? {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .withoutEscapingSlashes
         guard let data = try? encoder.encode(value) else { return nil }
         return String(data: data, encoding: .utf8)
-    }
-
-    // The state word is the tone the desktop shows, which has no room for why a turn
-    // stopped. A failure travels beside it so the strip can still say what went wrong.
-    private static func failure(_ state: SessionState) -> String? {
-        if case .failed(let message) = state { return message }
-        return nil
     }
 
     private static func makeSecret() throws -> String {

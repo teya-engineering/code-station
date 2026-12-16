@@ -45,7 +45,7 @@ struct SessionEngineTests {
     @Test func commandsForASessionThatHasGoneAreTurnedAwayInWords() throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
-        let engine = SessionEngine(store: fixture.store, runner: fixture.runner)
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
         let gone = "This session is no longer available."
 
         #expect(engine.send("Hello", to: UUID()).refusal == gone)
@@ -57,7 +57,7 @@ struct SessionEngineTests {
     @Test func anEmptyPromptIsNotSent() throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
-        let engine = SessionEngine(store: fixture.store, runner: fixture.runner)
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
 
         #expect(engine.send("  \n", to: fixture.session.id).refusal == "Write a prompt first.")
         #expect(!fixture.runner.state(fixture.session.id).isBusy)
@@ -66,7 +66,7 @@ struct SessionEngineTests {
     @Test func anAnswerMustMeetTheQuestionThatIsWaiting() async throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
-        let engine = SessionEngine(store: fixture.store, runner: fixture.runner)
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
         let id = fixture.session.id
 
         #expect(engine.send("Work", to: id).refusal == nil)
@@ -83,7 +83,7 @@ struct SessionEngineTests {
     @Test func aRefusalCarriesItsReasonOnAsTheNextPrompt() async throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
-        let engine = SessionEngine(store: fixture.store, runner: fixture.runner)
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
         let id = fixture.session.id
 
         engine.send("Work", to: id)
@@ -100,7 +100,7 @@ struct SessionEngineTests {
     @Test func aNewSessionStartsOnTheAppDefaultsAndTakesItsFirstPrompt() async throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
-        let engine = SessionEngine(store: fixture.store, runner: fixture.runner,
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache(),
                             defaultAgentAvatarName: { "fox.png" })
 
         let created = try await engine.createSession(
@@ -117,7 +117,7 @@ struct SessionEngineTests {
     @Test func aNewSessionNeedsAProjectThatIsStillThere() async throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
-        let engine = SessionEngine(store: fixture.store, runner: fixture.runner)
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
 
         let result = await engine.createSession(in: UUID(), worktree: false)
 

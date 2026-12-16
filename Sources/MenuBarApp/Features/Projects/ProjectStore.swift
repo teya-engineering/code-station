@@ -2142,9 +2142,9 @@ final class ProjectStore {
         return transcript.messages
     }
 
-    // Mobile access compares this cheap number before building a full snapshot. A live
-    // answer can change many times a second, so rebuilding the whole transcript merely to
-    // discover that it stayed still would make the remote view cost more than the app view.
+    // The session feed compares this cheap number before building anything. A live answer
+    // can change many times a second, so rebuilding the whole transcript merely to discover
+    // that it stayed still would make a watcher cost more than the app's own window.
     func transcriptRevision(_ sessionID: UUID) -> Int {
         transcriptRevisions[sessionID] ?? 0
     }
