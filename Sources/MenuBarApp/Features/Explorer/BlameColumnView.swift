@@ -459,7 +459,8 @@ final class BlameColumnView: NSView {
         case 126: focus(max(number - 1, 0))
         case 36, 49: focus(number)
         // The menu key, and Shift-F10 where a keyboard has none.
-        case 110, 109 where event.modifierFlags.contains(.shift):
+        case 110,
+             109 where event.modifierFlags.contains(.shift):
             guard model.runs.indices.contains(number), let content = window?.contentView else { return }
             let frame = FrameAnchor.fromTop(convert(focusRing.frame, to: content), in: content)
             actions.menu(model.runs[number], CGPoint(x: frame.minX + BlameMetrics.labelLeading, y: frame.maxY))
