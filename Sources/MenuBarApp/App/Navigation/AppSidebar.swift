@@ -1447,27 +1447,33 @@ struct AppSidebar: View {
     // MARK: - Actions
 
     private func addMenu() -> [MenuEntry] {
-        return [
-            .item("Add project", icon: "folder.badge.plus",
-                  subtitle: "Choose an existing folder.", action: addProject),
-            .item("Clone repository", icon: "arrow.down.circle",
-                  subtitle: "Copy one from a Git URL.") {
-                sheet = .cloneProject
-            },
-            .item("New scratch workspace", icon: "square.dashed",
-                  subtitle: "No project. Just you and the agent.") {
-                newWorkspace = NewWorkspaceRequest(projectIDs: [], name: suggestedWorkspaceName,
-                                                   kind: .scratch)
-            },
-            .item("Create workspace", icon: "square.stack.3d.up.fill",
-                  subtitle: "Projects and folders worked on together.") {
-                newWorkspace = NewWorkspaceRequest(projectIDs: [])
-            },
-            .item("New task", icon: "bolt.fill",
+        [.unfolding(UnfoldingMenu(rows: [
+            .init(label: "Project", icon: "folder",
+                  subtitle: "Add a folder or clone from Git.", options: [
+                .init(label: "Add project", icon: "folder.badge.plus",
+                      detail: "Choose an existing folder.", handler: addProject),
+                .init(label: "Clone project", icon: "arrow.down.circle",
+                      detail: "Copy one from a Git URL.", name: "Clone repository") {
+                    sheet = .cloneProject
+                }
+            ]),
+            .init(label: "Workspace", icon: "square.stack.3d.up.fill",
+                  subtitle: "Scratch, or projects together.", options: [
+                .init(label: "Scratch", icon: "square.dashed",
+                      detail: "Just you and the agent.", name: "New scratch workspace") {
+                    newWorkspace = NewWorkspaceRequest(projectIDs: [], name: suggestedWorkspaceName,
+                                                       kind: .scratch)
+                },
+                .init(label: "With projects", icon: "square.stack.3d.up.fill",
+                      detail: "Projects and folders, together.", name: "New workspace") {
+                    newWorkspace = NewWorkspaceRequest(projectIDs: [])
+                }
+            ]),
+            .init(label: "New task", icon: "bolt.fill",
                   subtitle: "A saved prompt you can run any time.") {
                 sheet = .newTask
             }
-        ]
+        ]))]
     }
 
     private var suggestedWorkspaceName: String {

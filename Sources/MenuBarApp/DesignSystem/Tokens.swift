@@ -528,6 +528,28 @@ enum PairedMenuMetrics {
     static let dimmed: Double = 0.4
 }
 
+// A menu whose rows unfold into tiles: its width when it does not take its control's,
+// a row at rest and open, the heading an open row keeps, the mark on a row and the chip
+// on a tile, the two boxes that say a row splits, how far words travel as a row opens,
+// how much accent a tile under the pointer takes, and what a press adds.
+enum UnfoldingMenuMetrics {
+    static let width: CGFloat = 248
+    static let row: CGFloat = 48
+    static let openRow: CGFloat = 126
+    static let heading = ControlHeight.md
+    static let mark: CGFloat = 22
+    static let chip: CGFloat = 26
+    static let chipWash: Double = 0.10
+    static let box = CGSize(width: 6, height: 9)
+    static let boxCorner: CGFloat = 1.5
+    static let boxLine: CGFloat = 1.5
+    static let travel = Space.md
+    static let hotWash = Theme.wash(Theme.accentNSColor, light: 0.10, dark: 0.16)
+    static let hotEdge: Double = 0.24
+    static let pressed: Double = 0.04
+    static let dip: CGFloat = 1
+}
+
 // The Find dialog: its width, the room its results take, a file's row and a line's row in
 // them, the column a line's number sits in, the line that runs across the top of the
 // results when a filter changes, and the panel that lists every file type.

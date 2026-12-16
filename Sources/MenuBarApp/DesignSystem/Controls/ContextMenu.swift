@@ -26,6 +26,8 @@ enum MenuEntry {
     // is read again whenever what it shows changes, since the menu stays open after a
     // pick.
     case paired(() -> PairedMenu)
+    // Rows that each unfold into a few options in place. It is the whole menu.
+    case unfolding(UnfoldingMenu)
 
     static func item(_ label: String,
                      kind: MenuItem.Kind = .plain,
@@ -180,6 +182,16 @@ final class MenuPresenter {
         return nil
     }
 
+    var unfolding: UnfoldingMenu? {
+        for entry in entries {
+            if case .unfolding(let menu) = entry { return menu }
+        }
+        return nil
+    }
+
+    // The row of an unfolding menu that is open. Every menu opens with its rows closed.
+    var unfolded: Int?
+
     var isOpen: Bool { !entries.isEmpty }
 
     @discardableResult
@@ -190,6 +202,7 @@ final class MenuPresenter {
         owner = NSApp.keyWindow
         subjectAnchor = FrameAnchor()
         self.entries = entries
+        unfolded = nil
         origin = point
         self.width = width.map { max($0, menuMinimumWidth) }
         self.trailingAnchor = trailingAnchor
@@ -209,6 +222,11 @@ final class MenuPresenter {
         let restores = hasFileSubject
         entries = []
         if restores { restoreFocus() }
+    }
+
+    // Escape folds an open row first, and closes the menu when there is none.
+    func escape() {
+        if unfolded != nil { unfolded = nil } else { dismiss() }
     }
 
     private func restoreFocus() {
@@ -432,7 +450,8 @@ struct ContextMenuHost: View {
                     .contentShape(Rectangle())
                     .onTapGesture { presenter.dismiss() }
 
-                card(maxHeight: max(0, geometry.size.height - 16))
+                card(maxHeight: max(0, geometry.size.height - 16),
+                     opensUpward: opensUpward(in: geometry.size, controlFrame: controlFrame))
                     // A menu that matches its control follows its width; anything
                     // else takes the width its own rows ask for.
                     .fixedSize(horizontal: width == nil, vertical: false)
@@ -446,7 +465,7 @@ struct ContextMenuHost: View {
 
                 // Escape closes the menu, the way a menu is expected to behave when
                 // the mouse is not involved.
-                Button("", action: presenter.dismiss)
+                Button("", action: presenter.escape)
                     .buttonStyle(.plain)
                     .opacity(0)
                     .keyboardShortcut(.escape, modifiers: [])
@@ -470,10 +489,17 @@ struct ContextMenuHost: View {
                            removal: .opacity.animation(Motion.leave))
     }
 
-    @ViewBuilder private func card(maxHeight: CGFloat) -> some View {
+    @ViewBuilder private func card(maxHeight: CGFloat, opensUpward: Bool) -> some View {
         if let paired = presenter.paired {
             PairedMenuView(menu: paired(), maxHeight: maxHeight, dismiss: presenter.dismiss)
                 .floatingCard(cornerRadius: Radius.floating)
+        } else if let unfolding = presenter.unfolding {
+            UnfoldingMenuView(menu: unfolding,
+                              open: Binding(get: { presenter.unfolded }, set: { presenter.unfolded = $0 }),
+                              growsUp: opensUpward) { handler in
+                presenter.dismiss()
+                handler()
+            }
         } else {
             list(maxHeight: maxHeight)
         }
@@ -487,7 +513,7 @@ struct ContextMenuHost: View {
             case .item(let item): [item]
             case .searchable(let searchable): searchable.items
             case .icons(let icons): icons
-            case .cards, .separator, .fileSubject, .heading, .note, .paired: []
+            case .cards, .separator, .fileSubject, .heading, .note, .paired, .unfolding: []
             }
         }
         let hasChecks = items.contains(where: \.checked)
@@ -580,7 +606,7 @@ struct ContextMenuHost: View {
                         .padding(.horizontal, Space.lg)
                         .padding(.vertical, Space.xs)
                         .transition(.fadeIn)
-                case .paired:
+                case .paired, .unfolding:
                     // Drawn as the whole card, never as one row of a list.
                     EmptyView()
                 }
@@ -650,6 +676,13 @@ struct ContextMenuHost: View {
         let flipped = leading + size.width > bounds.width - 8
             ? trailing - size.width : leading
         return max(8, min(flipped, bounds.width - size.width - 8))
+    }
+
+    // Whether the menu ended up above the control it hangs on, and not on the other side
+    // for want of room.
+    private func opensUpward(in bounds: CGSize, controlFrame: CGRect?) -> Bool {
+        guard case .control(edge: .top, oppositeY: _) = presenter.verticalAttachment else { return false }
+        return y(in: bounds, controlFrame: controlFrame) < (controlFrame?.minY ?? presenter.origin.y)
     }
 
     private func y(in bounds: CGSize, controlFrame: CGRect?) -> CGFloat {
