@@ -65,23 +65,17 @@ struct AgentUpdateView: View {
                 }
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: Space.xl) {
-                    versions
-                    Spacer(minLength: Space.lg)
-                    actions
+            // The versions and the command sit behind the fold, since the title and the
+            // badge already say whether the CLI is behind. Checking again stays in reach.
+            HStack(alignment: .center, spacing: Space.md) {
+                DisclosureHeader(isExpanded: $showsDetails, show: "Show update details", hide: "Hide update details") {
+                    Text("Update details").font(Typography.caption).foregroundStyle(.secondary)
+                    if let method = update.plan?.method {
+                        Text("· \(method)").font(Typography.caption).foregroundStyle(.tertiary)
+                    }
                 }
-                VStack(alignment: .leading, spacing: Space.lg) {
-                    versions
-                    actions
-                }
-            }
-
-            DisclosureHeader(isExpanded: $showsDetails, show: "Show update details", hide: "Hide update details") {
-                Text("Update details").font(Typography.caption).foregroundStyle(.secondary)
-                if let method = update.plan?.method {
-                    Text("· \(method)").font(Typography.caption).foregroundStyle(.tertiary)
-                }
+                Spacer(minLength: Space.lg)
+                actions
             }
             if showsDetails {
                 details.transition(.fold)
@@ -115,10 +109,6 @@ struct AgentUpdateView: View {
                     .font(Typography.caption)
                     .foregroundStyle(Theme.accent)
             }
-            if update.isOutOfDate, let command = update.plan?.command {
-                CopyButton("Copy update command", size: Typography.Size.detail) { command }
-                    .transition(.fadeIn)
-            }
             GlyphButton(icon: "arrow.clockwise", side: ControlHeight.lg, action: check)
                 .disabled(busy)
                 .appTooltip("Check for updates")
@@ -128,6 +118,7 @@ struct AgentUpdateView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: Space.md) {
+            versions.padding(.bottom, Space.sm)
             if let path = update.path {
                 Text("Executable").capsText().foregroundStyle(.secondary)
                 Text(path).font(Typography.data).textSelection(.enabled)
@@ -135,8 +126,17 @@ struct AgentUpdateView: View {
             }
             if let plan = update.plan {
                 Text("Update command").capsText().foregroundStyle(.secondary)
-                Text(plan.command).font(Typography.code).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.lg) {
+                        command(plan.command)
+                        Spacer(minLength: 0)
+                        copyCommand(plan.command)
+                    }
+                    VStack(alignment: .leading, spacing: Space.md) {
+                        command(plan.command)
+                        copyCommand(plan.command)
+                    }
+                }
             }
             if let checkedAt = update.checkedAt {
                 Text("Release checked \(checkedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -146,5 +146,18 @@ struct AgentUpdateView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.lg)
         .background(Theme.sunken, in: RoundedRectangle(cornerRadius: Radius.inset))
+    }
+
+    private func command(_ command: String) -> some View {
+        Text(command).font(Typography.code).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func copyCommand(_ command: String) -> some View {
+        if update.isOutOfDate {
+            CopyButton("Copy update command", size: Typography.Size.detail) { command }
+                .transition(.fadeIn)
+        }
     }
 }

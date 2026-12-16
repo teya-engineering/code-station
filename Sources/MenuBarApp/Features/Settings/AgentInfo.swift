@@ -282,8 +282,10 @@ struct AgentInfoSet {
     }
 
     // The agents worth a word outside Settings: too old to run, or behind their release.
-    var outdated: [AgentUpdate] {
-        all.map(\.update).filter { $0.path != nil && $0.isOutOfDate }
+    // An agent whose automatic check is off stays quiet here, even when a check started
+    // in Settings found it behind, since turning the check off asks not to be told.
+    func outdated(announcing announces: (AgentKind) -> Bool) -> [AgentUpdate] {
+        all.map(\.update).filter { $0.path != nil && $0.isOutOfDate && announces($0.agent) }
     }
 
     // The CLIs update themselves, so the version is read again on every pass. Each

@@ -36,6 +36,7 @@ private struct ToolsMenuModifier: ViewModifier {
     @Environment(ShortcutStore.self) private var shortcuts
     @Environment(AppUpdateChecker.self) private var appUpdates
     @Environment(SessionRunner.self) private var runner
+    @Environment(AppSettings.self) private var settings
 
     func body(content: Content) -> some View {
         content.appMenu(edge: edge, refreshOnOpen: { await docker.refresh() }) { entries }
@@ -62,7 +63,7 @@ private struct ToolsMenuModifier: ViewModifier {
                              handler: actions.openShortcuts)
             ])
         ]
-        let outdatedAgents = runner.catalog.agentInfo.outdated
+        let outdatedAgents = runner.catalog.agentInfo.outdated { settings.checksForUpdates(for: $0) }
         if appUpdates.availableRelease != nil || !outdatedAgents.isEmpty {
             entries.append(.separator)
         }

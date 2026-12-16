@@ -43,7 +43,7 @@ struct AgentUpdateViewTests {
         #expect(update.isOutOfDate)
         try snapshot(host.view, state: "out-of-date", reduceMotion: reduceMotion)
 
-        try click(CGPoint(x: 90, y: 179), in: window)
+        try click(CGPoint(x: 90, y: 141), in: window)
         await settle(host.view)
         try snapshot(host.view, state: "details", reduceMotion: reduceMotion)
         #expect(update.installedVersion == "0.153.4")
