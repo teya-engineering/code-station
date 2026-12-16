@@ -214,9 +214,9 @@ struct TerminalDrawer: View {
                     .elevation(selected ? .raised : .none))
             .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(selected ? Theme.border : .clear))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
-        .motion(Motion.control, value: selected)
         // A fill rather than a lift: while it is renamed the tab holds a text field,
         // which AppKit cannot lay out under a scale.
         .hoverFill(cornerRadius: Radius.control)

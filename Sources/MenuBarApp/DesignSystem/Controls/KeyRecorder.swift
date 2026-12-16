@@ -27,11 +27,11 @@ struct KeyRecorder: View {
                          border: isRecording ? Theme.accent : Theme.border)
                 .contentShape(RoundedRectangle(cornerRadius: Radius.inset))
                 .fixedSize()
+                .motion(Motion.control, value: isRecording)
         }
         .buttonStyle(.plain)
         .hoverLift(hovering, amount: Motion.smallLift)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: isRecording)
         .motion(Motion.control, value: keys)
         .background(KeyRecorderAnchor(listener: listener))
         .onChange(of: isRecording, initial: true) { _, recording in

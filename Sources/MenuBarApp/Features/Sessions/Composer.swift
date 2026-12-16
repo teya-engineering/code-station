@@ -424,6 +424,8 @@ struct Composer<Above: View, Accessory: View>: View {
                 }
             }
             .contentShape(Circle())
+            .motion(Motion.control, value: busy)
+            .motion(Motion.hover, value: canSend)
         }
         .buttonStyle(.plain)
         .disabled(stopping || (!busy && !canSend))

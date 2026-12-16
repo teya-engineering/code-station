@@ -942,9 +942,9 @@ private struct SearchableMenuItemsView: View {
             .padding(.horizontal, Space.lg)
             .padding(.vertical, Space.sm)
             .contentShape(Rectangle())
+            .motion(Motion.control, value: open)
         }
         .buttonStyle(.plain)
-        .motion(Motion.control, value: open)
     }
 }
 

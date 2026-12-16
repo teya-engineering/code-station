@@ -237,11 +237,12 @@ private struct RemoteFileRow: View {
             .background(RoundedRectangle(cornerRadius: Radius.inset)
                 .fill(selected ? Theme.field : .clear))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
+            .motion(Motion.control, value: isOpen)
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.inset, active: !selected)
         .motion(Motion.control, value: selected)
-        .motion(Motion.control, value: isOpen)
         .accessibilityLabel(entry.name)
         .accessibilityValue(entry.isDirectory ? (isOpen ? "Expanded" : "Collapsed") : "")
         .accessibilityAddTraits(selected ? .isSelected : [])

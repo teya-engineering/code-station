@@ -198,9 +198,9 @@ struct TraceWaterfallView: View {
             .modifier(TraceChip())
             .contentShape(Rectangle())
             .hoverLift()
+            .motion(Motion.pop, value: copiedID)
         }
         .buttonStyle(.plain)
-        .motion(Motion.pop, value: copiedID)
         .appTooltip("Copy trace ID")
         .accessibilityLabel("Copy trace ID \(trace.traceID)")
     }
@@ -1183,9 +1183,9 @@ struct TraceWaterfallView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .contentTransition(.opacity)
                             .contentShape(Rectangle())
+                            .motion(Motion.hover, value: copiedValue == id)
                     }
                     .buttonStyle(.plain)
-                    .motion(Motion.hover, value: copiedValue == id)
                     .appTooltip("Copy value")
                     .accessibilityLabel("\(attribute.key): \(attribute.value)")
                     .accessibilityHint("Copies the value")

@@ -242,6 +242,7 @@ private struct RemoteSessionRowView: View {
             .background(RoundedRectangle(cornerRadius: Radius.control)
                 .fill(selected ? Theme.field : .clear))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
         .hoverFill(active: !selected)
@@ -277,6 +278,7 @@ struct SidebarRemoteMacRow: View {
             .background(RoundedRectangle(cornerRadius: Radius.control)
                 .fill(isSelected ? Theme.field : .clear))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: isSelected)
         }
         .buttonStyle(.plain)
         .hoverFill(active: !isSelected)

@@ -752,13 +752,13 @@ private struct RunHalf: View {
             }
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.card, bottomLeadingRadius: Radius.card))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: running)
         }
         .buttonStyle(.plain)
         .fixedSize()
         .hoverLift(hovering)
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: hovering)
-        .motion(Motion.control, value: running)
         .motion(Motion.control, value: kind)
         .accessibilityLabel(running ? "Show the output of \(name)" : "\(verb) \(name)")
         .accessibilityHint("The first shortcut in the list is on this button.")

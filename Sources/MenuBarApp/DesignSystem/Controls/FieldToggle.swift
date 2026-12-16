@@ -46,12 +46,12 @@ struct FieldToggle: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.inset)
                     .strokeBorder(isOn ? Theme.accent.opacity(0.45) : .clear))
                 .contentShape(RoundedRectangle(cornerRadius: Radius.inset))
+                .motion(Motion.control, value: isOn)
+                .motion(Motion.hover, value: hovering)
         }
         .buttonStyle(.plain)
         .onPointerHover { hovering = $0 }
         .reportsPointerOverControl(hovering)
-        .motion(Motion.control, value: isOn)
-        .motion(Motion.hover, value: hovering)
         .onChange(of: isOn) { _, on in
             guard on, !reduceMotion else { return }
             withAnimation(Motion.hover) {

@@ -192,10 +192,10 @@ struct NewTaskView: View {
             .overlay(RoundedRectangle(cornerRadius: Radius.card)
                 .stroke(selected ? Theme.accent : Theme.border, lineWidth: selected ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: Radius.card))
+            .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .motion(Motion.control, value: selected)
     }
 
     private var scheduleFields: some View {

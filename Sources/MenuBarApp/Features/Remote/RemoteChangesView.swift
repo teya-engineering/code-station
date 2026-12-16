@@ -168,6 +168,7 @@ private struct RemoteChangedFileRow: View {
             .background(RoundedRectangle(cornerRadius: Radius.control)
                 .fill(selected ? Theme.field : .clear))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
         .hoverFill(active: !selected)
