@@ -396,11 +396,11 @@ struct DockerGroupHeader: View {
                              mixed: selectedCount > 0 && selectedCount < containers.count)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
+                    .motion(Motion.control, value: selectedCount)
             }
             .buttonStyle(.plain)
             .hoverLift(amount: Motion.smallLift)
             .frame(width: DockerColumns.check, alignment: .leading)
-            .motion(Motion.control, value: selectedCount)
             .accessibilityLabel("Select every container in \(project ?? "Standalone containers")")
 
             Button(action: collapse) {

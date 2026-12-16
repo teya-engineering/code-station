@@ -183,13 +183,13 @@ struct OptionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(background)
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
+            .motion(Motion.hover, value: hovering)
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.4)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: selected)
         .motion(Motion.control, value: isEnabled)
-        .motion(Motion.hover, value: hovering)
     }
 }
 
@@ -226,14 +226,14 @@ struct ChoicePill: View {
     var body: some View {
         Button(action: choose) {
             label
+                .motion(Motion.control, value: selected)
+                .motion(Motion.hover, value: hovering)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .hoverLift(hovering && enabled)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: selected)
-        .motion(Motion.hover, value: hovering)
     }
 
     @ViewBuilder private var label: some View {
@@ -361,17 +361,19 @@ struct ToggleChip: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(title + ", always read")
         } else {
-            Button { isOn.toggle() } label: { chip }
-                .buttonStyle(.plain)
-                .hoverLift(hovering)
-                .onPointerHover { hovering = $0 }
-                .motion(Motion.control, value: isOn)
-                .motion(Motion.hover, value: hovering)
-                .focused($focused)
-                .overlay { FocusRingStroke(focused: focused, cornerRadius: ControlHeight.sm / 2) }
-                .accessibilityLabel(title)
-                .accessibilityValue(isOn ? "On" : "Off")
-                .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : [.isToggle])
+            Button { isOn.toggle() } label: {
+                chip
+                    .motion(Motion.control, value: isOn)
+                    .motion(Motion.hover, value: hovering)
+            }
+            .buttonStyle(.plain)
+            .hoverLift(hovering)
+            .onPointerHover { hovering = $0 }
+            .focused($focused)
+            .overlay { FocusRingStroke(focused: focused, cornerRadius: ControlHeight.sm / 2) }
+            .accessibilityLabel(title)
+            .accessibilityValue(isOn ? "On" : "Off")
+            .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : [.isToggle])
         }
     }
 

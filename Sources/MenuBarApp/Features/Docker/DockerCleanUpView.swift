@@ -140,13 +140,13 @@ struct DockerCleanUpView: View {
             .overlay(RoundedRectangle(cornerRadius: Radius.card)
                 .stroke(picked ? Theme.accent.opacity(0.35) : Theme.border))
             .contentShape(RoundedRectangle(cornerRadius: Radius.card))
+            .motion(Motion.control, value: picked)
+            .motion(Motion.reveal, value: plan.line(choice).freedByStopped)
         }
         .buttonStyle(.plain)
         .disabled(line.isEmpty || carried || run.phase != .choosing)
         .opacity(skipped ? 0.35 : line.isEmpty ? 0.6 : 1)
         .hoverFill(cornerRadius: Radius.card)
-        .motion(Motion.control, value: picked)
-        .motion(Motion.reveal, value: plan.line(choice).freedByStopped)
         .accessibilityLabel("\(choice.title), \(line.isEmpty ? "none" : DockerSize.text(line.bytes))")
         .accessibilityAddTraits(picked ? .isSelected : [])
     }

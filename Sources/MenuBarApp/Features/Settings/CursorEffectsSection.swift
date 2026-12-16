@@ -93,9 +93,9 @@ private struct CursorEffectChoice: View {
                      border: selected || focused ? Theme.accent : Theme.settingsBorder)
             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(focused ? Theme.accent : .clear, lineWidth: 2))
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain).hoverLift(amount: reduceMotion ? 1 : Motion.lift).focused($focused)
-        .motion(Motion.control, value: selected)
         .accessibilityLabel("Cursor effect: \(effect.title)")
         .accessibilityValue(selected ? "Selected" : "Not selected")
         .accessibilityHint(effect.detail)

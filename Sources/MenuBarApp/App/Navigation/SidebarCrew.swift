@@ -282,6 +282,7 @@ private struct CrewTile: View {
                 }
                 .offset(y: raised && !reduceMotion ? -Space.xxs : 0)
                 .contentShape(Rectangle())
+                .motion(Motion.control, value: row.selected)
         }
         .buttonStyle(.plain)
         .focused($focused)
@@ -289,7 +290,6 @@ private struct CrewTile: View {
         .overlay(FocusRingStroke(focused: focused, cornerRadius: corner + Space.xxs))
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: raised)
-        .motion(Motion.control, value: row.selected)
         .onChange(of: row.standing) { _, standing in
             if standing == .needsYou { asks += 1 }
         }

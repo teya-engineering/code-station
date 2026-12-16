@@ -49,6 +49,9 @@ private struct AppSwitch: View {
                             .elevation(.raised)
                             .offset(x: Self.inset + (configuration.isOn ? Self.travel : 0))
                     }
+                    // The motion sits inside the label. Put on the button, it never
+                    // reaches what the label draws, and the switch snaps.
+                    .motion(Motion.control, value: configuration.isOn)
                     // Only the switch lifts. A label that grew with it would drag the
                     // sentence beside it around every time the pointer crossed the row.
                     .hoverLift(hovering, amount: Motion.smallLift)
@@ -58,7 +61,6 @@ private struct AppSwitch: View {
         }
         .buttonStyle(.plain)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: configuration.isOn)
         .focused($focused)
         .overlay { FocusRingStroke(focused: focused, cornerRadius: Radius.control) }
         .accessibilityValue(configuration.isOn ? "On" : "Off")
@@ -83,6 +85,7 @@ private struct AppCheckbox: View {
         } label: {
             HStack(alignment: .top, spacing: Space.md) {
                 CheckboxMark(isOn: configuration.isOn)
+                    .motion(Motion.control, value: configuration.isOn)
                     .hoverLift(hovering, amount: Motion.smallLift)
                 configuration.label
             }
@@ -90,7 +93,6 @@ private struct AppCheckbox: View {
         }
         .buttonStyle(.plain)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: configuration.isOn)
     }
 }
 

@@ -332,10 +332,10 @@ struct ConfigManagerView: View {
                       running: processes.state(server.id).isActive,
                       claudeStatus: claude.registration(of: server.name)?.status)
                 .contentShape(Rectangle())
+                .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.card)
-        .motion(Motion.control, value: selected)
     }
 
     private func row(for server: AgentConfiguredServer,
@@ -347,10 +347,10 @@ struct ConfigManagerView: View {
         } label: {
             AgentConfiguredServerRow(server: server, source: source, selected: selected)
                 .contentShape(Rectangle())
+                .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.card)
-        .motion(Motion.control, value: selected)
     }
 
     private func toggleAllGrafana() {

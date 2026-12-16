@@ -52,9 +52,9 @@ struct CopyButton: View {
             }
             .foregroundStyle(copied ? Theme.addition : Theme.accent)
             .contentShape(Rectangle())
+            .motion(Motion.pop, value: copied)
         }
         .buttonStyle(.plain)
         .hoverLift(amount: Motion.smallLift)
-        .motion(Motion.pop, value: copied)
     }
 }
