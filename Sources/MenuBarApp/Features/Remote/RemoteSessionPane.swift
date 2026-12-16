@@ -42,12 +42,32 @@ private struct RemoteConversation: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
+    @State private var page = Page.conversation
+    @Namespace private var pageThumb
+
+    private enum Page { case conversation, changes }
 
     private var header: RemoteHeader { session.header }
 
     var body: some View {
         VStack(spacing: 0) {
             heading
+            ZStack {
+                switch page {
+                case .conversation:
+                    conversation
+                        .transition(.headerPage(reduceMotion: reduceMotion))
+                case .changes:
+                    RemoteChangesView(header: header)
+                        .transition(.headerPage(reduceMotion: reduceMotion))
+                }
+            }
+            .motion(Motion.reveal, value: page)
+        }
+    }
+
+    private var conversation: some View {
+        VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     if header.hasEarlierMessages {
@@ -79,6 +99,28 @@ private struct RemoteConversation: View {
     }
 
     private var heading: some View {
+        HStack(spacing: Space.lg) {
+            facts
+            Spacer(minLength: 0)
+            HStack(spacing: Space.xs) {
+                ChoicePill(title: "Conversation", selected: page == .conversation, thumb: pageThumb,
+                           height: ControlHeight.sm) {
+                    page = .conversation
+                }
+                ChoicePill(title: "Changes", selected: page == .changes, thumb: pageThumb,
+                           count: link.changes?.files.count, height: ControlHeight.sm) {
+                    page = .changes
+                }
+            }
+            .padding(Space.xxs)
+            .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.field))
+            .motion(Motion.control, value: page)
+        }
+        .padding(.horizontal, Space.pane)
+        .headerBand(height: Theme.subHeaderHeight)
+    }
+
+    private var facts: some View {
         let tone = SessionTone(remoteWord: header.state)
         return VStack(alignment: .leading, spacing: Space.xxs) {
             Text(header.title)
@@ -112,8 +154,6 @@ private struct RemoteConversation: View {
                     .lineLimit(2)
             }
         }
-        .padding(.horizontal, Space.pane)
-        .headerBand(height: Theme.subHeaderHeight)
     }
 
     private var composer: some View {

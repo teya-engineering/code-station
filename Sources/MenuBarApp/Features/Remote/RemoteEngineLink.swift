@@ -30,6 +30,12 @@ final class RemoteEngineLink {
     // The session asked for and not yet sent, so a view can show it is on its way.
     private(set) var opening: String?
     private(set) var refusal: Refusal?
+    // What the open session has changed, and the one file's diff last asked for. Both are
+    // read when asked for, not kept current, since each read runs git on the other Mac.
+    private(set) var changes: RemoteChanges?
+    private(set) var diff: RemoteDiff?
+    private(set) var readingChanges = false
+    private(set) var readingDiff: String?
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var tunnel: Task<Void, Never>?
@@ -148,6 +154,7 @@ final class RemoteEngineLink {
         projects = []
         session = nil
         opening = nil
+        forgetChanges()
         status = .off
     }
 
@@ -161,7 +168,27 @@ final class RemoteEngineLink {
     func close() {
         session = nil
         opening = nil
+        forgetChanges()
         send(RemoteCommand(type: .closeSession))
+    }
+
+    func readChanges() {
+        guard let sessionID = session?.sessionID else { return }
+        readingChanges = true
+        send(RemoteCommand(type: .readChanges, sessionID: sessionID))
+    }
+
+    func readDiff(_ path: String) {
+        guard let sessionID = session?.sessionID else { return }
+        readingDiff = path
+        send(RemoteCommand(type: .readDiff, sessionID: sessionID, path: path))
+    }
+
+    private func forgetChanges() {
+        changes = nil
+        diff = nil
+        readingChanges = false
+        readingDiff = nil
     }
 
     func send(prompt: String) {
@@ -193,6 +220,8 @@ final class RemoteEngineLink {
         case directory(RemoteDirectory)
         case snapshot(RemoteSnapshot)
         case update(RemoteUpdate)
+        case changes(RemoteChanges)
+        case diff(RemoteDiff)
         case error(String, code: String?)
         case other
     }
@@ -204,9 +233,21 @@ final class RemoteEngineLink {
             projects = directory.projects
             session = nil
             opening = nil
+            forgetChanges()
         case .snapshot(let snapshot)?:
+            if session?.sessionID != snapshot.sessionID { forgetChanges() }
             session = RemoteSessionMirror(snapshot)
             opening = nil
+        case .changes(let changes)?:
+            guard changes.sessionID == session?.sessionID else { return }
+            self.changes = changes
+            readingChanges = false
+            // A file that is no longer changed has no diff to keep showing.
+            if let diff, !changes.files.contains(where: { $0.path == diff.path }) { self.diff = nil }
+        case .diff(let diff)?:
+            guard diff.sessionID == session?.sessionID, diff.path == readingDiff else { return }
+            self.diff = diff
+            readingDiff = nil
         case .update(let update)?:
             guard session != nil else { return }
             if session?.apply(update) == false {
@@ -217,6 +258,8 @@ final class RemoteEngineLink {
                 fail(message)
             } else {
                 opening = nil
+                readingChanges = false
+                readingDiff = nil
                 refusal = Refusal(message: message)
             }
         case .other?, nil:
@@ -331,6 +374,8 @@ final class RemoteEngineLink {
         case "directory": return (try? decoder.decode(RemoteDirectory.self, from: data)).map(Incoming.directory)
         case "snapshot": return (try? decoder.decode(RemoteSnapshot.self, from: data)).map(Incoming.snapshot)
         case "update": return (try? decoder.decode(RemoteUpdate.self, from: data)).map(Incoming.update)
+        case "changes": return (try? decoder.decode(RemoteChanges.self, from: data)).map(Incoming.changes)
+        case "diff": return (try? decoder.decode(RemoteDiff.self, from: data)).map(Incoming.diff)
         case "error": return .error(envelope.message ?? "The other Mac turned that away.", code: envelope.code)
         default: return .other
         }

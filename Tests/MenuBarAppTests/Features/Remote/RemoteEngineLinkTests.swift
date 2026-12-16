@@ -108,6 +108,89 @@ struct RemoteEngineLinkTests {
         #expect(await waitUntil { fixture.server.clientCount == 1 && !fixture.link.projects.isEmpty })
     }
 
+    // A session on the other Mac whose folder is a repository with one file edited and
+    // one added.
+    private func sessionInARepository(_ fixture: Fixture) throws -> (GitRepo, ChatSession) {
+        let repo = try GitRepo()
+        try repo.write("README.md", "hello\nworld\n")
+        try repo.write("notes.txt", "new\n")
+        let project = try #require(fixture.harness.store.addProject(at: repo.url))
+        let session = try fixture.harness.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
+        return (repo, session)
+    }
+
+    @Test func theOtherMacSaysWhatAnOpenSessionHasChanged() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readChanges()
+
+        #expect(await waitUntil { fixture.link.changes != nil })
+        let changes = try #require(fixture.link.changes)
+        #expect(changes.branch == "main")
+        #expect(changes.note == nil)
+        #expect(changes.files.map(\.path).sorted() == ["README.md", "notes.txt"])
+        let readme = try #require(changes.files.first { $0.path == "README.md" })
+        #expect(readme.status == "M")
+        #expect(readme.added == 2)
+        #expect(readme.removed == 1)
+        #expect(!fixture.link.readingChanges)
+    }
+
+    @Test func aChangedFilesDiffComesBackLineByLine() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readDiff("README.md")
+
+        #expect(await waitUntil { fixture.link.diff != nil })
+        let diff = try #require(fixture.link.diff)
+        #expect(diff.path == "README.md")
+        #expect(diff.lines.contains(RemoteDiffLine(kind: "deletion", text: "-hello")))
+        #expect(diff.lines.contains(RemoteDiffLine(kind: "addition", text: "+world")))
+        #expect(fixture.link.readingDiff == nil)
+    }
+
+    @Test func aFileWithNoChangesCannotBeRead() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let (repo, session) = try sessionInARepository(fixture)
+        defer { withExtendedLifetime(repo) {} }
+        try await fixture.connect()
+        fixture.link.open(session.id.uuidString)
+        #expect(await waitUntil { fixture.link.session?.sessionID == session.id.uuidString })
+
+        fixture.link.readDiff("../../etc/hosts")
+
+        #expect(await waitUntil { fixture.link.refusal != nil })
+        #expect(fixture.link.refusal?.message == "That file has no changes any more.")
+        #expect(fixture.link.diff == nil)
+        #expect(fixture.link.readingDiff == nil)
+    }
+
+    @Test func aFolderThatIsNotARepositorySaysSo() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        try await fixture.connect()
+        _ = try await fixture.openSession()
+
+        fixture.link.readChanges()
+
+        #expect(await waitUntil { fixture.link.changes != nil })
+        #expect(fixture.link.changes?.files.isEmpty == true)
+        #expect(fixture.link.changes?.note == "This session's folder is not a git repository.")
+    }
+
     @Test func aWrongTokenFailsWithTheOtherMacsReason() async throws {
         let fixture = try Fixture()
         defer { fixture.tearDown() }

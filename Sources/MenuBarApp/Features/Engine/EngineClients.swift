@@ -146,6 +146,35 @@ final class EngineClients {
         case .answerPermission:
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
             answer(command, sessionID: sessionID, connectionID: connectionID)
+        case .readChanges:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            reply(to: connectionID, about: sessionID) { await $0.changes(of: sessionID) }
+        case .readDiff:
+            guard let sessionID = openSession(of: connectionID, command: command) else { return }
+            guard let path = command.path, !path.isEmpty else {
+                send(Self.error("Say which file to read."), connectionID)
+                return
+            }
+            reply(to: connectionID, about: sessionID) { await $0.diff(of: path, in: sessionID) }
+        }
+    }
+
+    // A read runs git, which takes a moment, so the answer is only sent if the client is
+    // still in the session it asked about.
+    private func reply<Answer: Encodable>(
+        to connectionID: UUID, about sessionID: UUID,
+        _ read: @escaping (SessionEngine) async -> Result<Answer, SessionEngine.Failure>
+    ) {
+        Task { @MainActor in
+            let result = await read(engine)
+            guard let reader = readers[connectionID],
+                  (reader.conversationID ?? reader.openSession) == sessionID else { return }
+            switch result {
+            case .success(let answer):
+                if let text = Self.encode(answer) { send(text, connectionID) }
+            case .failure(let failure):
+                send(Self.error(failure.message), connectionID)
+            }
         }
     }
 

@@ -11,6 +11,7 @@ struct RemoteCommand: Codable, Equatable {
     enum Kind: String, Codable {
         case authenticate, openSession, closeSession, createSession, resync
         case sendPrompt, stopTurn, answerPermission, openConversation
+        case readChanges, readDiff
     }
 
     enum Answer: String, Codable {
@@ -38,6 +39,8 @@ struct RemoteCommand: Codable, Equatable {
     var sessionID: String?
     var projectID: String?
     var worktree: Bool?
+    // The file a diff is asked for, as the list of changes named it.
+    var path: String?
 }
 
 // The list a phone opens on. It is compared with the last one sent before it goes out, so

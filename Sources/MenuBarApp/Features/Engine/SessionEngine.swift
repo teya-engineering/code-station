@@ -102,6 +102,58 @@ final class SessionEngine {
         return created
     }
 
+    // MARK: - What a session has changed
+
+    // The files that differ from the last commit in the folder the agent works in, the
+    // same list the Changes tab opens on.
+    func changes(of sessionID: UUID) async -> Result<RemoteChanges, Failure> {
+        switch await snapshot(of: sessionID) {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let snapshot):
+            let note: String? = switch snapshot.state {
+            case .ready: nil
+            case .notARepo: "This session's folder is not a git repository."
+            case .missingFolder: "This session's folder is no longer there."
+            case .gitMissing: Git.notFoundMessage
+            case .failed(let message): message
+            }
+            return .success(RemoteChanges(sessionID: sessionID.uuidString,
+                                          branch: snapshot.branch.isEmpty ? nil : snapshot.branch,
+                                          files: note == nil ? snapshot.files.map(RemoteChangedFile.init) : [],
+                                          note: note))
+        }
+    }
+
+    // One file's diff. Only a file the list holds can be read, so a client cannot use this
+    // to read anything else in the folder.
+    func diff(of path: String, in sessionID: UUID) async -> Result<RemoteDiff, Failure> {
+        switch await snapshot(of: sessionID) {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let snapshot):
+            guard let change = snapshot.files.first(where: { $0.path == path }) else {
+                return refuse("That file has no changes any more.", in: sessionID)
+            }
+            let diff = await GitInspector.diff(for: change, root: snapshot.root)
+            return .success(RemoteDiff(
+                sessionID: sessionID.uuidString, path: path,
+                lines: diff.lines.map(RemoteDiffLine.init),
+                truncated: diff.truncated,
+                note: diff.images != nil ? "This is a picture. Open it on the other Mac to see it." : diff.note))
+        }
+    }
+
+    private func snapshot(of sessionID: UUID) async -> Result<GitSnapshot, Failure> {
+        if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
+        guard let session = store.session(sessionID), let root = store.workingDirectory(for: session) else {
+            return refuse("This session has no folder to read.", in: sessionID)
+        }
+        var snapshot = await GitInspector.snapshot(at: root, lane: .interactive, comparingToLastCommit: true)
+        if snapshot.root.isEmpty { snapshot.root = root }
+        return .success(snapshot)
+    }
+
     private func liveSession(_ sessionID: UUID) -> Result<Void, Failure> {
         guard store.session(sessionID) != nil, !runner.isBeingRemoved(sessionID) else {
             return refuse("This session is no longer available.", in: sessionID)
