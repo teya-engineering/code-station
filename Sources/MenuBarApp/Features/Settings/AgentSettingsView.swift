@@ -243,18 +243,9 @@ struct AgentSettingsView: View {
         let account = info.account?.summary ?? (info.isCheckingAccount ? "Checking…" : info.accountProblem)
         return Group {
             AgentUpdateView(update: info.update, installedVersion: info.version,
-                            readingVersion: info.isCheckingVersion,
-                            anotherUpdateRunning: agents.isUpdating && !info.update.isWorking) {
+                            readingVersion: info.isCheckingVersion) {
                 Task {
                     await info.checkForUpdates()
-                }
-            } install: {
-                Task {
-                    await info.update.install()
-                    info.refresh(readingUsage: true, readingUpdates: true)
-                    runner.catalog.refreshAvailableAgents()
-                    await runner.catalog.readVersion(of: agent, force: true)
-                    await runner.catalog.refreshModels(for: agent)
                 }
             }
             SettingsRowDivider()

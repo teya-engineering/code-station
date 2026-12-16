@@ -7,24 +7,18 @@ import Testing
 @Suite(.serialized)
 struct AgentUpdateViewTests {
     @Test(arguments: [false, true])
-    func theUpdatePanelShowsAndVerifiesAnUpdate(reduceMotion: Bool) async throws {
+    func theUpdatePanelSaysTheCLIIsOutOfDate(reduceMotion: Bool) async throws {
         _ = NSApplication.shared
-        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, version: { _ in "codex-cli 0.177.4" }, run: { _ in
-            try await Task.sleep(for: .seconds(1))
-            return .init(output: "Updated Codex successfully.", errorOutput: "", status: 0,
-                         outputTruncated: false, errorOutputTruncated: false)
-        }, makePlan: {
+        let update = AgentUpdate(.codex, release: { _ in "0.177.4" }, makePlan: {
             AgentUpdatePlan.make(for: $0, path: $1, resolvedPath: $1)
         })
         await update.check(path: "/Users/test/.local/bin/codex", installedVersion: "0.153.4")
         let view = VStack(alignment: .leading, spacing: Space.xl) {
             ChoiceBlock("CODEX") {
                 SettingsCard {
-                    AgentUpdateView(update: update, check: {
+                    AgentUpdateView(update: update) {
                         Task { await update.check(path: update.path, installedVersion: update.installedVersion, force: true) }
-                    }, install: {
-                        Task { await update.install() }
-                    })
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -46,20 +40,13 @@ struct AgentUpdateViewTests {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         await settle(host.view)
-        try snapshot(host.view, state: "available", reduceMotion: reduceMotion)
+        #expect(update.isOutOfDate)
+        try snapshot(host.view, state: "out-of-date", reduceMotion: reduceMotion)
 
-        try click(CGPoint(x: 100, y: 164), in: window)
+        try click(CGPoint(x: 90, y: 179), in: window)
         await settle(host.view)
         try snapshot(host.view, state: "details", reduceMotion: reduceMotion)
-        try click(CGPoint(x: 580, y: 126), in: window)
-        #expect(await waitUntil { update.phase == .updating })
-        await settle(host.view)
-        try snapshot(host.view, state: "updating", reduceMotion: reduceMotion)
-        #expect(await waitUntil { update.phase == .updated })
-        await settle(host.view)
-        #expect(!update.canUpdate)
-        #expect(update.installedVersion == "0.177.4")
-        try snapshot(host.view, state: "updated", reduceMotion: reduceMotion)
+        #expect(update.installedVersion == "0.153.4")
     }
 
     private func click(_ point: CGPoint, in window: NSWindow) throws {

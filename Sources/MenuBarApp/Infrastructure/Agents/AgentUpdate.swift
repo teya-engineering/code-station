@@ -113,11 +113,14 @@ enum AgentReleaseReader {
     }
 }
 
+// Only says whether the installed CLI is behind its release. Each CLI has its own
+// installer and channel, so the update itself is left to the person, with the command
+// that fits how the CLI was installed.
 @MainActor
 @Observable
 final class AgentUpdate {
     enum Phase: Equatable {
-        case idle, checking, updating, verifying, updated, failed
+        case idle, checking, failed
     }
 
     let agent: AgentKind
@@ -127,37 +130,22 @@ final class AgentUpdate {
     private(set) var plan: AgentUpdatePlan?
     private(set) var phase = Phase.idle
     private(set) var problem: String?
-    private(set) var output = ""
     private(set) var checkedAt: Date?
-    // Only a check or update the person asked for animates the answer.
+    // Only a check the person asked for animates the answer.
     private(set) var announcements = 0
 
     @ObservationIgnored private let release: @Sendable (URL) async throws -> String
-    @ObservationIgnored private let version: @Sendable (String) async -> String?
-    @ObservationIgnored private let run: @Sendable (AgentUpdatePlan) async throws -> CommandRunner.Output
     @ObservationIgnored private let makePlan: (AgentKind, String) -> AgentUpdatePlan?
     @ObservationIgnored private var checkID = UUID()
 
     init(_ agent: AgentKind,
          release: @escaping @Sendable (URL) async throws -> String = { try await AgentReleaseReader.read($0) },
-         version: @escaping @Sendable (String) async -> String? = {
-             await cliVersion(at: $0, searchPath: ProcessManager.searchPath)
-         },
-         run: @escaping @Sendable (AgentUpdatePlan) async throws -> CommandRunner.Output = { plan in
-             try await CommandRunner.run(executable: plan.executable, arguments: plan.arguments,
-                                         currentDirectory: FileManager.default.homeDirectoryForCurrentUser,
-                                         environment: ProcessManager.environment(), input: Data(),
-                                         timeout: .seconds(600), outputByteLimit: 65_536)
-         },
          makePlan: @escaping (AgentKind, String) -> AgentUpdatePlan? = AgentUpdatePlan.installed) {
         self.agent = agent
         self.release = release
-        self.version = version
-        self.run = run
         self.makePlan = makePlan
     }
 
-    var isWorking: Bool { phase == .updating || phase == .verifying }
     var isChecking: Bool { phase == .checking }
     var isUnsupported: Bool { installedVersion.flatMap(agent.isOutdated) == true }
     var hasUpdate: Bool {
@@ -166,10 +154,9 @@ final class AgentUpdate {
               let latest = AppVersion(latestVersion) else { return false }
         return installed < latest
     }
-    var canUpdate: Bool { plan != nil && !isWorking && !isChecking && (hasUpdate || isUnsupported) }
+    var isOutOfDate: Bool { hasUpdate || isUnsupported }
 
     func check(path: String?, installedVersion: String?, force: Bool = false) async {
-        guard !isWorking else { return }
         let nextPlan = path.flatMap { makePlan(agent, $0) }
         let changed = self.path != path || self.installedVersion != installedVersion || plan != nextPlan
         guard !isChecking || changed || force else { return }
@@ -182,7 +169,6 @@ final class AgentUpdate {
             latestVersion = nil
             phase = .idle
             problem = nil
-            output = ""
         }
         plan = nextPlan
         guard path != nil else { return }
@@ -211,47 +197,7 @@ final class AgentUpdate {
         if force { announcements += 1 }
     }
 
-    @discardableResult
-    func install() async -> Bool {
-        guard canUpdate, let plan, let path else { return false }
-        phase = .updating
-        problem = nil
-        output = ""
-        announcements += 1
-        do {
-            let result = try await run(plan)
-            output = [result.output.trimmed, result.errorOutput.trimmed]
-                .filter { !$0.isEmpty }.joined(separator: "\n")
-            guard result.succeeded else {
-                throw AgentReleaseReader.UpdateError.message(
-                    "The update did not finish. Open Update details to see what \(plan.method) reported.")
-            }
-            phase = .verifying
-            announcements += 1
-            guard let raw = await version(path),
-                  let installed = AgentInfo.version(in: raw, of: agent),
-                  let comparable = Self.comparableVersion(installed) else {
-                throw AgentReleaseReader.UpdateError.message(
-                    "The updater finished, but the installed version could not be read. Check again before retrying.")
-            }
-            let previous = installedVersion.flatMap(Self.comparableVersion)
-            installedVersion = installed
-            guard !hasUpdate, !isUnsupported, previous.map({ comparable >= $0 }) ?? true else {
-                throw AgentReleaseReader.UpdateError.message(
-                    "\(agent.title) is still on \(installed). Its release channel or package manager may not offer this update yet. See Update details.")
-            }
-            phase = .updated
-            announcements += 1
-            return true
-        } catch {
-            problem = error.localizedDescription
-            phase = .failed
-            announcements += 1
-            return false
-        }
-    }
-
-    // A development build of a newer release must never be offered an older stable one.
+    // A development build of a newer release must never be told an older stable one is newer.
     private static func comparableVersion(_ value: String) -> AppVersion? {
         AppVersion(String(value.prefix { $0.isNumber || $0 == "." }))
     }

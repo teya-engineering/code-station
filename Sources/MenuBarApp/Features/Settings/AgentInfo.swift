@@ -109,7 +109,7 @@ final class AgentInfo {
     }
 
     func checkForUpdates() async {
-        guard !isCheckingVersion, !update.isWorking, !update.isChecking, let path else { return }
+        guard !isCheckingVersion, !update.isChecking, let path else { return }
         isCheckingVersion = true
         let output = await cliVersion(at: path, searchPath: ProcessManager.searchPath)
         version = output.flatMap { Self.version(in: $0, of: agent) }
@@ -121,12 +121,12 @@ final class AgentInfo {
     // Leaves the account and the version shown in Settings alone, so it can run at any
     // time without making Settings flicker back to "checking".
     func checkForUpdatesQuietly() async {
-        guard !isCheckingVersion, !update.isWorking, !update.isChecking,
+        guard !isCheckingVersion, !update.isChecking,
               let path = path ?? ProcessManager.resolve(agent.command) else { return }
         let agent = agent
         let version = await cliVersion(at: path, searchPath: ProcessManager.searchPath)
             .flatMap { Self.version(in: $0, of: agent) }
-        guard !Task.isCancelled, !update.isWorking else { return }
+        guard !Task.isCancelled else { return }
         await update.check(path: path, installedVersion: version)
     }
 
@@ -281,11 +281,9 @@ struct AgentInfoSet {
         all.forEach { $0.refresh(readingUsage: readingUsage, readingUpdates: readingUpdates($0.agent)) }
     }
 
-    var isUpdating: Bool { all.contains { $0.update.isWorking } }
-
     // The agents worth a word outside Settings: too old to run, or behind their release.
     var outdated: [AgentUpdate] {
-        all.map(\.update).filter { $0.path != nil && ($0.hasUpdate || $0.isUnsupported) }
+        all.map(\.update).filter { $0.path != nil && $0.isOutOfDate }
     }
 
     // The CLIs update themselves, so the version is read again on every pass. Each
