@@ -60,7 +60,7 @@ package struct RemoteDiff: Codable, Equatable {
 }
 
 // One row of a diff, as the Mac's own diff reader made it. A gap row only carries its
-// words: opening the hidden lines needs the other Mac's checkout.
+// words: opening the hidden lines needs the other machine's checkout.
 package struct RemoteDiffLine: Codable, Equatable {
     package let kind: String
     package let text: String

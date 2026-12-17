@@ -66,8 +66,8 @@ loginctl enable-linger "$USER"
 
 ## Connect from a Mac
 
-1. In Code Station on the Mac, turn on Settings > Experimental features > "Use sessions on another Mac".
-2. Open Other Mac under Home.
+1. In Code Station on the Mac, turn on Settings > Experimental features > "Use sessions on another machine".
+2. Open Other Machine under Home.
 3. Enter the machine as the SSH host, the way `ssh` knows it (for example a `Host` from `~/.ssh/config`).
 4. Paste the address and token from `engine.json`. To read it: `ssh <host> 'cat "$XDG_RUNTIME_DIR/code-station/engine.json"'`.
 

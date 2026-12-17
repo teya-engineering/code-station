@@ -1,7 +1,7 @@
 import Foundation
 import StationCore
 
-// One conversation on another Mac, as this Mac last heard it: all of it from a snapshot,
+// One conversation on another machine, as this Mac last heard it: all of it from a snapshot,
 // then moved along by updates. It follows the same rules as the phone, so both clients
 // read the feed the same way. When an update does not fit what is here, the two sides
 // have drifted, and only the host can say what is true, so the caller asks it again.

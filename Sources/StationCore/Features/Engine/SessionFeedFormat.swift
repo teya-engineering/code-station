@@ -2,7 +2,7 @@ import Foundation
 
 // What a client watching a session is sent: the header strip, the messages, the queue and
 // the open question, and the patches that move them along. The phone reads these as JSON and
-// another Mac decodes them, so a change to any type here is a change every client has to
+// another machine decodes them, so a change to any type here is a change every client has to
 // understand.
 
 package struct RemoteHeader: Codable, Equatable {

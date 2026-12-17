@@ -142,7 +142,7 @@ package final class EngineServer {
 
     private func opened(_ connectionID: UUID, socketID: String) {
         guard let address, socketID == address.socketID.uuidString else {
-            refuse(connectionID, "This address is not in use. Copy the current one from Code Station's settings.")
+            refuse(connectionID, "This address is not in use. Copy the current one from where the engine runs.")
             return
         }
         pending.insert(connectionID)
@@ -165,7 +165,7 @@ package final class EngineServer {
               command.type == .authenticate, command.version == 1,
               let address, let token = command.secret,
               EngineToken.matches(token, address.token) else {
-            refuse(connectionID, "That token is not valid. Copy the current one from Code Station's settings.")
+            refuse(connectionID, "That token is not valid. Copy the current one from where the engine runs.")
             return
         }
         pending.remove(connectionID)

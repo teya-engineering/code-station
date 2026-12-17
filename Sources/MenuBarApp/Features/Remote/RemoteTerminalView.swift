@@ -1,7 +1,7 @@
 import SwiftUI
 import StationCore
 
-// A shell on the other Mac, in the open session's folder. It starts the first time the
+// A shell on the other machine, in the open session's folder. It starts the first time the
 // page opens and keeps running while other pages are shown, until the session is left.
 struct RemoteTerminalView: View {
     @Environment(RemoteEngineLink.self) private var link

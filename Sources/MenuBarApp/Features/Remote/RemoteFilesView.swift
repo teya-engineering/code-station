@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import StationCore
 
-// The open session's folder on the other Mac, as a tree beside the one file picked. It
+// The open session's folder on the other machine, as a tree beside the one file picked. It
 // only reads: editing happens through the agent. Each folder is read when it is opened,
 // and what is open is read again when a turn moves the session's line counts, rather
 // than on a clock.

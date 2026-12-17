@@ -4,7 +4,7 @@ import Observation
 import SwiftTerm
 import StationCore
 
-// A shell that runs on the other Mac, in the open session's folder, drawn here. The
+// A shell that runs on the other machine, in the open session's folder, drawn here. The
 // screen and its scrollback live in a surface on this Mac, so switching pages keeps them;
 // only the bytes cross the link. Keys typed here go over to the shell as they are.
 @MainActor

@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import StationCore
 
-// This Mac as a client of the engine on another Mac. It opens an SSH tunnel to the other
+// This Mac as a client of the engine on another machine. It opens an SSH tunnel to the other
 // Mac's engine socket, signs in with that socket's token, and from then on speaks the same
 // protocol as the phone: the list of sessions, one open session kept current by the feed,
 // and the commands that drive it. SSH does the sign-in to the machine and the encryption,
@@ -32,7 +32,7 @@ final class RemoteEngineLink {
     private(set) var opening: String?
     private(set) var refusal: Refusal?
     // What the open session has changed, and the one file's diff last asked for. Both are
-    // read when asked for, not kept current, since each read runs git on the other Mac.
+    // read when asked for, not kept current, since each read runs git on the other machine.
     private(set) var changes: RemoteChanges?
     private(set) var diff: RemoteDiff?
     private(set) var readingChanges = false
@@ -59,8 +59,8 @@ final class RemoteEngineLink {
         self.readyTimeout = readyTimeout
     }
 
-    // The address as Code Station's settings show it on the other Mac. Only its port and
-    // socket matter, since the address is always reached through this Mac's end of a tunnel.
+    // The address as the other machine shows it. Only its port and socket matter, since
+    // the address is always reached through this Mac's end of a tunnel.
     struct Address: Equatable {
         let port: Int
         let socketID: String
@@ -87,12 +87,12 @@ final class RemoteEngineLink {
         status = .connecting
 
         guard let address = Address(text) else {
-            status = .failed("That address does not look like one from Code Station's settings.")
+            status = .failed("That address does not look like a Code Station engine address.")
             return
         }
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else {
-            status = .failed("Paste the token from Code Station's settings on the other Mac.")
+            status = .failed("Paste the token from the other machine.")
             return
         }
         let host = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -116,7 +116,7 @@ final class RemoteEngineLink {
             }
         }
         guard let url = address.url(port: localPort) else {
-            status = .failed("That address does not look like one from Code Station's settings.")
+            status = .failed("That address does not look like a Code Station engine address.")
             return
         }
 
@@ -206,7 +206,7 @@ final class RemoteEngineLink {
         send(RemoteCommand(type: .readFile, sessionID: sessionID, path: path))
     }
 
-    // Starts a shell over there, hanging up any earlier one, which the other Mac does too.
+    // Starts a shell over there, hanging up any earlier one, which the other machine does too.
     func openTerminal() {
         guard let sessionID = session?.sessionID else { return }
         let terminal = RemoteTerminal(sessionID: sessionID) { [weak self] command in self?.send(command) }
@@ -221,7 +221,7 @@ final class RemoteEngineLink {
         send(RemoteCommand(type: .closeTerminal))
     }
 
-    // The other Mac hangs up a client's shell when it leaves the session, so the one here
+    // The other machine hangs up a client's shell when it leaves the session, so the one here
     // goes with everything else read for it.
     private func forgetReads() {
         changes = nil
@@ -340,7 +340,7 @@ final class RemoteEngineLink {
                     message = try await socket.receive()
                 } catch {
                     guard let self, generation == started else { return }
-                    fail("The connection to the other Mac was lost.")
+                    fail("The connection to the other machine was lost.")
                     return
                 }
                 guard let self, generation == started else { return }
@@ -445,7 +445,7 @@ final class RemoteEngineLink {
         case "file": return (try? decoder.decode(RemoteFile.self, from: data)).map(Incoming.file)
         case "terminalOutput": return (try? decoder.decode(RemoteTerminalOutput.self, from: data)).map(Incoming.terminalOutput)
         case "terminalExit": return (try? decoder.decode(RemoteTerminalExit.self, from: data)).map(Incoming.terminalExit)
-        case "error": return .error(envelope.message ?? "The other Mac turned that away.", code: envelope.code)
+        case "error": return .error(envelope.message ?? "The other machine turned that away.", code: envelope.code)
         default: return .other
         }
     }

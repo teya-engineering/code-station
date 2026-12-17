@@ -1,9 +1,9 @@
 import SwiftUI
 import StationCore
 
-// The open session on the other Mac: its header, its conversation as the feed sends it,
+// The open session on the other machine: its header, its conversation as the feed sends it,
 // the question it is waiting on, and a field to write the next prompt. What is sent here
-// runs there, so the page only ever shows what the other Mac says back.
+// runs there, so the page only ever shows what the other machine says back.
 struct RemoteSessionPane: View {
     @Environment(RemoteEngineLink.self) private var link
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,7 +20,7 @@ struct RemoteSessionPane: View {
                     .transition(.fadeIn)
             } else {
                 PaneMessage(icon: "bubble.left.and.bubble.right", title: "Pick a session",
-                            detail: "Its conversation opens here. What you send runs on the other Mac.") {
+                            detail: "Its conversation opens here. What you send runs on the other machine.") {
                     EmptyView()
                 }
                 .transition(.fadeIn)
@@ -78,7 +78,7 @@ private struct RemoteConversation: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     if header.hasEarlierMessages {
-                        Text("Earlier messages stay on the other Mac.")
+                        Text("Earlier messages stay on the other machine.")
                             .font(Typography.caption)
                             .foregroundStyle(.tertiary)
                             .frame(maxWidth: .infinity)
@@ -173,7 +173,7 @@ private struct RemoteConversation: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: Space.md) {
-            AppTextEditor(text: $draft, placeholder: "Send a prompt to the other Mac",
+            AppTextEditor(text: $draft, placeholder: "Send a prompt to the other machine",
                           minHeight: RemoteMetrics.composerHeight)
                 .frame(height: RemoteMetrics.composerHeight)
             VStack(spacing: Space.sm) {
@@ -284,7 +284,7 @@ private struct RemoteToolRow: View {
     }
 }
 
-// The question the other Mac's agent is waiting on, answered from here.
+// The question the other machine's agent is waiting on, answered from here.
 private struct RemotePermissionCard: View {
     let permission: RemotePermission
 

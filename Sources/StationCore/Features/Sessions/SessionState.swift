@@ -54,7 +54,7 @@ package enum SessionNotice: Int, Equatable {
 // What the left sidebar can have selected.
 package enum SidebarSelection: Hashable {
     case home
-    // The sessions on another Mac, reached through its engine socket.
+    // The sessions on another machine, reached through its engine socket.
     case remote
     case session(UUID)
     case workspace(UUID)

@@ -608,7 +608,7 @@ enum SkillsMetrics {
     static let hostColumnWidth: CGFloat = 160
 }
 
-// The Other Mac page: its list of sessions beside the open one, and how wide the open
+// The Other Machine page: its list of sessions beside the open one, and how wide the open
 // conversation reads.
 enum RemoteMetrics {
     static let listWidth: CGFloat = 280

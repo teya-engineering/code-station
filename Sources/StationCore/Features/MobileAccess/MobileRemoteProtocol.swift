@@ -1,6 +1,6 @@
 import Foundation
 
-// The wire format between the Mac and its clients: what a phone or another Mac is sent, and
+// The wire format between the Mac and its clients: what a phone or another machine is sent, and
 // the commands it sends back. A change to any type here is a change every client has to
 // understand, which is why they are kept apart from the code that fills them in.
 

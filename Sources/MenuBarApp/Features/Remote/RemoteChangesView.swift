@@ -1,7 +1,7 @@
 import SwiftUI
 import StationCore
 
-// What the open session on the other Mac has changed: its files beside the diff of the
+// What the open session on the other machine has changed: its files beside the diff of the
 // one picked, drawn the way the Changes tab draws a diff. Each read runs git over there,
 // so the list is read when the page opens and again when a turn moves the session's
 // line counts, rather than on a clock.
@@ -180,7 +180,7 @@ private struct RemoteChangedFileRow: View {
 }
 
 extension GitStatusKind {
-    // The other Mac names a file's state by the letter its Changes list shows.
+    // The other machine names a file's state by the letter its Changes list shows.
     init(letter: String) {
         self = switch letter {
         case "A": .added

@@ -16,7 +16,7 @@ struct TerminalScreen: View {
     @Environment(MenuPresenter.self) private var menus: MenuPresenter?
     @Environment(\.keyBindings) private var keyBindings
 
-    // The screen of a shell, whether it runs here or on another Mac.
+    // The screen of a shell, whether it runs here or on another machine.
     let surface: TerminalSurface
     let failure: String?
     @Binding var isFocused: Bool

@@ -573,10 +573,10 @@ package enum Preferences {
     // Zero means none has been picked yet.
     package static let engineServerPort = Preference("engineServerPort", fallback: 0, range: 0...65_535)
 
-    // Shows the sessions of another Mac, reached through its engine socket.
+    // Shows the sessions of another machine, reached through its engine socket.
     package static let remoteMacEnabled = Preference("experimentalRemoteMac", fallback: false)
 
-    // Where the other Mac was last reached. Its token is never kept, since the other Mac
+    // Where the other machine was last reached. Its token is never kept, since the other machine
     // makes a new one each time its socket opens.
     package static let remoteMacSSHHost = Preference<String?>("remoteMacSSHHost", fallback: nil)
     package static let remoteMacAddress = Preference<String?>("remoteMacAddress", fallback: nil)

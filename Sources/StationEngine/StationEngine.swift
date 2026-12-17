@@ -9,7 +9,7 @@ import StationCore
 // Code Station's session engine with no app around it. It keeps the same projects,
 // sessions and transcripts the app would, and serves them on the same loopback socket the
 // app's "Let other clients connect" setting opens, so a Mac can use it through an SSH
-// tunnel the way it uses another Mac.
+// tunnel the way it uses Code Station on another Mac.
 @main
 struct StationEngine {
     @MainActor

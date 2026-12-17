@@ -140,7 +140,7 @@ package final class SessionEngine {
                 sessionID: sessionID.uuidString, path: path,
                 lines: diff.lines.map(RemoteDiffLine.init),
                 truncated: diff.truncated,
-                note: diff.images != nil ? "This is a picture. Open it on the other Mac to see it." : diff.note))
+                note: diff.images != nil ? "This is a picture. Open it on the machine that runs the session to see it." : diff.note))
         }
     }
 

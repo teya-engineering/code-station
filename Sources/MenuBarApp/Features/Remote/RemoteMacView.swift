@@ -1,8 +1,8 @@
 import SwiftUI
 import StationCore
 
-// The sessions on another Mac. Before a link is up it is a short form: where to reach the
-// other Mac and the token its settings show. Once the link is up it is the other Mac's
+// The sessions on another machine. Before a link is up it is a short form: where to reach the
+// other machine and the token it shows. Once the link is up it is the other machine's
 // list of sessions beside the one that is open.
 struct RemoteMacView: View {
     @Environment(RemoteEngineLink.self) private var link
@@ -34,7 +34,7 @@ struct RemoteMacView: View {
     }
 
     private var header: some View {
-        SheetTitle(name: "Other Mac", icon: "desktopcomputer", font: Typography.display) {
+        SheetTitle(name: "Other Machine", icon: "desktopcomputer", font: Typography.display) {
             if link.status == .connected {
                 ActionButton(title: "Disconnect", tone: .outlined, height: ControlHeight.md,
                              icon: "bolt.horizontal.circle") {
@@ -90,8 +90,8 @@ struct RemoteMacView: View {
     }
 }
 
-// Where to reach the other Mac. The host and the address are kept for next time. The
-// token is not, since the other Mac makes a new one each time its socket opens.
+// Where to reach the other machine. The host and the address are kept for next time. The
+// token is not, since the other machine makes a new one each time its socket opens.
 private struct RemoteConnectForm: View {
     @Environment(RemoteEngineLink.self) private var link
     @Environment(AppSettings.self) private var settings
@@ -102,9 +102,9 @@ private struct RemoteConnectForm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text("Connect to another Mac")
+                    Text("Connect to another machine")
                         .font(Typography.title)
-                    Text("On the other Mac, turn on Let other clients connect in Settings, Advanced. Then copy its address and token here.")
+                    Text("On another machine, turn on Let other clients connect in Settings, Advanced. On a Linux server, run station-engine, which saves them in engine.json. Then copy the address and token here.")
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +162,7 @@ private struct RemoteConnectForm: View {
     }
 }
 
-// The other Mac's sessions, grouped by project the way its own sidebar groups them.
+// The other machine's sessions, grouped by project the way its own sidebar groups them.
 private struct RemoteSessionList: View {
     @Environment(RemoteEngineLink.self) private var link
 
@@ -181,7 +181,7 @@ private struct RemoteSessionList: View {
                     }
                 }
                 if link.projects.allSatisfy(\.sessions.isEmpty) {
-                    Text("The other Mac has no sessions yet.")
+                    Text("The other machine has no sessions yet.")
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .padding(Space.lg)
@@ -193,7 +193,7 @@ private struct RemoteSessionList: View {
         .background(Theme.sidebar)
     }
 
-    // The other Mac only sends the list to a client that is on it, so while a session is
+    // The other machine only sends the list to a client that is on it, so while a session is
     // open its row would keep the title and state it had when it was opened. The open
     // session's header is always current, so the row reads from that instead.
     private func current(_ row: RemoteSessionRow) -> RemoteSessionRow {
@@ -266,7 +266,7 @@ struct SidebarRemoteMacRow: View {
                 Image(systemName: "desktopcomputer")
                     .font(Typography.label)
                     .foregroundStyle(isSelected ? Theme.accent : .secondary)
-                Text("Other Mac")
+                Text("Other Machine")
                     .font(Typography.label)
                 Spacer(minLength: 0)
                 Text(RemoteMacView.word(link.status))
@@ -285,14 +285,14 @@ struct SidebarRemoteMacRow: View {
         .hoverFill(active: !isSelected)
         .motion(Motion.control, value: link.status)
         .motion(Motion.control, value: isSelected)
-        .accessibilityLabel("Other Mac")
+        .accessibilityLabel("Other Machine")
         .accessibilityValue(RemoteMacView.word(link.status).lowercased())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 extension SessionTone {
-    // The other Mac sends the word its own rows wear.
+    // The other machine sends the word its own rows wear.
     init(remoteWord word: String) {
         switch word {
         case "RUNNING": self = .running

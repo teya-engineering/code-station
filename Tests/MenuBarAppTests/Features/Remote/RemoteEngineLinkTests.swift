@@ -10,7 +10,7 @@ struct RemoteEngineLinkTests {
     wait_for "$folder/finish"
     """#
 
-    // The other Mac, played by an engine socket in this process. The link reaches it
+    // The other machine, played by an engine socket in this process. The link reaches it
     // directly, the way it would through the near end of a tunnel.
     @MainActor
     private final class Fixture {
@@ -109,7 +109,7 @@ struct RemoteEngineLinkTests {
         #expect(await waitUntil { fixture.server.clientCount == 1 && !fixture.link.projects.isEmpty })
     }
 
-    // A session on the other Mac whose folder is a repository with one file edited and
+    // A session on the other machine whose folder is a repository with one file edited and
     // one added.
     private func sessionInARepository(_ fixture: Fixture) throws -> (GitRepo, ChatSession) {
         let repo = try GitRepo()
@@ -362,7 +362,7 @@ struct RemoteEngineLinkTests {
 
         fixture.server.stop()
 
-        #expect(await waitUntil { fixture.link.status == .failed("The connection to the other Mac was lost.") })
+        #expect(await waitUntil { fixture.link.status == .failed("The connection to the other machine was lost.") })
         #expect(fixture.link.projects.isEmpty)
     }
 
@@ -370,14 +370,14 @@ struct RemoteEngineLinkTests {
         let link = RemoteEngineLink(tunnelProgram: "/nonexistent")
 
         await link.connect(address: "http://example.com/socket/x", token: "t", sshHost: "")
-        #expect(link.status == .failed("That address does not look like one from Code Station's settings."))
+        #expect(link.status == .failed("That address does not look like a Code Station engine address."))
 
         let address = "ws://127.0.0.1:4000/socket/\(UUID().uuidString)"
         await link.connect(address: address, token: "t", sshHost: "-oProxyCommand=touch /tmp/x")
         #expect(link.status == .failed("That SSH host is not valid."))
 
         await link.connect(address: address, token: " ", sshHost: "")
-        #expect(link.status == .failed("Paste the token from Code Station's settings on the other Mac."))
+        #expect(link.status == .failed("Paste the token from the other machine."))
     }
 
     @Test func theTunnelForwardsALocalPortToTheOtherMacsLoopback() async throws {
