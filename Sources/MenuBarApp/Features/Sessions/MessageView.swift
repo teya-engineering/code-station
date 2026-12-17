@@ -541,7 +541,7 @@ struct CopyCardReach: Equatable {
 // the copy button on a small card lifted off the page, since it floats over text rather
 // than sitting in a row of its own. On an answer that can be judged, asking for a second
 // opinion shares the card.
-private struct TranscriptCopyButton: ViewModifier {
+struct TranscriptCopyButton: ViewModifier {
     @State private var hovering = false
     @State private var descendantHovering = false
     @State private var pointed: CopyCardReach.Action?

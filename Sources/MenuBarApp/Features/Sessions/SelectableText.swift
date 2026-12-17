@@ -136,7 +136,7 @@ struct SelectableText: View {
 
     // Code arrives already coloured by token, and its own line breaks are the only ones
     // it should have, so it is handed over whole rather than read as markdown.
-    init(code: AttributedString, size: CGFloat) {
+    init(code: AttributedString, size: CGFloat, width: TextWidth = .fixed) {
         self.init(attributed: code,
                   size: size,
                   weight: .regular,
@@ -144,7 +144,7 @@ struct SelectableText: View {
                   secondary: false,
                   lineSpacing: 0,
                   alignment: .leading,
-                  width: .fixed,
+                  width: width,
                   italic: false,
                   role: .code,
                   linksLocalServers: false)
