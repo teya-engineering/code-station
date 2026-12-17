@@ -19,15 +19,16 @@ final class DispatchAuthStore {
 
     private(set) var tokens: [ApiEnvironment: OAuthToken] = [:]
     private(set) var basicPasswords: [UUID: String] = [:]
-    private(set) var busy: Set<ApiEnvironment> = []
+    var busy: Set<ApiEnvironment> { Set(attempts.keys) }
     // The browser is out with a sign-in whose answer has to be pasted back.
-    private(set) var awaitingPaste: Set<ApiEnvironment> = []
+    var awaitingPaste: Set<ApiEnvironment> { Set(pending.keys) }
     private(set) var failures: [ApiEnvironment: String] = [:]
-    private var attempts: [ApiEnvironment: Task<Void, Never>] = [:]
+    private var attempts: [ApiEnvironment: (task: Task<Void, Never>, interactive: Bool)] = [:]
     private var pending: [ApiEnvironment: Pending] = [:]
 
     let storeURL: URL
     private let keychain: KeychainClient
+    private let session: URLSession
     private(set) var loadError: String?
     private(set) var saveError: String?
 
@@ -51,9 +52,10 @@ final class DispatchAuthStore {
     }
 
     init(storeURL: URL? = nil, keychain: KeychainClient = .live,
-         siteDefaults: SiteDefaults = .current) {
+         siteDefaults: SiteDefaults = .current, session: URLSession = .shared) {
         self.storeURL = storeURL ?? Self.defaultStoreURL()
         self.keychain = keychain
+        self.session = session
 
         var loadFailures: [String] = []
         var saved: Persisted?
@@ -335,29 +337,26 @@ final class DispatchAuthStore {
     // right away waits on it. Work that hands the sign-in to the browser answers nil,
     // since a paste finishes it later.
     @discardableResult
-    private func attempt(_ env: ApiEnvironment,
+    private func attempt(_ env: ApiEnvironment, interactive: Bool,
                          _ work: @escaping @MainActor () async throws -> OAuthToken?) -> Task<Void, Never> {
-        busy.insert(env)
         failures[env] = nil
         let task = Task { [weak self] in
             guard let self else { return }
-            defer {
-                self.busy.remove(env)
-                self.attempts[env] = nil
-            }
+            defer { self.attempts[env] = nil }
             do {
+                try Task.checkCancellation()
                 guard let token = try await work() else { return }
+                try Task.checkCancellation()
                 self.tokens[env] = token
                 self.pending[env] = nil
-                self.awaitingPaste.remove(env)
                 self.save()
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 self.failures[env] = "Sign-in was cancelled."
             } catch {
                 self.failures[env] = error.localizedDescription
             }
         }
-        attempts[env] = task
+        attempts[env] = (task, interactive)
         return task
     }
 
@@ -365,7 +364,7 @@ final class DispatchAuthStore {
     // sign-in that goes wrong usually does so in the browser, where nothing comes back to
     // say so and waiting for the timeout is the only other way out.
     func authenticate(_ env: ApiEnvironment) {
-        guard !busy.contains(env) else { return }
+        guard attempts[env] == nil else { return }
         let config = config(for: env).cleaned()
         let gaps = config.missing
         guard gaps.isEmpty else {
@@ -373,9 +372,8 @@ final class DispatchAuthStore {
             return
         }
 
-        awaitingPaste.remove(env)
         pending[env] = nil
-        attempt(env) {
+        attempt(env, interactive: config.grant.usesBrowser) {
             switch config.grant {
             case .authorizationCodePKCE:
                 try await self.authorizationCode(env, config: config)
@@ -386,22 +384,34 @@ final class DispatchAuthStore {
     }
 
     func cancelAuthentication(_ env: ApiEnvironment) {
-        attempts[env]?.cancel()
-        awaitingPaste.remove(env)
+        attempts[env]?.task.cancel()
         pending[env] = nil
     }
 
-    // Refreshing goes to the token endpoint as the client that is set up now, which is not
-    // the one that issued a token from other settings.
-    func refresh(_ env: ApiEnvironment) async {
-        let config = config(for: env).cleaned()
-        guard !busy.contains(env), let current = tokens[env], current.matches(config),
-              let refreshToken = current.refreshToken else { return }
-        await attempt(env) {
-            try await self.exchange(["grant_type": "refresh_token",
-                                     "refresh_token": refreshToken],
-                                    config: config,
-                                    keepingRefresh: refreshToken)
+    // Sends can share a token call, but must never wait for a browser or replace a pending code.
+    private func refresh(_ env: ApiEnvironment, config: OAuthConfig) async {
+        guard pending[env] == nil else { return }
+        if let running = attempts[env] {
+            if !running.interactive { await running.task.value }
+            return
+        }
+
+        let refreshToken = tokens[env].flatMap { $0.matches(config) ? $0.refreshToken : nil }
+        let canUseCredentials = config.grant == .clientCredentials && config.missing.isEmpty
+        guard refreshToken != nil || canUseCredentials else { return }
+
+        await attempt(env, interactive: false) {
+            if let refreshToken {
+                do {
+                    let token = try await self.exchange(["grant_type": "refresh_token",
+                                                         "refresh_token": refreshToken],
+                                                        config: config, keepingRefresh: refreshToken)
+                    if !token.isExpired || !canUseCredentials { return token }
+                } catch where canUseCredentials {
+                    try Task.checkCancellation()
+                }
+            }
+            return try await self.clientCredentials(config)
         }.value
     }
 
@@ -415,16 +425,11 @@ final class DispatchAuthStore {
     // grant allows it - a refresh token, or client credentials asked for again - so a send
     // does not fail on staleness alone.
     func authorizationHeader(for env: ApiEnvironment) async -> String? {
+        guard !Task.isCancelled else { return nil }
         let config = config(for: env).cleaned()
-        if let token = tokens[env], token.matches(config), token.isExpired,
-           token.refreshToken != nil {
-            await refresh(env)
-        }
-        if !isAuthenticated(for: env), config.grant == .clientCredentials,
-           config.missing.isEmpty, !busy.contains(env) {
-            await attempt(env) { try await self.clientCredentials(config) }.value
-        }
-        guard let token = tokens[env], token.matches(config), !token.isExpired else { return nil }
+        if !isAuthenticated(for: env) { await refresh(env, config: config) }
+        guard !Task.isCancelled, let token = tokens[env], token.matches(config),
+              isAuthenticated(for: env) else { return nil }
         let prefix = config.headerPrefix
         return prefix.isEmpty ? token.accessToken : "\(prefix) \(token.accessToken)"
     }
@@ -440,7 +445,6 @@ final class DispatchAuthStore {
         // the browser is opened and the code is taken from what the user pastes back.
         guard config.usesLoopback else {
             pending[env] = Pending(verifier: verifier, state: state)
-            awaitingPaste.insert(env)
             NSWorkspace.shared.open(authorizeURL)
             return nil
         }
@@ -512,7 +516,7 @@ final class DispatchAuthStore {
     }
 
     func submitRedirect(_ text: String, for env: ApiEnvironment) {
-        guard !busy.contains(env), let pending = pending[env] else { return }
+        guard attempts[env] == nil, let pending = pending[env] else { return }
         let config = config(for: env).cleaned()
 
         switch RedirectAnswer.parse(text) {
@@ -527,7 +531,7 @@ final class DispatchAuthStore {
                 failures[env] = "The state did not match, so the answer was ignored."
                 return
             }
-            attempt(env) {
+            attempt(env, interactive: true) {
                 try await self.redeem(code: code, verifier: pending.verifier, config: config)
             }
         }
@@ -539,7 +543,7 @@ final class DispatchAuthStore {
                           keepingRefresh: String?) async throws -> OAuthToken {
         let request = try config.tokenRequest(fields: fields)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         let parsed = try? JSONDecoder.oauth.decode(TokenResponse.self, from: data)
         if let failure = parsed?.failure { throw OAuthError(failure) }
 
