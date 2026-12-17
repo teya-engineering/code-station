@@ -219,18 +219,18 @@ struct AppPathsTests {
         #expect(Preferences.sidebarSessionLimit.read(in: defaults) == 10)
     }
 
-    @Test @MainActor func sessionRecapsDefaultOffAndPersist() throws {
+    @Test @MainActor func sessionRecapsDefaultOnAndPersist() throws {
         let defaults = scratchDefaults()
         let avatar = root.appendingPathComponent("avatar.png")
         let settings = AppSettings(agentAvatarURL: avatar, preferences: defaults)
 
-        #expect(!Preferences.sessionRecapsEnabled(in: defaults))
-        #expect(!settings.sessionRecapsEnabled)
-
-        settings.sessionRecapsEnabled = true
-
         #expect(Preferences.sessionRecapsEnabled(in: defaults))
-        #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults)
+        #expect(settings.sessionRecapsEnabled)
+
+        settings.sessionRecapsEnabled = false
+
+        #expect(!Preferences.sessionRecapsEnabled(in: defaults))
+        #expect(!AppSettings(agentAvatarURL: avatar, preferences: defaults)
             .sessionRecapsEnabled)
     }
 
