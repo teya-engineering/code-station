@@ -77,9 +77,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: python3 Scripts/ci-tests.py "$SHARD" 3
 
-  # The engine has to keep building where there is no Mac, so it can run on a
-  # Linux machine without the app. Only the core is built: the app and the tests
-  # need AppKit.
+  # The engine has to keep building where there is no Mac, so station-engine can
+  # run it on a Linux machine without the app. That builds the core with it. The
+  # app and the tests need AppKit, so they are left out.
   linux-core:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -99,8 +99,8 @@ jobs:
           restore-keys: |
             swift-linux-core-${{ hashFiles('Package.swift', 'Package.resolved') }}-
 
-      - name: Build StationCore
-        run: swift build --target StationCore --force-resolved-versions
+      - name: Build station-engine
+        run: swift build --product station-engine --force-resolved-versions
 
       - name: Save Swift build
         if: steps.cache.outputs.cache-hit != 'true'

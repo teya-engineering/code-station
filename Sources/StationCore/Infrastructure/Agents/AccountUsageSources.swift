@@ -102,8 +102,18 @@ package struct ClaudeCredentials: Equatable, Sendable {
 
     // Read through `security` rather than by the app itself. The keychain asks once
     // whether `security` may read the item, and remembers the answer; the app's own
-    // binary changes with every build, and would be asked again each time.
+    // binary changes with every build, and would be asked again each time. Linux has no
+    // keychain, and Claude Code keeps the same JSON in a file in its config folder.
     package static func read() async -> ClaudeCredentials? {
+        #if os(Linux)
+        let environment = ProcessInfo.processInfo.environment
+        let folder = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(".credentials.json")) else {
+            return nil
+        }
+        return parse(data)
+        #else
         guard let output = try? await CommandRunner.run(
             executable: "/usr/bin/security",
             arguments: ["find-generic-password", "-s", keychainService, "-w"],
@@ -111,6 +121,7 @@ package struct ClaudeCredentials: Equatable, Sendable {
             outputByteLimit: 65_536
         ), output.succeeded else { return nil }
         return parse(Data(output.output.utf8))
+        #endif
     }
 }
 

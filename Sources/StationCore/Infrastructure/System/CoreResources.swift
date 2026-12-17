@@ -10,7 +10,13 @@ package enum CoreResources {
            let bundle = Bundle(url: url) {
             return bundle
         }
+        #if os(Linux)
+        // station-engine copied somewhere without its bundle. Bundle.module would stop the
+        // process here, so the files read as missing instead, which every reader handles.
+        return Bundle.main
+        #else
         return Bundle.module
+        #endif
     }()
 
     private static let bundleName = "MenuBarApp_StationCore.bundle"

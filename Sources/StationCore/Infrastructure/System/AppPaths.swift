@@ -29,6 +29,14 @@ package enum AppPaths {
     private static let testRoot = FileManager.default.temporaryDirectory
         .appendingPathComponent("\(bundleID)-tests-\(getpid())")
 
+    // Linux has no bundles. Its programs keep their files under a plain name in the XDG
+    // folders, which Foundation already answers with for Application Support.
+    #if os(Linux)
+    private static let folderName = "code-station"
+    #else
+    private static var folderName: String { bundleID }
+    #endif
+
     private static var supportBase: URL {
         if isTestProcess { return testRoot.appendingPathComponent("Application Support") }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -38,7 +46,7 @@ package enum AppPaths {
 
     package static var support: URL {
         _ = adoptedPreviousBundle
-        return supportBase.appendingPathComponent(bundleID)
+        return supportBase.appendingPathComponent(folderName)
     }
 
     // Carries what the old identifier owns over to the new one. A `static let` runs once
@@ -101,9 +109,14 @@ package enum AppPaths {
 
     // Logs go where macOS keeps logs rather than in Application Support, so Console and
     // the usual "collect the logs" habits find them without being told where to look.
+    // On Linux they go in the XDG state folder, which is meant for logs and history.
     package static var logs: URL {
         _ = adoptedPreviousBundle
+        #if os(Linux)
+        let url = state.appendingPathComponent("logs")
+        #else
         let url = logsBase.appendingPathComponent(bundleID)
+        #endif
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -113,12 +126,29 @@ package enum AppPaths {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
     }
 
+    #if os(Linux)
+    package static var state: URL {
+        if isTestProcess { return testRoot.appendingPathComponent("State") }
+        let base = ProcessInfo.processInfo.environment["XDG_STATE_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? home.appendingPathComponent(".local/state")
+        return base.appendingPathComponent(folderName)
+    }
+
+    // Foundation finds the XDG folders from HOME, but its home folder comes from the
+    // account database. They only differ when HOME is set by hand, and then everything
+    // has to follow HOME, or the files end up split across two homes.
+    package static var home: URL {
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? ""
+        return home.isEmpty ? FileManager.default.homeDirectoryForCurrentUser : URL(fileURLWithPath: home)
+    }
+    #endif
+
     // Short-lived files that agents make while they work. It sits in the system's own
     // temporary folder, so anything the app fails to clear is still cleared by macOS in
     // time, and it is never backed up.
     package static var scratch: URL {
         if isTestProcess { return testRoot.appendingPathComponent("Scratch") }
-        return FileManager.default.temporaryDirectory.appendingPathComponent("\(bundleID)-scratch")
+        return FileManager.default.temporaryDirectory.appendingPathComponent("\(folderName)-scratch")
     }
 
     // Creates an app-owned folder and optionally keeps reproducible or short-lived data

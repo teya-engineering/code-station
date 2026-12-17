@@ -6,6 +6,10 @@ let package = Package(
     platforms: [
         .macOS(.v15)
     ],
+    products: [
+        .executable(name: "MenuBarApp", targets: ["MenuBarApp"]),
+        .executable(name: "station-engine", targets: ["StationEngine"])
+    ],
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", from: "1.99.1"),
         .package(url: "https://github.com/apple/swift-nio", from: "2.105.0"),
@@ -31,6 +35,13 @@ let package = Package(
             path: "Sources/StationCore",
             resources: [.process("Resources")]
         ),
+        // The engine on its own, for a machine with no screen, such as a Linux server.
+        // Clients reach it the way they reach the app's engine socket.
+        .executableTarget(
+            name: "StationEngine",
+            dependencies: ["StationCore"],
+            path: "Sources/StationEngine"
+        ),
         .executableTarget(
             name: "MenuBarApp",
             dependencies: [
@@ -51,6 +62,7 @@ let package = Package(
             dependencies: [
                 "MenuBarApp",
                 "StationCore",
+                "StationEngine",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio")
             ],

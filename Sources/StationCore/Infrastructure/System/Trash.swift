@@ -8,7 +8,7 @@ package enum Trash {
         #else
         let environment = ProcessInfo.processInfo.environment
         let dataHome = environment["XDG_DATA_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share")
+            ?? AppPaths.home.appendingPathComponent(".local/share")
         try moveToFreedesktopTrash(url, dataHome: dataHome)
         #endif
     }
