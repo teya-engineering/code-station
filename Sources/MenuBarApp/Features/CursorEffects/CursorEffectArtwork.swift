@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // The ring and glass colours and facet geometry shared by the Ripple and Prism layers.
 enum CursorEffectArtwork {

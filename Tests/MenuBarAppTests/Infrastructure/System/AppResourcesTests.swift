@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The fonts and artwork are read through one bundle, so a build that cannot find it looks
 // like an app with no type and no avatars rather than a missing file.

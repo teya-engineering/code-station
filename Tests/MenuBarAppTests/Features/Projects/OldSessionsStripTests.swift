@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // With automatic cleanup off, the strip is only an offer to review what has gone quiet.
 // These cover the wording rules rather than the layout.

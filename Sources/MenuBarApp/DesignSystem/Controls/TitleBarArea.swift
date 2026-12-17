@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The window keeps only a thin real title bar, and the band under it looks like part of
 // the same strip. This lets the empty parts of that band act like a title bar as well: a

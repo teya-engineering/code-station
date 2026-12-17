@@ -1,5 +1,6 @@
 import AppKit
 import UserNotifications
+import StationCore
 
 // How a session reaches someone who is not watching it: a sound when a turn ends, and a
 // system notification for a turn that ended or a question that is waiting while the app

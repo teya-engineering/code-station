@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import StationCore
 
 // Commands and prompts share one list in one order, and the first of them is on the split
 // button beside the message box: a command runs, a prompt is inserted into the draft

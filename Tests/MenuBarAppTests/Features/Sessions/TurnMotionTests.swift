@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The start and end of a turn are told by motion, but what the motion lands on has to
 // say the same thing without it: the node's resting look, the card's word and the seal's

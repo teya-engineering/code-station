@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What counts as an old session, and what clearing one would cost. Nothing here deletes
 // anything: the point of these is that the offer the sheet makes is the true one.

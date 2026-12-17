@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The board's own rules: who a post reaches, how posts are numbered, and what each
 // member has still to read.

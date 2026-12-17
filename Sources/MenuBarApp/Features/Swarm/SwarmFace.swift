@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A member's face, for the places that draw its bobblehead or just its head.
 struct SwarmFace: Equatable {

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What the open session on the other Mac has changed: its files beside the diff of the
 // one picked, drawn the way the Changes tab draws a diff. Each read runs git over there,

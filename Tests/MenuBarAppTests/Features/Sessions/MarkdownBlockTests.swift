@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Prose is cut into blocks so tables, headings and lists can be drawn as such
 // instead of showing their raw markdown.

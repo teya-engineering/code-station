@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What the menu behind the model pill shows for each way a session's model and advisor
 // can stand to each other.

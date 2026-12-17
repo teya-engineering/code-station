@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 extension AppSettings {
     // The same colour the session's project or workspace wears in the sidebar, so a

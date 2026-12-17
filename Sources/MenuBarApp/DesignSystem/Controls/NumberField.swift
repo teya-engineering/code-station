@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A whole number typed or stepped, held to a range, with its unit beside it. Anything the
 // person sets as a count, such as days or lines, uses this one field.

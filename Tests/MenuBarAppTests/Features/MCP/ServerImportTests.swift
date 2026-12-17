@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Setup guides hand out the same server in each tool's own wrapping, so a paste from any
 // of them should land as the same server.

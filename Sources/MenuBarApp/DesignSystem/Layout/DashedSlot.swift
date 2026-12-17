@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // An empty place that something can be put into, such as the seat a picked project
 // lands in or the last row of a list that adds one more. A dashed edge in the given

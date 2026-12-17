@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A session as a compact card. It carries the same state, title and activity the session
 // shows on its project and on Home, so it reads the same wherever it is met.

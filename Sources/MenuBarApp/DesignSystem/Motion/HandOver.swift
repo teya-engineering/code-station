@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A surface with two sizes, such as the swarm band whole and tucked, draws many of its
 // parts twice: once for each size. When the size changes, a part with a twin on the

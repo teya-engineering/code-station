@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct ComposerDropTests {

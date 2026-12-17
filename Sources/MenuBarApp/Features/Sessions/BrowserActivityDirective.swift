@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 enum BrowserActivityDirective {
     static func title(in line: String) -> String? {

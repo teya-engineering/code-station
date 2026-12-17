@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Find in the open file: the bar, what it found and which match is current.
 struct ExplorerFileFind {

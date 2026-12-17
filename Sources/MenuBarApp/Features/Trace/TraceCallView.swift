@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A trace the agent fetched, drawn as the waterfall rather than as the JSON it came in. A
 // trace the transcript cut short cannot be drawn from what was kept, so it shows as text

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A value picked along a line. The track can carry a gradient showing what the ends mean,
 // such as the colour of the light a warmth slider chooses. The thumb grows a little under

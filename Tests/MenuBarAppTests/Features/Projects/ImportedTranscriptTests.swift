@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct ImportedTranscriptTests {
     private func line(_ value: [String: Any]) throws -> String {

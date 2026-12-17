@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import StationCore
 
 struct GitBranch: Identifiable, Sendable, Equatable {
     let ref: String

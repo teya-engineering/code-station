@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import StationCore
 
 @MainActor
 @Observable

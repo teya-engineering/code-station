@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct BrowserActivityTests {
     private let directive = #"::browser-complete{title="Checked Wiz browser access"}"#

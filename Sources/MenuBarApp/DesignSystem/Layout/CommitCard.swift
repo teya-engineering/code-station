@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A person as a small tile: their initials on their own colour, the same one wherever
 // their name shows up. It stands beside the written name, so it never rests on colour.

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Settings → Appearance → Timestamps: how a transcript writes the time of each entry, and
 // which entries carry one.

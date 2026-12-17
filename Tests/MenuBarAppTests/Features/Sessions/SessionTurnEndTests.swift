@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct SessionTurnEndTests {

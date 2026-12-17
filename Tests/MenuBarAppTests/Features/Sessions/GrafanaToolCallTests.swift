@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct GrafanaToolCallTests {
     private func tool(_ name: String, _ input: [String: Any],

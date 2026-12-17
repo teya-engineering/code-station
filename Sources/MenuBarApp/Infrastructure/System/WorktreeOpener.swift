@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // An app a session's folder can be opened in from the header.
 struct WorktreeApp: Equatable, Identifiable {

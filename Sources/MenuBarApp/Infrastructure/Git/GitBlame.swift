@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // One commit as blame names it: enough to label a line, before anyone asks for more.
 struct BlameCommit: Equatable, Sendable {

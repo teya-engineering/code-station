@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Copying a project folder's uncommitted work into a new worktree. A wrong answer either
 // loses work the user expected to find in the session, promises a clean copy that

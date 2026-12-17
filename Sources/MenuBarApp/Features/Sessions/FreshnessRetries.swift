@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Fetches the user asked to run again after the first pass failed, one per project. Both
 // new-session sheets keep one of these, so a retry behaves the same in each: it waits

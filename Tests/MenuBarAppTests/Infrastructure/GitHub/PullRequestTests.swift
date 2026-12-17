@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Spotting the pull request a session opened. The only announcement is the URL the
 // command prints, so this is all string work over real `gh` output.

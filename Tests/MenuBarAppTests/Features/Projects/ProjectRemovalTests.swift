@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What the app says before it takes a project out, and the order it takes it out in. Both
 // are promises: the confirmation tells the reader which of their files survive, and the

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Where a conversation lives and when it is in memory. A session the app is not showing
 // has to cost nothing but its record, and still be able to say what it did - so what the

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct TurnHandoffArrival: Equatable {
     private(set) var ending: Date?

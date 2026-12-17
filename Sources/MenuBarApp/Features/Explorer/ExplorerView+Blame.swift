@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // What decides when git is asked about the file in front again: another file, its blame
 // switched on, a save, or anything else that may have moved the files on disk.

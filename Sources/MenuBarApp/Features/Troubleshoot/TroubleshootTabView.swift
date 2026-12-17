@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Framing a problem for the agent this session already has. Which projects, which agent
 // and which model are settled the moment a session exists, so the tab asks one question

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // How fast the sidebar scrolls while a row is held near one of its edges. A SwiftUI
 // scroll view does not scroll by itself under a drag, so a row could never be carried

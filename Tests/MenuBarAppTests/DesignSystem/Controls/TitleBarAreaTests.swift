@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The band at the top of the window stands in for its title bar, but only where nothing
 // else on the band wants the click, and only for the band that runs along the top edge.

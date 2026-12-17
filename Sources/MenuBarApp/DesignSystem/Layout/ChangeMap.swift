@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A whole change in one strip: a slice per file, as wide as its lines changed, green over
 // red in the share it added and removed. Groups such as folders sit apart by a wider gap,

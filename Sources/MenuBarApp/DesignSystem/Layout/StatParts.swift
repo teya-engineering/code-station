@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import StationCore
 
 // The parts Stats is drawn from: numbers, shares, charts and badges. Each takes its colour
 // from the thing it measures, so a reading keeps one colour wherever it appears.

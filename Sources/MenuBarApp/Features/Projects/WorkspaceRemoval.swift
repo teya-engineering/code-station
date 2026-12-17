@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Deleting a workspace. The action is offered from the sidebar's context menu and from the
 // foot of the workspace's own screen, and both take the same things away with it - every

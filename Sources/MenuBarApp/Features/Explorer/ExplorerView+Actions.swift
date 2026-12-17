@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 extension ExplorerView {
     func copyPath(_ node: FileNode) {

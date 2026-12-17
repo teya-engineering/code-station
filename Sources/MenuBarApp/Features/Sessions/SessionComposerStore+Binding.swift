@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 extension SessionComposerStore {
     func draftBinding(_ sessionID: UUID) -> Binding<Draft> {

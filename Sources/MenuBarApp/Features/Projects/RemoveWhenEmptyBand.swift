@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The one setting about a workspace's life. Off, it reads as a quiet note that the
 // workspace stays; on, it opens a sentence that says when it goes.

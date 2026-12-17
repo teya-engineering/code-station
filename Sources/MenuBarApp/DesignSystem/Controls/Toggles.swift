@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A switch trails its label, the way a row of settings expects.
 //

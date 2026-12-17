@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Every git the app starts reads back what git printed, and none of them has a terminal.
 // Without the pinned locale, git's messages come back translated and nothing can

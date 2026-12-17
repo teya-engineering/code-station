@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct AgentAvatarTests {
     private let testPreferences = TestPreferences()

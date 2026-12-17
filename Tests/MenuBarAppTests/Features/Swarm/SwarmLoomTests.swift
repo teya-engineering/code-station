@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The board as a branch graph: where each lane starts, bends back and ends, which lanes
 // a post's thread stops at and passes under, and what is lit when the person points.

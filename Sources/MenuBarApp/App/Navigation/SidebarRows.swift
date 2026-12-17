@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // One line per workspace. The stacked tile distinguishes it from a single project without
 // introducing another icon language into the sidebar.

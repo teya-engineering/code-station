@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct AddJSONServerView: View {
     @Environment(ConfigStore.self) private var store

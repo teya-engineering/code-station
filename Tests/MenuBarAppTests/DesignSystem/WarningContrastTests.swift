@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A warning surface draws adaptive text on an adaptive tint. If either half stops following
 // the appearance the two collapse into each other in one mode while still compiling and

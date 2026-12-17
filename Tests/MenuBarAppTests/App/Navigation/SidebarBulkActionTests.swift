@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Acting on several sidebar rows at once: which projects a snooze reaches, what the delete
 // dialog promises, and that the delete takes everything it named.

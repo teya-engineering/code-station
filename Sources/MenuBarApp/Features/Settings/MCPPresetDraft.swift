@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // One MCP preset while it is being edited. The file keeps only what a preset becomes, so
 // the editor holds a little more: both the command and the address, so switching the

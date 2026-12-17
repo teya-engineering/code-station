@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The swarm's board, hung from the band as a floating panel over the chat. It is drawn
 // as a branch graph: each member is a lane, each post is a thread across lanes, and time

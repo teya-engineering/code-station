@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct ShiftDoubleTapDetector {
     static let maximumInterval: TimeInterval = 0.5

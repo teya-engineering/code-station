@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Adds one more project to a session. The top of the sheet shows the session's lineup:
 // the lead project, and an empty seat beside it. Picking a project from the list puts

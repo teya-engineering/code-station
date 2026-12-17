@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import StationCore
 
 // The three answers a person has to a suggestion, named so that a key and a button can
 // ask for the same one. The composer only offers them while a suggestion is on screen,

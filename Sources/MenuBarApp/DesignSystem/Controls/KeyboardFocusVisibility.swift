@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Whether the hand-drawn focus rings should show right now.
 //

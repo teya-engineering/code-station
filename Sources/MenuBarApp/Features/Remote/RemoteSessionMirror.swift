@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // One conversation on another Mac, as this Mac last heard it: all of it from a snapshot,
 // then moved along by updates. It follows the same rules as the phone, so both clients

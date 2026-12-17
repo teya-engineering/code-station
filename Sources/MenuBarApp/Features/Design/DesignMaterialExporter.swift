@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 enum DesignMaterialExporter {
     enum ExportError: LocalizedError, Equatable {

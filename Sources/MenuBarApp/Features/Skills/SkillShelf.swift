@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Kiro and OpenCode have no command that installs marketplace packages, but each loads
 // every `skills/<name>/SKILL.md` in its own folder. So a marketplace package reaches them

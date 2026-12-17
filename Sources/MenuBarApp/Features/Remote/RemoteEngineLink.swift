@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Observation
+import StationCore
 
 // This Mac as a client of the engine on another Mac. It opens an SSH tunnel to the other
 // Mac's engine socket, signs in with that socket's token, and from then on speaks the same

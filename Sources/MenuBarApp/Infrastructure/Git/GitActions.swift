@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct GitRemoteCommit: Identifiable, Sendable, Equatable {
     let id: String

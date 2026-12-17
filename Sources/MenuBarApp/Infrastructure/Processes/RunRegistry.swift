@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import StationCore
 
 // A note on disk for every run of the app, so a later launch can find what that run left
 // behind.

@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 extension DesignArtifacts {
     static func pngData(_ image: NSImage) -> Data? {

@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct SentPromptTests {
     @Test func formatsInlineCodeAndKeepsLineBreaks() {

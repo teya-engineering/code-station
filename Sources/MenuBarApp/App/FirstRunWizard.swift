@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct FirstRunWizard: View {
     enum TerminalAction: Identifiable {

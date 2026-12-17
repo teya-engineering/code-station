@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The Docker sheet does two jobs: show what is running, and get disk space back. The rail
 // picks a kind and shows where the disk went; the table beside it lists that kind with a

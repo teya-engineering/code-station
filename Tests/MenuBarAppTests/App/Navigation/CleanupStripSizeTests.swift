@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The cleanup card sits in the sidebar's bottom bar, which is 318pt wide less 14pt of
 // padding on each side. It only appears once sessions have gone stale, so nobody sees it

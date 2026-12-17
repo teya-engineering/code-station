@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The Agents tab keeps the agent CLIs one click apart while their defaults and account
 // details stay with the agent they belong to.

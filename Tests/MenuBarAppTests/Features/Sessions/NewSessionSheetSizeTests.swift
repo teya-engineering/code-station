@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Reports the height a view asks for when it is offered one, which is how a sheet that
 // cannot be made shorter gives itself away.

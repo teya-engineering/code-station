@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import StationCore
 
 extension HTTPMethod {
     // Reading down a list of requests, the method is what you scan for, so each one is

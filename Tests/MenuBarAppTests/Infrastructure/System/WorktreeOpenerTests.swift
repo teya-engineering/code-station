@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The "Open in" button always has to point at an app that is really there, and the menu
 // behind it has to list each app once.

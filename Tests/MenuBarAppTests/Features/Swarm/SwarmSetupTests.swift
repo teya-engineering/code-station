@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A swarm is set up in the session's own band: the draft holds the brief and the team,
 // and the store keeps it while the band is closed.

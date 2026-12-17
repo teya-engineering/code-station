@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A file ticked off as read stays ticked while its content is the one read. The agent
 // editing it again makes a new version, and the file asks to be read once more.

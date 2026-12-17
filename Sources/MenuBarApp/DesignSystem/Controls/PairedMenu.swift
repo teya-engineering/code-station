@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A menu for two choices that are made as a pair, such as a model and the advisor it
 // asks. Each choice has its own column of rows: a tile with the choice's mark, its name

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Makes a project from a repository that is not on this Mac yet. The folder name follows
 // the address until it is edited by hand, and the sheet stays open through the clone so

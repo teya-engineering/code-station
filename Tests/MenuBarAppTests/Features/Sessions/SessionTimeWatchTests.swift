@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The cache behind the time breakdown: a conversation is read off disk once, and read
 // again only when something new has happened in it.

@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The board reaches each of the five agents through that agent's own way of taking an
 // extra MCP server for one launch, and each agent reports a board call in a dialect of

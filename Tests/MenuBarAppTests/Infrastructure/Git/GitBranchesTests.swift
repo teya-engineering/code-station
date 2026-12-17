@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct GitBranchesTests {
     private func branch(_ name: String, _ repo: GitRepo) async throws -> GitBranch {

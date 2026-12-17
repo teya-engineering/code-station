@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Where the agent, model or effort changed between turns. A model or effort change is a
 // quiet pill; an agent switch is a seam across the transcript in both agents' colours,

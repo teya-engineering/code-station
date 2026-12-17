@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // How the typed text is read.
 struct FileTextSearchOptions: Equatable, Sendable {

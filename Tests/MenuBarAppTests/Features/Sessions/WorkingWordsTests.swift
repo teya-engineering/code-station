@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The word a running turn shows. It only has to do two things: move on its own, and not
 // look stuck while it does.

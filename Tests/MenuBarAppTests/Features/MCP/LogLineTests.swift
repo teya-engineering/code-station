@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Splitting a log file back into entries. The log is read when something has gone wrong,
 // so nothing in a file may be dropped on the way to the screen.

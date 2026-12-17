@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A real shell in the folder behind the current project or session. It shares the screen
 // with the main content rather than replacing it, until it is maximized and takes the

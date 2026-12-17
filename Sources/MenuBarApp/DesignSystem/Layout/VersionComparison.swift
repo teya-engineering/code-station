@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A release offered beside the version in use. The arrow carries direction without
 // treating the installed version as broken merely because a newer one exists.

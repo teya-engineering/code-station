@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct DispatchTabs<Item: Hashable>: View {
     let items: [Item]

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Blocks that draw together in one text view. Most runs are several paragraphs; a block
 // that keeps sibling views of its own stands alone in a run of one.

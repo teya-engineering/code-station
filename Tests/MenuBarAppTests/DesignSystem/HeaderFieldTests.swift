@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A header name that is not a token reaches an HTTP/2 server as a frame it cannot read,
 // and the stream is dropped without a reply. The failure then arrives as a lost

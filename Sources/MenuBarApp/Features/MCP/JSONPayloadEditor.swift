@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The box a server's JSON is pasted or typed into. It behaves like a small code editor
 // rather than a prose field: quotes stay straight, Return keeps the indent and opens a

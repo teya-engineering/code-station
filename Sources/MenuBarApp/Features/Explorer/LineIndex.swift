@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Character offsets where each line starts, so the gutter can name a line and the
 // highlighter can find one without counting newlines from the top of the file each time.

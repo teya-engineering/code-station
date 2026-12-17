@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 // Takes a picture of the part of the window a view covers, so an effect can be played on
 // the picture after the real view has been hidden. Lay `SurfacePictureProbe` behind the

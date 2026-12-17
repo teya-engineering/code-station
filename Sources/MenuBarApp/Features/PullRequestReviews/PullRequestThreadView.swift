@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Folded, a thread is one line: who said it, their first words, and where. Open, it is
 // the code, the whole conversation and the reply box.

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A one-line field for text the machine reads, where some of the words mean something
 // and are tinted to say so, such as the {{property}} and :name parts of an address. It

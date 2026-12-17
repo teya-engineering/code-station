@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct HomeWorkMapTests {
     private func live(project: UUID = UUID(), workspace: UUID? = nil,

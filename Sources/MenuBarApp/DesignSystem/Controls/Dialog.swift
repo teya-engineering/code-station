@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A question asked in the middle of the window, drawn by the app rather than by AppKit.
 // The system dialog cannot be styled, so it arrives as a grey slab that looks like it

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What a rule does with a session once it is old. One choice stands for the two stored
 // switches, auto-delete and force delete, so a rule reads as one sentence.

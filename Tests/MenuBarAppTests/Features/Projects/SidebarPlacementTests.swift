@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A drag in the "Last used" rail is saved as a date, so each drop has to produce a date
 // that sorts the row exactly where it was let go, and later work has to win over it.

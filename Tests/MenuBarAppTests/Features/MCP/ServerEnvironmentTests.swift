@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The tag decides which diagnoses can reach a server, so what it survives matters as much
 // as what it says.

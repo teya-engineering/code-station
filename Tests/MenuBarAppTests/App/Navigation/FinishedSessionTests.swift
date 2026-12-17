@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The marker that says a session stopped working while the user was elsewhere: what
 // sets it, and what is allowed to clear it.

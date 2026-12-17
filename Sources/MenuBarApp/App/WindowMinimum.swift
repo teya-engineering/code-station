@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The root of a window whose hosting controller takes its minimum size from the view.
 // The controller asks for that minimum on every layout pass, and asking a whole window's

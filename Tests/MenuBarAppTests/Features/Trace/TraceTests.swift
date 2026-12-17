@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TraceTests {
     static func span(_ id: String, parent: String? = nil, service: String = "api",

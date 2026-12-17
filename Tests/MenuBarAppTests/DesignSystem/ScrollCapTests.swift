@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A capped scroll block sits inside the transcript, which is one long stack in a scroll
 // view. If the block gives up height when offered less, the stack measures shorter than it

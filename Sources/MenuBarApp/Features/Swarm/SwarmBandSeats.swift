@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Where everything on the band stands at one width, for one size of team. The seats are
 // placed by this, not measured, so a post can be thrown from one head to another and a

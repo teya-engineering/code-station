@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import StationCore
 
 // The day it is now, for text that says "today" or "yesterday". A view that writes those
 // words reads `today`, so it is drawn again when midnight passes instead of keeping a

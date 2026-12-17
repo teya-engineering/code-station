@@ -19,14 +19,15 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MenuBarApp"
 
-# SwiftPM keeps target resources in their own bundle next to the binary; Bundle.module
-# finds it again once it sits in the app's Resources folder.
+# SwiftPM keeps each target's resources in their own bundle next to the binary; the app
+# finds them again once they sit in its Resources folder.
 cp -R "$(dirname "$BIN")/MenuBarApp_MenuBarApp.bundle" "$APP/Contents/Resources/"
+cp -R "$(dirname "$BIN")/MenuBarApp_StationCore.bundle" "$APP/Contents/Resources/"
 
 # A bundle carrying settings is an app that is already set up for whoever it is handed
 # to. The app looks for one fixed name, so whichever file was chosen arrives under it.
 if [ -f "$SITE_DEFAULTS" ]; then
-    RESOURCE_BUNDLE="$APP/Contents/Resources/MenuBarApp_MenuBarApp.bundle"
+    RESOURCE_BUNDLE="$APP/Contents/Resources/MenuBarApp_StationCore.bundle"
     if [ -d "$RESOURCE_BUNDLE/Contents/Resources" ]; then
         RESOURCE_BUNDLE="$RESOURCE_BUNDLE/Contents/Resources"
     fi

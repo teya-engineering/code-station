@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StationCore
 
 // Everything the switch dialog shows and changes, from the review to the handover. Nothing
 // touches the session until the last step, so cancelling or failing leaves it exactly as

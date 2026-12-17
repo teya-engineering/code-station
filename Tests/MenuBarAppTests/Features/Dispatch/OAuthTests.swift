@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The parts of the OAuth flow that fail silently when they are wrong: the PKCE proof the
 // provider checks, and reading the code back out of the browser's redirect.

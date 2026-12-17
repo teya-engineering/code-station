@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // The branch a folder has checked out, read straight from .git/HEAD instead of by running
 // git: sidebar rows redraw often and none of them are worth a process. The answer is held

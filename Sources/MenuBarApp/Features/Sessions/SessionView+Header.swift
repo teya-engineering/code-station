@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The two decks at the top of the session pane: who the session is and what it is doing,
 // then where to go and what to open beside it.

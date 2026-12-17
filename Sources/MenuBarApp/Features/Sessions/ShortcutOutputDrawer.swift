@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Where a chip's run went, docked under the content the way the terminal is. It is a
 // captured log rather than a shell: the point of a shortcut is that it reports how it

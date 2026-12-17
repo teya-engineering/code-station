@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The side panel beside the canvas: the seats while they look, then the notes they
 // pinned, each with Keep and Dismiss. Hovering a note lights its pin, and a pin that is

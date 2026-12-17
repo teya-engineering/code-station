@@ -2,6 +2,7 @@ import AppKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 extension Attachments {
     // What the clipboard holds, if it is worth attaching. Files win over images:

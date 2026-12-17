@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Sending an NSEvent through the app does not update the device state read by a hold.
 @MainActor

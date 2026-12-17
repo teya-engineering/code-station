@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Where a second opinion is asked for and shown in the session pane. What an ask is
 // about and the requests it sends live in `SessionSecondOpinion`.

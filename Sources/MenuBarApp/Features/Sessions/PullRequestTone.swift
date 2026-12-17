@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // How a pull request's state is drawn, in GitHub's colours, wherever it shows: the light
 // on the session chip, the mark and the badge in its card. The two read from here, so a

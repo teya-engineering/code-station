@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Claude Code refuses a server name outside letters, numbers, hyphens and underscores,
 // so the app holds every name to that before it reaches an agent.

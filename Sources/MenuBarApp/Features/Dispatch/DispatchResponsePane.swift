@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The answer to a request. It is one line until the first send, so the request has the
 // room, and rises when a send starts. Once there is an answer the same line carries the

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Running a session on Codex: the arguments its CLI takes, its JSONL stream folded onto
 // the app's events, and its sign-in file read back into account details.

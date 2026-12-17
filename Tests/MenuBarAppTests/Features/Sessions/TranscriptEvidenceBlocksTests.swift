@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TranscriptEvidenceBlocksTests {
     private static let traceID = "0af7651916cd43dd8448eb211c80319c"

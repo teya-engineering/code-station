@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The git commands behind the changes screen's header: commit, switch, push and pull.
 // They act on the user's real repository, so each one is checked against a throwaway

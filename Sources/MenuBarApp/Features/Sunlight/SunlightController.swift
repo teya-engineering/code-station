@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import StationCore
 
 // Ties Sunlight together: while it is switched on, every window the app shows wears a
 // SunlightFilter set to the colour the tracker reads from the sun, with the night colour

@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A transcript block paints its own selection, so AppKit's selection fill has to go
 // while every background the text asks for stays.

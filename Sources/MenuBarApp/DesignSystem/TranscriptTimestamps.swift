@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import StationCore
 
 struct TranscriptTimestamps: Equatable, Sendable {
     var format: TimestampFormat = .seconds

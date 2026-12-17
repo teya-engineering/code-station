@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // The choices about how the window looks and sounds. They belong to the app on the Mac,
 // so they sit apart from the preferences that decide how sessions run.

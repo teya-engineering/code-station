@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What the app says before it deletes a workspace: its sessions and their worktrees go,
 // and the projects it groups stay.

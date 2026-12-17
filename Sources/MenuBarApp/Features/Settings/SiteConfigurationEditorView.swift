@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The editors address rows by index through one writable path per list. The lists that
 // sit inside an optional group get a path of their own, since a key path cannot write

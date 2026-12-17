@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 struct SidebarBrandMark: NSViewRepresentable {
     var input: BrandHover.Input

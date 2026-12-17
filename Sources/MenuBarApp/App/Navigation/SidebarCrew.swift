@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The members of a swarm, as a strip in the foot of their coordinator's card. A member is
 // a session like any other, but it is one part of the coordinator's piece of work, so it

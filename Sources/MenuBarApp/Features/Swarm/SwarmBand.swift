@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What is open on a session's swarm band: the member whose card hangs under its head,
 // and the board. The session view holds it, so Escape can put these away before it is

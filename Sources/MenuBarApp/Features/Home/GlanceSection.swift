@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What Home can say about today without Stats: it is read off the sessions themselves.
 struct GlanceToday {

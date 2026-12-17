@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The tokenizer scans line by line, so what matters is that each token lands in the
 // right kind, that markers inside strings and comments do not fool it, and that the

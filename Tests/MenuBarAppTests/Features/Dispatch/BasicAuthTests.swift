@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A request that signs in with a username and password keeps the password in the
 // Keychain, so these cover the two things that makes tricky: getting it back on the next

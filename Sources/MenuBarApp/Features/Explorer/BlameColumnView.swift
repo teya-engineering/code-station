@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 // What the blame column draws: one entry for each stretch of lines by one commit.
 struct BlameColumnModel: Equatable {

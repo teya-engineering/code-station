@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A transcript is drawn as several text views, so selecting across two of them is
 // something the app has to arrange rather than something AppKit does.

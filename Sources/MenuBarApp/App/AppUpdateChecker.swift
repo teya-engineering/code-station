@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import StationCore
 
 // How far the app has got with taking an update.
 enum AppUpdateInstallState: Equatable, Sendable {

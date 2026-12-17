@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A clone the app runs has no terminal, so an HTTPS address that needs a login, or an SSH
 // server never seen before, fails. These pin down which failures read as a sign-in

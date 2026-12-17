@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Quitting stops every session that is still running, so the app asks first. AppKit
 // decides to quit outside of SwiftUI, and only a view inside the window can draw the

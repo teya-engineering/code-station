@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct AddServerView: View {
     @Environment(ConfigStore.self) private var store

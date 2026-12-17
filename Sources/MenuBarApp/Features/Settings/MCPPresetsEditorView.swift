@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The sheet for the site's MCP presets. A team can carry many presets, so they are a
 // list on the left with one open editor on the right, grouped the way the add menu

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A sent comment as a thread: its file and lines, the code it quotes, the comment, the
 // agent's answer and every reply after. Chat and Changes draw the same one, so a thread

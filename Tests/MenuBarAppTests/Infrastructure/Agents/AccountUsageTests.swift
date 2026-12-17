@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The account limits each agent keeps, read the way that agent's own usage view reads
 // them, and moved on by what a running turn reports.

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // What the menu behind a session's model pill shows: the models down one column and, for
 // an agent that takes one, the advisors down the other. It is worked out from the

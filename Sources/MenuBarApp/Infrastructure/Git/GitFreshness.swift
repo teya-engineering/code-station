@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // How the project folder's checkout relates to the branch new work should start from.
 // A new session forks from whatever the folder has checked out, so the sheet that

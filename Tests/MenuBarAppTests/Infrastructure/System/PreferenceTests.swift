@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Real installs hold these entries, so the key and the stored form of each kind of
 // preference are pinned against the raw store.

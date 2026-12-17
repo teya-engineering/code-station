@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct DispatchWorkbenchState: Codable, Equatable {
     enum RequestTab: String, Codable, CaseIterable, Identifiable {

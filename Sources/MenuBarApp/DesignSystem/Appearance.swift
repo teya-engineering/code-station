@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 enum Appearance: String, CaseIterable, Identifiable {
     case system

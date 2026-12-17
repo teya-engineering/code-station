@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A line drawn down the leading edge of whatever a floating card is about, such as the
 // answer a second opinion will read, so the subject is marked in the window and not only

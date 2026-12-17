@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A workspace that removes itself says so on its tile, not on a second line. The row
 // only grows in the final hour, when it has a decision to offer.

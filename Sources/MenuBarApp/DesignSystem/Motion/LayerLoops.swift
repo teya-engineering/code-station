@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 // Loops that run for as long as something is working are played by Core Animation, not
 // by a SwiftUI clock. A clock asks for a new frame on every screen refresh, and SwiftUI

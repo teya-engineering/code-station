@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import WebKit
+import StationCore
 
 @MainActor
 @Observable

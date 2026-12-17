@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import StationCore
 
 // A checkout the app created but no saved session owns. The project details are kept
 // with it because cleanup can be started from the global sidebar as well as that project.

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What a tree row says about the last change to its file or folder.
 enum LastChange: Equatable {

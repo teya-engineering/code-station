@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 enum CursorEffect: String, CaseIterable, Identifiable {
     case none, ember, aurora, orbit, ripple, prism

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct AgentActivity: Identifiable, Equatable {
     let id: String

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The open session on the other Mac: its header, its conversation as the feed sends it,
 // the question it is waiting on, and a field to write the next prompt. What is sent here

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Everything a diagnosis has turned up, on one board: its traces first, since they say
 // where to look, then the log lines, query results and charts in the order the agent

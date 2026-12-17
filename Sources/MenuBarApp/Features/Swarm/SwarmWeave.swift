@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Where the lanes of one board stand. Room is kept for every member the person asked
 // for, so the lanes hold still while the team joins.

@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The `docker` CLI can sit in front of different engines, and each answers the same command
 // in its own way. Each engine here replays the answers it gives, so the whole Docker sheet

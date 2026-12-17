@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct RemoteCommitList: View {
     let commits: [GitRemoteCommit]

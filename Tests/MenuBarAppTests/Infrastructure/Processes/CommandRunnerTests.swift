@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct CommandRunnerTests {
     private let testPreferences = TestPreferences()

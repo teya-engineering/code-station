@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import StationCore
 
 // A web view inside an app drops `window.print()`: WebKit prints only when the app takes
 // the request, and macOS has no public delegate call for it. So the page's print function

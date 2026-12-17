@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 struct SiteConfigurationSection: View {
     @Environment(DispatchStore.self) private var dispatch

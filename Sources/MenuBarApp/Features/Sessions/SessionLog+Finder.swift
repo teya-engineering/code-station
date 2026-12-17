@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 extension SessionLog {
     // Where a stuck turn is usually explained, so it is worth having by hand rather than

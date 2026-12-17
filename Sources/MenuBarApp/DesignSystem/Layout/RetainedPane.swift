@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Keep the page and its viewport alive while another pane takes its room. Giving a
 // scroll view a zero-sized viewport would move its reading position even without a rebuild.

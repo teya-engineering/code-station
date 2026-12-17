@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The chip is the branch, and behind it the rest of what a session is looked up by.
 @MainActor

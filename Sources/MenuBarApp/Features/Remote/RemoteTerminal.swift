@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import SwiftTerm
+import StationCore
 
 // A shell that runs on the other Mac, in the open session's folder, drawn here. The
 // screen and its scrollback live in a surface on this Mac, so switching pages keeps them;

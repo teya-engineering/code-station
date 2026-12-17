@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // One bar of Home's glance chart: the stretch of time it covers, and what each project
 // or workspace put into it in the lens being looked at.

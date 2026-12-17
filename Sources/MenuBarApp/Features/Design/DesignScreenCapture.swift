@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import StationCore
 
 extension DesignSecondOpinion {
     // Each screen drawn at its own size, light and then dark, by a web view that is never

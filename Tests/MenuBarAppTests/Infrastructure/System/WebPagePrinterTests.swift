@@ -2,6 +2,7 @@ import AppKit
 import Testing
 import WebKit
 @testable import MenuBarApp
+@testable import StationCore
 
 // These never start a real print job: a test host has no running app to show the print
 // panel, so the job would go straight to the printer.

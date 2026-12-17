@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct CursorEffectsSection: View {
     @Environment(AppSettings.self) private var settings

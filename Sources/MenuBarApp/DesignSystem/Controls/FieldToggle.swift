@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A small switch that sits inside a text field and changes how its text is read, such as
 // Match case at the end of a search field. It lives with the text because it is about the

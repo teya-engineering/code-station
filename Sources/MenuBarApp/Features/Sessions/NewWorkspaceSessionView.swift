@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Chooses how each repository in a workspace is opened for one session. Every workspace
 // member starts attached, while extra projects can be added to this session alone. A

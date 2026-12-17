@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 enum SettingsSearchTarget: String, Hashable {
     case generalSidebar

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The second opinion is asked in a card hung off the control that opened it
 // (`SecondOpinionAskCard`). While the reviewers read, the header control opens a small

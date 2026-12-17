@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What Stats keeps when a session leaves the app, and that a read still under way never
 // brings back a session that has gone.

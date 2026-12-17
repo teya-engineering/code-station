@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The Lineup shows the reviewers a second opinion would go to, and once asked, what each
 // of them is doing, in words as well as marks.

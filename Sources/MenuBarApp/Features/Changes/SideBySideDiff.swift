@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct SideBySideDiff: View {
     let lines: [DiffLine]

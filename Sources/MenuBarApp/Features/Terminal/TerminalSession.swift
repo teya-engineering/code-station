@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import SwiftTerm
+import StationCore
 
 // One shell tab: a pty, the SwiftTerm surface that emulates and draws it, and the
 // little bit of state the tab strip shows. Terminals are owned by TerminalStore and

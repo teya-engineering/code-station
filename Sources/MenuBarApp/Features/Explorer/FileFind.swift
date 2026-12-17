@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct FileFindResult: Equatable, Sendable {
     var matches: [NSRange] = []

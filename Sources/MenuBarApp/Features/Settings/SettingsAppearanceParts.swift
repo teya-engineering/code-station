@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct SettingsNavigationItem: View {
     let title: String

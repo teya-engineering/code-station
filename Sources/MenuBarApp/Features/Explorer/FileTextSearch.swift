@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A file read into memory once when the dialog opens, so each keystroke only searches
 // text and never goes back to the disk.

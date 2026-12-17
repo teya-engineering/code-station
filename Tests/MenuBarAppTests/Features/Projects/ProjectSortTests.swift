@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Last-used order is read from the sessions, so an item with none of them and an item
 // whose newest session is old have to land somewhere predictable.

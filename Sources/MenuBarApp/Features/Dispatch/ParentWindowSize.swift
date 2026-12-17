@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Reports the size of the window a sheet hangs off, and keeps reporting it as that
 // window is resized, so the sheet can grow with it.

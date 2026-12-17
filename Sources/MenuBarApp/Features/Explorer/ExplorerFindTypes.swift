@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Where the More chip sits in the Find dialog, so the panel it opens can hang under it.
 struct ExplorerFindTypeAnchor: PreferenceKey {

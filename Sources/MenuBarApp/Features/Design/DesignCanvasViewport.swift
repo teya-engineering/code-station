@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import WebKit
+import StationCore
 
 struct DesignViewport: Equatable {
     private(set) var size = CGSize.zero

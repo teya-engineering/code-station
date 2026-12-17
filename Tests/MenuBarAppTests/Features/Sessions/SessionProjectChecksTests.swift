@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What the new-session sheets say about their projects: which need a look, in what
 // order, and in which words. The strip, the cards and the footer all read these.

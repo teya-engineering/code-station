@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Synchronization
+import StationCore
 
 // Every process the app started has to be gone by the time the app is. macOS treats them
 // as the app's own work after it quits and keeps the app in the Dock, marked "Running in

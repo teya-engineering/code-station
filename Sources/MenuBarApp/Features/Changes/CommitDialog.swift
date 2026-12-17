@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import StationCore
 
 // Everything about one commit: the message, whether it amends, and how it went. The
 // files are the ones picked in the pane when the dialog opened; picking happens there.

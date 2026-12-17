@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The pane a file lands in can be typed into and saved back, so what comes out of the
 // preview has to be the bytes that are on disk. These pin down that nothing is rewritten

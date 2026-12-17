@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // One press of the keyboard: a key and the modifiers held with it. It is the single form a
 // shortcut takes, so a key the person changes reaches a SwiftUI button, a key monitor and

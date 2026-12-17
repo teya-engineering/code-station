@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The line beside a page marks exactly what the action under the pointer takes. These
 // hold where it stands for a part, a whole and a bubble, and which of two nested parts

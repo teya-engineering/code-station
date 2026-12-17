@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import StationCore
 
 // A trace the agent fetched and wrote out for the reader, carried in the reply the way a
 // chart is. The agent fetches it with whatever Grafana tools and skills it has, so the app

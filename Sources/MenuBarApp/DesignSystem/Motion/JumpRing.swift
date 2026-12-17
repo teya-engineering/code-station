@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A ring round the thing a link has just taken the person to, so the eye finds it after
 // the list has scrolled. It comes up, holds for a moment and fades, once for each jump.

@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 struct BotEditorView: View {
     @Environment(DialogPresenter.self) private var dialogs

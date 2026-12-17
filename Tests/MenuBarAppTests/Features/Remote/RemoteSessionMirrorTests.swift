@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct RemoteSessionMirrorTests {
     private let header = RemoteHeader(title: "Fix the build", project: "app", agent: "Claude Code",

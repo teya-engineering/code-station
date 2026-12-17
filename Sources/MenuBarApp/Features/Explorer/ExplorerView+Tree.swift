@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 extension ExplorerView {
     // One visible row: the entry and how deep it sits. Folders that are shut contribute

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A tick on a changed file saying it has been read, the way GitHub's Viewed box works.
 // It is an outlined pill with the checkbox inside, so it reads as the file's own state

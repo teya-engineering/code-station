@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The strip sits in the stack above the composer, which offers it the whole pane. It is
 // one line of text with pills beside it, so it has to take a row's worth of that and

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A retry the user starts from a new-session card. Stopping it must leave the card as it
 // was, and one that gets through must clear the failure and say so.

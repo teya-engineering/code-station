@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import StationCore
 
 enum MobilePairingQRCode {
     static func image(for url: URL) -> NSImage? {

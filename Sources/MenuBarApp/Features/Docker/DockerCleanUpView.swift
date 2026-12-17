@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import StationCore
 
 // Where a clean up has got to. Kept outside the view so the dialog can ask whether it may
 // be dismissed while docker is still pruning.

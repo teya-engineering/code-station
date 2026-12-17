@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Observation
+import StationCore
 
 // The settings that Reset Appearance puts back, held together so a reset can be undone
 // as one value.

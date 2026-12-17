@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // How Stats writes its readings. Long stretches read in hours and minutes, the way Home's
 // ribbon writes them; short waits keep their seconds, since a reply in 40 seconds and one

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Turns a conversation Claude Code wrote to its own history file into the messages the
 // app keeps, so a session started in the terminal reads the same as one started here.

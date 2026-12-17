@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Only what changed is read, so the transcript is not searched on every redraw.
 struct LinkedApp: Equatable {

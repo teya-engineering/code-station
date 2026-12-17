@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What an ask for a second opinion starts from, and what a reviewer can reach when the
 // person lets it use their MCP servers.

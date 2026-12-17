@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // An automatic title must leave a name the person typed alone.
 @MainActor

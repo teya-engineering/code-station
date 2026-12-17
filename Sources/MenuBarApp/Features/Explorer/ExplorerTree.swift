@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The folders of the open projects as they were last read from disk, and which of them
 // are open. The view draws its rows from this and never reads a folder itself.

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The left navigation for the whole window: every project with its sessions, plus a
 // pinned button that opens the app's tools and settings.

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A source pane: one text view, with line numbers beside it
 // and syntax colour on whatever is on screen.

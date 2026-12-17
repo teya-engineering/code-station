@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What a canvas is showing: the design's files on disk, the screens they make up, and
 // which one is on view. The agent writes those files behind the app's back and nothing

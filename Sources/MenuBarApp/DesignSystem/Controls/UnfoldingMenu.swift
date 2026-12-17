@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A menu whose rows each stand for a kind of thing, where a row can unfold into the few
 // ways there are to make one. It rests as plain rows. A click on a row that unfolds

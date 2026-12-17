@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The pane draws itself with AppKit, so what it puts on screen is only readable back off
 // the text storage. These stand a real one up offscreen and look at the attributes it

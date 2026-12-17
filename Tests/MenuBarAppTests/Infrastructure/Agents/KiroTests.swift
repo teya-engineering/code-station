@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The messages here are trimmed from what kiro-cli 3.5.0 sent over ACP on its V3 engine,
 // recorded against a free account.

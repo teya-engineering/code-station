@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TraceInputTests {
     private static let id = "0af7651916cd43dd8448eb211c80319c"

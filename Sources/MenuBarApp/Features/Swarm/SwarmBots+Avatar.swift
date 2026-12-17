@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 extension SwarmBots {
     // The bot a member wears. A board saved before bots were dealt falls back to the

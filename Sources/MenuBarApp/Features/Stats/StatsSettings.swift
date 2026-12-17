@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Turning Stats on and off, and whether sessions that were removed still count. Lives in
 // Settings so Home only ever shows numbers.

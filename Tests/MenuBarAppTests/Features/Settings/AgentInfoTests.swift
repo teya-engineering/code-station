@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Each CLI prints its version in words of its own, and the Agents pane shows only the
 // number.

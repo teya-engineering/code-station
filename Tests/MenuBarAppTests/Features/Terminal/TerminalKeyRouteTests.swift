@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Which keys reach the shell. A terminal is only usable if the window stops answering
 // for it, so the split between the app's keys and the shell's is worth pinning down.

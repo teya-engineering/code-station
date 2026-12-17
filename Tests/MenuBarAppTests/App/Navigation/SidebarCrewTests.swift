@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A swarm's members stand in one strip in the foot of their coordinator's card. The strip
 // keeps one height whatever the size of the team, so the sessions under it never move.

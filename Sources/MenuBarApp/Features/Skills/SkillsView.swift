@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 enum RepertoireFilter: CaseIterable, Identifiable {
     case all

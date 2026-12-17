@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The messages here are trimmed from what opencode 2.2.5 sent over ACP, recorded with
 // its free models and no provider connected.

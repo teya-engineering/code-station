@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A folded post keeps the board an overview: a long post takes no more room than its
 // header and first lines until it is opened.

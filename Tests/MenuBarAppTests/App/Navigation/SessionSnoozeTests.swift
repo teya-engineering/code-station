@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A session put out of the way: what hides it, what keeps it quiet, and what brings it back.
 @MainActor

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The whole trace in a strip, a lane per depth, with the part the waterfall shows marked
 // on it. Dragging across it zooms the waterfall in; dragging the marked part or its edges

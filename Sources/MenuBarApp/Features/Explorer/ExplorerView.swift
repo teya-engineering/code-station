@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Says that a pane with a find of its own, a file or the chat, has taken the key the
 // sidebar's filter is on. It travels up to the window so the sidebar can stop naming that

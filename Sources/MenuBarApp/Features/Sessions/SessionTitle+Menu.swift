@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 extension SessionTitle {
     @MainActor

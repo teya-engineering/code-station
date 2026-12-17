@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The few rules the tab decides on its own: what counts as answered, how reviewers are
 // grouped and filtered, what the agent sends back, and how GitHub's HTML becomes markdown.

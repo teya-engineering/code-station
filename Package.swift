@@ -13,9 +13,25 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-markdown", from: "0.9.0")
     ],
     targets: [
+        // Sessions, agents and the engine that drives them, with no UI, so they can run
+        // without the app.
+        .target(
+            name: "StationCore",
+            dependencies: [
+                .product(name: "SwiftTerm", package: "SwiftTerm"),
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOWebSocket", package: "swift-nio"),
+                .product(name: "Yams", package: "Yams")
+            ],
+            path: "Sources/StationCore",
+            resources: [.process("Resources")]
+        ),
         .executableTarget(
             name: "MenuBarApp",
             dependencies: [
+                "StationCore",
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
@@ -31,6 +47,7 @@ let package = Package(
             name: "MenuBarAppTests",
             dependencies: [
                 "MenuBarApp",
+                "StationCore",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio")
             ],

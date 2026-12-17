@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A dead key, such as the backtick or an accent on many European keyboards, puts its mark
 // in the field as marked text and waits for the next key. AppKit does not report marked

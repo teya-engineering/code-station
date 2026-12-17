@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The open session's folder on the other Mac, as a tree beside the one file picked. It
 // only reads: editing happens through the agent. Each folder is read when it is opened,

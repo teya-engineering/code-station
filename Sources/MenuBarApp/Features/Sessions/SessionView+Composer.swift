@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The composer under the transcript and the rows that sit on top of it.
 extension SessionView {

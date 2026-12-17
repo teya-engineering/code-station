@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Cloning a repository to make a project from it. The clone runs against a throwaway local
 // repository, and what matters most is what is left on disk when it does not work out.

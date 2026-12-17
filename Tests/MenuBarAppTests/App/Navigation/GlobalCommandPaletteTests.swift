@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @Suite("Global command search")
 struct GlobalCommandPaletteTests {

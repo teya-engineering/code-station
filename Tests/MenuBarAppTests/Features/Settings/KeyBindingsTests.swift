@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct KeyBindingsTests {

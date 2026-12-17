@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import StationCore
 
 // Warms a whole window the way f.lux warms a whole display. A sheet of the light's
 // colour lies over the window and multiplies into what is under it, so every channel is

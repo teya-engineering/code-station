@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import StationCore
 
 // What a load takes from the screen it runs for. The closures are read when a diff is
 // drawn, so a load that began before the reading size or a comment changed still draws

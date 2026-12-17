@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A key the person sets by pressing it. A click opens the cap to listen, and the next keys
 // pressed are offered to the owner, who keeps them or says why not. Escape gives up,

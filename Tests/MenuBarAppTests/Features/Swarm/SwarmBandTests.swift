@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The band's own rules: what the record holds, what gives way as the pane narrows and
 // the team grows, and what a seat says about its member.

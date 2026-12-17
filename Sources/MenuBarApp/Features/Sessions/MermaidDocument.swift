@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct MermaidDocument: Sendable {
     struct Input: Equatable, Sendable {

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A trace drawn as one card a reader takes in at a glance: how long it took, what failed
 // and where the time went, above a waterfall with a row per span, indented under its

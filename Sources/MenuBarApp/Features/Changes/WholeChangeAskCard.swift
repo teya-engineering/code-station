@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // One project the whole change spans, with how much of the change is in it.
 struct WholeChangeAskScope: Identifiable {

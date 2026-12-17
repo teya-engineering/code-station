@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import StationCore
 
 // The app is started as an AppKit one rather than through SwiftUI's App protocol. Every
 // window it shows is an AppKit window it builds itself, so the only thing a SwiftUI scene

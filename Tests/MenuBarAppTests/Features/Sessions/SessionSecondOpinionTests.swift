@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What a second opinion asked from a session is about, and where its request goes.
 @MainActor

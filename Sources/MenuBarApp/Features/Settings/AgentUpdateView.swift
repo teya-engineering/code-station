@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Says whether the agent's CLI is behind its release. It never runs the update: the CLI
 // belongs to whatever installed it, so the card names the command and leaves it to the person.

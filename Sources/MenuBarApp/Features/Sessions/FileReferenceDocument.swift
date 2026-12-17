@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct MarkdownLocation: Hashable {
     let segment: Int

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // When a transcript entry happened, as a quiet caption at the end of its row. The row
 // shows the time in the format picked in Settings → Appearance; hovering it gives the

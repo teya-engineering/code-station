@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The columns of the Docker table after the name, kind by kind. The header and every row
 // read their widths from here, so the two can never drift apart.

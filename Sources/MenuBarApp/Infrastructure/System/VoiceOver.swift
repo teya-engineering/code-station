@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // What VoiceOver says for something that happened without moving focus. An announcement
 // is posted on the app unless a window is given, and waits its turn unless it is urgent.

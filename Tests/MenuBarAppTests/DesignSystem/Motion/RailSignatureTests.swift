@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The rail stays still until a hand reaches for it, and lets go as soon as the hand
 // leaves. These hold the glyph's acts and the wash's hand-off between seats to that.

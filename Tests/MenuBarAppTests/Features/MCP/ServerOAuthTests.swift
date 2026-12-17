@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Some providers have no dynamic client registration and hand out a fixed OAuth client,
 // which setup guides give as "oauth": { "clientId", "callbackPort" }. Dropping it leaves

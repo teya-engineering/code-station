@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Moving the files an older version wrote is the one part of the storage change that can
 // lose someone's work, so the rules it follows are pinned down here.

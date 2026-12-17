@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct SessionLifecycleTests {

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct WorkspaceSplitHandle: View {
     @Binding var width: CGFloat

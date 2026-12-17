@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The sessions on another Mac. Before a link is up it is a short form: where to reach the
 // other Mac and the token its settings show. Once the link is up it is the other Mac's

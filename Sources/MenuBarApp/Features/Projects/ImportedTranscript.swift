@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct ImportedTranscript {
     private var messages: [ChatMessage] = []

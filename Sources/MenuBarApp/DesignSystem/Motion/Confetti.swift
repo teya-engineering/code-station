@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // One burst of confetti, thrown up from a point and falling as it fades. It plays once
 // when it appears. Leave it out under Reduce Motion.

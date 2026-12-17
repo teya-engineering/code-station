@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 extension View {
     // Calls `onHold` once the left button has been held still on this view for a moment.

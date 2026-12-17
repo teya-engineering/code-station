@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The parts a diagnosis is written on: the skills to load, the problem with its evidence,
 // and whether the MCP servers it needs are ready.

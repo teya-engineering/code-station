@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Every command-line integration in the app finds its binary through this, and a
 // Finder-launched app is handed a PATH with almost nothing on it. What the lookup accepts

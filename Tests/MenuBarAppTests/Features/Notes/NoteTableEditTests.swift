@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor struct NoteTableEditTests {
     private let source = "| Environment   | Parked deploy |\n|:--------------|--------------:|\n| `dev`         | Not parked.   |\n| prd \\| shared | Waits         |"

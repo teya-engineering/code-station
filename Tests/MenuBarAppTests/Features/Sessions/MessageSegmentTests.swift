@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct MessageSegmentTests {
     @Test func stripsQuoteMarkersFromAFenceInsideAQuote() {

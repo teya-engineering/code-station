@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The pty is the part that cannot be checked by reading the code: either a real shell
 // starts on a real tty and answers what is typed at it, or it does not.

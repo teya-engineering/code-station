@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The pieces a review is drawn with, shared by both diff layouts, the review list, the
 // send dialog and the cards in Chat, so a comment looks the same wherever it turns up.

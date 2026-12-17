@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A switch says which way it is set by where its knob sits. The two track colours are one
 // hue apart and carry nothing on their own, so the knob is the part that has to move, and

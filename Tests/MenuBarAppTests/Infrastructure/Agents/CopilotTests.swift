@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Running a session on Copilot: the arguments its CLI takes, its JSONL session log
 // folded onto the app's events, its model catalog and sign-in read off its headless

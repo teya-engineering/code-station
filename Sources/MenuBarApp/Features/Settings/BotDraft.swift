@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import StationCore
 
 enum BotPicture: Codable, Equatable {
     case automatic

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The whole window: one sidebar listing projects and their sessions. The detail pane
 // belongs to the session being worked on; MCP servers are configured in a sheet on

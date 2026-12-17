@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct SidebarAvatar: Equatable, Sendable {
     static let artworkCount = 64

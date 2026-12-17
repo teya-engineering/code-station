@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The swarm's history as marks along one line, from when it started to now: one for
 // every post, and one for every merge. It is a second view of the board, so every post

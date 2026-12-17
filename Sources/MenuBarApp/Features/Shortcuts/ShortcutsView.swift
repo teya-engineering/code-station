@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct ShortcutsView: View {
     @Environment(ShortcutStore.self) private var store

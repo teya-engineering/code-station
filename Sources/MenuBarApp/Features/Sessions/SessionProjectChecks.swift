@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Why a project needs a look before a session starts from it, in the same few words
 // wherever it is said: on the strip's chip, on the card's badge and in the notice.

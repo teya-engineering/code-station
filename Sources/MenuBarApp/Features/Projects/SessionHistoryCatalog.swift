@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 actor SessionHistoryCatalog {
     static let shared = SessionHistoryCatalog()

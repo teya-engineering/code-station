@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // TerminalSession is the layer the tab strip reads: it owns the pty and turns its
 // state into the properties the view draws.

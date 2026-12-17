@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A note stays up for its time and then goes. A second note starts the time again, so
 // the first one's timer must not take the second one down.

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Reads the JSON that `gh api` returns for the pull request endpoints, kept apart from
 // the process that fetches it. Nearly every field is optional, so a pull request GitHub

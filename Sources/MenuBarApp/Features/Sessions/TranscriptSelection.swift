@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // What a piece of the transcript is, as far as copying it is concerned. A table cell
 // also knows which table and row it belongs to, so a selection over a table can be put

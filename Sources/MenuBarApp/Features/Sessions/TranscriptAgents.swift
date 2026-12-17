@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct AgentTranscriptFocus: Equatable {
     let messageID: UUID

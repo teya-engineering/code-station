@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The presets editor works on drafts and writes presets, so what a draft reads from a
 // preset and what it writes back are pinned down here, along with the checks that keep

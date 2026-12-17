@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A swarm on real repositories: members are sessions in real Git worktrees, kept in a
 // scratch folder, and the turns the board starts are recorded instead of run.

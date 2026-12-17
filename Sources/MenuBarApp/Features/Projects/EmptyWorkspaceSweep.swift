@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // A workspace made for a short job can remove itself once it has sat with no session for
 // the days chosen when it was made. Removing it only removes the grouping: it holds no

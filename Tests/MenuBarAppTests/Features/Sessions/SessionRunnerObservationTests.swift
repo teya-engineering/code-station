@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A turn starts and ends tools many times, and the sidebar has a row for every session.
 // A tool call has to reach only what shows that session's tools: if it reached everything

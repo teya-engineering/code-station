@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct ExplorerDocuments {
     var tabs: [FileNode] = []

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 enum SiteConfigurationForm {
     static func cleaned(_ defaults: SiteDefaults,

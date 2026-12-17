@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A Design session's canvas and its tools, with the conversation floating over them.
 struct DesignView: View {

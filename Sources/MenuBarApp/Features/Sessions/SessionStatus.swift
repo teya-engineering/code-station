@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // MARK: - How a state looks
 

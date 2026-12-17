@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Importing past Kiro sessions. The fake answers the way kiro-cli 3.5.0 did: a list of the
 // folder's sessions, a fork with a new id, and a load that replays the conversation.

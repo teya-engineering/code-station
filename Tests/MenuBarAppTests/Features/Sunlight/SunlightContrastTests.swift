@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The Sunlight theme multiplies every pixel by the light's colour, which takes more from
 // a pale surface than a dark ink. The pairs the other contrast tests guard are measured

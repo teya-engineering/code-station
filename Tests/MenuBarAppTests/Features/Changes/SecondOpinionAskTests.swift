@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct SecondOpinionAskTests {
     private let answer = ChatSecondOpinion.Subject(kind: .answer, id: "answer:1", text: "Retries now back off.",

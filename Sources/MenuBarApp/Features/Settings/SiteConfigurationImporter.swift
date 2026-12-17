@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct SiteConfigurationSelection: Equatable, Sendable {
     let sourceName: String

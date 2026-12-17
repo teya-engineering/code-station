@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The send dialog's body: a checklist by file, a note for the round, and on request the
 // exact words the agent will read. Anything unticked stays in the review.

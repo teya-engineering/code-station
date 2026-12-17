@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Adding a project or a plain folder to a workspace, from a drop in the sidebar or from the workspace's
 // own page. The add happens first and the receipt says what it changed after, with a

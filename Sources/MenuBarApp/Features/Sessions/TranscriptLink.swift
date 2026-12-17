@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Inline markdown only: `code`, bold, italics and links render, newlines stay as
 // they are. Block structure is the parser's job, so none of it reaches here.

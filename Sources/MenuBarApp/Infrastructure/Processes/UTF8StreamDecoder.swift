@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct UTF8StreamDecoder {
     private var pending = Data()

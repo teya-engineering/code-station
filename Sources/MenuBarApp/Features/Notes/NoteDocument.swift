@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // Only the formatting the editor understands goes on disk. Fonts and colours are
 // resolved when read, so documents follow the current appearance and never archive objects.

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Always two decimals: a session that has spent eight cents should read as $0.08 next
 // to one that has spent three dollars, so the column lines up.

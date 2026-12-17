@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct FlowingWires: NSViewRepresentable {
     let paths: [CGFloat: CGPath]
