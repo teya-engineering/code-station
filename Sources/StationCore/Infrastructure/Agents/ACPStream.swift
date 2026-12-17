@@ -53,7 +53,11 @@ package final class ACPStream: @unchecked Sendable {
 
     // A prompt has gone out. Only OpenCode needs telling, since Kiro marks its own turns.
     package func beginTurn() {
-        lock.withLock { if agent == .opencode { turnPending = true } }
+        guard agent == .opencode else { return }
+        lock.withLock {
+            closeBlocks()
+            turnPending = true
+        }
     }
 
     package func events(_ update: [String: Any]) -> [StreamEvent] {
@@ -61,7 +65,6 @@ package final class ACPStream: @unchecked Sendable {
             let events = updateEvents(update)
             guard turnPending, !events.isEmpty else { return events }
             turnPending = false
-            closeBlocks()
             return [.turnStarted] + events
         }
     }

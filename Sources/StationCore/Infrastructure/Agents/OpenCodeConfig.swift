@@ -87,7 +87,7 @@ package enum OpenCodeConfig {
                 inString = true
                 output.append(character)
             case ("/", "/"):
-                while let next = characters.first, next != "\n" { characters.removeFirst() }
+                while let next = characters.first, !next.isNewline { characters.removeFirst() }
             case ("/", "*"):
                 characters.removeFirst()
                 while let next = characters.popFirst() {
