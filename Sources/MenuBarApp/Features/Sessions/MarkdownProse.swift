@@ -390,22 +390,50 @@ struct MarkdownCodeBlock: View, Equatable {
                 Text("Deletes the commented lines")
                     .scaledText(Typography.Size.detail)
                     .foregroundStyle(.secondary)
-            } else if segment.language == nil {
-                // A fence with no language usually holds text, not code, so it wraps to the card.
-                SelectableText(code: CodeHighlight.highlight(segment.text, tag: nil),
-                               size: 12,
+            } else if Self.wraps(segment) {
+                SelectableText(code: AttributedString(segment.text),
+                               size: Typography.Size.detail,
                                width: .fills)
+                    .padding(.trailing, TranscriptCopyButton.clearance)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     SelectableText(code: CodeHighlight.highlight(segment.text, tag: segment.language),
-                                   size: 12)
-                        .padding(.trailing, 32)
+                                   size: Typography.Size.detail)
+                        .padding(.trailing, TranscriptCopyButton.clearance)
                 }
             }
         }
         .padding(Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fieldSurface(cornerRadius: Radius.card)
+    }
+
+    nonisolated static let proseTags: Set<String> = ["text", "txt", "plain", "plaintext", "md", "markdown"]
+    // A wrapped block is laid out again at every width, so a long one would make each
+    // step of a window resize redo the whole block. Prose blocks are far smaller.
+    nonisolated static let wrapLimit = 20_000
+
+    // Only prose wraps. A fence with no tag also often holds a tree, a box diagram or
+    // column-aligned output, and wrapping those breaks the alignment they rely on, so
+    // anything that looks laid out keeps its lines and scrolls instead.
+    nonisolated static func wraps(_ segment: MessageSegment) -> Bool {
+        if let language = segment.language, !proseTags.contains(language.lowercased()) {
+            return false
+        }
+        let text = segment.text
+        guard text.utf8.count <= wrapLimit else { return false }
+        return !text.split(separator: "\n").contains(where: looksLaidOut)
+    }
+
+    private nonisolated static func looksLaidOut(_ line: Substring) -> Bool {
+        if line.unicodeScalars.contains(where: { (0x2500...0x259F).contains($0.value) }) {
+            return true
+        }
+        let body = line.drop { $0 == " " || $0 == "\t" }
+        if body.hasPrefix("|") || body.hasPrefix("+-") || body.hasPrefix("`--") {
+            return true
+        }
+        return body.contains("\t") || body.trimmingCharacters(in: .whitespaces).contains("  ")
     }
 }
 
