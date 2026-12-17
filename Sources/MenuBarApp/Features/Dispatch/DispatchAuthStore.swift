@@ -29,6 +29,7 @@ final class DispatchAuthStore {
     let storeURL: URL
     private let keychain: KeychainClient
     private let session: URLSession
+    private let openInBrowser: @MainActor (URL) -> Void
     private(set) var loadError: String?
     private(set) var saveError: String?
 
@@ -52,10 +53,12 @@ final class DispatchAuthStore {
     }
 
     init(storeURL: URL? = nil, keychain: KeychainClient = .live,
-         siteDefaults: SiteDefaults = .current, session: URLSession = .shared) {
+         siteDefaults: SiteDefaults = .current, session: URLSession = .shared,
+         openInBrowser: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.storeURL = storeURL ?? Self.defaultStoreURL()
         self.keychain = keychain
         self.session = session
+        self.openInBrowser = openInBrowser
 
         var loadFailures: [String] = []
         var saved: Persisted?
@@ -348,7 +351,7 @@ final class DispatchAuthStore {
                 guard let token = try await work() else { return }
                 try Task.checkCancellation()
                 self.tokens[env] = token
-                self.pending[env] = nil
+                if interactive { self.pending[env] = nil }
                 self.save()
             } catch where Task.isCancelled || error is CancellationError {
                 self.failures[env] = "Sign-in was cancelled."
@@ -390,7 +393,6 @@ final class DispatchAuthStore {
 
     // Sends can share a token call, but must never wait for a browser or replace a pending code.
     private func refresh(_ env: ApiEnvironment, config: OAuthConfig) async {
-        guard pending[env] == nil else { return }
         if let running = attempts[env] {
             if !running.interactive { await running.task.value }
             return
@@ -445,7 +447,7 @@ final class DispatchAuthStore {
         // the browser is opened and the code is taken from what the user pastes back.
         guard config.usesLoopback else {
             pending[env] = Pending(verifier: verifier, state: state)
-            NSWorkspace.shared.open(authorizeURL)
+            openInBrowser(authorizeURL)
             return nil
         }
 
@@ -459,7 +461,7 @@ final class DispatchAuthStore {
         try await server.start(port: port, path: URLComponents(string: config.callbackURL)?.path ?? "/")
         defer { server.stop() }
 
-        NSWorkspace.shared.open(authorizeURL)
+        openInBrowser(authorizeURL)
         let answer = try await server.waitForRedirect()
         if let error = answer["error"] {
             throw OAuthError([error, answer["error_description"]].compactMap { $0 }.joined(separator: ": "))

@@ -161,6 +161,32 @@ struct DispatchRunnerTests {
     }
 
     @MainActor
+    @Test func refreshingAnExpiredTokenKeepsThePendingBrowserSignIn() async throws {
+        let scratch = ScratchDirectory()
+        let session = URLSession(configuration: stubConfiguration())
+        defer { session.invalidateAndCancel() }
+        let auth = try authStore(in: scratch, session: session)
+        var config = auth.config(for: testEnvironment)
+        config.callbackURL = "https://client.example.test/callback"
+        config.state = "browser-state"
+        auth.setConfig(config, for: testEnvironment)
+        auth.authenticate(testEnvironment)
+        try #require(await waitUntil { auth.busy.isEmpty })
+        try #require(auth.awaitingPaste.contains(testEnvironment))
+
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"renewed"}"#.utf8))
+        #expect(await auth.authorizationHeader(for: testEnvironment) == "Bearer renewed")
+        #expect(StubURLProtocol.requests.count == 1)
+        #expect(auth.awaitingPaste.contains(testEnvironment))
+
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"signed-in"}"#.utf8))
+        auth.submitRedirect("\(config.callbackURL)?code=answer&state=browser-state", for: testEnvironment)
+        try #require(await waitUntil { auth.busy.isEmpty })
+        #expect(auth.awaitingPaste.isEmpty)
+        #expect(auth.tokens[testEnvironment]?.accessToken == "signed-in")
+    }
+
+    @MainActor
     @Test(arguments: [GrantType.authorizationCodePKCE, .clientCredentials])
     func failedRefreshReleasesBothSendsAndAllowsRetry(_ grant: GrantType) async throws {
         let scratch = ScratchDirectory()
@@ -268,7 +294,7 @@ struct DispatchRunnerTests {
         let keychain = KeychainClient(read: { [.dispatchToken(for: testEnvironment.name): encoded] },
                                       write: { _ in })
         return DispatchAuthStore(storeURL: scratch.path("auth.json"), keychain: keychain,
-                                 siteDefaults: defaults, session: session)
+                                 siteDefaults: defaults, session: session, openInBrowser: { _ in })
     }
 
     private func stubConfiguration() -> URLSessionConfiguration {
