@@ -390,6 +390,11 @@ struct MarkdownCodeBlock: View, Equatable {
                 Text("Deletes the commented lines")
                     .scaledText(Typography.Size.detail)
                     .foregroundStyle(.secondary)
+            } else if segment.language == nil {
+                // A fence with no language usually holds text, not code, so it wraps to the card.
+                SelectableText(code: CodeHighlight.highlight(segment.text, tag: nil),
+                               size: 12,
+                               width: .fills)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     SelectableText(code: CodeHighlight.highlight(segment.text, tag: segment.language),
