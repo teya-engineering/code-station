@@ -68,7 +68,7 @@ Add tests for behavior and business logic. Trivial view wiring, accessors, and f
 - `Sources/MenuBarApp/Resources` contains fonts and other app assets. `Sources/StationCore/Resources` contains the mobile page's HTML, CSS, and JavaScript.
 - `Tests/MenuBarAppTests` covers both targets and follows the same folders. Shared fixtures live in `Support`.
 
-Put behavior beside the feature that owns it. Code the engine needs goes in `StationCore` and is marked `package`; when it needs something only the app can do, such as a notification or a screenshot, it exposes a hook that the app fills in at launch. A view keeps focus, hover, and presentation state; its model owns asynchronous reads and operations.
+Put behavior beside the feature that owns it. Code the engine needs goes in `StationCore` and is marked `package`; when it needs something only the app can do, such as a notification or a screenshot, it exposes a hook that the app fills in at launch. `StationCore` must also build on Linux, which the `linux-core` check in the Tests workflow enforces. Wrap anything that only a Mac has, such as `Darwin`, CryptoKit or `sysctl`, in `#if canImport(...)` or `#if os(Linux)` with a Linux version beside it. To check locally, run `docker run --rm -v "$PWD":/src -w /src swift:6.4-noble swift build --target StationCore --scratch-path /tmp/build`. A view keeps focus, hover, and presentation state; its model owns asynchronous reads and operations.
 
 ## Docs and decisions
 

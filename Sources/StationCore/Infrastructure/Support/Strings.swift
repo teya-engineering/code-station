@@ -56,3 +56,13 @@ extension Data {
             .replacingOccurrences(of: "=", with: "")
     }
 }
+
+extension String {
+    // The path with the home folder written as `~`. NSString does this on a Mac only.
+    package var abbreviatingHome: String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        guard !home.isEmpty, home != "/" else { return self }
+        if self == home { return "~" }
+        return hasPrefix(home + "/") ? "~" + dropFirst(home.count) : self
+    }
+}

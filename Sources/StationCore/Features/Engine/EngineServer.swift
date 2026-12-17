@@ -74,13 +74,7 @@ package final class EngineServer {
         let started = generation
         status = .starting
 
-        let token: String
-        do {
-            token = try EngineToken.make()
-        } catch {
-            status = .failed("A secure token could not be made.")
-            return
-        }
+        let token = EngineToken.make()
         if let stoppedServer {
             await stoppedServer.waitUntilStopped()
             guard generation == started else { return }

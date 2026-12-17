@@ -139,7 +139,7 @@ package final class MobileAccessController {
         }
 
         let pairingID = UUID()
-        let secret = try EngineToken.make()
+        let secret = EngineToken.make()
         var components = URLComponents()
         components.scheme = "http"
         components.host = address

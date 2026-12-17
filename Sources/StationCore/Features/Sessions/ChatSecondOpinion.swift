@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // Other agents judge a plan or an answer before the person acts on it. Each comes back
 // with a verdict and a few points, which wait on a card in Chat: only the points the

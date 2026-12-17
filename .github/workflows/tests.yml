@@ -77,14 +77,47 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: python3 Scripts/ci-tests.py "$SHARD" 3
 
+  # The engine has to keep building where there is no Mac, so it can run on a
+  # Linux machine without the app. Only the core is built: the app and the tests
+  # need AppKit.
+  linux-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: swift:6.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Swift build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: swift-linux-core-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swift-linux-core-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+
+      - name: Build StationCore
+        run: swift build --target StationCore --force-resolved-versions
+
+      - name: Save Swift build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
   # Keep one required check for the whole suite, regardless of the number of runners.
   test:
     if: always()
-    needs: test-shard
+    needs: [test-shard, linux-core]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every shard to pass
+      - name: Require every shard and the Linux build to pass
         env:
-          RESULT: ${{ needs.test-shard.result }}
-        run: test "$RESULT" = success
+          SHARDS: ${{ needs.test-shard.result }}
+          LINUX: ${{ needs.linux-core.result }}
+        run: test "$SHARDS" = success && test "$LINUX" = success

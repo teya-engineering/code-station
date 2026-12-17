@@ -10,7 +10,8 @@ let package = Package(
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", from: "1.99.1"),
         .package(url: "https://github.com/apple/swift-nio", from: "2.105.0"),
         .package(url: "https://github.com/jpsim/Yams", from: "6.2.2"),
-        .package(url: "https://github.com/swiftlang/swift-markdown", from: "0.9.0")
+        .package(url: "https://github.com/swiftlang/swift-markdown", from: "0.9.0"),
+        .package(url: "https://github.com/apple/swift-crypto", from: "5.4.0")
     ],
     targets: [
         // Sessions, agents and the engine that drives them, with no UI, so they can run
@@ -23,7 +24,9 @@ let package = Package(
                 .product(name: "NIOPosix", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOWebSocket", package: "swift-nio"),
-                .product(name: "Yams", package: "Yams")
+                .product(name: "Yams", package: "Yams"),
+                // CryptoKit on a Mac, so the app ships no second copy of it.
+                .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))
             ],
             path: "Sources/StationCore",
             resources: [.process("Resources")]

@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 
 package struct LANInterfaceAddress: Equatable {
@@ -33,19 +37,19 @@ package enum LANAddress {
         while let interface = cursor?.pointee {
             defer { cursor = interface.ifa_next }
             guard let address = interface.ifa_addr,
-                  address.pointee.sa_family == UInt8(AF_INET) else { continue }
+                  address.pointee.sa_family == sa_family_t(AF_INET) else { continue }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            let result = getnameinfo(address, socklen_t(address.pointee.sa_len),
+            let result = getnameinfo(address, socklen_t(MemoryLayout<sockaddr_in>.size),
                                      &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
             guard result == 0 else { continue }
-            let flags = Int32(interface.ifa_flags)
+            let flags = Int(interface.ifa_flags)
             let numericAddress = String(
                 decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             candidates.append(LANInterfaceAddress(
                 name: String(cString: interface.ifa_name),
                 address: numericAddress,
-                isUp: flags & IFF_UP != 0,
-                isRunning: flags & IFF_RUNNING != 0))
+                isUp: flags & Int(IFF_UP) != 0,
+                isRunning: flags & Int(IFF_RUNNING) != 0))
         }
         return preferredIPv4(from: candidates)
     }

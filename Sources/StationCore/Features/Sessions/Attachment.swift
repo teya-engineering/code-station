@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 // A file that goes out with a prompt. Claude Code takes files by path, so anything that
 // arrives as raw bytes - a screenshot on the clipboard - has to be written to disk
@@ -15,10 +17,19 @@ package struct Attachment: Identifiable, Equatable {
     package var name: String { url.lastPathComponent }
 
     package var isImage: Bool {
+        #if canImport(UniformTypeIdentifiers)
         let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
             ?? UTType(filenameExtension: url.pathExtension)
         return type?.conforms(to: .image) ?? false
+        #else
+        return Self.imageExtensions.contains(url.pathExtension.lowercased())
+        #endif
     }
+
+    // Linux has no type registry, so the common picture formats are named.
+    private static let imageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "svg", "ico"
+    ]
 }
 
 package enum Attachments {

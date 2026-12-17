@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // A quick question asked with /btw. It is answered on the side and never joins the
 // conversation, so it can be asked while a turn is running and costs that turn nothing.

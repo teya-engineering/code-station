@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 
 // How much memory one turn's processes may hold together before the app stops it. The
@@ -233,6 +237,10 @@ package final class SessionMemoryGuard: @unchecked Sendable {
     }
 
     package static func footprint(of process: ProcessIdentity) -> UInt64? {
+        #if os(Linux)
+        guard let bytes = ProcFS.memoryBytes(of: process.pid), process.isAlive else { return nil }
+        return bytes
+        #else
         var usage = rusage_info_v4()
         let result = withUnsafeMutablePointer(to: &usage) { pointer in
             pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -243,10 +251,15 @@ package final class SessionMemoryGuard: @unchecked Sendable {
         // Footprint includes compressed memory, which disappears from an RSS reading
         // just when the machine is struggling to free RAM.
         return usage.ri_phys_footprint
+        #endif
     }
 
     // Capture the executable before stopping it; a PID alone cannot identify it afterward.
     package static func processName(of process: ProcessIdentity) -> String? {
+        #if os(Linux)
+        guard let name = ProcFS.name(of: process.pid), process.isAlive else { return nil }
+        return name
+        #else
         // Swift cannot import PROC_PIDPATHINFO_MAXSIZE, which is four times MAXPATHLEN.
         var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let size = UInt32(buffer.count)
@@ -259,9 +272,18 @@ package final class SessionMemoryGuard: @unchecked Sendable {
         let value = String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
         let name = hasPath ? URL(fileURLWithPath: value).lastPathComponent : value
         return name.isEmpty ? nil : name
+        #endif
     }
 
     package static func processes() -> [ProcessEntry]? {
+        #if os(Linux)
+        let entries = ProcFS.processes()
+        guard !entries.isEmpty else { return nil }
+        return entries.map {
+            ProcessEntry(identity: ProcessIdentity(pid: $0.pid, startedAt: $0.startTicks),
+                         parentPID: $0.parent, group: $0.group)
+        }
+        #else
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
         let stride = MemoryLayout<kinfo_proc>.stride
         // Process creation can outgrow the buffer between the size query and the read.
@@ -286,5 +308,6 @@ package final class SessionMemoryGuard: @unchecked Sendable {
             }
         }
         return nil
+        #endif
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // How much of an agent account's limits has gone, as each agent's own `/usage` would put
 // it. The limits belong to the account rather than to any session, so they are read on

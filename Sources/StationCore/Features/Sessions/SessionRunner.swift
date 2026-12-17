@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 import Observation
 
@@ -1785,7 +1789,7 @@ package final class SessionRunner {
         // whatever the agent asks. Prompts are not read as flags there either, which an
         // argument starting with a dash would be.
         let input = try ProcessPipe()
-        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        POSIX.ignoreBrokenPipe(on: input.fileHandleForWriting.fileDescriptor)
         // A turn ends when this input pipe closes, so these are the descriptors a stray
         // copy in some other process strands: the CLI would wait on a stream that still
         // has a writer and the turn would never come back.
@@ -1916,13 +1920,11 @@ package final class SessionRunner {
                             session: sessionID)
         }
 
-        let exitMonitor = DispatchSource.makeProcessSource(
-            identifier: processGroup, eventMask: .exit,
-            queue: DispatchQueue.global(qos: .userInitiated))
-        turn.exitMonitor = exitMonitor
-        // Runs on the source's queue, so it must not inherit this method's main-actor
+        // Runs on the watch's queue, so it must not inherit this method's main-actor
         // isolation: a closure that did would trap the moment the process exits.
-        exitMonitor.setEventHandler { @Sendable in
+        turn.exitMonitor = ProcessExitWatch.start(
+            pid: processGroup, queue: DispatchQueue.global(qos: .userInitiated)
+        ) { @Sendable in
             let status = CommandRunner.waitForExit(of: processGroup)
             let stopped = CommandRunner.ensureProcessGroupStopped(processGroup)
             SessionLog.note(
@@ -1937,7 +1939,6 @@ package final class SessionRunner {
                 }
             }
         }
-        exitMonitor.activate()
         if let connection {
             turn.taskRefresh = Task { [weak self] in
                 while !Task.isCancelled {
@@ -3225,7 +3226,7 @@ package final class SessionRunner {
         package let input: ProcessPipe
         package let output: ProcessPipe
         package let errorOutput: ProcessPipe
-        package var exitMonitor: DispatchSourceProcess?
+        package var exitMonitor: ProcessExitWatch?
         package var memoryGuard: SessionMemoryGuard?
         package var connection: AgentSessionConnection?
         package var taskRefresh: Task<Void, Never>?

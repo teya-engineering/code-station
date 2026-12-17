@@ -369,7 +369,7 @@ package enum FileTree {
     package static func trash(_ url: URL) async -> String? {
         await Task.detached(priority: .userInitiated) {
             do {
-                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                try Trash.move(url)
                 return nil
             } catch {
                 return error.localizedDescription
@@ -587,7 +587,7 @@ package enum FileTree {
 }
 
 private extension URL {
-    package func isInside(_ directory: URL) -> Bool {
+    func isInside(_ directory: URL) -> Bool {
         let parent = directory.resolvingSymlinksInPath().standardizedFileURL.path
         let child = resolvingSymlinksInPath().standardizedFileURL.path
         return child.isInside(parent)

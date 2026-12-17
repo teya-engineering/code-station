@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 
 // A pid on its own does not name a process. Numbers are handed out again, and the process
@@ -27,12 +31,16 @@ package struct ProcessIdentity: Codable, Equatable {
     package var isAlive: Bool { Self.startTime(of: pid) == startedAt }
 
     private static func startTime(of pid: pid_t) -> Int64? {
+        #if os(Linux)
+        return ProcFS.stat(of: pid)?.startTicks
+        #else
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.size
         guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
         let started = info.kp_proc.p_starttime
         return Int64(started.tv_sec) * 1_000_000 + Int64(started.tv_usec)
+        #endif
     }
 }
 

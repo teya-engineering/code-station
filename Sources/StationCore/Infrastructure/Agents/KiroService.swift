@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(SQLite3)
 import SQLite3
+#endif
 
 // What `kiro-cli` says about the account and its models. Both are plain commands that
 // print JSON and exit, and the sign-in sits in Kiro's own database rather than the
@@ -114,7 +116,9 @@ package enum KiroCLI {
     // token, named by the way in - "kirocli:social:token" for GitHub or Google,
     // "kirocli:odic:token" for an organisation's sign-in. Only the names are read, never
     // the tokens. Nil when the database cannot be read, which says nothing either way.
+    // Linux ships no SQLite module with Swift, so there the `whoami` answer stands alone.
     package static func storedSignIn(database: URL = defaultDatabase) -> AccountReading? {
+        #if canImport(SQLite3)
         var handle: OpaquePointer?
         guard FileManager.default.fileExists(atPath: database.path),
               sqlite3_open_v2(database.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK
@@ -144,6 +148,9 @@ package enum KiroCLI {
             return .signedIn(Account(accountType: "Social"))
         }
         return .signedIn(Account())
+        #else
+        return nil
+        #endif
     }
 
     package static var defaultDatabase: URL {

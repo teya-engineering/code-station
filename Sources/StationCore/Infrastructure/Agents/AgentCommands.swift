@@ -422,6 +422,6 @@ package enum AgentCommands {
 }
 
 private extension Substring {
-    package var trimmedLine: String { trimmingCharacters(in: .whitespaces) }
-    package var indentation: Int { prefix { $0 == " " || $0 == "\t" }.count }
+    var trimmedLine: String { trimmingCharacters(in: .whitespaces) }
+    var indentation: Int { prefix { $0 == " " || $0 == "\t" }.count }
 }

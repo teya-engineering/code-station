@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 import SwiftTerm
 
@@ -16,7 +20,7 @@ package final class PTY: @unchecked Sendable {
     // later process given the same number.
     private var child: ProcessIdentity?
     private var readSource: DispatchSourceRead?
-    private var exitSource: DispatchSourceProcess?
+    private var exitSource: ProcessExitWatch?
     // The children the shell keeps for itself, so the user's commands stand out.
     private var baselineChildren: Set<pid_t>?
 
@@ -67,12 +71,16 @@ package final class PTY: @unchecked Sendable {
     }
 
     private static func children(of pid: pid_t) -> Set<pid_t> {
+        #if os(Linux)
+        return Set(ProcFS.processes().filter { $0.parent == pid }.map(\.pid))
+        #else
         // The buffer is sized in bytes, but the return is a count of pids.
         var buffer = [pid_t](repeating: 0, count: 64)
         let found = proc_listchildpids(pid, &buffer,
                                        Int32(buffer.count * MemoryLayout<pid_t>.size))
         guard found > 0 else { return [] }
         return Set(buffer.prefix(min(Int(found), buffer.count)).filter { $0 > 0 })
+        #endif
     }
 
     // MARK: - Starting
@@ -144,9 +152,8 @@ package final class PTY: @unchecked Sendable {
 
     private func startWatching(pid: pid_t) {
         let queue = DispatchQueue(label: "pty.exit", qos: .utility)
-        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
         let handler = onExit
-        source.setEventHandler { [weak self] in
+        let source = ProcessExitWatch.start(pid: pid, queue: queue) { [weak self] in
             var status: Int32 = 0
             waitpid(pid, &status, 0)
             if let self, let shell = self.takeChild() {
@@ -159,7 +166,6 @@ package final class PTY: @unchecked Sendable {
             let code = (status & 0x7F) == 0 ? (status >> 8) & 0xFF : 128 + (status & 0x7F)
             handler(Int32(code))
         }
-        source.resume()
         lock.withLock { exitSource = source }
     }
 
@@ -188,7 +194,7 @@ package final class PTY: @unchecked Sendable {
             guard let base = raw.baseAddress else { return }
             var offset = 0
             while offset < raw.count {
-                let written = Darwin.write(fd, base + offset, raw.count - offset)
+                let written = POSIX.write(fd, base + offset, raw.count - offset)
                 if written <= 0 { break }
                 offset += written
             }
@@ -202,7 +208,7 @@ package final class PTY: @unchecked Sendable {
         guard fd >= 0 else { return }
         var size = winsize(ws_row: UInt16(max(rows, 1)), ws_col: UInt16(max(columns, 1)),
                            ws_xpixel: 0, ws_ypixel: 0)
-        _ = ioctl(fd, TIOCSWINSZ, &size)
+        _ = ioctl(fd, UInt(TIOCSWINSZ), &size)
     }
 
     // MARK: - Stopping

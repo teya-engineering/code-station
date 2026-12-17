@@ -145,7 +145,7 @@ extension GitCarryOver.Outcome {
     // It is written as the user's own request, so sending it as is hands the agent the job
     // of finishing what the copy started. Nil when there is nothing to finish.
     package func agentNote(projectPath: String, base: String?) -> String? {
-        let folder = (projectPath as NSString).abbreviatingWithTildeInPath
+        let folder = projectPath.abbreviatingHome
         var paragraphs: [String] = []
         if !conflicts.isEmpty {
             let target = base ?? "the commit this worktree started from"

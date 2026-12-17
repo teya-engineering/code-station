@@ -262,7 +262,7 @@ package enum DesignSecondOpinion {
 }
 
 private extension String {
-    package var nilIfEmpty: String? { isEmpty ? nil : self }
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 // One second opinion on a design: the seats asked, how each is doing, and the notes

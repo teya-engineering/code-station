@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 import Synchronization
 
@@ -163,7 +167,7 @@ package enum CommandRunner {
         if input != nil || answersOutput {
             let pipe = try ProcessPipe()
             closeOnExec(pipe)
-            _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            POSIX.ignoreBrokenPipe(on: pipe.fileHandleForWriting.fileDescriptor)
             inputPipe = pipe
         } else {
             inputPipe = nil
@@ -286,8 +290,13 @@ package enum CommandRunner {
         standardError: Int32,
         descriptorsToClose: [Int32]
     ) throws -> pid_t {
+        #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
+        #else
+        var actions = posix_spawn_file_actions_t()
+        var attributes = posix_spawnattr_t()
+        #endif
         guard posix_spawn_file_actions_init(&actions) == 0 else {
             throw RunError.launch("Could not prepare the child process.")
         }
@@ -304,7 +313,7 @@ package enum CommandRunner {
         // and closing the parent's spare ends would close a stream the child was just
         // given. Lifting every source above 2 first means neither can happen.
         var lifted: [Int32] = []
-        defer { for descriptor in lifted { Darwin.close(descriptor) } }
+        defer { for descriptor in lifted { POSIX.close(descriptor) } }
         func liftAboveStandardStreams(_ descriptor: Int32) throws -> Int32 {
             guard descriptor <= STDERR_FILENO else { return descriptor }
             let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, STDERR_FILENO + 1)
@@ -325,6 +334,11 @@ package enum CommandRunner {
         actionResults += closeDescriptors.map {
             posix_spawn_file_actions_addclose(&actions, $0)
         }
+        #if !canImport(Darwin)
+        // Linux has no CLOEXEC_DEFAULT, set below on a Mac. Closing everything above the
+        // three standard streams in the child, after they are in place, does the same job.
+        actionResults.append(posix_spawn_file_actions_addclosefrom_np(&actions, STDERR_FILENO + 1))
+        #endif
         guard actionResults.allSatisfy({ $0 == 0 }) else {
             throw RunError.launch("Could not connect the child process streams.")
         }
@@ -359,8 +373,12 @@ package enum CommandRunner {
         // second one's process to end up holding the write end of the first one's stdin,
         // and then closing that pipe here never reaches the first CLI: it waits on a
         // stream that still has a writer, never exits, and its turn hangs for good.
+        #if canImport(Darwin)
         let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT
             | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
+        #else
+        let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
+        #endif
         guard posix_spawnattr_setflags(&attributes, flags) == 0,
               posix_spawnattr_setpgroup(&attributes, 0) == 0 else {
             throw RunError.launch("Could not isolate the child process group.")
@@ -383,7 +401,7 @@ package enum CommandRunner {
         guard processID > 1,
               processID != getpgrp(),
               reportedGroup == processID || exitedBeforeVerification else {
-            Darwin.kill(processID, SIGKILL)
+            POSIX.kill(processID, SIGKILL)
             _ = waitForExit(of: processID, controller: nil)
             throw RunError.launch("Could not verify the child process group.")
         }
@@ -462,7 +480,7 @@ package enum CommandRunner {
 
     package static func signalProcessGroup(_ processGroup: pid_t, signal: Int32) {
         guard processGroup > 1, processGroup != getpgrp() else { return }
-        Darwin.kill(-processGroup, signal)
+        POSIX.kill(-processGroup, signal)
     }
 
     @discardableResult
@@ -482,7 +500,7 @@ package enum CommandRunner {
     }
 
     private static func processGroupExists(_ processGroup: pid_t) -> Bool {
-        if Darwin.kill(-processGroup, 0) == 0 { return true }
+        if POSIX.kill(-processGroup, 0) == 0 { return true }
         return errno == EPERM
     }
 
@@ -507,7 +525,7 @@ package enum CommandRunner {
                 break
             }
             let count = buffer.withUnsafeMutableBytes { bytes in
-                Darwin.read(descriptor, bytes.baseAddress, bytes.count)
+                POSIX.read(descriptor, bytes.baseAddress, bytes.count)
             }
             if count == 0 { break }
             if count < 0 {
@@ -516,7 +534,7 @@ package enum CommandRunner {
                     var pollDescriptor = pollfd(fd: descriptor,
                                                 events: Int16(POLLIN | POLLHUP),
                                                 revents: 0)
-                    _ = Darwin.poll(&pollDescriptor, 1, 50)
+                    _ = POSIX.poll(&pollDescriptor, 1, 50)
                     continue
                 }
                 if errno == EBADF, controller?.error != nil || controller?.readingStopped == true {
@@ -676,7 +694,7 @@ package enum CommandRunner {
         // signals that would have forced it.
         private func escalate(_ group: pid_t, from step: Int) {
             guard step < CommandRunner.stopSignals.count else { return }
-            Darwin.kill(-group, CommandRunner.stopSignals[step])
+            POSIX.kill(-group, CommandRunner.stopSignals[step])
             DispatchQueue.global(qos: .utility)
                 .asyncAfter(deadline: .now() + CommandRunner.stopGrace) {
                     let stillOwned = self.state.withLock { $0.processGroup == group }
@@ -691,7 +709,7 @@ package enum CommandRunner {
 }
 
 private extension Duration {
-    package var timeInterval: TimeInterval {
+    var timeInterval: TimeInterval {
         let parts = components
         return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
     }
@@ -718,7 +736,7 @@ package struct ProcessPipe {
     package let fileHandleForWriting: FileHandle
 
     package init() throws {
-        try self.init(opening: { Darwin.pipe($0) })
+        try self.init(opening: { POSIX.pipe($0) })
     }
 
     // Takes the call that makes the pipe, so a test can have it fail the way pipe does

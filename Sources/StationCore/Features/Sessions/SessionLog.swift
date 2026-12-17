@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 import Foundation
 
 // A record on disk of the CLI protocol events and what the app did about them.
@@ -34,6 +38,14 @@ package enum SessionLog {
     }
 
     private static func noteMemoryUsage() {
+        #if os(Linux)
+        let fields = ProcFS.memoryFields(of: getpid())
+        guard let resident = fields["VmRSS"] else { return }
+        let mebibyte: UInt64 = 1 << 20
+        note("memory residentMiB=\(resident / mebibyte) "
+            + "peakMiB=\((fields["VmHWM"] ?? resident) / mebibyte) "
+            + "swappedMiB=\((fields["VmSwap"] ?? 0) / mebibyte)")
+        #else
         var info = task_vm_info_data_t()
         let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
         var count = mach_msg_type_number_t(capacity)
@@ -48,6 +60,7 @@ package enum SessionLog {
             + "peakMiB=\(info.ledger_phys_footprint_peak / Int64(mebibyte)) "
             + "residentMiB=\(info.resident_size / mebibyte) "
             + "compressedMiB=\(info.compressed / mebibyte)")
+        #endif
     }
 
     private static let clock: DateFormatter = {
@@ -145,7 +158,7 @@ package enum SessionLog {
 
         private func openIfNeeded(_ url: URL) {
             guard handle == nil else { return }
-            let descriptor = Darwin.open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+            let descriptor = POSIX.open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
             guard descriptor >= 0 else { return }
             var attributes = stat()
             size = fstat(descriptor, &attributes) == 0 ? Int(attributes.st_size) : 0

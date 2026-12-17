@@ -97,10 +97,19 @@ package struct OAuthClient: Codable, Equatable {
     // A port as JSONSerialization reads one: a whole number in range. A JSON number reads
     // as an NSNumber, which a true or false is too, so those are turned away here.
     package static func port(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+        guard let number = value as? NSNumber, !isBoolean(number),
               number.doubleValue == Double(number.intValue), ports.contains(number.intValue)
         else { return nil }
         return number.intValue
+    }
+
+    private static func isBoolean(_ number: NSNumber) -> Bool {
+        #if canImport(Darwin)
+        CFGetTypeID(number) == CFBooleanGetTypeID()
+        #else
+        // Linux Foundation has no CFBoolean. It stores a JSON true or false as a C char.
+        String(cString: number.objCType) == "c"
+        #endif
     }
 
     private static func present(_ value: Any?) -> Any? {

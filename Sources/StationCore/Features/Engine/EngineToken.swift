@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 // The secret a client proves itself with before it may do anything else.
 package enum EngineToken {
@@ -8,14 +7,10 @@ package enum EngineToken {
     // decode megabytes on the main actor.
     package static let unprovenMessageLimit = 4096
 
-    package static func make() throws -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        let status = bytes.withUnsafeMutableBytes {
-            SecRandomCopyBytes(kSecRandomDefault, $0.count, $0.baseAddress!)
-        }
-        guard status == errSecSuccess else {
-            throw LANServerFailure(message: "A secure code could not be created.")
-        }
+    // The system generator draws from the kernel's secure source on every platform.
+    package static func make() -> String {
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
         return Data(bytes).base64URLEncoded
     }
 
