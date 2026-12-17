@@ -14,7 +14,7 @@ package struct DesignImplementationSettings: Equatable {
         var result = original ?? SessionSettings()
         result.model = settings.model
         result.effort = settings.effort
-        result.permissionMode = agent == .claudeCode ? settings.permissionMode : nil
+        result.permissionMode = agent.asksPermissions ? settings.permissionMode : nil
         result.codexSandboxMode = agent == .codex ? settings.codexSandboxMode : nil
         result.copilotAccessMode = agent == .copilot ? settings.copilotAccessMode : nil
         return result
@@ -152,7 +152,7 @@ package final class DesignImplementationDraft {
         var resolved = settings
         resolved.model = model
         resolved.effort = effort
-        resolved.permissionMode = agent == .claudeCode ? permission : nil
+        resolved.permissionMode = agent.asksPermissions ? permission : nil
         resolved.codexSandboxMode = agent == .codex ? codexAccess : nil
         resolved.copilotAccessMode = agent == .copilot ? copilotAccess : nil
         isStarting = true

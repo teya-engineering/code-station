@@ -7,7 +7,7 @@ import StationCore
 extension SessionView {
     // Cards joined to a message. The one on a plan still waiting sits under the plan.
     func opinions(after messageID: UUID) -> [ChatOpinion] {
-        let pending = runner.question(sessionID).map(SessionSecondOpinion.planID)
+        let pending = runner.question(sessionID).flatMap(SessionSecondOpinion.planID)
         return runner.opinions.opinions(sessionID).filter { $0.anchor == messageID && $0.subject.id != pending }
     }
 
@@ -85,7 +85,7 @@ extension SessionView {
     }
 
     private func hasOpinionSubject(_ session: ChatSession) -> Bool {
-        hasJudgeableAnswer
+        hasJudgeableAnswer || runner.question(session.id)?.isPlanApproval == true
             || workingTreeChanges(session) != nil || reviewableDesign(session) != nil
             || (tab == .changes && !store.workingDirectories(for: session).isEmpty)
             || store.workingDirectories(for: session).contains { root in
@@ -219,10 +219,13 @@ extension SessionView {
     }
 
     func opinionCard(_ opinion: ChatOpinion, session: ChatSession) -> some View {
-        let pending = runner.question(sessionID).flatMap { SessionSecondOpinion.planID($0) == opinion.subject.id ? $0 : nil }
+        // A request can be withdrawn or answered elsewhere while the card is open.
+        func pendingPlan() -> PermissionRequest? {
+            SessionSecondOpinion.pendingPlan(for: opinion.subject, request: runner.question(sessionID))
+        }
         let opinions = runner.opinions
         return ChatOpinionCard(
-            opinion: opinion, authorTitle: session.agent.title, planPending: pending != nil,
+            opinion: opinion, authorTitle: session.agent.title, planPending: pendingPlan() != nil,
             toggle: { opinions.toggle($0, of: opinion.id, in: sessionID) },
             send: {
                 let names = Array(NSOrderedSet(array: opinion.lanes.map(\.reviewer.agent.title))) as? [String] ?? []
@@ -230,7 +233,7 @@ extension SessionView {
                                                       names: names.joined(separator: " and "))
                 // A plan still waiting goes back as its answer, so the agent keeps
                 // planning with the points in mind rather than being told no.
-                if let pending {
+                if let pending = pendingPlan() {
                     runner.answer(pending, with: .revise(text), sessionID: sessionID)
                 } else {
                     runner.send(text, sessionID: sessionID)
@@ -238,7 +241,7 @@ extension SessionView {
                 opinions.markSent(opinion.id, count: opinion.ticked.count, in: sessionID)
             },
             approve: {
-                guard let pending else { return }
+                guard let pending = pendingPlan() else { return }
                 runner.answer(pending, with: .allowOnce, sessionID: sessionID)
             },
             askAgain: {

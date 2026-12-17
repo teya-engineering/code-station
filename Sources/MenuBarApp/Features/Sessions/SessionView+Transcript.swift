@@ -597,13 +597,17 @@ extension SessionView {
     @ViewBuilder private func pendingQuestion(projectPath: String) -> some View {
         if let request = runner.question(sessionID) {
             let session = store.session(sessionID)
+            let planID = SessionSecondOpinion.planID(request)
             PermissionCard(request: request,
                            workingDirectories: session.map(store.workingDirectories(for:)) ?? [],
                            projectPath: projectPath,
                            secondOpinion: appSettings.secondOpinionPlacement.showsInMessages
                                ? session.map { session in
-                                   { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: store.messages(of: session.id)),
-                                                         anchor: store.messages(of: session.id).last(where: { !$0.isEmpty })?.id) }
+                                   {
+                                       let messages = store.messages(of: session.id)
+                                       guard let plan = SessionSecondOpinion.planSubject(request, in: messages) else { return }
+                                       askForSecondOpinion(session, on: plan, anchor: messages.last(where: { !$0.isEmpty })?.id)
+                                   }
                                } : nil) { answer in
                 if let engine = commandEngine {
                     engine.answer(request.id, with: answer, in: sessionID)
@@ -611,11 +615,10 @@ extension SessionView {
                     runner.answer(request, with: answer, sessionID: sessionID)
                 }
             }
-            .subjectRail(secondOpinion.ask?.stop == .answer
-                         && secondOpinion.ask?.chatSubject?.id == SessionSecondOpinion.planID(request))
+            .subjectRail(planID != nil && secondOpinion.ask?.stop == .answer
+                         && secondOpinion.ask?.chatSubject?.id == planID)
             .id(request.id)
-            if let session, let opinion = runner.opinions.opinion(on: SessionSecondOpinion.planID(request),
-                                                                 in: sessionID) {
+            if let session, let planID, let opinion = runner.opinions.opinion(on: planID, in: sessionID) {
                 opinionCard(opinion, session: session)
                     .transition(.fadeIn)
             }
