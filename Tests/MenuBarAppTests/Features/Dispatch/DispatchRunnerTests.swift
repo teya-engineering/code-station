@@ -132,6 +132,121 @@ struct DispatchRunnerTests {
     }
 
     @MainActor
+    @Test(arguments: [GrantType.authorizationCodePKCE, .clientCredentials])
+    func overlappingSendsShareOneTokenCall(_ grant: GrantType) async throws {
+        let scratch = ScratchDirectory()
+        let session = URLSession(configuration: stubConfiguration())
+        defer { session.invalidateAndCancel() }
+        let auth = try authStore(in: scratch, session: session, grant: grant,
+                                 refreshToken: grant.usesBrowser ? "refresh" : nil)
+        let runner = DispatchRunner(sessionConfiguration: stubConfiguration())
+        let requests = ["first", "second"].map { SavedRequest(name: $0, url: "https://example.test/\($0)") }
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"renewed"}"#.utf8), delay: 0.1)
+
+        for request in requests {
+            runner.start(request, environment: testEnvironment) {
+                await auth.authorizationHeader(for: testEnvironment)
+            }
+        }
+
+        try #require(await waitUntil {
+            requests.allSatisfy { !runner.isRunning($0.id, in: testEnvironment) }
+        })
+        let calls = StubURLProtocol.requests
+        #expect(calls.filter { $0.url?.host == "id.example.test" }.count == 1)
+        let sent = calls.filter { $0.url?.host == "example.test" }
+        #expect(sent.compactMap { $0.url?.path }.sorted() == ["/first", "/second"])
+        #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer renewed" })
+        #expect(auth.busy.isEmpty)
+    }
+
+    @MainActor
+    @Test func refreshingAnExpiredTokenKeepsThePendingBrowserSignIn() async throws {
+        let scratch = ScratchDirectory()
+        let session = URLSession(configuration: stubConfiguration())
+        defer { session.invalidateAndCancel() }
+        let auth = try authStore(in: scratch, session: session)
+        var config = auth.config(for: testEnvironment)
+        config.callbackURL = "https://client.example.test/callback"
+        config.state = "browser-state"
+        auth.setConfig(config, for: testEnvironment)
+        auth.authenticate(testEnvironment)
+        try #require(await waitUntil { auth.busy.isEmpty })
+        try #require(auth.awaitingPaste.contains(testEnvironment))
+
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"renewed"}"#.utf8))
+        #expect(await auth.authorizationHeader(for: testEnvironment) == "Bearer renewed")
+        #expect(StubURLProtocol.requests.count == 1)
+        #expect(auth.awaitingPaste.contains(testEnvironment))
+
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"signed-in"}"#.utf8))
+        auth.submitRedirect("\(config.callbackURL)?code=answer&state=browser-state", for: testEnvironment)
+        try #require(await waitUntil { auth.busy.isEmpty })
+        #expect(auth.awaitingPaste.isEmpty)
+        #expect(auth.tokens[testEnvironment]?.accessToken == "signed-in")
+    }
+
+    @MainActor
+    @Test(arguments: [GrantType.authorizationCodePKCE, .clientCredentials])
+    func failedRefreshReleasesBothSendsAndAllowsRetry(_ grant: GrantType) async throws {
+        let scratch = ScratchDirectory()
+        let session = URLSession(configuration: stubConfiguration())
+        defer { session.invalidateAndCancel() }
+        let auth = try authStore(in: scratch, session: session, grant: grant)
+        StubURLProtocol.prepare(body: Data(#"{"error":"invalid_grant"}"#.utf8), delay: 0.1)
+
+        let first = Task { await auth.authorizationHeader(for: testEnvironment) }
+        let second = Task { await auth.authorizationHeader(for: testEnvironment) }
+        #expect(await first.value == nil)
+        #expect(await second.value == nil)
+        let expectedCalls = grant == .clientCredentials ? 2 : 1
+        #expect(StubURLProtocol.requests.count == expectedCalls)
+        #expect(auth.busy.isEmpty)
+        #expect(auth.failures[testEnvironment] == "invalid_grant")
+
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"retried"}"#.utf8))
+        #expect(await auth.authorizationHeader(for: testEnvironment) == "Bearer retried")
+        #expect(auth.failures[testEnvironment] == nil)
+    }
+
+    @MainActor
+    @Test func cancellingOneSendLeavesTheSharedRefreshRunning() async throws {
+        let scratch = ScratchDirectory()
+        let session = URLSession(configuration: stubConfiguration())
+        defer { session.invalidateAndCancel() }
+        let auth = try authStore(in: scratch, session: session)
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"renewed"}"#.utf8), delay: 0.5)
+
+        let first = Task { await auth.authorizationHeader(for: testEnvironment) }
+        try #require(await waitUntil { auth.busy.contains(testEnvironment) })
+        first.cancel()
+        #expect(await auth.authorizationHeader(for: testEnvironment) == "Bearer renewed")
+        #expect(await first.value == nil)
+        #expect(StubURLProtocol.requests.count == 1)
+        #expect(auth.busy.isEmpty)
+    }
+
+    @MainActor
+    @Test func cancellingAuthenticationStopsTheRefreshWithoutTryingClientCredentials() async throws {
+        let scratch = ScratchDirectory()
+        let session = URLSession(configuration: stubConfiguration())
+        defer { session.invalidateAndCancel() }
+        let auth = try authStore(in: scratch, session: session, grant: .clientCredentials)
+        StubURLProtocol.prepare(body: Data(#"{"access_token":"late"}"#.utf8), delay: 10)
+
+        let first = Task { await auth.authorizationHeader(for: testEnvironment) }
+        let second = Task { await auth.authorizationHeader(for: testEnvironment) }
+        try #require(await waitUntil { StubURLProtocol.lastRequest != nil })
+        auth.cancelAuthentication(testEnvironment)
+        #expect(await first.value == nil)
+        #expect(await second.value == nil)
+        #expect(StubURLProtocol.requests.count == 1)
+        #expect(auth.busy.isEmpty)
+        #expect(auth.failures[testEnvironment] == "Sign-in was cancelled.")
+        #expect(auth.tokens[testEnvironment]?.accessToken == "expired")
+    }
+
+    @MainActor
     @Test func cancellationDuringAuthenticationNeverSendsAndKeepsEnvironmentsSeparate() async throws {
         StubURLProtocol.prepare(body: Data("ok".utf8))
         let runner = DispatchRunner(sessionConfiguration: stubConfiguration())
@@ -165,6 +280,23 @@ struct DispatchRunnerTests {
         #expect(StubURLProtocol.lastRequest == nil)
     }
 
+    @MainActor
+    private func authStore(in scratch: ScratchDirectory, session: URLSession,
+                           grant: GrantType = .authorizationCodePKCE,
+                           refreshToken: String? = "refresh") throws -> DispatchAuthStore {
+        let defaults = SiteDefaults(
+            dispatch: .init(oauth: .init(grant: grant, authURL: "https://id.example.test/authorize",
+                                         tokenURL: "https://id.example.test/token", clientID: "client")),
+            environments: [.init(name: testEnvironment.name)])
+        let expired = OAuthToken(accessToken: "expired", refreshToken: refreshToken, tokenType: "Bearer",
+                                 expiresAt: .now, obtainedAt: .now, identity: defaults.dispatchOAuth.identity)
+        let encoded = String(decoding: try PersistentFile.makeEncoder().encode(expired), as: UTF8.self)
+        let keychain = KeychainClient(read: { [.dispatchToken(for: testEnvironment.name): encoded] },
+                                      write: { _ in })
+        return DispatchAuthStore(storeURL: scratch.path("auth.json"), keychain: keychain,
+                                 siteDefaults: defaults, session: session, openInBrowser: { _ in })
+    }
+
     private func stubConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
@@ -177,14 +309,15 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var responseDelay: TimeInterval = 0
     nonisolated(unsafe) private static var responseChunkSize: Int?
     nonisolated(unsafe) private static var stopped = false
-    nonisolated(unsafe) private static var receivedRequest: URLRequest?
+    nonisolated(unsafe) private static var receivedRequests: [URLRequest] = []
     private static let stateLock = NSLock()
 
     private let instanceLock = NSLock()
     private var responseWork: DispatchWorkItem?
     private var isStopped = false
 
-    static var lastRequest: URLRequest? { stateLock.withLock { receivedRequest } }
+    static var requests: [URLRequest] { stateLock.withLock { receivedRequests } }
+    static var lastRequest: URLRequest? { requests.last }
     static var wasStopped: Bool { stateLock.withLock { stopped } }
     static func prepare(body: Data, delay: TimeInterval = 0, chunkSize: Int? = nil) {
         stateLock.withLock {
@@ -192,7 +325,7 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             responseDelay = delay
             responseChunkSize = chunkSize
             stopped = false
-            receivedRequest = nil
+            receivedRequests = []
         }
     }
 
@@ -201,9 +334,9 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.stateLock.withLock { Self.receivedRequest = request }
         let (body, delay, chunkSize) = Self.stateLock.withLock {
-            (Self.responseBody, Self.responseDelay, Self.responseChunkSize)
+            Self.receivedRequests.append(request)
+            return (Self.responseBody, Self.responseDelay, Self.responseChunkSize)
         }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
