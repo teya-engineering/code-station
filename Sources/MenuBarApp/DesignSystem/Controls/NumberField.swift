@@ -36,9 +36,12 @@ struct NumberField: View {
         return value
     }
 
-    private var invalid: Bool {
-        validatesEntry && draft.map { Self.validNumber($0, in: range) == nil } == true
+    private var displayedValue: Int? {
+        guard validatesEntry, let draft else { return value }
+        return Self.validNumber(draft, in: range)
     }
+
+    private var invalid: Bool { displayedValue == nil }
 
     private var correction: String {
         "Use \(range.lowerBound.formatted()) to \(range.upperBound.formatted()) whole \(unit.many)."
@@ -49,9 +52,9 @@ struct NumberField: View {
     }
 
     private func commit() {
-        guard let draft, let typed = Self.validNumber(draft, in: range) else { return }
+        guard draft != nil, let typed = displayedValue else { return }
         value = typed
-        self.draft = nil
+        draft = nil
     }
 
     private func leave() {
@@ -60,8 +63,11 @@ struct NumberField: View {
     }
 
     private func stepBy(_ steps: Int) {
+        guard let current = displayedValue else { return }
+        let next = resolved(current + steps * step)
+        guard next != current else { return }
         draft = nil
-        value = resolved(value + steps * step)
+        value = next
     }
 
     private var entry: some View {
@@ -134,9 +140,9 @@ struct NumberField: View {
                     .fixedSize()
                 VStack(spacing: 0) {
                     NumberStepButton(icon: "chevron.up", label: stepLabel("more"),
-                                     enabled: value < range.upperBound) { stepBy(1) }
+                                     enabled: displayedValue.map { $0 < range.upperBound } ?? false) { stepBy(1) }
                     NumberStepButton(icon: "chevron.down", label: stepLabel(step == 1 ? "less" : "fewer"),
-                                     enabled: value > range.lowerBound) { stepBy(-1) }
+                                     enabled: displayedValue.map { $0 > range.lowerBound } ?? false) { stepBy(-1) }
                 }
             }
             .padding(.leading, Space.md)
