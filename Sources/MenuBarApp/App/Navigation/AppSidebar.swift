@@ -326,6 +326,10 @@ struct AppSidebar: View {
                         .motion(Motion.reveal, value: collapsedGroups)
                         .motion(Motion.reveal, value: filterBox.text)
                         .motion(Motion.reveal, value: picks.isActive)
+                        // The selected card opens up to show its whole title, so the cards
+                        // below it, and the ones closing under the card it replaced, move
+                        // with it rather than jumping to their new places.
+                        .motion(Motion.control, value: store.selection)
                     }
                     .scrollPosition($scrollPosition)
                     .sidebarAutoscroll(carry.drag, position: $scrollPosition)

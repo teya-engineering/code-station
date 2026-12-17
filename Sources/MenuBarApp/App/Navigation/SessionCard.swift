@@ -73,7 +73,10 @@ struct SessionCard: View {
                                 }
                             }
                             .frame(minHeight: snoozed == nil ? 0 : 74, alignment: .top)
-                        .contentShape(Rectangle())
+                            // The click on this card is what selects it, and a motion
+                            // outside a button never reaches its label on its own click.
+                            .motion(Motion.control, value: selected)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .sidebarFocusRing($cardFocused)
