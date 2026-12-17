@@ -41,8 +41,8 @@ final class EngineShell {
                 Task { @MainActor in self?.exited(output, status: status) }
             })
         do {
-            try pty.start(shell: TerminalSession.shell, arguments: TerminalSession.shellArguments,
-                          directory: directory, environment: TerminalSession.environment,
+            try pty.start(shell: TerminalShell.path, arguments: TerminalShell.arguments,
+                          directory: directory, environment: TerminalShell.environment,
                           columns: columns, rows: rows)
         } catch {
             output.close()

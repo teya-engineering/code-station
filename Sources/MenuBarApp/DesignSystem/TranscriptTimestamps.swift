@@ -1,41 +1,6 @@
 import Foundation
 import SwiftUI
 
-// How the time an entry happened is written beside it in a transcript.
-enum TimestampFormat: String, CaseIterable, Identifiable, Sendable {
-    case off
-    case time
-    case seconds
-    case smart
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .off: "Off"
-        case .time: "Time"
-        case .seconds: "Seconds"
-        case .smart: "Smart"
-        }
-    }
-}
-
-// Which entries carry a time: every message and every step the agent took, or only the
-// messages, for a quieter transcript.
-enum TimestampScope: String, CaseIterable, Identifiable, Sendable {
-    case messagesAndSteps
-    case messages
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .messagesAndSteps: "Messages and steps"
-        case .messages: "Messages only"
-        }
-    }
-}
-
 struct TranscriptTimestamps: Equatable, Sendable {
     var format: TimestampFormat = .seconds
     var scope: TimestampScope = .messagesAndSteps

@@ -145,7 +145,7 @@ extension SessionRunner {
         var unseen = false
         if noQueuedWork, !swarmTurnEndsQuietly(sessionID, failed: false) {
             unseen = store.noteTurnEnded(for: sessionID)
-            AppNotifier.shared.turnEnded(sessionID: session.id,
+            notifier.turnEnded(sessionID: session.id,
                                          sessionTitle: session.title, failure: nil)
         }
         enqueueSummary(QueuedPrompt(

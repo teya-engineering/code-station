@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let projects = ProjectStore()
     private lazy var runner: SessionRunner = {
         let runner = SessionRunner(store: projects, configs: store)
+        runner.notifier = AppNotifier.shared
         // Agents usually commit at the end of a turn, so the sidebar reads the session's
         // folders again then instead of waiting for the file system to report it.
         runner.onTurnEnded = { [projects, workingTrees] sessionID in
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runner.reviews.onSecondOpinionSettled = opinionSettled
         runner.opinions.onSettled = opinionSettled
         runner.designOpinions.onSettled = opinionSettled
+        runner.designOpinions.captureScreens = { await DesignSecondOpinion.capture($0, in: $1, to: $2) }
         return runner
     }()
     private lazy var scheduledTasks = ScheduledTaskService(

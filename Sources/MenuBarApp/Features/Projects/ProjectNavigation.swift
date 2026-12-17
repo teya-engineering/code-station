@@ -31,7 +31,7 @@ final class ProjectNavigation {
     // A project added to a workspace somewhere other than the sidebar. The sidebar plays
     // the landing in the workspace's row and shows the receipt, so taking the add back
     // flies the tile home the same way wherever it was added.
-    var workspaceAddition: WorkspaceAddition.Added?
+    var workspaceAddition: AddedToWorkspace?
     // A workspace that has just been made. Its row in the sidebar lands with rings.
     var workspaceLanding: UUID?
     var pointedSidebarItem: UUID?
@@ -98,4 +98,12 @@ final class ProjectNavigation {
         preferences.set(workspaceID?.uuidString, forKey: "selectedWorkspaceID")
         savedProjectID = selectedProjectID
     }
+}
+
+// A project just added to a workspace, kept so the add can be taken back.
+struct AddedToWorkspace: Identifiable, Equatable {
+    let id = UUID()
+    let projectID: UUID
+    // The workspace as it stood before the add, which is what an undo puts back.
+    let before: ProjectWorkspace
 }

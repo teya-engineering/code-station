@@ -1,5 +1,5 @@
 import Foundation
-import SwiftUI
+import Observation
 
 // The last git snapshot taken of each worktree, shared by every screen that shows one.
 //

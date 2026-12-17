@@ -170,6 +170,8 @@ final class SessionRunner {
     @ObservationIgnored var takeSwarmNote: (UUID) -> String? = { _ in nil }
     // Whether a session is a swarm's worker or verifier rather than a session of its own.
     @ObservationIgnored var isTeamMember: (UUID) -> Bool = { _ in false }
+    // Who hears about a finished turn or a waiting question when nobody is looking.
+    @ObservationIgnored var notifier: any SessionNotifier = SilentNotifier()
 
     private let persistentAgentSessions: Bool
 
@@ -363,7 +365,7 @@ final class SessionRunner {
         guard let record = records[sessionID], let turn = record.turn,
               record.asked.contains(where: { $0.id == request.id }) else { return }
         record.asked.removeAll { $0.id == request.id }
-        AppNotifier.shared.clear(sessionID: store.userFacingSessionID(for: sessionID))
+        notifier.clear(sessionID: store.userFacingSessionID(for: sessionID))
         onQuestionAnswered(request, answer.allows, sessionID)
         SessionLog.note("answered \(request.toolName) \(request.id) with \(answer.logLabel)",
                         session: sessionID)
@@ -2382,7 +2384,7 @@ final class SessionRunner {
                 // A question wants an answer whatever the person asked for earlier.
                 store.wake(sessionID)
                 if let session = store.session(sessionID) {
-                    AppNotifier.shared.needsInput(
+                    notifier.needsInput(
                         sessionID: store.userFacingSessionID(for: sessionID),
                         sessionTitle: session.title,
                         request: request)
@@ -2726,7 +2728,7 @@ final class SessionRunner {
         // row of its own, so its own title would point at nothing.
         let userFacing = store.userFacingSessionID(for: sessionID)
         guard let session = store.session(userFacing) else { return }
-        AppNotifier.shared.waitWentStale(sessionID: userFacing,
+        notifier.waitWentStale(sessionID: userFacing,
                                          sessionTitle: session.title,
                                          tasks: wait.tasks)
     }
@@ -2912,7 +2914,7 @@ final class SessionRunner {
             if swarmTurnEndsQuietly(sessionID, failed: failure != nil) { return }
             let unseen = store.noteTurnEnded(for: sessionID)
             if notifies, let session = store.session(sessionID) {
-                AppNotifier.shared.turnEnded(
+                notifier.turnEnded(
                     sessionID: store.userFacingSessionID(for: sessionID),
                     sessionTitle: session.title, failure: failure)
             }

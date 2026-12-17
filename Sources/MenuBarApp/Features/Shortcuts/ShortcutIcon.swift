@@ -58,17 +58,6 @@ struct ShortcutIcon: Identifiable, Sendable {
         ShortcutIcon(symbol: "lock", label: "Secrets"),
         ShortcutIcon(symbol: "star", label: "Favourite")
     ]
-
-    // A name that came from a saved file or a site configuration rather than from the
-    // picker. A symbol this build does not have would draw as an empty gap, so anything
-    // the system cannot render is treated as no icon at all.
-    static func resolve(_ symbol: String?) -> String? {
-        guard let symbol = symbol?.trimmed, !symbol.isEmpty,
-              NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil else {
-            return nil
-        }
-        return symbol
-    }
 }
 
 // The grid of glyphs in the shortcut editor, with the first tile standing for no icon so

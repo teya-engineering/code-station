@@ -1,4 +1,3 @@
-import AppKit
 import Darwin
 import Foundation
 
@@ -72,16 +71,6 @@ enum SessionLog {
             writer.append("\(clock.string(from: stamp)) [\(tag)] \(body)\n",
                           to: file, maxBytes: maxBytes)
         }
-    }
-
-    // Where a stuck turn is usually explained, so it is worth having by hand rather than
-    // hunting for the file.
-    static func revealInFinder() {
-        // Nothing has been logged yet on a fresh install, and Finder cannot reveal a file
-        // that is not there.
-        if !FileManager.default.fileExists(atPath: file.path) { note("log opened") }
-        flush()
-        NSWorkspace.shared.activateFileViewerSelecting([file])
     }
 
     // Waits for everything already handed over to reach the disk. Writes are queued, so

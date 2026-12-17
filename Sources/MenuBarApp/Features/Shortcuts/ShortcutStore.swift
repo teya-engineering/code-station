@@ -2,112 +2,6 @@ import Foundation
 import Observation
 import Synchronization
 
-enum ShortcutKind: String, Codable, CaseIterable, Sendable {
-    case command
-    case prompt
-
-    var title: String { self == .command ? "Command" : "Prompt" }
-    var icon: String { self == .command ? "terminal" : "text.quote" }
-}
-
-struct Shortcut: Identifiable, Codable, Equatable, Sendable {
-    let id: UUID
-    var name: String
-    var text: String
-    var kind: ShortcutKind
-    // An SF Symbol drawn beside the name, and nil for a shortcut that goes by its name
-    // alone. Only a symbol the system can render is kept, so a file naming one this
-    // build does not have leaves the shortcut without an icon rather than with a gap.
-    var icon: String?
-    // A nil owner makes the shortcut available in every project.
-    var projectID: UUID?
-    var availableInAllProjects: Bool
-
-    init(id: UUID = UUID(), name: String, text: String, kind: ShortcutKind = .command,
-         icon: String? = nil, projectID: UUID? = nil, availableInAllProjects: Bool = false) {
-        self.id = id
-        self.name = name
-        self.text = text
-        self.kind = kind
-        self.icon = ShortcutIcon.resolve(icon)
-        self.projectID = availableInAllProjects ? nil : projectID
-        self.availableInAllProjects = availableInAllProjects || projectID == nil
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, name, kind, icon, projectID, availableInAllProjects
-        case text = "command"
-    }
-
-    // Records without a kind are commands. Ownerless records join the global library;
-    // project ownership, text and icons survive that migration.
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try container.decode(UUID.self, forKey: .id),
-                  name: try container.decode(String.self, forKey: .name),
-                  text: try container.decode(String.self, forKey: .text),
-                  kind: try container.decodeIfPresent(ShortcutKind.self, forKey: .kind) ?? .command,
-                  icon: try container.decodeIfPresent(String.self, forKey: .icon),
-                  projectID: try container.decodeIfPresent(UUID.self, forKey: .projectID),
-                  availableInAllProjects: try container.decodeIfPresent(
-                    Bool.self, forKey: .availableInAllProjects) ?? false)
-    }
-
-    // A shared command with no icon falls back to the globe to show its wider scope.
-    var glyph: String? {
-        if let icon { return icon }
-        return availableInAllProjects ? "globe" : nil
-    }
-
-    // The folder this run happens in. A project shortcut or a shared Mac shortcut falls
-    // back to the checkout, which is what it means for a project with nothing open:
-    // there is no worktree in front of you, so the folder the worktrees come from is the
-    // honest answer.
-    func directory(projectPath: String?, workspacePath: String? = nil) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        guard projectID != nil || availableInAllProjects else { return home }
-        return workspacePath ?? projectPath ?? home
-    }
-}
-
-// One shortcut in one folder. The same project shortcut can be running in two worktrees
-// at once, and each of those runs has its own state and its own output, so a run is only
-// identified by both together.
-struct ShortcutRun: Hashable, Sendable {
-    let shortcutID: Shortcut.ID
-    let directory: String
-
-    init(_ shortcutID: Shortcut.ID, in directory: String) {
-        self.shortcutID = shortcutID
-        self.directory = directory
-    }
-}
-
-// The screen an output drawer is docked on. A project overview and each session in it are
-// separate screens, so each one remembers the run it is showing.
-enum ShortcutScope: Hashable {
-    case project(UUID)
-    case session(UUID)
-
-    // A workspace screen has no shortcut chips, so nothing is ever filed under one.
-    init?(_ owner: RemovedOwner) {
-        switch owner {
-        case .project(let id): self = .project(id)
-        case .session(let id): self = .session(id)
-        case .workspace: return nil
-        }
-    }
-}
-
-// One shortcut as it is offered in a group of projects. Shared shortcuts have no project
-// of their own, so the project records the checkout they will run in.
-struct ShortcutPlacement: Identifiable, Equatable, Sendable {
-    let shortcut: Shortcut
-    let projectID: UUID
-
-    var id: Shortcut.ID { shortcut.id }
-}
-
 @MainActor
 @Observable
 final class ShortcutStore {
@@ -559,7 +453,7 @@ final class ShortcutStore {
         var saved = shortcut
         saved.name = saved.name.trimmed
         if saved.kind == .command { saved.text = saved.text.trimmed }
-        saved.icon = ShortcutIcon.resolve(saved.icon)
+        saved.icon = Shortcut.drawableIcon(saved.icon)
         if saved.availableInAllProjects { saved.projectID = nil }
         if saved.projectID == nil { saved.availableInAllProjects = true }
         if let index = shortcuts.firstIndex(where: { $0.id == saved.id }) {

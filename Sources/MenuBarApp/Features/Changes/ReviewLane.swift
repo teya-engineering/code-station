@@ -4,11 +4,7 @@ import SwiftUI
 // long while it works, and what it came to once it stops. A running lane names the model it runs on; a finished one drops
 // that to save room and keeps it in the tooltip.
 struct ReviewLane: View {
-    enum State: Equatable {
-        case running
-        case finished(String)
-        case failed(String)
-    }
+    typealias State = ReviewLaneState
 
     let reviewer: SecondOpinion.Reviewer
     let started: Date

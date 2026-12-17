@@ -86,7 +86,7 @@ enum SiteConfigurationForm {
         case .shortcuts:
             let shortcuts = (result.shortcuts ?? []).map {
                 SiteDefaults.ShortcutEntry(name: $0.name.trimmed, command: $0.command.trimmed,
-                                           icon: ShortcutIcon.resolve($0.icon))
+                                           icon: Shortcut.drawableIcon($0.icon))
             }
             guard shortcuts.allSatisfy({ !$0.name.isEmpty && !$0.command.isEmpty }) else {
                 throw ImportError("Every shortcut needs a name and a command.")

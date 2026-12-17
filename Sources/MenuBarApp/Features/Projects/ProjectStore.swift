@@ -1,7 +1,5 @@
-import AppKit
 import Foundation
 import Observation
-import SwiftUI
 
 struct PersistenceFailure: LocalizedError, Equatable, Sendable {
     let message: String

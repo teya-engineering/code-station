@@ -1,6 +1,4 @@
-import AppKit
 import Foundation
-import WebKit
 
 // Other agents look at a design's screens before it is built and pin notes to the spots
 // they are about. Notes wait in a panel beside the canvas: only the ones the person keeps
@@ -83,99 +81,6 @@ enum DesignSecondOpinion {
 
     static let maxNotes = 8
 
-    // MARK: - Pictures
-
-    // Each screen drawn at its own size, light and then dark, by a web view that is never
-    // shown. A page taller than its screen is drawn whole, up to a limit.
-    @MainActor
-    static func capture(_ screens: [DesignScreen], in directory: URL, to folder: URL) async -> [Shot] {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var shots: [Shot] = []
-        for screen in screens {
-            guard let url = DesignManifest.safeURL(for: screen, in: directory) else { continue }
-            let width = CGFloat(screen.width ?? 1280)
-            let height = CGFloat(screen.height ?? 800)
-            let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = .nonPersistent()
-            let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: height),
-                                    configuration: configuration)
-            let window = NSWindow(contentRect: webView.frame, styleMask: [.borderless],
-                                  backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = webView
-            defer {
-                window.close()
-                window.contentView = nil
-            }
-            webView.appearance = NSAppearance(named: .aqua)
-            webView.loadFileURL(url, allowingReadAccessTo: directory)
-            guard await loaded(webView) else { continue }
-            if let full = try? await webView.evaluateJavaScript(
-                "Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)") as? Double,
-               full > height {
-                webView.setFrameSize(CGSize(width: width, height: min(full, 6000)))
-                try? await Task.sleep(for: .milliseconds(120))
-            }
-            let stem = folder.appendingPathComponent(fileStem(screen.id)).path
-            guard let light = await picture(of: webView, width: width) else { continue }
-            let lightPath = stem + "-light.png"
-            guard (try? light.write(to: URL(fileURLWithPath: lightPath))) != nil else { continue }
-            webView.appearance = NSAppearance(named: .darkAqua)
-            try? await Task.sleep(for: .milliseconds(250))
-            var darkPath: String?
-            if let dark = await picture(of: webView, width: width), dark != light,
-               (try? dark.write(to: URL(fileURLWithPath: stem + "-dark.png"))) != nil {
-                darkPath = stem + "-dark.png"
-            }
-            shots.append(Shot(screen: screen, light: lightPath, dark: darkPath))
-        }
-        return shots
-    }
-
-    private static func fileStem(_ id: String) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
-        let stem = String(id.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
-        return stem.isEmpty ? "screen" : stem
-    }
-
-    @MainActor
-    private static func loaded(_ webView: WKWebView) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(15)
-        while ContinuousClock.now < deadline {
-            if !webView.isLoading,
-               (try? await webView.evaluateJavaScript("document.readyState")) as? String == "complete" {
-                // Web fonts and images settle a moment after the document says it is done.
-                try? await Task.sleep(for: .milliseconds(300))
-                return true
-            }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return false
-    }
-
-    @MainActor
-    private static func picture(of webView: WKWebView, width: CGFloat) async -> Data? {
-        let configuration = WKSnapshotConfiguration()
-        // One image pixel to one CSS pixel, so a box a reviewer gives lands on the page.
-        configuration.snapshotWidth = NSNumber(value: Double(width))
-        let image: NSImage? = await withCheckedContinuation { continuation in
-            webView.takeSnapshot(with: configuration) { image, _ in continuation.resume(returning: image) }
-        }
-        guard let image else { return nil }
-        // The snapshot comes back at the screen's backing scale, so it is drawn again at
-        // one pixel per CSS pixel.
-        let size = CGSize(width: width, height: (image.size.height * width / max(image.size.width, 1)).rounded())
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
-                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        bitmap.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        image.draw(in: CGRect(origin: .zero, size: size))
-        NSGraphicsContext.restoreGraphicsState()
-        return bitmap.representation(using: .png, properties: [:])
-    }
-
     // MARK: - Asking
 
     static func prompt(for request: Request) -> String {
@@ -198,7 +103,6 @@ enum DesignSecondOpinion {
             ? "\n\nThe HTML, any handoff.md and the theme are in \(request.designDirectory). Read them to check contrast and tokens, and to name the element a note is about by a CSS selector that matches it in that screen's HTML."
             : "\n\nJudge from the pictures alone. Do not open the design's files. Point at a spot with a box instead of a selector."
         text += """
-
 
         Reply with only a JSON object and no other text:
         {"notes": [{"screen": "<screen id, or null for the whole design>", "selector": "<CSS selector of the element, or null>", "box": {"x": 0, "y": 0, "width": 0, "height": 0} or null, "category": \(categories), "severity": "must" | "should" | "look", "text": "<one or two sentences addressed to the designer>"}]}
@@ -316,7 +220,7 @@ struct DesignOpinion: Identifiable, Equatable {
         var reviewer: SecondOpinion.Reviewer
         var started = Date()
         var ended: Date?
-        var state: ReviewLane.State = .running
+        var state: ReviewLaneState = .running
         var activity = "Taking pictures of the screens"
 
         var id: SecondOpinion.Reviewer { reviewer }
@@ -405,142 +309,3 @@ struct DesignOpinion: Identifiable, Equatable {
     }
 }
 
-// Each Design session's latest second opinion. Kept only while the app runs, like the
-// ones in Chat.
-@MainActor
-@Observable
-final class DesignOpinionStore {
-    private(set) var opinions: [UUID: DesignOpinion] = [:]
-    @ObservationIgnored private var tasks: [UUID: [SecondOpinion.Reviewer: Task<Void, Never>]] = [:]
-    @ObservationIgnored private var captures: [UUID: Task<Void, Never>] = [:]
-    // Called with the session when its last reviewer ends on its own, not when stopped.
-    @ObservationIgnored var onSettled: ((UUID) -> Void)?
-    // How the screens are pictured and a reviewer is asked; tests swap in their own.
-    @ObservationIgnored var captureScreens: @MainActor ([DesignScreen], URL, URL) async -> [DesignSecondOpinion.Shot] = {
-        await DesignSecondOpinion.capture($0, in: $1, to: $2)
-    }
-    @ObservationIgnored var askReviewer: @Sendable (DesignSecondOpinion.Request, SecondOpinion.Reviewer, String,
-                                                    @escaping @Sendable (String) -> Void)
-        async -> Result<[DesignSecondOpinion.Note], SecondOpinion.Failure> = { request, reviewer, path, activity in
-            await DesignSecondOpinion.ask(request, reviewer: reviewer, searchPath: path, activity: activity)
-        }
-
-    func opinion(_ sessionID: UUID) -> DesignOpinion? { opinions[sessionID] }
-
-    // Pictures every screen once, then asks every seat alongside the others. Asking
-    // again replaces the opinion before it.
-    func ask(_ request: DesignSecondOpinion.Request, screens: [DesignScreen], reviewers: [SecondOpinion.Reviewer],
-             executables: [AgentKind: String], in sessionID: UUID) {
-        var seen = Set<SecondOpinion.Reviewer>()
-        let seats = reviewers.filter { executables[$0.agent] != nil && seen.insert($0).inserted }
-        guard !seats.isEmpty else { return }
-        dismiss(sessionID)
-        let opinion = DesignOpinion(request: request, lanes: seats.map { DesignOpinion.Lane(reviewer: $0) })
-        opinions[sessionID] = opinion
-        let capture = captureScreens
-        captures[sessionID] = Task { [weak self] in
-            let shots = await capture(screens, URL(fileURLWithPath: request.designDirectory),
-                                      URL(fileURLWithPath: request.shotsDirectory))
-            guard !Task.isCancelled, let self, self.opinions[sessionID]?.id == opinion.id else { return }
-            self.opinions[sessionID]?.request.shots = shots
-            for seat in seats {
-                self.update(sessionID, seat: seat) { $0.activity = "Looking at \(counted(shots.count, "screen"))" }
-                self.start(seat, executable: executables[seat.agent] ?? request.executable, in: sessionID)
-            }
-        }
-    }
-
-    func retry(_ seat: SecondOpinion.Reviewer, executable: String, in sessionID: UUID) {
-        guard opinions[sessionID]?.lanes.first(where: { $0.reviewer == seat })?.isRunning == false else { return }
-        update(sessionID, seat: seat) { $0 = DesignOpinion.Lane(reviewer: seat, activity: "Looking at the screens") }
-        start(seat, executable: executable, in: sessionID)
-    }
-
-    private func start(_ seat: SecondOpinion.Reviewer, executable: String, in sessionID: UUID) {
-        guard let opinion = opinions[sessionID] else { return }
-        var asked = opinion.request
-        asked.executable = executable
-        let searchPath = ProcessManager.searchPath
-        let ask = askReviewer
-        let id = opinion.id
-        tasks[sessionID, default: [:]][seat] = Task { [weak self, asked] in
-            let outcome = await ask(asked, seat, searchPath) { [weak self] text in
-                Task { @MainActor in
-                    guard self?.opinions[sessionID]?.id == id else { return }
-                    self?.update(sessionID, seat: seat) { $0.activity = text }
-                }
-            }
-            guard !Task.isCancelled, let self, self.opinions[sessionID]?.id == id else { return }
-            self.finish(seat, outcome: outcome, in: sessionID)
-        }
-    }
-
-    // Called by each seat's run when it ends; tests call it directly.
-    func finish(_ seat: SecondOpinion.Reviewer, outcome: Result<[DesignSecondOpinion.Note], SecondOpinion.Failure>,
-                in sessionID: UUID) {
-        tasks[sessionID]?[seat] = nil
-        if case .success(let notes) = outcome { opinions[sessionID]?.take(notes, from: seat) }
-        update(sessionID, seat: seat) { lane in
-            lane.ended = Date()
-            switch outcome {
-            case .success(let notes): lane.state = .finished(notes.isEmpty ? "Nothing worth raising" : counted(notes.count, "note"))
-            case .failure(let failure): lane.state = .failed(failure.message)
-            }
-        }
-        if opinions[sessionID]?.isRunning == false { onSettled?(sessionID) }
-    }
-
-    func stop(_ seat: SecondOpinion.Reviewer, in sessionID: UUID) {
-        tasks[sessionID]?[seat]?.cancel()
-        tasks[sessionID]?[seat] = nil
-        opinions[sessionID]?.lanes.removeAll { $0.reviewer == seat }
-        if opinions[sessionID]?.lanes.isEmpty == true { dismiss(sessionID) }
-    }
-
-    func keep(_ noteID: UUID, in sessionID: UUID) {
-        change(noteID, in: sessionID) { $0.status = .kept }
-    }
-
-    func edit(_ noteID: UUID, text: String, in sessionID: UUID) {
-        let words = text.trimmed
-        guard !words.isEmpty else { return }
-        change(noteID, in: sessionID) { note in
-            note.edited = note.edited || words != note.text
-            note.text = words
-            note.status = .kept
-        }
-    }
-
-    // A dismissed note is gone for good, along with its pin.
-    func dismiss(_ noteID: UUID, in sessionID: UUID) {
-        guard opinions[sessionID]?.notes.contains(where: { $0.id == noteID }) == true else { return }
-        opinions[sessionID]?.notes.removeAll { $0.id == noteID }
-        opinions[sessionID]?.dismissed += 1
-    }
-
-    func markSent(count: Int, in sessionID: UUID) {
-        opinions[sessionID]?.sent = count
-        opinions[sessionID]?.notes.removeAll { $0.status == .kept }
-    }
-
-    func dismiss(_ sessionID: UUID) {
-        captures[sessionID]?.cancel()
-        captures[sessionID] = nil
-        for task in (tasks[sessionID] ?? [:]).values { task.cancel() }
-        tasks[sessionID] = nil
-        if let folder = opinions[sessionID]?.request.shotsDirectory {
-            try? FileManager.default.removeItem(atPath: folder)
-        }
-        opinions[sessionID] = nil
-    }
-
-    private func change(_ noteID: UUID, in sessionID: UUID, _ edit: (inout DesignOpinion.PinnedNote) -> Void) {
-        guard let index = opinions[sessionID]?.notes.firstIndex(where: { $0.id == noteID }) else { return }
-        edit(&opinions[sessionID]!.notes[index])
-    }
-
-    private func update(_ sessionID: UUID, seat: SecondOpinion.Reviewer, _ change: (inout DesignOpinion.Lane) -> Void) {
-        guard let index = opinions[sessionID]?.lanes.firstIndex(where: { $0.reviewer == seat }) else { return }
-        change(&opinions[sessionID]!.lanes[index])
-    }
-}

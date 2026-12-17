@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 
@@ -464,8 +463,8 @@ final class EngineClients {
                 RemoteProject(id: project.id.uuidString,
                               name: project.name,
                               path: project.collapsedPath,
-                              tint: Self.projectTint(project.name),
-                              tintInk: Self.projectTint(project.name, ink: true),
+                              tint: ProjectWheel.hex(for: project.name),
+                              tintInk: ProjectWheel.hex(for: project.name, ink: true),
                               isGit: project.isGitRepository,
                               isMissing: store.isMissing(project),
                               sessions: rows[project.id] ?? [])
@@ -501,15 +500,5 @@ final class EngineClients {
         let data = try? JSONEncoder().encode(RemoteError(message: message, code: code))
         return data.flatMap { String(data: $0, encoding: .utf8) }
             ?? #"{"type":"error","message":"The command failed."}"#
-    }
-
-    private static func projectTint(_ name: String, ink: Bool = false) -> String {
-        let tint = Theme.projectTint(for: name)
-        var color = NSColor.gray
-        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
-            color = NSColor(ink ? tint.ink : tint.colour).usingColorSpace(.sRGB) ?? .gray
-        }
-        return String(format: "#%02X%02X%02X", Int(color.redComponent * 255),
-                      Int(color.greenComponent * 255), Int(color.blueComponent * 255))
     }
 }

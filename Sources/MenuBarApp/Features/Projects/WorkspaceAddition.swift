@@ -6,13 +6,6 @@ import SwiftUI
 // would only slow the person down.
 @MainActor
 enum WorkspaceAddition {
-    struct Added: Identifiable, Equatable {
-        let id = UUID()
-        let projectID: UUID
-        // The workspace as it stood before the add, which is what an undo puts back.
-        let before: ProjectWorkspace
-    }
-
     // The receipt rises once the landing has been seen, not on top of it.
     static let receiptDelay: Duration = .milliseconds(380)
 

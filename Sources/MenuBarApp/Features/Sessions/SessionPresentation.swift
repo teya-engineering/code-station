@@ -116,7 +116,7 @@ extension SessionRunner {
     func swarmSettled(_ sessionID: UUID) {
         guard !state(sessionID).isBusy, let session = store.session(sessionID) else { return }
         store.noteTurnEnded(for: sessionID)
-        AppNotifier.shared.turnEnded(sessionID: sessionID, sessionTitle: session.title, failure: nil)
+        notifier.turnEnded(sessionID: sessionID, sessionTitle: session.title, failure: nil)
     }
 
     // Called when the last reviewer working for a session ends. It leaves the person
@@ -127,7 +127,7 @@ extension SessionRunner {
         guard !isAskingSecondOpinion(sessionID), !state(sessionID).isBusy,
               let session = store.session(sessionID) else { return }
         store.noteSecondOpinionReady(for: sessionID)
-        AppNotifier.shared.secondOpinionReady(sessionID: store.userFacingSessionID(for: sessionID),
+        notifier.secondOpinionReady(sessionID: store.userFacingSessionID(for: sessionID),
                                               sessionTitle: session.title)
     }
 }

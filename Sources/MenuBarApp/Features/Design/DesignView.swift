@@ -453,11 +453,6 @@ struct DesignView: View {
     }
 }
 
-enum DesignSplitLayout {
-    static let minimumCanvasWidth: CGFloat = 320
-    static let barHeight: CGFloat = 42
-}
-
 struct DesignElementSelection: Equatable {
     let selector: String
     let tag: String
