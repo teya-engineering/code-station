@@ -40,7 +40,11 @@ struct AppSidebar: View {
     @State private var askingTask: Project?
     @State private var importingSessions: SessionImportRequest?
     @State private var sessionVisibility = SidebarSessionVisibility()
-    @State private var renderedSessionIDs: Set<UUID> = []
+    // Which session cards are built, as the cards report it. Held outside SwiftUI's
+    // tracking because it changes with every selection and every scroll that builds a
+    // card, and a rail redrawn for each of those made opening a session slow. Only a
+    // reveal reads it, and it waits for its card instead of being woken.
+    @State private var renderedSessions = RenderedSessions()
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var scrollOffset: CGFloat = 0
     @State private var filterBox = SidebarFilterBox()
@@ -51,16 +55,6 @@ struct AppSidebar: View {
     @State var picks = SidebarMultiSelection()
     @State private var note = TransientNote()
     @FocusState private var filterFocused: Bool
-
-    private struct SessionRevealTarget: Equatable {
-        let id: UUID?
-        let isRendered: Bool
-    }
-
-    private var sessionRevealTarget: SessionRevealTarget {
-        SessionRevealTarget(id: store.navigation.sessionToReveal,
-                            isRendered: store.navigation.sessionToReveal.map(renderedSessionIDs.contains) ?? false)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -349,9 +343,9 @@ struct AppSidebar: View {
                                               onLanded: { carry.flightLanded($0, in: carrySurroundings) })
                         }
                     }
-                    .onPreferenceChange(SidebarRenderedSessionsKey.self) { renderedSessionIDs = $0 }
-                    .onDisappear { renderedSessionIDs = [] }
-                    .task(id: sessionRevealTarget) { await reveal(with: scroller) }
+                    .onPreferenceChange(SidebarRenderedSessionsKey.self) { renderedSessions.ids = $0 }
+                    .onDisappear { renderedSessions.ids = [] }
+                    .task(id: store.navigation.sessionToReveal) { await reveal(with: scroller) }
                     .task(id: store.navigation.projectToReveal) { await revealProject(with: scroller) }
                 }
             }
@@ -1082,12 +1076,20 @@ struct AppSidebar: View {
         // laid out again before there is anything to scroll to.
         await Task.yield()
         guard !Task.isCancelled, expansion[containerID] != false else { return }
-        guard renderedSessionIDs.contains(id) else {
+        if !renderedSessions.ids.contains(id) {
             // A card far down an unfolded list is not built until it is near the screen,
-            // so scrolling to its row is what builds it. The request stays until the card
-            // reports itself, and the scroll that follows settles it in place.
+            // so scrolling to its row is what builds it, and the scroll below settles it
+            // in place once it reports itself. It is looked for on a short beat rather
+            // than by waking the rail as cards are built, which would redraw it each
+            // time. A card that has not come in two seconds keeps the request.
             scroller.scrollTo(id)
-            return
+            var beats = 0
+            while !renderedSessions.ids.contains(id) {
+                guard beats < 120 else { return }
+                beats += 1
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled else { return }
+            }
         }
         withAnimation(reduceMotion ? nil : Motion.reveal) {
             scroller.scrollTo(id)
@@ -1882,4 +1884,9 @@ struct SidebarArrangement: Equatable {
     let id: UUID
     var pinned = false
     var placement: SidebarPlacement?
+}
+
+@MainActor
+private final class RenderedSessions {
+    var ids: Set<UUID> = []
 }

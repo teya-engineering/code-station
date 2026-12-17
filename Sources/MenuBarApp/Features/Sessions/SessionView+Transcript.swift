@@ -88,7 +88,7 @@ extension SessionView {
                 let visibleMessages = transcriptWindow.visibleMessages(in: store.messages(of: session.id))
                 transcriptContent(session, messages: visibleMessages, state: state,
                                   projectPath: projectPath) {
-                    transcriptWindow.loadEarlier(totalCount: store.messages(of: session.id).count)
+                    transcriptWindow.loadEarlier(in: store.messages(of: session.id))
                     // Land on the oldest message the page just added, so the reader
                     // starts at the beginning of what they asked for and reads forward
                     // into what they had already.
@@ -177,6 +177,7 @@ extension SessionView {
                 // it fades in once, already full and already at its end, rather than
                 // arriving empty and filling in.
                 await store.transcriptReady(sessionID)
+                transcriptWindow.settle(in: store.messages(of: session.id))
                 await Task.yield()
                 if let agentFocus {
                     transcriptWindow.reveal(agentFocus.messageID, in: store.messages(of: session.id))
@@ -269,7 +270,7 @@ extension SessionView {
                 }
             }
 
-            let hiddenCount = transcriptWindow.hiddenCount(totalCount: store.messages(of: session.id).count)
+            let hiddenCount = transcriptWindow.hiddenCount(in: store.messages(of: session.id))
             if hiddenCount > 0 {
                 LoadEarlierMessages(hiddenCount: hiddenCount, action: loadEarlier)
             }

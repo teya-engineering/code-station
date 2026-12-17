@@ -85,7 +85,7 @@ struct SessionView: View {
     @State var composerBarWidth: CGFloat = 340
     @State var exportingDesignMaterials = false
     @State private var fileReferenceReturn = false
-    @State var transcriptWindow = TranscriptWindow()
+    @State var transcriptWindow = TranscriptWindow(openingWeight: 150)
     @State var transcriptPinnedToBottom = true
     // Held by the pane rather than by any one message, since the whole point of it is
     // to carry a selection from a paragraph in one message into a paragraph in another.

@@ -18,4 +18,10 @@ package final class SessionAttention {
         finished.insert(sessionID)
         return true
     }
+
+    // Every view that reads the set redraws on any write to it, even one that changes
+    // nothing, and opening a session clears its mark whether it had one or not.
+    package func clearFinished(_ sessionID: UUID) {
+        if finished.contains(sessionID) { finished.remove(sessionID) }
+    }
 }

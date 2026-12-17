@@ -416,7 +416,7 @@ struct DesignConversation: View {
                     }
                     if hiddenCount > 0 {
                         LoadEarlierMessages(hiddenCount: hiddenCount) {
-                            transcriptWindow.loadEarlier(totalCount: store.messages(of: session.id).count)
+                            transcriptWindow.loadEarlier(in: store.messages(of: session.id))
                             guard let earliestID = transcriptWindow
                                 .visibleMessages(in: store.messages(of: session.id)).first?.id else { return }
                             Task {

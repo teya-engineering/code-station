@@ -232,7 +232,7 @@ package final class ProjectStore {
                 release(id, for: .open)
             }
             if case .session(let id) = newValue {
-                attention.finished.remove(id)
+                attention.clearFinished(id)
                 if markedUnread.contains(id) { setMarkedUnread(false, for: id) }
                 hold(id, for: .open)
             }
@@ -265,9 +265,9 @@ package final class ProjectStore {
     // MARK: - Lookups
 
     package func project(_ id: UUID) -> Project? {
-        projects.first { $0.id == id } ?? folders.first { $0.id == id }
+        projects.element(withID: id) ?? folders.element(withID: id)
     }
-    package func workspace(_ id: UUID) -> ProjectWorkspace? { workspaces.first { $0.id == id } }
+    package func workspace(_ id: UUID) -> ProjectWorkspace? { workspaces.element(withID: id) }
     // The member a workspace's sessions work in. Nil while it has none.
     package func lead(of workspace: ProjectWorkspace) -> Project? {
         workspace.leadProjectID.flatMap(project)
@@ -280,7 +280,7 @@ package final class ProjectStore {
     package func owningWorkspace(_ id: UUID) -> ProjectWorkspace? {
         workspace(id) ?? leavingWorkspaces.first { $0.id == id }
     }
-    package func session(_ id: UUID) -> ChatSession? { sessions.first { $0.id == id } }
+    package func session(_ id: UUID) -> ChatSession? { sessions.element(withID: id) }
 
     package var protectedWorktreePaths: Set<String> {
         var paths = Set(pendingSessionRemovals.flatMap(\.worktrees).map(\.path))
@@ -342,7 +342,7 @@ package final class ProjectStore {
     }
 
     package func sidebarSession(_ id: UUID) -> ChatSession? {
-        sidebarSessions.first { $0.id == id }
+        sidebarSessions.element(withID: id)
     }
 
     package func standaloneSessions(for projectID: UUID) -> [ChatSession] {
@@ -526,7 +526,7 @@ package final class ProjectStore {
     }
 
     package func clearFinished(_ sessionID: UUID) {
-        attention.finished.remove(userFacingSessionID(for: sessionID))
+        attention.clearFinished(userFacingSessionID(for: sessionID))
     }
 
     // A Build can have a separate Design conversation. Dismissing the visible recap clears
@@ -539,7 +539,7 @@ package final class ProjectStore {
             sessions[i].recap = nil
             changed = true
         }
-        attention.finished.remove(visibleID)
+        attention.clearFinished(visibleID)
         if changed {
             publishSidebarSessions()
             scheduleIndexSave()
@@ -1933,7 +1933,7 @@ package final class ProjectStore {
     }
 
     private func clearSessionMemory(_ sessionID: UUID) {
-        attention.finished.remove(sessionID)
+        attention.clearFinished(sessionID)
         attention.markedUnread.remove(sessionID)
         holds[sessionID] = nil
         transcripts[sessionID] = nil
@@ -1979,7 +1979,7 @@ package final class ProjectStore {
     package func hold(_ sessionID: UUID, for reason: TranscriptHold) {
         guard index(sessionID) != nil else { return }
         if reason == .open || reason == .remote {
-            attention.finished.remove(userFacingSessionID(for: sessionID))
+            attention.clearFinished(userFacingSessionID(for: sessionID))
         }
         holds[sessionID, default: []].insert(reason)
         evictWhenWritten.remove(sessionID)
@@ -2435,7 +2435,7 @@ package final class ProjectStore {
     }
 
     private func index(_ sessionID: UUID) -> Int? {
-        sessions.firstIndex { $0.id == sessionID }
+        sessions.position(of: sessionID)
     }
 
     // The one way to change what the app knows about a session, so the rail's copy and the

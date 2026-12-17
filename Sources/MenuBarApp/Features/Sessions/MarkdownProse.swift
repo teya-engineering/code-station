@@ -520,20 +520,33 @@ private struct MarkdownTableRowLayout: Layout {
 
     let preferredWidths: [CGFloat]
 
+    // Every layout pass over the transcript asks each row for its size again, and a
+    // long answer can hold tables with hundreds of cells. The cells only change when
+    // the row is rebuilt, which starts a fresh cache, so a width measured once keeps
+    // its height.
+    struct Cache {
+        var heights: [CGFloat: CGFloat] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
     func sizeThatFits(proposal: ProposedViewSize,
                       subviews: Subviews,
-                      cache: inout ()) -> CGSize {
+                      cache: inout Cache) -> CGSize {
         let widths = columnWidths(availableWidth: proposal.width, count: subviews.count)
+        let width = widths.reduce(0, +)
+        if let height = cache.heights[width] { return CGSize(width: width, height: height) }
         let height = zip(subviews, widths).map { subview, width in
             subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }.max() ?? 0
-        return CGSize(width: widths.reduce(0, +), height: height)
+        cache.heights[width] = height
+        return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect,
                        proposal: ProposedViewSize,
                        subviews: Subviews,
-                       cache: inout ()) {
+                       cache: inout Cache) {
         let widths = columnWidths(availableWidth: bounds.width, count: subviews.count)
         var x = bounds.minX
         for (subview, width) in zip(subviews, widths) {

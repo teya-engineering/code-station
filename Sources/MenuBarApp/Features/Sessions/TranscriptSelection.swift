@@ -54,25 +54,24 @@ final class TranscriptSelection {
         let role: TranscriptTextRole
     }
 
-    private var registrations: [Registration] = []
+    // Keyed by the view, because a long transcript registers hundreds of views as it
+    // opens and searching a list for each one made opening it slow. Reading order comes
+    // from the frames, so the keys need no order of their own.
+    private var registrations: [ObjectIdentifier: Registration] = [:]
     private var anchor: Caret?
     private var focus: Caret?
 
     // MARK: - Membership
 
+    // A table being rewritten as a turn streams can move a cell to another row, so a view
+    // already known still takes the role it arrives with. A view that is gone may leave
+    // its key to a new one at the same address, which simply takes the entry over.
     func register(_ view: NSTextView, role: TranscriptTextRole = .block) {
-        prune()
-        // A table being rewritten as a turn streams can move a cell to another row, so
-        // a view already known still takes the role it arrives with.
-        if let index = registrations.firstIndex(where: { $0.view === view }) {
-            registrations[index].role = role
-            return
-        }
-        registrations.append(Registration(view: view, role: role))
+        registrations[ObjectIdentifier(view)] = Registration(view: view, role: role)
     }
 
     func unregister(_ view: NSTextView) {
-        registrations.removeAll { $0.view == nil || $0.view === view }
+        registrations[ObjectIdentifier(view)] = nil
         if anchor?.view === view || focus?.view === view {
             anchor = nil
             focus = nil
@@ -150,7 +149,7 @@ final class TranscriptSelection {
     // searching would cost far more than carrying them.
     private func placed() -> [Block] {
         prune()
-        return registrations
+        return registrations.values
             .compactMap { registration in
                 registration.view.map {
                     Block(view: $0, frame: $0.convert($0.bounds, to: nil), role: registration.role)
@@ -164,7 +163,7 @@ final class TranscriptSelection {
     }
 
     private func prune() {
-        registrations.removeAll { $0.view == nil }
+        registrations = registrations.filter { $0.value.view != nil }
     }
 
     private func caret(atWindowPoint windowPoint: CGPoint) -> Caret? {
