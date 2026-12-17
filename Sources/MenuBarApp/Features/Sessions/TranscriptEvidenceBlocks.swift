@@ -31,18 +31,33 @@ struct TranscriptTraceSpec: Equatable, Sendable {
         }
         // Spans are timed from the trace's start, which the block gives as a clock time.
         // Without one the waterfall still draws, and just has no clock to show.
-        let base = wire.time.flatMap(Self.date).map { Int64($0.timeIntervalSince1970 * 1_000_000_000) } ?? 0
+        let base = wire.time.flatMap(Self.date).flatMap {
+            nanos($0.timeIntervalSince1970, perUnit: 1_000_000_000)
+        } ?? 0
+        var earliest = Int64.max
+        var latest = Int64.min
         let spans = wire.spans.prefix(spanLimit).compactMap { span -> Trace.Span? in
             let id = span.id.trimmed
-            guard !id.isEmpty, span.start.isFinite, span.duration.isFinite else { return nil }
+            guard !id.isEmpty,
+                  let offset = nanos(span.start, perUnit: 1_000_000),
+                  let duration = nanos(max(span.duration, 0), perUnit: 1_000_000),
+                  let start = Int64(exactly: Int128(base) + Int128(offset)),
+                  let end = Int64(exactly: Int128(start) + Int128(duration)) else { return nil }
+
+            // The waterfall measures every offset from the earliest span, even across services.
+            let first = min(earliest, start)
+            let last = max(latest, end)
+            guard !last.subtractingReportingOverflow(first).overflow else { return nil }
+            earliest = first
+            latest = last
             let parent = span.parent?.trimmed.nilIfBlank
             return Trace.Span(
                 id: id, parentID: parent,
                 service: span.service.trimmed.nilIfBlank ?? "unknown",
                 operation: span.name?.trimmed ?? "",
                 kind: span.kind?.trimmed.nilIfBlank ?? "unspecified",
-                startNanos: base + Int64(span.start * 1_000_000),
-                durationNanos: Int64(max(span.duration, 0) * 1_000_000),
+                startNanos: start,
+                durationNanos: duration,
                 isError: span.error ?? false,
                 statusMessage: span.message?.trimmed.nilIfBlank,
                 attributes: WireValue.texts(span.attributes).sorted { $0.key < $1.key }
@@ -53,11 +68,17 @@ struct TranscriptTraceSpec: Equatable, Sendable {
         guard !spans.isEmpty else { return .failure(.unreadable) }
         let traceID = TraceInput.traceID(from: wire.traceId ?? "") ?? wire.traceId?.trimmed ?? ""
         let dropped = wire.spans.count - spans.count
+        // Leave room for both the dropped spans and the rows the waterfall adds to the total.
+        let omitted = min(max(wire.omitted ?? 0, 0), Int.max - wire.spans.count)
         return .success(TranscriptTraceSpec(
             title: wire.title?.trimmed.nilIfBlank,
             server: wire.server?.trimmed.nilIfBlank,
-            omittedSpans: max(wire.omitted ?? 0, 0) + max(dropped, 0),
+            omittedSpans: omitted + dropped,
             trace: Trace(traceID: traceID, spans: spans)))
+    }
+
+    private static func nanos(_ value: Double, perUnit: Double) -> Int64? {
+        Int64(exactly: (value * perUnit).rounded(.towardZero))
     }
 
     // What can still be made out of a block that cannot be read, often one cut off part
