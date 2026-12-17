@@ -59,6 +59,8 @@ struct TerminalScrollbackSettingsTests {
         input.selectText(nil)
         try await type("1", in: editor)
         try press("\r", keyCode: 36, in: window)
+        try pressArrow(up: true, in: window)
+        try pressArrow(up: false, in: window)
         try await Task.sleep(for: .milliseconds(100))
         #expect(editor.string == "1")
         #expect(settings.terminalScrollback == 10_000)
@@ -78,6 +80,62 @@ struct TerminalScrollbackSettingsTests {
         #expect(Preferences.terminalScrollback.read(in: preferences) == 500)
         #expect(!shell.screenText().contains("line-0\n"))
         #expect(shell.screenText().contains("line-1999"))
+    }
+
+    @Test func arrowsAndButtonsApplyOnlyTheSteppedLimit() async throws {
+        var writes: [Int] = []
+        let limit = Binding(get: { writes.last ?? 5_000 }, set: { writes.append($0) })
+        let view = NumberField(value: limit, range: TerminalScrollback.range, step: TerminalScrollback.step,
+                               unit: ("line", "lines"), width: NumberFieldMetrics.wideWidth,
+                               accessibilityLabel: "Terminal scrollback in lines", validatesEntry: true)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        let hosting = NSHostingController(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = hosting
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        #expect(await waitUntil { field(in: hosting.view) != nil })
+        let input = try #require(field(in: hosting.view))
+        func enter(_ text: String) async throws {
+            input.selectText(nil)
+            try await type(text, in: try #require(input.currentEditor() as? NSTextView))
+        }
+
+        func clickStep(up: Bool) throws {
+            let field = input.convert(input.bounds, to: nil)
+            let right = hosting.view.convert(hosting.view.bounds, to: nil).maxX
+            let point = CGPoint(x: right - Space.xs - ControlHeight.xs / 2,
+                                y: field.midY + (up ? Space.sm : -Space.sm))
+            let mouse = TestMouse()
+            try mouse.send(.leftMouseDown, at: point, in: window)
+            try mouse.send(.leftMouseUp, at: point, in: window)
+        }
+
+        try await enter("10000")
+        try pressArrow(up: false, in: window)
+        #expect(await waitUntil { input.stringValue == "9500" })
+        try await enter("99999")
+        try pressArrow(up: true, in: window)
+        #expect(await waitUntil { input.stringValue == "100000" })
+        #expect(writes == [9_500, 100_000])
+
+        // A saved limit at one end must not disable a step from the other end.
+        try await enter("500")
+        try pressArrow(up: false, in: window)
+        try clickStep(up: true)
+        #expect(await waitUntil { input.stringValue == "1000" })
+        try await enter("501")
+        try pressArrow(up: false, in: window)
+        #expect(await waitUntil { input.stringValue == "500" })
+        try await enter("100000")
+        try pressArrow(up: true, in: window)
+        try clickStep(up: false)
+        #expect(await waitUntil { input.stringValue == "99500" })
+        #expect(writes == [9_500, 100_000, 1_000, 500, 99_500])
     }
 
     private func follow(_ settings: AppSettings, shell: TerminalSession) {
@@ -106,9 +164,14 @@ struct TerminalScrollbackSettingsTests {
         }
     }
 
-    private func press(_ text: String, keyCode: UInt16, in window: NSWindow) throws {
+    private func pressArrow(up: Bool, in window: NSWindow) throws {
+        let arrow = try #require(UnicodeScalar(up ? NSUpArrowFunctionKey : NSDownArrowFunctionKey))
+        try press(String(arrow), keyCode: up ? 126 : 125, modifiers: [.function, .numericPad], in: window)
+    }
+
+    private func press(_ text: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) throws {
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: text,
             charactersIgnoringModifiers: text, isARepeat: false, keyCode: keyCode))
         window.sendEvent(event)
