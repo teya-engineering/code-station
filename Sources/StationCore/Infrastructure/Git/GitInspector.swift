@@ -104,9 +104,12 @@ package enum GitInspector {
         // which is what we need for per-file counts.
         let status = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall"], in: url,
                              timeout: commandTimeout)
-        guard status.ok else { return .state(.failed(status.failureMessage)) }
-
-        var files = parseStatus(status.text)
+        var local: [String: GitChange]
+        do {
+            local = try statusByPath(status)
+        } catch {
+            return .state(.failed(error.localizedDescription))
+        }
 
         let lastCommit = snapshot.hasCommits ? "HEAD" : Git.emptyTree
         let numstat = ["--numstat", "-z"] + Git.plainDiff + ["-M"]
@@ -114,18 +117,16 @@ package enum GitInspector {
             ? [["diff", lastCommit] + numstat]
             : [["diff"] + numstat, ["diff", "--cached"] + numstat]
         let counts = lineCounts(countArguments, tool: tool, url: url, timeout: commandTimeout)
-        for i in files.indices {
-            if let count = counts[files[i].path] {
-                files[i].apply(count)
-            } else if files[i].isUntracked {
+        for path in local.keys {
+            if let count = counts[path] {
+                local[path]?.apply(count)
+            } else if local[path]?.isUntracked == true {
                 // Untracked files are not in any diff, so count their lines ourselves.
-                let measured = measureUntracked(at: root.appendingPathComponent(files[i].path))
-                files[i].added = measured.lines
-                files[i].removed = measured.lines == nil ? nil : 0
-                files[i].isBinary = measured.isBinary
+                let measured = measureUntracked(at: root.appendingPathComponent(path))
+                local[path]?.apply((measured.lines, measured.lines == nil ? nil : 0, measured.isBinary))
             }
         }
-        files.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        let files = local.values.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         snapshot.files = files
 
         if (findingRemoteBase || comparingToRemote) && snapshot.hasCommits {
@@ -137,7 +138,7 @@ package enum GitInspector {
                                     in: url, timeout: commandTimeout)
             guard committed.ok else { return .state(.failed(committed.failureMessage)) }
             let entries = parseNameStatus(committed.text)
-            var merged = merging(files, with: entries)
+            var merged = merging(local, with: entries)
             let baseCounts = lineCounts([["diff", base.commit] + numstat],
                                         tool: tool, url: url, timeout: commandTimeout)
             let changed = Set(entries.map(\.path))
@@ -267,32 +268,26 @@ package enum GitInspector {
     // to the base, so a file the branch added reads as added. A local rename that the
     // base diff sees as a separate delete and add stays one renamed row, since the old
     // path's deletion is part of the local work.
-    package static func merging(_ local: [GitChange],
+    package static func merging(_ local: [String: GitChange],
                         with committed: [(path: String, originalPath: String?, kind: GitStatusKind)]) -> [GitChange] {
         var files = local
-        var index = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1.path, $0) })
-        let renamedAway = Set(local.compactMap(\.originalPath))
+        let renamedAway = Set(local.values.compactMap(\.originalPath))
         for entry in committed {
-            if let at = index[entry.path] {
-                guard files[at].kind != .conflicted && !files[at].isUntracked else { continue }
-                if entry.originalPath == nil && files[at].originalPath != nil { continue }
-                files[at].kind = entry.kind
-                files[at].originalPath = entry.originalPath
+            if var file = files[entry.path] {
+                guard file.kind != .conflicted && !file.isUntracked else { continue }
+                if entry.originalPath == nil && file.originalPath != nil { continue }
+                file.kind = entry.kind
+                file.originalPath = entry.originalPath
+                files[entry.path] = file
             } else if renamedAway.contains(entry.path) {
                 continue
             } else {
-                index[entry.path] = files.count
-                files.append(GitChange(path: entry.path,
-                                       originalPath: entry.originalPath,
-                                       kind: entry.kind,
-                                       isStaged: false,
-                                       isUnstaged: false,
-                                       added: nil,
-                                       removed: nil,
-                                       isBinary: false))
+                files[entry.path] = GitChange(path: entry.path, originalPath: entry.originalPath,
+                                              kind: entry.kind, isStaged: false, isUnstaged: false,
+                                              isBinary: false)
             }
         }
-        return files
+        return Array(files.values)
     }
 
     // How many files hold work git does not have yet. A folder that is gone or is not a
@@ -309,7 +304,10 @@ package enum GitInspector {
             let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
             guard exists && isDirectory.boolValue else { return 0 }
             let status = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall"], in: url)
-            if status.ok { return parseStatus(status.text).count }
+            if status.ok {
+                guard !status.truncated else { return nil }
+                return Set(parseStatus(status.text).map(\.path)).count
+            }
             return status.errorText.lowercased().contains("not a git repository") ? 0 : nil
         }
     }

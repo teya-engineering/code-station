@@ -3,9 +3,31 @@ import Foundation
 // Readers for what git prints: status, name-status and numstat records, and unified diffs.
 extension GitInspector {
 
+    // After git rm --cached, one path can have two records. A single diff would
+    // hide one side, and discarding both would restore the file then trash it.
+    package static func statusByPath(_ status: Git.Output) throws(GitFailure) -> [String: GitChange] {
+        guard status.ok else { throw GitFailure(message: status.failureMessage) }
+        guard !status.truncated else { throw GitFailure(message: "Git did not return the full list of changes.") }
+
+        var files: [String: GitChange] = [:]
+        for file in parseStatus(status.text) {
+            if let other = files.updateValue(file, forKey: file.path) {
+                switch (other.kind, file.kind) {
+                case (.deleted, .untracked), (.untracked, .deleted):
+                    throw GitFailure(message: "Git has a staged deletion and an untracked file at \(file.path). "
+                                     + "Resolve this in Git and refresh.")
+                default:
+                    throw GitFailure(message: "Git lists more than one change for \(file.path). "
+                                     + "Resolve this in Git and refresh.")
+                }
+            }
+        }
+        return files
+    }
+
     // Porcelain v1 records are "XY path", NUL separated. A rename adds a second record
     // holding the old path.
-    package static func parseStatus(_ text: String) -> [GitChange] {
+    static func parseStatus(_ text: String) -> [GitChange] {
         let records = text.components(separatedBy: "\0")
         var files: [GitChange] = []
         var i = 0

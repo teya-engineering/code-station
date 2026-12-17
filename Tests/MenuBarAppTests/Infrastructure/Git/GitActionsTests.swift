@@ -59,6 +59,30 @@ struct GitActionsTests {
         #expect(repo.read("README.md") == "hello")
     }
 
+    @Test(arguments: [false, true])
+    func discardRefusesAReplacementAtADeletedOrRenamedPath(renamed: Bool) async throws {
+        let repo = try GitRepo()
+        try repo.write("other.txt", "original")
+        try repo.commit("Add other file")
+        try repo.write("other.txt", "keep this edit")
+        if renamed {
+            try repo.git("mv", "README.md", "guide.md")
+        } else {
+            try repo.git("rm", "README.md")
+        }
+        let selected = await GitInspector.snapshot(at: repo.path).localFiles
+        try #require(selected.count == 2)
+        try repo.write("README.md", "replacement")
+        let before = try repo.git("status", "--porcelain=v1", "-z")
+
+        let error = await GitActions.discard(selected, at: repo.path)
+
+        #expect(error?.contains("README.md") == true)
+        #expect(try repo.git("status", "--porcelain=v1", "-z") == before)
+        #expect(repo.read("README.md") == "replacement")
+        #expect(repo.read("other.txt") == "keep this edit")
+    }
+
     // Git has no copy of an untracked file, so the trash is the only version left of it.
     @Test func discardTrashesAnUntrackedFile() async throws {
         let repo = try GitRepo()
