@@ -213,6 +213,23 @@ struct TraceTests {
         #expect(Trace.tickText(0, step: 1) == "0")
     }
 
+    @Test func drawsAndZoomsTheLongestTraceWithoutOverflow() throws {
+        let span = Self.span("a", start: 0, duration: .max)
+        let trace = Trace(traceID: "t", spans: [span, Self.span("b", start: 0, duration: 1)])
+        #expect(trace.ownTime["api"] == Int64.max)
+        #expect(trace.ticks(in: trace.wholeWindow).offsets.last == 8_000_000_000_000_000_000)
+        #expect(Trace.offsetNanos(at: 1, length: trace.durationNanos) == Int64.max)
+        #expect(trace.zoomWindow(around: span) == nil)
+        let zoom = try #require(trace.zoomWindow(.max, .max))
+        #expect(zoom.upperBound == Int64.max)
+        #expect(!trace.ticks(in: zoom).offsets.isEmpty)
+    }
+
+    @Test func aZeroLengthSpanAtTheLastNanosecondHasAWindow() {
+        let trace = Trace(traceID: "t", spans: [Self.span("a", start: .max, duration: 0)])
+        #expect(trace.wholeWindow == Int64.max...Int64.max)
+    }
+
     @Test func writesTimesForReadingOnTheirOwn() {
         #expect(Trace.spacedDuration(17_060_000_000) == "17.06 s")
         #expect(Trace.spacedDuration(900_000) == "900 µs")

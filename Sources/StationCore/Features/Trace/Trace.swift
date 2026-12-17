@@ -160,7 +160,8 @@ package struct Trace: Equatable, Sendable {
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.span) })
 
         var busy: [String: [ClosedRange<Int64>]] = [:]
-        var ownTime: [String: Int64] = [:]
+        // Parallel spans can add up to more time than the whole trace can hold.
+        var ownTime: [String: Int128] = [:]
         for row in rows {
             let stretches = (childIDs[row.id] ?? []).compactMap { byID[$0] }
                 .map { $0.startNanos...$0.endNanos }
@@ -180,7 +181,7 @@ package struct Trace: Equatable, Sendable {
                 let to = min(stretch.upperBound, row.span.endNanos)
                 return total + max(to - from, 0)
             }
-            ownTime[row.span.service, default: 0] += max(row.span.durationNanos - below, 0)
+            ownTime[row.span.service, default: 0] += Int128(max(row.span.durationNanos - below, 0))
         }
 
         var failuresBelow: [String: Int] = [:]
@@ -202,7 +203,7 @@ package struct Trace: Equatable, Sendable {
         self.parentIDs = parentIDs
         self.childIDs = childIDs
         self.busy = busy
-        self.ownTime = ownTime
+        self.ownTime = ownTime.mapValues { Int64(clamping: $0) }
         self.failuresBelow = failuresBelow
         self.failurePath = failurePath
         spansByID = byID
@@ -210,7 +211,9 @@ package struct Trace: Equatable, Sendable {
         endNanos = unique.map(\.endNanos).max() ?? 0
     }
 
-    package var wholeWindow: ClosedRange<Int64> { startNanos...max(endNanos, startNanos + 1) }
+    package var wholeWindow: ClosedRange<Int64> {
+        startNanos...max(endNanos, Int64(clamping: Int128(startNanos) + 1))
+    }
 
     package func span(_ id: String) -> Span? { spansByID[id] }
 
@@ -384,10 +387,12 @@ extension Trace {
         let to = window.upperBound - startNanos
         let step = Self.niceStep(max(to - from, 1))
         var offsets: [Int64] = []
-        var tick = (from + step - 1) / step * step
+        // The first tick past the window can fall outside Int64.
+        let interval = Int128(step)
+        var tick = (Int128(from) + interval - 1) / interval * interval
         while tick <= to {
-            offsets.append(tick)
-            tick += step
+            offsets.append(Int64(tick))
+            tick += interval
         }
         return (step, offsets)
     }
@@ -451,6 +456,12 @@ extension Trace {
 }
 
 extension Trace {
+    // At the right edge, converting the length to Double can round it past Int64.max.
+    package static func offsetNanos(at fraction: Double, length: Int64) -> Int64 {
+        guard fraction > 0 else { return 0 }
+        return fraction >= 1 ? length : Int64(fraction * Double(length))
+    }
+
     // A zoom held inside the trace and never narrower than a reader can still tell apart.
     // A window that takes in the whole trace is no zoom at all, so it comes back as nil.
     // A twenty-thousandth of the trace, and never under 50µs unless the trace itself is
@@ -458,23 +469,24 @@ extension Trace {
     package var narrowestZoom: Int64 { max(durationNanos / 20_000, min(50_000, durationNanos / 10), 1) }
 
     package func zoomWindow(_ from: Int64, _ to: Int64) -> ClosedRange<Int64>? {
-        let narrowest = narrowestZoom
-        var lower = min(from, to)
-        var upper = max(from, to)
+        let narrowest = Int128(narrowestZoom)
+        var lower = Int128(min(from, to))
+        var upper = Int128(max(from, to))
         if upper - lower < narrowest {
             let middle = lower + (upper - lower) / 2
             lower = middle - narrowest / 2
             upper = middle + narrowest / 2
         }
-        lower = max(lower, startNanos)
-        upper = min(upper, endNanos)
+        lower = max(lower, Int128(startNanos))
+        upper = min(upper, Int128(endNanos))
         guard lower > startNanos || upper < endNanos, upper > lower else { return nil }
-        return lower...upper
+        return Int64(lower)...Int64(upper)
     }
 
     // The span with a little room either side, so its edges are not on the frame.
     package func zoomWindow(around span: Span) -> ClosedRange<Int64>? {
-        let room = max(span.durationNanos * 15 / 100, narrowestZoom)
-        return zoomWindow(span.startNanos - room, span.endNanos + room)
+        let room = max(Int128(span.durationNanos) * 15 / 100, Int128(narrowestZoom))
+        return zoomWindow(Int64(clamping: Int128(span.startNanos) - room),
+                          Int64(clamping: Int128(span.endNanos) + room))
     }
 }
