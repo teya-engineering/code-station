@@ -536,7 +536,7 @@ package enum Preferences {
         if store.object(forKey: "sessionResumeBriefsEnabled") != nil {
             return store.bool(forKey: "sessionResumeBriefsEnabled")
         }
-        return false
+        return true
     }
 
     package static func setSessionRecapsEnabled(
