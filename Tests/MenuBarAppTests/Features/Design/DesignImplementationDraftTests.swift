@@ -17,7 +17,8 @@ struct DesignImplementationDraftTests {
         let created = store.newSession(in: project.id, seed: .init(agent: .codex, model: "gpt-5.6-sol", mode: .design))
         store.setSettings(SessionSettings(model: "gpt-5.6-sol", effort: "high", codexSandboxMode: .workspaceWrite), for: created.id)
         session = try #require(store.session(created.id))
-        catalog = AgentCatalog(paths: [.codex: "/codex", .claudeCode: "/claude", .copilot: "/copilot"],
+        catalog = AgentCatalog(paths: [.codex: "/codex", .claudeCode: "/claude", .copilot: "/copilot",
+                                       .kiro: "/kiro", .opencode: "/opencode"],
                                preferences: preferences.store)
         catalog.setDefaults(SessionSettings(model: "sonnet", effort: "medium", permissionMode: .manual), for: .claudeCode)
         catalog.setDefaults(SessionSettings(model: "auto", effort: "low", copilotAccessMode: .workspace), for: .copilot)
@@ -80,6 +81,21 @@ struct DesignImplementationDraftTests {
         #expect(draft.settings == session.settings)
         #expect(!draft.isExpanded)
         #expect(draft.text == "Keep me.")
+    }
+
+    @Test(arguments: [AgentKind.kiro, .opencode], [PermissionMode.manual, .plan])
+    func acpPermissionsSurviveTheImplementationHandoff(agent: AgentKind, mode: PermissionMode) throws {
+        let draft = DesignImplementationDraft(session: session, catalog: catalog)
+        draft.chooseAgent(agent)
+        draft.edit { $0.permissionMode = mode }
+
+        let selection = try #require(draft.start())
+        #expect(selection.agent == agent)
+        #expect(selection.settings.permissionMode == mode)
+        let applied = selection.applying(to: session.settings)
+        #expect(applied.permissionMode == mode)
+        #expect(applied.codexSandboxMode == nil)
+        #expect(applied.copilotAccessMode == nil)
     }
 
     @Test func modelChangesAndDiscoveredCapabilitiesResetIncompatibleEffort() {

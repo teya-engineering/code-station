@@ -6,6 +6,8 @@ import Foundation
 // is the agent asking a real question with options to choose from.
 package struct PermissionRequest: Identifiable, Equatable, Sendable {
     package let id: String
+    // A later request can reuse the CLI's id while a review is still on screen.
+    package let instanceID = UUID()
     package let toolName: String
     package let title: String
     // What the call will actually do, taken from its input: the command a Bash call is
@@ -29,6 +31,7 @@ package struct PermissionRequest: Identifiable, Equatable, Sendable {
     package var askedAt = Date()
 
     package var isQuestion: Bool { !questions.isEmpty }
+    package var isPlanApproval: Bool { !isQuestion && subjectIsMarkdown }
 }
 
 package struct AgentQuestion: Identifiable, Equatable, Sendable {
