@@ -173,7 +173,7 @@ struct SessionMemoryLimitRunnerTests {
 
     // At most 32 MiB of payload, with a deadline even if the test fails. A separate
     // process group exercises commands that escape the CLI's own group.
-    private static let allocate = """
+    private static let childCommand = """
     /usr/bin/perl -e '
         use POSIX qw(setsid);
         setsid() != -1 or die "setsid failed";
@@ -187,9 +187,50 @@ struct SessionMemoryLimitRunnerTests {
         my $memory = "x" x int($ARGV[1]);
         sleep 15;
         exit(length($memory) == 0);
-    ' "$folder" 33554432 &
-    wait
+    ' "$folder" 33554432
     """
+
+    private static let allocate = childCommand + " &\nwait"
+
+    @Test func keepsChildGroupsAfterNormalExitUntilSessionRemovalOrQuit() async throws {
+        // The child must not hold the CLI's pipes open after the parent exits.
+        let script = """
+        \(Self.start)
+        \(Self.childCommand) >/dev/null 2>&1 &
+        wait_for "$folder/finish"
+        printf '%s\\n' '{"type":"turn.completed"}'
+        """
+        let fixture = try RunnerHarness(agent: .codex, script: script)
+        defer { fixture.tearDown() }
+        let other = try RunnerHarness(agent: .codex, script: script)
+        defer { other.tearDown() }
+
+        func finishTurn(in harness: RunnerHarness) async throws -> ProcessIdentity {
+            let id = harness.session.id
+            harness.runner.send("Start a server", sessionID: id)
+            let server = try await child(in: harness)
+            try #require(await waitUntil(timeout: .seconds(5)) {
+                ShellRegistry.tasks.running().contains(server)
+            })
+            try Data().write(to: harness.scratch.path("finish"))
+            try #require(await waitUntil(timeout: .seconds(5)) { harness.runner.state(id) == .idle })
+            #expect(server.isAlive)
+            return server
+        }
+
+        let server = try await finishTurn(in: fixture)
+        defer { if server.isAlive { kill(server.pid, SIGKILL) } }
+        let unrelated = try await finishTurn(in: other)
+        defer { if unrelated.isAlive { kill(unrelated.pid, SIGKILL) } }
+
+        try #require(fixture.runner.beginRemoval(fixture.session.id))
+        fixture.runner.finishRemoval(fixture.session.id)
+        #expect(await waitUntil(timeout: .seconds(5)) { !server.isAlive })
+        #expect(unrelated.isAlive)
+
+        other.runner.stopAll()
+        #expect(await waitUntil(timeout: .seconds(5)) { !unrelated.isAlive })
+    }
 
     @Test(arguments: [AgentKind.codex, .claudeCode, .copilot])
     func stopsRunawayChildrenAndKeepsQueuedWorkPaused(agent: AgentKind) async throws {

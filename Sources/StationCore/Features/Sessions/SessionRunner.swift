@@ -2868,6 +2868,9 @@ package final class SessionRunner {
             takeBack(steer, turn: turn, sessionID: sessionID)
         }
         turn.steersInFlight = [:]
+        // Only the active turn's memory guard knows which groups survived the CLI.
+        let carried = startedGroups(sessionID)
+        records[sessionID]?.startedGroups = carried
         records[sessionID]?.turn = nil
         records[sessionID]?.hasFinishedResponse = false
         records[sessionID]?.runningTools = []
@@ -2875,10 +2878,6 @@ package final class SessionRunner {
         records[sessionID]?.wait = nil
         // The process that parked them is gone, so nothing is listening for an answer.
         records[sessionID]?.asked = []
-        // Read out before the assignment: both sides reach for `records`, and writing
-        // through the subscript holds it exclusively for as long as the right side runs.
-        let carried = startedGroups(sessionID)
-        records[sessionID]?.startedGroups = carried
         cleanUp(turn)
         // Only a turn the person started speaks up: a title or recap run mirrors the
         // same advisor and would say the same thing again.
