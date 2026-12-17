@@ -4,6 +4,31 @@ import Testing
 @testable import StationCore
 
 struct GitCompareToRemoteTests {
+    @Test func aStagedDeletionAndAnUntrackedFileAtOnePathFailBeforeComparison() async throws {
+        let repo = try GitRepo()
+        try repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        try repo.git("rm", "--cached", "README.md")
+        try repo.write("README.md", "untracked work")
+        try repo.write("other.txt", "also untracked")
+
+        let local = await GitInspector.snapshot(at: repo.path)
+        let compared = await GitInspector.snapshot(at: repo.path, comparingToLastCommit: true, comparingToRemote: true)
+        for snapshot in [local, compared] {
+            guard case .failed(let message) = snapshot.state else {
+                Issue.record("A staged deletion with an untracked replacement needs an explicit error")
+                continue
+            }
+            #expect(message.contains("README.md"))
+            #expect(message.contains("staged deletion"))
+            #expect(message.contains("untracked"))
+            #expect(snapshot.files.isEmpty)
+            #expect(snapshot.localFiles.isEmpty)
+        }
+        #expect(await GitInspector.uncommittedFileCount(at: repo.path) == 2)
+        #expect(repo.read("README.md") == "untracked work")
+        #expect(try repo.git("diff", "--cached", "--name-status") == "D\tREADME.md")
+    }
+
     @Test func listsCommittedAndUncommittedWorkSinceTheBranchLeftTheRemote() async throws {
         let (repo, remote) = try branchedFromOrigin()
         defer { withExtendedLifetime(remote) {} }
@@ -238,14 +263,8 @@ struct GitCompareToRemoteTests {
     }
 
     @Test func aLocalRenameTheBaseSeesAsDeleteAndAddStaysOneRow() {
-        let local = [GitChange(path: "new.txt",
-                               originalPath: "old.txt",
-                               kind: .renamed,
-                               isStaged: true,
-                               isUnstaged: false,
-                               added: nil,
-                               removed: nil,
-                               isBinary: false)]
+        let local = ["new.txt": GitChange(path: "new.txt", originalPath: "old.txt", kind: .renamed,
+                                          isStaged: true, isUnstaged: false, isBinary: false)]
         let merged = GitInspector.merging(local, with: [("old.txt", nil, .deleted), ("new.txt", nil, .added)])
         #expect(merged.count == 1)
         #expect(merged[0].kind == .renamed && merged[0].originalPath == "old.txt")
@@ -261,14 +280,8 @@ struct GitCompareToRemoteTests {
     }
 
     @Test func aFileTheBranchAddedReadsAsAddedEvenWhenEditedSince() {
-        let local = [GitChange(path: "new.txt",
-                               originalPath: nil,
-                               kind: .modified,
-                               isStaged: false,
-                               isUnstaged: true,
-                               added: nil,
-                               removed: nil,
-                               isBinary: false)]
+        let local = ["new.txt": GitChange(path: "new.txt", kind: .modified, isStaged: false,
+                                          isUnstaged: true, isBinary: false)]
         let merged = GitInspector.merging(local, with: [("new.txt", nil, .added)])
         #expect(merged.count == 1)
         #expect(merged[0].kind == .added)
