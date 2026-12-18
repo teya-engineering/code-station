@@ -40,10 +40,6 @@ final class SwarmBandModel {
     private(set) var owesEndNote = false
     // The step the New swarm dialog is on.
     var step: SwarmWizardStep = .brief
-    // A further swarm is being planned from a running one. Its draft is kept here when the
-    // dialog closes, so it opens again where it was left.
-    private(set) var planning = false
-    var next: SwarmDraft?
     // Counts each time something comes back to the Swarm seat, so its glyph can answer.
     private(set) var seatHops = 0
     private var serial = 0
@@ -81,24 +77,10 @@ final class SwarmBandModel {
     // The swarm is gone. Smoke still in the air is left to clear.
     func ended() {
         closeAll()
-        planning = false
         ending = nil
     }
 
     func endNoteShown() { owesEndNote = false }
-
-    func planNext(_ draft: @autoclosure () -> SwarmDraft) {
-        if next == nil { next = draft() }
-        planning = true
-    }
-
-    func stopPlanning() { planning = false }
-
-    // The planned swarm has started, so its draft has done its work.
-    func finishPlanning() {
-        planning = false
-        next = nil
-    }
 
     func hopSeat() { seatHops += 1 }
 
@@ -505,7 +487,7 @@ struct SwarmBand: View {
                 .surface(Theme.card, cornerRadius: Radius.control, border: Theme.swarmEdge)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 if !tucked {
-                    Text(swarm.title)
+                    Text(swarm.label)
                         .font(Typography.title)
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)

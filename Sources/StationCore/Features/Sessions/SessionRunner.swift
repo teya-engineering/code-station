@@ -170,6 +170,10 @@ package final class SessionRunner {
     @ObservationIgnored package var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
     // Whether the swarm a session leads has a member with a turn running.
     @ObservationIgnored package var isTeamAtWork: (UUID) -> Bool = { _ in false }
+    // Whether the session's own turn ending is only a step in a swarm it coordinates
+    // itself. A session that owns swarms with coordinators of their own still has its
+    // turns told, since its chat is not theirs. Nil asks `isTeamAtWork`.
+    @ObservationIgnored package var coordinatesTeamAtWork: ((UUID) -> Bool)?
     // Hands over, once, what a swarm member's next turn should be told about a stop.
     @ObservationIgnored package var takeSwarmNote: (UUID) -> String? = { _ in nil }
     // Whether a session is a swarm's worker or verifier rather than a session of its own.

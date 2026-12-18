@@ -44,20 +44,18 @@ struct SwarmCanvas: View {
                 header(width: geo.size.width)
                 if let (swarm, viewer) = membership {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: swarms, model: model,
-                             playback: playback, namespace: portraits, new: new)
+                             playback: playback, namespace: portraits)
                 }
             }
             .background(Theme.background)
             .clipped()
         }
-        // The New swarm dialog stands over the board while a further swarm is planned.
-        .disabled(model.planning)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Swarm")
         .accessibilityIdentifier("swarm-canvas")
-        .focusBoundary(active: playback.panel == nil && !menus.isOpen && dialogs.current == nil && !model.planning)
+        .focusBoundary(active: playback.panel == nil && !menus.isOpen && dialogs.current == nil)
         .background {
-            if dialogs.current == nil && !menus.isOpen && !model.planning {
+            if dialogs.current == nil && !menus.isOpen {
                 Button("") { escape() }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.escape, modifiers: [])
@@ -91,12 +89,15 @@ struct SwarmCanvas: View {
                 Text("Swarm").font(Typography.body.weight(.semibold))
             }
             Spacer(minLength: 0)
-            if narrow {
-                GlyphButton(icon: "plus", active: true, action: new)
-                    .appTooltip("New swarm").accessibilityLabel("New swarm")
-            } else {
-                ActionButton(title: "New swarm", tone: .green, icon: "plus", action: new)
-                    .accessibilityIdentifier("swarm-new")
+            // A session that coordinates its own swarm leads one at a time.
+            if owner != nil {
+                if narrow {
+                    GlyphButton(icon: "plus", active: true, action: new)
+                        .appTooltip("New swarm").accessibilityLabel("New swarm")
+                } else {
+                    ActionButton(title: "New swarm", tone: .green, icon: "plus", action: new)
+                        .accessibilityIdentifier("swarm-new")
+                }
             }
             GlyphButton(icon: "xmark", action: model.closeAll)
                 .appTooltip("Return to chat").accessibilityLabel("Return to chat")
@@ -116,10 +117,16 @@ struct SwarmCanvas: View {
         else { model.closeAll() }
     }
 
+    // The session that owns the swarm, where its coordinator is a session of its own.
+    private var owner: UUID? { membership?.swarm.host }
+
+    // Another swarm is set up over the owning session's chat, so the board gives way.
     private func new() {
-        guard let id = membership?.swarm.id, let lead = store.session(id) else { return }
+        guard let owner else { return }
         playback.playing = false
         playback.flight = nil
-        model.planNext(SwarmDraft(lead: lead.agent, installed: runner.catalog.availableAgents))
+        model.closeAll()
+        swarms.setOpenRoom(nil, for: owner)
+        swarms.openSetup(for: owner)
     }
 }

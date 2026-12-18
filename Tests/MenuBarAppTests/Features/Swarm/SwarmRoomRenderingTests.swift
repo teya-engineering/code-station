@@ -1,0 +1,162 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import MenuBarApp
+@testable import StationCore
+
+// The rail, a swarm's room and the lines on the sidebar card, drawn in a real window so
+// their layout is checked at the widths and team sizes a person can reach.
+@MainActor
+@Suite(.serialized)
+struct SwarmRoomRenderingTests {
+    private static let names = ["Outbox relay", "Flaky checkout test", "Docs sweep",
+                                "Move every payment retry onto the transactional outbox", "Tidy"]
+
+    private func stops(_ count: Int) -> [SwarmStop] {
+        let standings = [SwarmStanding(words: "3 working", tone: .working),
+                         SwarmStanding(words: "1 needs you", tone: .needsYou),
+                         SwarmStanding(words: "Finished", tone: .finished),
+                         SwarmStanding(words: "Standing by", tone: .quiet),
+                         SwarmStanding(words: "Stopped", tone: .quiet)]
+        return (0..<count).map { SwarmStop(id: UUID(), name: Self.names[$0], standing: standings[$0]) }
+    }
+
+    private func window(_ view: some View, size: CGSize, dark: Bool) -> (NSWindow, NSView) {
+        let host = NSHostingController(rootView: view)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentViewController = host
+        window.setContentSize(size)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        return (window, host.view)
+    }
+
+    // A rail with five swarms and a long name keeps one height at every width: names give
+    // way before the row wraps or grows.
+    @Test(arguments: [false, true])
+    func theRailKeepsOneHeightWithFiveSwarms(reduceMotion: Bool) async throws {
+        let stops = stops(5)
+        let frame = Frame()
+        func rail(_ stops: [SwarmStop], selected: UUID?) -> some View {
+            VStack(spacing: 0) {
+                SwarmRail(stops: stops, selected: selected,
+                          addBlocked: stops.count == 5 ? "A session leads up to 5 swarms. End one to start another." : nil,
+                          select: { _ in }, add: {}, tuck: {})
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
+                Theme.background
+            }
+            .environment(TooltipPresenter()).environment(MenuPresenter())
+            .appOverlays()
+            .environment(\._accessibilityReduceMotion, reduceMotion)
+        }
+        let (window, view) = window(rail(stops, selected: stops[3].id), size: CGSize(width: 1200, height: 200),
+                                    dark: reduceMotion)
+        defer { window.close() }
+        for width in [1200.0, 860.0, 620.0, 480.0] {
+            window.setContentSize(CGSize(width: width, height: 200))
+            await settle(view)
+            #expect(abs(frame.size.width - width) < 1, "width \(width)")
+            #expect(abs(frame.size.height - SwarmMetrics.rail) <= 1, "width \(width)")
+            try capture(view, name: "rail-\(Int(width))", reduceMotion: reduceMotion)
+        }
+    }
+
+    // The room keeps to the pane at any width, with the team over the thread.
+    @Test(arguments: [false, true])
+    func aRoomShowsItsTeamAndItsOwnThread(reduceMotion: Bool) async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let host = try fixture.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
+        fixture.swarms.openSetup(for: host.id)
+        fixture.swarms.editDraft(host.id) {
+            $0.name = "Outbox relay"
+            $0.task = "Move payment retries onto the outbox"
+        }
+        let started = await fixture.swarms.startHosted(host.id)
+        try #require(started)
+        let swarm = try #require(fixture.swarms.hosted(by: host.id).first)
+        let worker = try await fixture.add("relay", to: swarm.id)
+        _ = try await fixture.add("verifier", role: .verifier, to: swarm.id)
+        fixture.busy = [worker.id]
+        fixture.store.append(ChatMessage(role: .assistant, text: "I split the work in two and briefed @relay."),
+                             to: swarm.id)
+        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
+                                   preferences: fixture.scratch.preferences.store)
+        let focus = Focus()
+        let model = SwarmBandModel()
+        let frame = Frame()
+        let room = SwarmRoom(swarm: swarm, model: model, composerFocused: Bindable(focus).on)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
+            .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
+            .environment(settings)
+            .appOverlays()
+            .environment(\._accessibilityReduceMotion, reduceMotion)
+        let (window, view) = window(room, size: CGSize(width: 1060, height: 720), dark: reduceMotion)
+        defer { window.close() }
+
+        for width in [1060.0, 520.0] {
+            window.setContentSize(CGSize(width: width, height: 720))
+            await settle(view)
+            #expect(abs(frame.size.width - width) < 1, "width \(width)")
+            try capture(view, name: "room-\(Int(width))", reduceMotion: reduceMotion)
+        }
+    }
+
+    // Five swarms on a card: three lines, then one row for the rest, at one height each.
+    @Test(arguments: [false, true])
+    func aCardShowsThreeLinesAndFoldsTheRest(reduceMotion: Bool) async throws {
+        func rows(_ count: Int, _ standing: Swarm.Standing) -> [SidebarCrew.Row] {
+            (0..<count).map {
+                SidebarCrew.Row(id: UUID(), name: "fix-\($0 + 1)", agent: .claudeCode, role: .worker,
+                                standing: standing, selected: false)
+            }
+        }
+        let stops = stops(5)
+        let teams = [rows(3, .working), rows(9, .needsYou), [], rows(2, .standingBy), rows(1, .standingBy)]
+        let lines = zip(stops, teams).map { stop, team in
+            SidebarSwarmLines.Line(id: stop.id, name: stop.name, rows: team, standing: stop.standing,
+                                   finished: stop.standing.tone == .finished ? .init(merged: 2) : nil)
+        }
+        let frame = Frame()
+        let card = VStack(spacing: 0) {
+            SidebarSwarmLines(lines: lines, picked: lines[0].id, openSwarm: { _ in }, openMember: { _, _ in })
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
+            Spacer(minLength: 0)
+        }
+        .frame(width: 266)
+        .environment(TooltipPresenter()).environment(MenuPresenter())
+        .appOverlays()
+        .environment(\._accessibilityReduceMotion, reduceMotion)
+        let (window, view) = window(card, size: CGSize(width: 266, height: 260), dark: reduceMotion)
+        defer { window.close() }
+        await settle(view)
+
+        let line = SwarmMetrics.crewStrip + 1
+        #expect(frame.size.height > line * CGFloat(SwarmMetrics.cardLines))
+        #expect(frame.size.height < line * CGFloat(SwarmMetrics.cardLines + 2))
+        try capture(view, name: "card-lines", reduceMotion: reduceMotion)
+    }
+
+    @Observable final class Frame { var size = CGSize.zero }
+    @Observable final class Focus { var on = false }
+
+    private func settle(_ view: NSView) async {
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(20))
+            view.layoutSubtreeIfNeeded()
+        }
+    }
+
+    private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {
+        guard let directory = ProcessInfo.processInfo.environment["SWARM_REVIEW_DIRECTORY"] else { return }
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try #require(bitmap.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name)-reduce-\(reduceMotion).png"))
+    }
+}

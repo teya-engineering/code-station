@@ -74,6 +74,14 @@ struct SessionView: View {
     // Where the Swarm seat sits, so the band under the tabs can put its wash under it.
     @State var swarmSeatFrame = CGRect.zero
     @State var swarmBand = SwarmBandModel()
+    // What the open swarm room has hanging from its team row. A room has its own, so a
+    // card open in one never shows in the next.
+    @State var roomBand = SwarmBandModel()
+    // The room's composer has a focus of its own. Two composers bound to one flag fight
+    // over the caret.
+    @State var roomComposerFocused = false
+    // Whether the room on show came from further along the rail than the last one.
+    @State var roomForward = true
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
     @State var shortcutEditor: ShortcutEditorRequest?
@@ -389,6 +397,19 @@ struct SessionView: View {
             .background(recapShortcut)
             .background(stopShortcut)
             .background(swarmShortcut)
+            .background(swarmRoomKeys)
+            // A swarm opened from the sidebar card or a marker is shown on the conversation.
+            .onChange(of: swarms?.openRoom(of: sessionID)?.id) { old, room in
+                roomBand = SwarmBandModel()
+                if room != nil {
+                    tab = .conversation
+                    previews.hide()
+                    composerFocused = false
+                } else if old != nil {
+                    roomComposerFocused = false
+                    composerFocused = true
+                }
+            }
             .background(WindowAnchor(monitor: findMonitor))
             .background(WindowAnchor(monitor: commandFindMonitor)
                 .keyMonitor(commandFindMonitor, follows: .findInConversation))
@@ -680,7 +701,8 @@ struct SessionView: View {
     private var escapeIsUnclaimed: Bool {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
             && !findFocused && !previewAddressFocused
-            && swarms?.openDraft(for: sessionID) == nil && !swarmBand.hasSurface
+            && swarms?.openDraft(for: sessionID) == nil && !swarmBand.hasSurface && !roomBand.hasSurface
+            && roomBand.board == nil
     }
 
     // The Swarm seat's key works wherever the seat is on the rail.
@@ -690,6 +712,22 @@ struct SessionView: View {
                 .appShortcut(.swarm)
                 .opacity(0)
                 .accessibilityHidden(true)
+        }
+    }
+
+    // Option Command Left and Right step through the chat and the swarms from anywhere
+    // on the conversation, the composer included.
+    @ViewBuilder private var swarmRoomKeys: some View {
+        if tab == .conversation, let swarms, !swarms.hosted(by: sessionID).isEmpty,
+           !swarms.isBandTucked(sessionID), dialogs.current == nil {
+            ZStack {
+                Button("") { stepRoom(-1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
+                Button("") { stepRoom(1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
         }
     }
 
@@ -707,7 +745,8 @@ struct SessionView: View {
     }
 
     @ViewBuilder private var stopShortcut: some View {
-        let target = visibleConversationID
+        // In a swarm's room the turn on screen is its coordinator's.
+        let target = (tab == .conversation ? swarms?.openRoom(of: sessionID)?.id : nil) ?? visibleConversationID
         let state = runner.state(target)
         if state.isBusy, state != .stopping, escapeIsUnclaimed,
            !recapState.isOpen, !commandPalette.isPresented,

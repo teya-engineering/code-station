@@ -211,7 +211,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             swarms.recordDecision(request, allowed: allowed, in: sessionID)
         }
         runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
-        runner.isTeamMember = { [swarms] id in swarms.coordinator(of: id) != nil }
+        runner.coordinatesTeamAtWork = { [swarms] id in swarms.crew(of: id).contains { swarms.hands.isBusy($0.sessionID) } }
+        runner.isTeamMember = { [swarms] id in swarms.owner(of: id) != nil }
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
         runner.takeSwarmNote = { [swarms] id in swarms.takeStopNote(for: id) }
         runner.beginSwarm = { [swarms] task, hints, id in

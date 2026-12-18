@@ -75,6 +75,9 @@ struct SwarmSetupTests {
         draft.task = "  \n"
         #expect(SwarmWizardStep.brief.next(for: draft) == nil)
         draft.task = "Split the parser work"
+        // A swarm needs a name too, since the name is what tells it from the others.
+        #expect(SwarmWizardStep.brief.next(for: draft) == nil)
+        draft.name = "Parser split"
         #expect(SwarmWizardStep.brief.next(for: draft) == .team)
         #expect(SwarmWizardStep.team.next(for: draft) == .review)
         // The last step starts the swarm rather than moving on.
@@ -86,22 +89,6 @@ struct SwarmSetupTests {
         #expect(SwarmWizardStep.team.previous == .brief)
         #expect(SwarmWizardStep.brief.previous == nil)
         #expect(SwarmWizardStep.allCases.map(\.title) == ["Brief", "Team", "Review"])
-    }
-
-    // A further swarm planned from a running one keeps its draft when the dialog is
-    // closed, and lets it go once it has started.
-    @Test func aPlannedSwarmKeepsItsDraftUntilItStarts() {
-        let model = SwarmBandModel()
-        var first = draft()
-        first.task = "Split the parser work"
-        model.planNext(first)
-        #expect(model.planning && model.next?.task == "Split the parser work")
-        model.stopPlanning()
-        #expect(!model.planning && model.next?.task == "Split the parser work")
-        model.planNext(draft())
-        #expect(model.planning && model.next?.task == "Split the parser work")
-        model.finishPlanning()
-        #expect(!model.planning && model.next == nil)
     }
 
     @Test func theDialogStandsOverASessionOnlyWhileItSetsUpASwarm() throws {
@@ -120,8 +107,6 @@ struct SwarmSetupTests {
         fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
         #expect(fixture.swarms.startDraft(session.id))
         #expect(!SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
-        model.planNext(draft())
-        #expect(SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
     }
 
     @Test func closingTheDialogKeepsTheDraft() throws {

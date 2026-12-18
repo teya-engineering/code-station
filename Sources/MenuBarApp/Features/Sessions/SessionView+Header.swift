@@ -289,7 +289,39 @@ extension SessionView {
         if let swarms, showsSwarmSeat {
             let keys = keyBindings.keys(for: .swarm)?.parts ?? []
             let settingUp = swarms.openDraft(for: sessionID) != nil && tab == .conversation
-            if let (swarm, _) = swarms.membership(of: sessionID) {
+            let hosted = swarms.hosted(by: sessionID)
+            if !hosted.isEmpty {
+                // The seat of a session that owns swarms tucks the rail away and brings
+                // it back. Tucked, it still counts them and says when one waits.
+                let runs = hosted.map { SwarmRunSummary($0, state: swarms.state, question: runner.question) }
+                let isOpen = !swarms.isBandTucked(sessionID)
+                let open = swarms.openRoom(of: sessionID)?.id
+                let asking = runs.filter(\.needsYou)
+                let working = runs.contains { if case .working = $0.status { true } else { false } }
+                let finished = hosted.allSatisfy(\.isFinished)
+                let detail = asking.first.map { run in
+                    asking.count == 1 ? "\(run.title) is waiting for you" : "\(asking.count) swarms are waiting for you"
+                } ?? (isOpen ? "\(counted(hosted.count, "swarm")). Tuck them away"
+                             : "\(counted(hosted.count, "swarm")) \(hosted.count == 1 ? "keeps" : "keep") working. Bring \(hosted.count == 1 ? "it" : "them") back")
+                HeaderDockSeat(icon: RailTool.swarm.symbol ?? "",
+                               word: "Swarm",
+                               isOpen: isOpen,
+                               count: hosted.count,
+                               showsWord: showsWord,
+                               keys: keys,
+                               detail: detail,
+                               tool: .swarm,
+                               isWorking: working,
+                               needsAttention: asking.contains { $0.id != open },
+                               isDone: finished,
+                               nudges: swarmBand.seatHops,
+                               status: detail,
+                               action: toggleSwarm)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(SecondOpinionAskCard.space))
+                    } action: { swarmSeatFrame = $0 }
+                    .accessibilityIdentifier("swarm-seat")
+            } else if let (swarm, _) = swarms.membership(of: sessionID) {
                 let isOpen = !swarms.isBandTucked(sessionID)
                 let working = swarm.live.count { swarms.state(of: $0) == .active && runner.question($0.sessionID) == nil }
                 let asking = swarm.live.first { runner.question($0.sessionID) != nil }
@@ -342,6 +374,7 @@ extension SessionView {
     // seat switches the size of the band.
     var showsSwarmSeat: Bool {
         appSettings.shows(.swarm) || swarms?.membership(of: sessionID) != nil
+            || swarms?.hosted(by: sessionID).isEmpty == false
     }
 
     // One click or key for the seat: it tucks and untucks the band of the swarm this
@@ -349,8 +382,21 @@ extension SessionView {
     // keeps what was written.
     func toggleSwarm() {
         guard let swarms else { return }
+        let hosted = swarms.hosted(by: sessionID).count
         if swarmBand.board != nil {
             swarmBand.closeAll()
+        } else if hosted > 0 {
+            let tuck = !swarms.isBandTucked(sessionID)
+            tab = .conversation
+            swarms.setBandTucked(tuck, for: sessionID)
+            if tuck {
+                let message = "\(counted(hosted, "swarm")) \(hosted == 1 ? "keeps" : "keep") working. The Swarm button brings \(hosted == 1 ? "it" : "them") back."
+                showRailNote(message, icon: "checkmark")
+                AccessibilityNotification.Announcement(message).post()
+            } else {
+                AccessibilityNotification.Announcement("The swarms are showing").post()
+                if !reduceMotion { swarmBand.hopSeat() }
+            }
         } else if swarms.membership(of: sessionID) != nil {
             swarms.setBandTucked(!swarms.isBandTucked(sessionID), for: sessionID)
         } else if swarms.openDraft(for: sessionID) != nil {

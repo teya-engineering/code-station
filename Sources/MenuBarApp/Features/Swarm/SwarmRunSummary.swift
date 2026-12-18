@@ -1,8 +1,8 @@
 import SwiftUI
 import StationCore
 
-// How one run in a project or workspace is doing, read the same way the chat's swarm
-// seat reads it, so the switcher and the seat never disagree about a run.
+// How one swarm is doing, read once so its stop on the rail, its line on the sidebar card
+// and its marker in the chat never disagree about it.
 struct SwarmRunSummary: Identifiable, Equatable {
     enum Status: Equatable {
         // A member waits on the person. It outranks every other state, since a run
@@ -19,11 +19,14 @@ struct SwarmRunSummary: Identifiable, Equatable {
     let title: String
     let status: Status
     let posts: Int
+    // How many members had their work merged, which a finished run says.
+    let merged: Int
 
     init(_ swarm: Swarm, state: (Swarm.Member) -> Swarm.MemberState, question: (UUID) -> PermissionRequest?) {
         id = swarm.id
-        title = swarm.title
+        title = swarm.label
         posts = swarm.posts.count
+        merged = swarm.team.count { $0.merged != nil }
         let asking = swarm.live.filter { question($0.sessionID) != nil }
         let working = swarm.live.count { state($0) == .active && question($0.sessionID) == nil }
         status = if let first = asking.first { .asking(member: first.name, others: asking.count - 1) }
@@ -32,6 +35,21 @@ struct SwarmRunSummary: Identifiable, Equatable {
             else if swarm.coordinator?.stoppedAt != nil { .stopped }
             else if working > 0 { .working(working) }
             else { .waiting }
+    }
+
+    // The run in a tone and a few words, the same on its stop, its sidebar line and its
+    // marker in the chat. The longer form adds what a finished run merged.
+    func standing(long: Bool = false) -> SwarmStanding {
+        switch status {
+        case .asking(_, let others):
+            SwarmStanding(words: "\(others + 1) \(others == 0 ? "needs" : "need") you", tone: .needsYou)
+        case .finished:
+            SwarmStanding(words: long && merged > 0 ? "Finished, \(merged) merged" : "Finished", tone: .finished)
+        case .mergesHeld: SwarmStanding(words: "Merges on hold", tone: .needsYou)
+        case .stopped: SwarmStanding(words: "Stopped", tone: .quiet)
+        case .working(let count): SwarmStanding(words: "\(count) working", tone: .working)
+        case .waiting: SwarmStanding(words: "Standing by", tone: .quiet)
+        }
     }
 
     var needsYou: Bool {
@@ -65,43 +83,5 @@ struct SwarmRunSummary: Identifiable, Equatable {
         case .working: Theme.accent
         case .finished, .stopped, .waiting: Theme.dotOff
         }
-    }
-}
-
-// The runs that share a project or workspace with the open one, for the menu on the
-// board's title. The open run is listed too, so the person sees where they are.
-struct SwarmRunSwitcher {
-    let current: UUID
-    let runs: [SwarmRunSummary]
-
-    init(current: UUID, swarms: [Swarm], state: (Swarm.Member) -> Swarm.MemberState,
-         question: (UUID) -> PermissionRequest?) {
-        self.current = current
-        runs = swarms.map { SwarmRunSummary($0, state: state, question: question) }
-    }
-
-    // Runs other than the open one that wait on the person. The title carries a mark
-    // while there are any, so a question is not missed while another board is open.
-    var othersAsking: [SwarmRunSummary] {
-        runs.filter { $0.id != current && $0.needsYou }
-    }
-
-    var markLabel: String? {
-        switch othersAsking.count {
-        case 0: nil
-        case 1: "Another swarm is waiting for you"
-        case let count: "\(count) other swarms are waiting for you"
-        }
-    }
-
-    func entries(select: @escaping (UUID) -> Void, new: @escaping () -> Void) -> [MenuEntry] {
-        let rows: [MenuEntry] = runs.map { run in
-            .item(run.title, icon: run.icon, iconTint: run.tint, checked: run.id == current,
-                  subtitle: run.line) {
-                guard run.id != current else { return }
-                select(run.id)
-            }
-        }
-        return [.heading("Swarms")] + rows + [.separator, .item("New swarm", icon: "plus", action: new)]
     }
 }

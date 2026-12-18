@@ -455,6 +455,22 @@ enum SwarmMetrics {
     static let crewPlaces = 9
     // The room the strip always keeps at its end for the run's state.
     static let crewCountRoom: CGFloat = 78
+    // A line of a session that owns several swarms carries the swarm's name, so its
+    // tiles are a step smaller and the name always keeps some room.
+    static let lineTile: CGFloat = 16
+    static let lineStep: CGFloat = 19
+    static let lineName: CGFloat = 56
+    // How many swarms a card gives a line each. The rest wait behind one row.
+    static let cardLines = 3
+    // The rail of stops under a session's tabs, and the most room a stop gives its name
+    // before and after the rail runs short.
+    static let rail: CGFloat = 46
+    static let stopName: CGFloat = 192
+    static let stopNameTight: CGFloat = 96
+    // How much of the swarm's colour a swarm's own room takes over the page.
+    static let roomWash: (light: CGFloat, dark: CGFloat) = (0.05, 0.04)
+    // The widest a room's thread with its coordinator runs.
+    static let roomThread: CGFloat = 720
 }
 
 // A post thrown from one head to another: how high its arc rises over the heads (a share

@@ -124,6 +124,23 @@ package struct ConversationCheckpoint: Codable, Equatable, Sendable {
     }
 }
 
+// The one line a swarm leaves in the chat of the session that owns it: where it was
+// started, or the result the person chose to bring in. What the swarm says on its board
+// never enters that chat.
+package struct SwarmLine: Codable, Equatable, Sendable {
+    package enum Kind: String, Codable, Sendable { case started, shared }
+
+    package var swarm: UUID
+    package var name: String
+    package var kind: Kind
+
+    package init(swarm: UUID, name: String, kind: Kind) {
+        self.swarm = swarm
+        self.name = name
+        self.kind = kind
+    }
+}
+
 package struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     package var id: UUID = UUID()
     package var role: MessageRole
@@ -157,8 +174,11 @@ package struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     package var swarmTask: Bool?
     // The team that was asked for with that prompt, in one line.
     package var swarmTeam: String?
+    // Set on a system line that stands for a swarm in the chat of the session that owns
+    // it. The text still says the same thing in words, for copying and find.
+    package var swarmLine: SwarmLine?
 
-    package init(id: UUID = UUID(), role: MessageRole, text: String = "", tools: [ToolUse] = [], date: Date = Date(), attachments: [String]? = nil, thinking: [ThinkingSegment]? = nil, textMarks: [TextMark]? = nil, checkpoint: ConversationCheckpoint? = nil, dictated: Bool? = nil, steered: Bool? = nil, marker: SettingsMarker? = nil, swarmTask: Bool? = nil, swarmTeam: String? = nil) {
+    package init(id: UUID = UUID(), role: MessageRole, text: String = "", tools: [ToolUse] = [], date: Date = Date(), attachments: [String]? = nil, thinking: [ThinkingSegment]? = nil, textMarks: [TextMark]? = nil, checkpoint: ConversationCheckpoint? = nil, dictated: Bool? = nil, steered: Bool? = nil, marker: SettingsMarker? = nil, swarmTask: Bool? = nil, swarmTeam: String? = nil, swarmLine: SwarmLine? = nil) {
         self.id = id
         self.role = role
         self.text = text
@@ -173,6 +193,7 @@ package struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         self.marker = marker
         self.swarmTask = swarmTask
         self.swarmTeam = swarmTeam
+        self.swarmLine = swarmLine
     }
 
     package mutating func recordAgentTask(_ record: AgentTaskRecord) {

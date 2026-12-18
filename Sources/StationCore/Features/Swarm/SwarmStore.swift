@@ -85,6 +85,16 @@ package final class SwarmStore {
         }
     }
 
+    package struct PendingMember: Equatable, Sendable {
+        package var swarm: UUID
+        package var name: String
+
+        package init(swarm: UUID, name: String) {
+            self.swarm = swarm
+            self.name = name
+        }
+    }
+
     package private(set) var swarms: [Swarm] = []
     // Sessions whose swarm band the person tucked away. The band is whole by default, so
     // the team is in view from the moment a swarm starts.
@@ -95,6 +105,12 @@ package final class SwarmStore {
     // Sessions whose New swarm dialog is open on its draft.
     package private(set) var settingUp: Set<UUID> = []
     package var pendingBoard: UUID?
+    // The swarm whose room each owning session has open. No entry means its chat.
+    package private(set) var openRooms: [UUID: UUID] = [:]
+    // A member picked from outside its swarm's room, for the room to show once it opens.
+    package var pendingMember: PendingMember?
+    // Owning sessions whose swarm is having its coordinator made.
+    package private(set) var preparing: Set<UUID> = []
     package private(set) var loadError: String?
     package private(set) var saveError: String?
 
@@ -114,6 +130,8 @@ package final class SwarmStore {
     // Names being added right now, so two calls racing for the same name cannot both win
     // while the first one's worktrees are still being cut.
     @ObservationIgnored private var adding: Set<String> = []
+    // Shared results of swarms that ended before the owning session's agent was told.
+    @ObservationIgnored private var owedShareNotes: [UUID: [String]] = [:]
 
     package init(store: ProjectStore, hands: Hands, worktrees: WorktreeOperations = .live, url: URL? = nil,
          scratchRoot: URL = AppPaths.scratch.appendingPathComponent("swarm")) {
@@ -144,11 +162,61 @@ package final class SwarmStore {
     }
 
     package func isBandTucked(_ sessionID: UUID) -> Bool {
-        membership(of: sessionID) != nil && tuckedBands.contains(sessionID)
+        (membership(of: sessionID) != nil || !hosted(by: sessionID).isEmpty) && tuckedBands.contains(sessionID)
+    }
+
+    // The swarms a session owns, each led by a hidden coordinator of its own, oldest first.
+    package func hosted(by sessionID: UUID) -> [Swarm] {
+        swarms.filter { $0.host == sessionID && $0.coordinator?.removed == false }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    // Every swarm shown on a session's page and card: the ones it owns, or the one it
+    // leads itself.
+    package func shown(for sessionID: UUID) -> [Swarm] {
+        let hosted = hosted(by: sessionID)
+        return hosted.isEmpty ? [led(by: sessionID)].compactMap { $0 }.filter { $0.host == nil } : hosted
+    }
+
+    // The session whose card stands for this one in a list: the owner of the swarm a
+    // hidden coordinator leads, or of the swarm a worker or verifier is in. Nil for a
+    // session that has a card of its own.
+    package func owner(of sessionID: UUID) -> UUID? {
+        guard let (swarm, member) = membership(of: sessionID) else { return nil }
+        if member.role == .coordinator { return swarm.host }
+        return swarm.owner
+    }
+
+    // The room the session's page shows, or nil while it shows the chat.
+    package func openRoom(of sessionID: UUID) -> Swarm? {
+        guard let id = openRooms[sessionID] else { return nil }
+        return hosted(by: sessionID).first { $0.id == id }
+    }
+
+    // Opens a swarm's room on its owner's page, or the chat for nil. The rail comes back
+    // if it was tucked, since a room with no rail has no way out.
+    package func setOpenRoom(_ swarmID: UUID?, for sessionID: UUID) {
+        guard let swarmID, hosted(by: sessionID).contains(where: { $0.id == swarmID }) else {
+            openRooms[sessionID] = nil
+            return
+        }
+        openRooms[sessionID] = swarmID
+        tuckedBands.remove(sessionID)
+    }
+
+    // Steps along the rail: the chat, then each swarm, and round again.
+    package func stepRoom(of sessionID: UUID, by step: Int) {
+        let stops: [UUID?] = [nil] + hosted(by: sessionID).map { Optional($0.id) }
+        guard stops.count > 1 else { return }
+        let current = stops.firstIndex(of: openRoom(of: sessionID)?.id) ?? 0
+        let next = ((current + step) % stops.count + stops.count) % stops.count
+        setOpenRoom(stops[next], for: sessionID)
     }
 
     package func setBandTucked(_ tucked: Bool, for sessionID: UUID) {
         if tucked {
+            // A tucked rail shows no swarm at all, so the page goes back to the chat.
+            openRooms[sessionID] = nil
             tuckedBands.insert(sessionID)
         } else {
             tuckedBands.remove(sessionID)
@@ -171,6 +239,12 @@ package final class SwarmStore {
     // still at work and has to read that way.
     package func isTeamAtWork(_ sessionID: UUID) -> Bool {
         crew(of: sessionID).contains { hands.isBusy($0.sessionID) }
+            || hosted(by: sessionID).contains { isAtWork($0) }
+    }
+
+    // Whether anyone in the swarm has a turn running, its coordinator among them.
+    package func isAtWork(_ swarm: Swarm) -> Bool {
+        swarm.live.contains { store.session($0.sessionID) != nil && hands.isBusy($0.sessionID) }
     }
 
     // The coordinator's session, for a session that is a worker or a verifier.
@@ -189,6 +263,9 @@ package final class SwarmStore {
             return Swarm.Failure(member.role == .coordinator
                 ? "This session already leads a swarm. Tell it what to change, or end the swarm first."
                 : "This session is @\(member.name) in a swarm, so it cannot start one of its own.")
+        }
+        if hosted(by: sessionID).count >= Swarm.sessionLimit {
+            return Swarm.Failure("A session leads up to \(Swarm.sessionLimit) swarms. End one to start another.")
         }
         return nonGitProject(in: session)
     }
@@ -301,6 +378,87 @@ package final class SwarmStore {
         return true
     }
 
+    // Starts the swarm the session has set up, led by a coordinator made for it. The
+    // coordinator is a hidden session with a worktree of its own, so the session's
+    // checkout and its agent stay free while the swarm works. False when the swarm did
+    // not start, and a refusal is left in the draft.
+    @discardableResult
+    package func startHosted(_ hostID: UUID) async -> Bool {
+        guard let draft = drafts[hostID], draft.briefedAt == nil, !preparing.contains(hostID) else { return false }
+        func refuse(_ message: String) -> Bool {
+            drafts[hostID]?.refusal = message
+            return false
+        }
+        drafts[hostID]?.refusal = nil
+        if draft.task.isBlank { return refuse("Say what the team should do.") }
+        if let failure = Swarm.validate(label: draft.name, taken: hosted(by: hostID).map(\.label)) {
+            return refuse(failure.message)
+        }
+        if let blocker = startBlocker(for: hostID) { return refuse(blocker.message) }
+        guard let host = store.session(hostID) else { return refuse("This session is no longer in the app.") }
+
+        preparing.insert(hostID)
+        defer { preparing.remove(hostID) }
+        // Creating a session opens it, but the person stays on the one they started from.
+        let selection = store.selection
+        let selectedProject = store.selectedProjectID
+        let lead: ChatSession
+        switch await createCoordinator(from: host) {
+        case .failure(let failure): return refuse(failure.message)
+        case .success(let made): lead = made
+        }
+        if store.selection == .session(lead.id) {
+            store.selection = selection
+            store.selectedProjectID = selectedProject
+        }
+        store.renameSession(lead.id, to: "Coordinator · \(draft.name.trimmed)")
+        if var settings = host.settings {
+            settings.model = store.session(lead.id)?.settings?.model
+            store.setSettings(settings, for: lead.id)
+        }
+
+        var handed = drafts[hostID] ?? draft
+        handed.host = hostID
+        handed.queued = false
+        drafts[lead.id] = handed
+        let started = startDraft(lead.id)
+        let refusal = drafts[lead.id]?.refusal
+        drafts[lead.id] = nil
+        guard started else {
+            _ = await hands.removeSession(lead)
+            return refuse(refusal ?? "The swarm could not start.")
+        }
+        drafts[hostID] = nil
+        settingUp.remove(hostID)
+        openRooms[hostID] = lead.id
+        return true
+    }
+
+    // A session with its own worktree of every repository the owning session works in,
+    // forked from that session's branch.
+    private func createCoordinator(from host: ChatSession) async -> Result<ChatSession, Swarm.Failure> {
+        if let problem = nonGitProject(in: host) { return .failure(problem) }
+        let id = UUID()
+        let result: Result<ChatSession, SessionLifecycle.Failure>
+        if let workspaceID = host.workspaceID, let workspace = store.workspace(workspaceID) {
+            let projects = store.checkoutProjects(for: host).map {
+                WorkspaceProjectChoice(projectID: $0.projectID, useWorktree: true, base: $0.worktreeBranch)
+            }
+            let choice = WorkspaceSessionChoice(sessionID: id, projects: projects, agent: host.agent,
+                                                model: host.settings?.model, agentAvatarName: host.agentAvatarName,
+                                                copyingLayout: true)
+            result = await SessionLifecycle.createWorkspaceSession(choice, in: workspace, store: store,
+                                                                   worktrees: worktrees)
+        } else if let project = store.project(host.projectID), host.workspaceID == nil {
+            result = await SessionLifecycle.createWorktreeSession(
+                in: project, id: id, base: host.worktreeBranch, agent: host.agent, model: host.settings?.model,
+                agentAvatarName: host.agentAvatarName, store: store, worktrees: worktrees)
+        } else {
+            return .failure(Swarm.Failure("The project or workspace is no longer available."))
+        }
+        return result.mapError { Swarm.Failure("\($0.title): \($0.message)") }
+    }
+
     // The swarm has started from the draft, so the draft has done its work.
     package func finishSetup(for sessionID: UUID) {
         guard drafts[sessionID]?.briefedAt != nil else { return }
@@ -337,6 +495,16 @@ package final class SwarmStore {
         swarms.removeAll { $0.id == sessionID }
         var swarm = Swarm(id: sessionID, task: task, coordinator: coordinator)
         swarm.wish = hints?.wish
+        // A coordinator made for the swarm is hidden, and the session it was made from
+        // owns the swarm.
+        if let host = drafts[sessionID]?.host, store.session(host) != nil {
+            swarm.host = host
+            swarm.name = drafts[sessionID]?.name.trimmed
+            store.append(ChatMessage(role: .system, text: "Started the swarm \(swarm.label)",
+                                     swarmLine: SwarmLine(swarm: sessionID, name: swarm.label, kind: .started)),
+                         to: host)
+            tuckedBands.remove(host)
+        }
         swarms.append(swarm)
         tuckedBands.remove(sessionID)
         save()
@@ -396,11 +564,85 @@ package final class SwarmStore {
     // What a member's next turn is told about a stop it has not heard of. Taken once:
     // the note is cleared as it is handed over.
     package func takeStopNote(for sessionID: UUID) -> String? {
+        if let shared = takeShareNote(for: sessionID) { return shared }
         guard let (swarm, member) = membership(of: sessionID),
               let note = swarm.stopNote(for: member.name) else { return nil }
         update(swarm.id) { $0.clearStop(of: member.name) }
         save()
         return note
+    }
+
+    // What the owning session's agent is told at the start of its next turn about results
+    // the person shared since its last one. A swarm says nothing to that agent on its own.
+    private func takeShareNote(for sessionID: UUID) -> String? {
+        var notes = owedShareNotes.removeValue(forKey: sessionID) ?? []
+        for swarm in hosted(by: sessionID) where swarm.sharedAt != nil && swarm.shareTold != true {
+            notes.append(shareNote(for: swarm))
+            update(swarm.id) { $0.shareTold = true }
+        }
+        guard !notes.isEmpty else { return nil }
+        save()
+        return notes.joined(separator: "\n\n")
+    }
+
+    private func shareNote(for swarm: Swarm) -> String {
+        let merged = swarm.team.filter { $0.merged != nil }.map { "@\($0.name)" }.joined(separator: ", ")
+        return "The person shared the result of the swarm \"\(swarm.label)\" with you. Its task was: \(swarm.task.trimmed)\n"
+            + "Its work is now merged into your checkout"
+            + (merged.isEmpty ? "." : ", from the branches of \(merged).")
+            + " Read the changes before you build on them."
+    }
+
+    private func shareSummary(of swarm: Swarm) -> String {
+        guard let total = swarm.mergedTotal else { return "Shared the result of \(swarm.label)" }
+        let branches = swarm.team.count { $0.merged != nil }
+        return "Shared the result of \(swarm.label): \(counted(branches, "branch", plural: "branches")) merged, "
+            + "\(counted(total.commits, "commit")), +\(total.added) -\(total.removed)"
+    }
+
+    // Whether the swarm holds merged work the session that owns it does not have yet.
+    package func unshared(_ swarmID: UUID) async -> Bool {
+        guard let swarm = swarm(swarmID), let hostID = swarm.host, let host = store.session(hostID),
+              let lead = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return false }
+        for pair in pairs(worker: lead, coordinator: host) {
+            if await SwarmGit.unlanded(pair) != nil { return true }
+        }
+        return false
+    }
+
+    // Brings the swarm's merged work into the checkout of the session that owns it, and
+    // leaves one line in that session's chat. Its agent hears of it on its next turn.
+    // Refused while either side has a turn running, since a merge changes files under it.
+    package func shareResult(_ swarmID: UUID) async -> Result<String, Swarm.Failure> {
+        guard let swarm = swarm(swarmID), let hostID = swarm.host, let host = store.session(hostID),
+              let lead = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else {
+            return .failure(Swarm.Failure("That swarm is no longer in the app."))
+        }
+        guard !isAtWork(swarm) else {
+            return .failure(Swarm.Failure("The swarm is still working. Share its result once it has stopped."))
+        }
+        guard !hands.isBusy(hostID) else {
+            return .failure(Swarm.Failure("Wait for this session's turn to end, so the merge does not change files under it."))
+        }
+        let pairs = pairs(worker: lead, coordinator: host)
+        guard !pairs.isEmpty else {
+            return .failure(Swarm.Failure("The swarm has no worktree to share from."))
+        }
+        var problems: [String] = []
+        for pair in pairs {
+            if case .failure(let failure) = await SwarmGit.merge(pair) { problems.append(failure.message) }
+        }
+        guard problems.isEmpty else { return .failure(Swarm.Failure(problems.joined(separator: "\n"))) }
+        update(swarmID) {
+            $0.sharedAt = Date()
+            $0.shareTold = false
+        }
+        save()
+        let summary = shareSummary(of: swarm)
+        store.append(ChatMessage(role: .system, text: summary,
+                                 swarmLine: SwarmLine(swarm: swarmID, name: swarm.label, kind: .shared)),
+                     to: hostID)
+        return .success(summary)
     }
 
     // The members whose work would be lost if the swarm ended now: uncommitted changes,
@@ -467,10 +709,28 @@ package final class SwarmStore {
             }
             update(swarmID) { $0.remove(member.name) }
         }
+        // A coordinator made for the swarm goes with it. It stays while a member could
+        // not be removed, so nothing is left without a board.
+        if problems.isEmpty, swarm.host != nil, let lead = swarm.coordinator,
+           let session = store.session(lead.sessionID) {
+            for _ in 0..<Self.stopChecks where hands.isBusy(session.id) {
+                try? await Task.sleep(for: Self.stopCheckGap)
+            }
+            if case .failure(let failure) = await hands.removeSession(session) {
+                problems.append("@\(lead.name): \(failure.message)")
+            }
+        }
         clearScratch()
         guard problems.isEmpty else {
             save()
             return .failure(Swarm.Failure(problems.joined(separator: "\n")))
+        }
+        if let host = swarm.host, let current = self.swarm(swarmID) {
+            if current.sharedAt != nil, current.shareTold != true {
+                owedShareNotes[host, default: []].append(shareNote(for: current))
+            }
+            if openRooms[host] == swarmID { openRooms[host] = nil }
+            if hosted(by: host).count <= 1 { tuckedBands.remove(host) }
         }
         swarms.removeAll { $0.id == swarmID }
         tuckedBands.remove(swarmID)
@@ -526,8 +786,16 @@ package final class SwarmStore {
         Task { @MainActor [weak self] in
             guard let self else { return }
             deliverUnread(to: member.name, in: swarm.id)
-            guard member.role != .coordinator, let lead = swarm.coordinator?.sessionID,
-                  store.session(lead) != nil, !hands.isBusy(lead), !isTeamAtWork(lead) else { return }
+            guard let current = self.swarm(swarm.id), let lead = current.coordinator?.sessionID,
+                  store.session(lead) != nil else { return }
+            // A swarm with a coordinator of its own reports through the session that owns
+            // it, and its coordinator's last turn ending is the end of its work too.
+            if let host = current.host {
+                guard store.session(host) != nil, !isAtWork(current) else { return }
+                hands.teamSettled(host)
+                return
+            }
+            guard member.role != .coordinator, !hands.isBusy(lead), !isTeamAtWork(lead) else { return }
             hands.teamSettled(lead)
         }
     }
@@ -953,6 +1221,13 @@ package final class SwarmStore {
                 changed = true
             }
         }
+        // A swarm outlives nothing it could be reached from: with its owning session
+        // deleted, its hidden coordinator and team would run on unseen.
+        for swarm in swarms where swarm.host.map({ store.session($0) == nil }) == true && !ending.contains(swarm.id) {
+            let id = swarm.id
+            Task { @MainActor [weak self] in _ = await self?.end(id) }
+        }
+        for host in openRooms.keys where store.session(host) == nil { openRooms[host] = nil }
         guard changed else { return }
         save()
         clearScratch()

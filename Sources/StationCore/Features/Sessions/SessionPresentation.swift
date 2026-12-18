@@ -107,7 +107,7 @@ extension SessionRunner {
     @MainActor
     package func swarmTurnEndsQuietly(_ sessionID: UUID, failed: Bool) -> Bool {
         if isTeamMember(sessionID) { return !failed }
-        return isTeamAtWork(sessionID)
+        return (coordinatesTeamAtWork ?? isTeamAtWork)(sessionID)
     }
 
     // Called when the last member of a swarm stops while its coordinator is idle. That is

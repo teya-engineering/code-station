@@ -592,8 +592,9 @@ struct AppSidebar: View {
         return lists
     }
 
-    // A member shares its coordinator's card only when both are in this list.
-    // Filtering gives every member a card of its own so it can match by name.
+    // A member, or a coordinator made for a swarm, shares the card of the session that
+    // leads or owns its swarm only when both are in this list.
+    // Filtering gives each of them a card of its own so it can match by name.
     static func sessionCards(_ sessions: [ChatSession], selectedID: UUID?,
                              swarms: SwarmStore?, filtering: Bool) -> (cards: [ChatSession], selectedCardID: UUID?) {
         guard !filtering, let swarms, !swarms.swarms.isEmpty else { return (sessions, selectedID) }
@@ -601,8 +602,8 @@ struct AppSidebar: View {
         var cards: [ChatSession] = []
         var selectedCardID = selectedID
         for session in sessions {
-            if let coordinator = swarms.coordinator(of: session.id), listed.contains(coordinator) {
-                if session.id == selectedID { selectedCardID = coordinator }
+            if let owner = swarms.owner(of: session.id), listed.contains(owner) {
+                if session.id == selectedID { selectedCardID = owner }
             } else {
                 cards.append(session)
             }
@@ -817,6 +818,7 @@ struct AppSidebar: View {
                            threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
                 let crew = crew(of: session, among: sessions)
                 let crewFinished = crewFinished(of: session)
+                let lines = swarmLines(of: session)
                 SessionCard(session: session,
                             worktrees: store.worktreeCoverage(for: session),
                             selected: selected,
@@ -825,7 +827,8 @@ struct AppSidebar: View {
                             waiting: state == .waiting,
                             waitIsStale: runner.waitIsStale(live.id),
                             waitingSince: runner.waitingSince(live.id),
-                            needsInput: runner.question(live.id) != nil,
+                            needsInput: runner.question(live.id) != nil
+                                || lines.contains { $0.standing.tone == .needsYou },
                             finished: finished,
                             completionActivity: runner.rowActivity(session.id, live: live.id),
                             snoozed: snooze,
@@ -838,7 +841,23 @@ struct AppSidebar: View {
                             connected: mobileAccess.isConnected(session: session.id),
                             isRenaming: renamingID == session.id,
                             checked: checked(session.id),
-                            foot: crew.isEmpty && crewFinished == nil ? nil : AnyView(
+                            foot: !lines.isEmpty ? AnyView(
+                                SidebarSwarmLines(
+                                    lines: lines,
+                                    picked: selected && store.selection == .session(session.id)
+                                        ? swarms?.openRoom(of: session.id)?.id : nil,
+                                    lifted: selected || snooze != nil,
+                                    doing: { [runner, store] id in
+                                        store.session(id).flatMap {
+                                            Self.activity($0, of: id, runner: runner, store: store)
+                                        }
+                                    },
+                                    openSwarm: { openSwarm($0, of: session) },
+                                    openMember: { swarm, row in
+                                        openSwarm(swarm, of: session)
+                                        swarms?.pendingMember = .init(swarm: swarm, name: row.name)
+                                    }))
+                            : crew.isEmpty && crewFinished == nil ? nil : AnyView(
                                 SidebarCrew(rows: crew,
                                             finished: crewFinished,
                                             lifted: selected || snooze != nil,
@@ -1038,6 +1057,29 @@ struct AppSidebar: View {
         }
     }
 
+    // One line for each swarm the session owns, read the way its stop on the rail is.
+    private func swarmLines(of session: ChatSession) -> [SidebarSwarmLines.Line] {
+        guard let swarms, !isFiltering else { return [] }
+        return swarms.hosted(by: session.id).map { swarm in
+            let summary = SwarmRunSummary(swarm, state: swarms.state, question: runner.question)
+            let rows = swarm.team.filter { !$0.removed && store.session($0.sessionID) != nil }.map { member in
+                SidebarCrew.Row(id: member.sessionID, name: member.name, agent: member.agent, role: member.role,
+                                standing: Swarm.Standing(state: swarms.state(of: member),
+                                                         asking: runner.question(member.sessionID) != nil),
+                                selected: false)
+            }
+            return SidebarSwarmLines.Line(
+                id: swarm.id, name: swarm.label, rows: rows, standing: summary.standing(long: true),
+                finished: swarm.isFinished ? SidebarCrew.Finished(merged: summary.merged) : nil,
+                pulse: swarm.posts.last.map { FormationPulse(id: $0.number, from: $0.from, to: $0.to) })
+        }
+    }
+
+    private func openSwarm(_ swarmID: UUID, of session: ChatSession) {
+        store.selectSession(session.id, revealingInSidebar: false)
+        swarms?.setOpenRoom(swarmID, for: session.id)
+    }
+
     // A finished swarm keeps its strip, so its coordinator's card still reads as a swarm
     // run once the team has gone.
     private func crewFinished(of session: ChatSession) -> SidebarCrew.Finished? {
@@ -1056,10 +1098,9 @@ struct AppSidebar: View {
         guard let swarms, !swarms.swarms.isEmpty else { return .none }
         var tally = SidebarSwarmTally()
         for session in sessions {
-            guard let swarm = swarms.led(by: session.id), !swarm.isFinished else { continue }
-            tally.live += 1
-            if asking(session.id) || swarm.team.contains(where: { !$0.removed && asking($0.sessionID) }) {
-                tally.asking += 1
+            for swarm in swarms.shown(for: session.id) where !swarm.isFinished {
+                tally.live += 1
+                if swarm.live.contains(where: { asking($0.sessionID) }) { tally.asking += 1 }
             }
         }
         return tally

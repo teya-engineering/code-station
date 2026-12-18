@@ -36,16 +36,100 @@ extension SessionView {
         }
     }
 
+    // The chat, and over it the room of whichever swarm the rail has open. The rail sits
+    // under the tabs while the session owns a swarm and has not tucked it away.
     private func conversationContent(session: ChatSession, project: Project) -> some View {
-        SwarmBandHost(sessionID: sessionID, model: swarmBand, seat: swarmSeatFrame,
-                      seatSpace: SecondOpinionAskCard.space) {
-            chatColumn(session: session, project: project)
+        let hosted = swarms?.hosted(by: sessionID) ?? []
+        let room = swarms?.openRoom(of: sessionID)
+        let showsRail = !hosted.isEmpty && swarms?.isBandTucked(sessionID) != true
+        return VStack(spacing: 0) {
+            if showsRail {
+                swarmRail(hosted, open: room?.id)
+                    .transition(.fold)
+                    .zIndex(1)
+            }
+            ZStack {
+                // The chat keeps its place while a room is on show.
+                RetainedPane(hidden: room != nil) {
+                    SwarmBandHost(sessionID: sessionID, model: swarmBand, seat: swarmSeatFrame,
+                                  seatSpace: SecondOpinionAskCard.space) {
+                        chatColumn(session: session, project: project)
+                    }
+                }
+                if let room {
+                    // The room it replaces goes at once and only the new one moves in,
+                    // from the side of the rail it was picked on.
+                    SwarmRoom(swarm: room, model: roomBand, composerFocused: $roomComposerFocused)
+                        .id(room.id)
+                        .transition(.stepPage(forward: roomForward, reduceMotion: reduceMotion))
+                }
+            }
         }
+        .motion(showsRail ? Motion.arrive : Motion.leave, value: showsRail)
         // The brief takes the keys while a swarm is set up, and the composer has them
         // back when the New swarm dialog closes.
         .onChange(of: swarms?.openDraft(for: sessionID) != nil || swarmBand.board != nil) { _, showing in
-            composerFocused = !showing
+            composerFocused = !showing && room == nil
         }
+        // The click that ended a swarm did its work in a room that is now gone.
+        .onChange(of: hosted.count) { old, new in
+            guard new < old else { return }
+            showRailNote(new == 0 ? "Swarm ended. This session leads none now." : "Swarm ended", icon: "checkmark")
+        }
+    }
+
+    private func swarmRail(_ hosted: [Swarm], open: UUID?) -> some View {
+        let blocked = swarms?.startBlocker(for: sessionID)?.message
+        return SwarmRail(
+            stops: hosted.map { swarm in
+                SwarmStop(id: swarm.id, name: swarm.label,
+                          standing: SwarmRunSummary(swarm, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
+                                                    question: runner.question).standing())
+            },
+            selected: open,
+            addBlocked: blocked,
+            select: openRoom,
+            add: {
+                openRoom(nil)
+                secondOpinion.close()
+                swarms?.openSetup(for: sessionID)
+            },
+            tuck: toggleSwarm)
+    }
+
+    // Opens a swarm's room, or the chat for nil, and notes which way along the rail it lies.
+    func openRoom(_ swarmID: UUID?) {
+        guard let swarms else { return }
+        let order: [UUID?] = [nil] + swarms.hosted(by: sessionID).map { Optional($0.id) }
+        let from = order.firstIndex(of: swarms.openRoom(of: sessionID)?.id) ?? 0
+        let to = order.firstIndex(of: swarmID) ?? 0
+        guard from != to else { return }
+        roomForward = to > from
+        swarms.setOpenRoom(swarmID, for: sessionID)
+        if let swarmID, let swarm = swarms.swarm(swarmID) {
+            AccessibilityNotification.Announcement("Swarm \(swarm.label)").post()
+        } else {
+            AccessibilityNotification.Announcement("Chat").post()
+        }
+    }
+
+    func stepRoom(_ by: Int) {
+        guard let swarms else { return }
+        let order: [UUID?] = [nil] + swarms.hosted(by: sessionID).map { Optional($0.id) }
+        guard order.count > 1 else { return }
+        let from = order.firstIndex(of: swarms.openRoom(of: sessionID)?.id) ?? 0
+        openRoom(order[((from + by) % order.count + order.count) % order.count])
+    }
+
+    // The one line a swarm leaves in this chat: where it was started, read as it stands now.
+    @ViewBuilder private func swarmMarker(_ line: SwarmLine, at date: Date) -> some View {
+        let swarm = swarms?.swarm(line.swarm).flatMap { $0.host == sessionID ? $0 : nil }
+        SwarmMarker(name: swarm?.label ?? line.name, started: date,
+                    standing: swarm.map {
+                        SwarmRunSummary($0, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
+                                        question: runner.question).standing(long: true)
+                    },
+                    open: { openRoom(line.swarm) })
     }
 
     private func chatColumn(session: ChatSession, project: Project) -> some View {
@@ -275,7 +359,10 @@ extension SessionView {
             }
 
             ForEach(messages) { message in
-                if let round = reviewRounds.cards[message.id] {
+                if let line = message.swarmLine, line.kind == .started {
+                    swarmMarker(line, at: message.date)
+                        .transition(.fadeIn)
+                } else if let round = reviewRounds.cards[message.id] {
                     reviewCard(round, session: session, working: state.isBusy, projectPath: projectPath)
                         .transition(.fadeIn)
                 } else if !reviewRounds.hidden.contains(message.id) {

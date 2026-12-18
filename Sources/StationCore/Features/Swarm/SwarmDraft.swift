@@ -8,6 +8,10 @@ package struct SwarmDraft: Equatable {
     package static let briefingHold: TimeInterval = 2
 
     package var task = ""
+    // The short name that tells this swarm from the others its session leads.
+    package var name = ""
+    // The session that will own the swarm, set once a coordinator of its own is made.
+    package var host: UUID?
     // Screenshots and files that go to the coordinator with the brief.
     package var attachments: [Attachment] = []
     // Nil leaves the number of workers to the coordinator.

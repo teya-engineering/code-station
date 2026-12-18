@@ -232,16 +232,4 @@ struct SwarmCanvasTests {
         #expect(store.swarm(lead.id)?.coordinator?.stoppedAt == nil)
         #expect(store.swarm(lead.id)?.member(named: "delivery")?.stoppedAt != nil)
     }
-
-    @Test func anotherRunStartsInItsOwnCheckout() async throws {
-        let fixture = SwarmFixture()
-        defer { fixture.tearDown() }
-        let (_, lead) = try fixture.coordinator(agent: .codex)
-        let second = try await SwarmActions.createCoordinator(from: lead, store: fixture.store,
-                                                              worktrees: fixture.worktrees()).get()
-        #expect(second.id != lead.id && second.projectID == lead.projectID && second.agent == lead.agent)
-        #expect(fixture.store.workingDirectory(for: lead) != fixture.store.workingDirectory(for: second))
-        #expect(fixture.swarms.swarm(lead.id) != nil)
-        #expect(fixture.swarms.membership(of: second.id) == nil)
-    }
 }
