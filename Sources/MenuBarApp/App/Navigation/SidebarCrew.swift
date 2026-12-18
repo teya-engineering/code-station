@@ -166,7 +166,7 @@ struct SidebarCrew: View {
                     .transition(.opacity)
             } else if status.tone == .finished {
                 Image(systemName: "checkmark")
-                    .font(Typography.micro.weight(.bold))
+                    .font(Typography.micro)
                     .foregroundStyle(Theme.secondaryText)
                     .transition(.opacity)
             }
@@ -426,18 +426,11 @@ struct SidebarSwarmChip: View {
 
     var body: some View {
         let asking = tally.asking > 0
-        let shape = RoundedRectangle(cornerRadius: Radius.inset)
         HStack(spacing: Space.xxs) {
             SwarmMark(colour: asking ? Theme.attention : RailTool.swarm.mark, side: SwarmMetrics.crewMark - Space.xxs)
-            Text(verbatim: "\(tally.live)")
-                .font(Typography.caps)
-                .foregroundStyle(asking ? Theme.attentionText : Theme.secondaryText)
+            MonoChip(text: "\(tally.live)", tint: asking ? Theme.attentionText : nil, bordered: !asking)
                 .contentTransition(.numericText())
         }
-        .padding(.horizontal, Space.xs)
-        .frame(minHeight: 16)
-        .background(shape.fill(asking ? Theme.attentionWash : Theme.sunken))
-        .overlay(shape.strokeBorder(asking ? Theme.attentionEdge : Theme.border, lineWidth: 1))
         .fixedSize()
         .hoverLift()
         .motion(Motion.pop, value: tally)

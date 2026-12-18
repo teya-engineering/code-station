@@ -117,7 +117,6 @@ struct WorkspaceHeaderRow: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .motion(swarms.live > 0 ? Motion.reveal : Motion.leave, value: swarms.live > 0)
                 } else if let countdown {
                     WorkspaceCountdown(
                         text: countdown,
@@ -148,6 +147,9 @@ struct WorkspaceHeaderRow: View {
         .motion(Motion.reveal, value: roster == nil)
         .motion(Motion.hover, value: roster?.holdsCarried == true)
         .motion(finalHour ? Motion.reveal : Motion.leave, value: finalHour)
+        // On the row rather than the counts beside the name, since those come and go
+        // with the chip and would take the motion away with them.
+        .motion(swarms.live > 0 ? Motion.reveal : Motion.leave, value: swarms.live > 0)
         .motion(Motion.leave, value: countdown == nil)
         .appTooltip {
             Tooltip(
@@ -501,6 +503,9 @@ struct ProjectHeaderRow: View {
                 tooltip: "New session" + (keyBindings.keys(for: .newSession).map { " \($0.compactLabel)" } ?? ""),
                 focus: $actionFocused, action: onNewSession)
         } footer: {}
+        // On the row rather than the status beside the name, since the status comes and
+        // goes with the chip and would take the motion away with it.
+        .motion(swarms.live > 0 ? Motion.reveal : Motion.leave, value: swarms.live > 0)
         .appTooltip { tooltip }
         .onPointerHover {
             hovering = $0
@@ -517,7 +522,6 @@ struct ProjectHeaderRow: View {
             if showsNeedsYou { NeedsYouChip(count: needsYouCount) }
             if runningCount > 0 { RunningDot() }
         }
-        .motion(swarms.live > 0 ? Motion.reveal : Motion.leave, value: swarms.live > 0)
     }
 
     // The path is the only thing that tells two projects of the same name apart, so it
