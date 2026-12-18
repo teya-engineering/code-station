@@ -91,12 +91,16 @@ package enum ProjectReach {
         var made: Set<String> = []
         var turn = 0
 
+        // One call that names several paths in a project, or moves into it and runs a
+        // few commands, is still one look around.
+        var readThisCall: Set<UUID> = []
+
         func record(_ projectID: UUID, checkout: String, signal: Signal, path: String,
                     pullRequest: PullRequest?) {
             var hit = hits[projectID] ?? Hit(projectID: projectID, checkout: checkout)
             hit.strongest = max(hit.strongest, signal)
             if signal == .read {
-                hit.reads += 1
+                if readThisCall.insert(projectID).inserted { hit.reads += 1 }
                 hit.readPaths.insert(path)
                 hit.readTurns.insert(turn)
                 if lastChange[projectID] == nil { hit.checkout = checkout }
@@ -116,6 +120,7 @@ package enum ProjectReach {
             }
             guard message.role == .assistant else { continue }
             for tool in message.tools {
+                readThisCall = []
                 let reach = reach(of: tool, from: context.workingDirectory)
                 made.formUnion(reach.madeWorktrees.map(locator.resolved))
                 let opened = tool.name == "Bash" ? tool.result.flatMap {
@@ -135,8 +140,10 @@ package enum ProjectReach {
                     if signal == .pullRequest { openedPlaced = true }
                 }
                 // A pull request opened with `--repo`, from the session's own folder,
-                // names its repository only in the link.
-                if let opened, !openedPlaced, let projectID = locator.project(for: opened) {
+                // names its repository only in the link. One opened on the session's own
+                // repository is the session's own work, whatever other clone shares it.
+                if let opened, !openedPlaced, !locator.isSessionRepository(opened),
+                   let projectID = locator.project(for: opened) {
                     record(projectID, checkout: hits[projectID]?.checkout ?? locator.path(of: projectID),
                            signal: .pullRequest, path: opened.url, pullRequest: opened)
                 }
@@ -163,7 +170,15 @@ package enum ProjectReach {
                   let absolute = absolute(path, from: directory) else { return CallReach() }
             return CallReach(touches: [Touch(path: absolute, signal: .read)])
         case "Bash":
-            return shellReach(command(of: tool), from: directory)
+            var reach = shellReach(command(of: tool), from: directory)
+            // A failed `git worktree add` made nothing. The folder it named may well be
+            // someone else's worktree, which is often why it failed.
+            if tool.isError {
+                let named = Set(reach.madeWorktrees)
+                reach.touches.removeAll { named.contains($0.path) }
+                reach.madeWorktrees = []
+            }
+            return reach
         default:
             return CallReach()
         }
@@ -172,14 +187,33 @@ package enum ProjectReach {
     // Git commands that leave the checkout, its history or its remote different.
     private static let changingGit: Set<String> = [
         "add", "am", "apply", "checkout", "cherry-pick", "commit", "merge", "mv", "pull",
-        "push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag", "worktree"
+        "push", "rebase", "reset", "restore", "revert", "rm", "switch"
     ]
+
+    // A few git commands only look unless told to do something.
+    private static func gitChanges(_ subcommand: String, _ rest: ArraySlice<String>) -> Bool {
+        switch subcommand {
+        case "worktree":
+            return ["add", "move", "prune", "remove"].contains(rest.first ?? "")
+        case "stash":
+            return !["list", "show"].contains(rest.first ?? "push")
+        case "tag":
+            let listing: Set<String> = ["-l", "--list", "-v", "--verify", "--contains", "--no-contains",
+                                        "--points-at", "--merged", "--no-merged"]
+            return !rest.isEmpty && !rest.contains { listing.contains($0) || $0.hasPrefix("-n") }
+        default:
+            return changingGit.contains(subcommand)
+        }
+    }
 
     // Commands that write to the paths they are given.
     private static let writers: Set<String> = [
         "chmod", "cp", "install", "ln", "mkdir", "mv", "patch", "rm", "rmdir", "tee", "touch",
         "truncate"
     ]
+
+    // Writers that only read every path but the last, which is where they put the copy.
+    private static let copiers: Set<String> = ["cp", "install", "ln"]
 
     package static func shellReach(_ command: String, from directory: String?) -> CallReach {
         var reach = CallReach()
@@ -196,9 +230,10 @@ package enum ProjectReach {
                 continue
             }
 
-            for word in words where word.isRedirect {
-                guard !word.text.hasPrefix("/dev/"), let path = absolute(word.text, from: here) else { continue }
-                reach.touches.append(Touch(path: path, signal: .change))
+            for word in words {
+                guard let redirect = word.redirect, !word.text.hasPrefix("/dev/"),
+                      let path = absolute(word.text, from: here) else { continue }
+                reach.touches.append(Touch(path: path, signal: redirect == .write ? .change : .read))
             }
             let plain = arguments.filter { !$0.isRedirect }.map(\.text)
 
@@ -218,7 +253,8 @@ package enum ProjectReach {
                 }
                 guard let at else { continue }
                 let subcommand = i < plain.count ? plain[i] : ""
-                reach.touches.append(Touch(path: at, signal: changingGit.contains(subcommand) ? .change : .read))
+                let changes = gitChanges(subcommand, plain[min(i + 1, plain.count)...])
+                reach.touches.append(Touch(path: at, signal: changes ? .change : .read))
                 if subcommand == "worktree", i + 1 < plain.count, plain[i + 1] == "add",
                    let target = worktreeTarget(Array(plain[(i + 2)...])),
                    let path = absolute(target, from: at) {
@@ -233,9 +269,11 @@ package enum ProjectReach {
                 let writes = writers.contains(verb)
                     || (verb == "sed" && plain.contains { $0.hasPrefix("-i") })
                     || (verb == "perl" && plain.contains { $0.hasPrefix("-") && $0.contains("i") })
-                for argument in plain where !argument.hasPrefix("-") && looksLikePath(argument) {
+                let paths = plain.filter { !$0.hasPrefix("-") && looksLikePath($0) }
+                for (n, argument) in paths.enumerated() {
                     guard let path = absolute(argument, from: here) else { continue }
-                    reach.touches.append(Touch(path: path, signal: writes ? .change : .read))
+                    let changed = writes && (!copiers.contains(verb) || n == paths.count - 1)
+                    reach.touches.append(Touch(path: path, signal: changed ? .change : .read))
                 }
                 // Whatever ran, it ran in the folder the line moved to.
                 if let here, here != directory {
@@ -303,7 +341,7 @@ final class CheckoutLocator {
     private let home = FileManager.default.homeDirectoryForCurrentUser.path
     // Each folder looked at, and the project and checkout root it turned out to be in.
     private var known: [String: (UUID, String)?] = [:]
-    private var remotes: [UUID: [String]] = [:]
+    private var remotes: [String: [String]] = [:]
 
     init(_ context: ProjectReach.Context) {
         let resolve = Self.resolver()
@@ -341,16 +379,24 @@ final class CheckoutLocator {
 
     // The project whose remote a pull request was opened on.
     func project(for pullRequest: PullRequest) -> UUID? {
+        candidates.first { pointsAt(pullRequest, remotesOf: $0.path) }?.id
+    }
+
+    // Whether a pull request was opened on a repository one of the session's own folders
+    // pushes to.
+    func isSessionRepository(_ pullRequest: PullRequest) -> Bool {
+        roots.contains { pointsAt(pullRequest, remotesOf: $0) }
+    }
+
+    private func pointsAt(_ pullRequest: PullRequest, remotesOf checkout: String) -> Bool {
         guard let owner = pullRequest.owner?.lowercased(),
-              let repository = pullRequest.repository?.lowercased() else { return nil }
+              let repository = pullRequest.repository?.lowercased() else { return false }
         let slug = owner + "/" + repository
-        return candidates.first { candidate in
-            remoteURLs(of: candidate).contains { url in
-                var url = url.lowercased()
-                if url.hasSuffix(".git") { url = String(url.dropLast(4)) }
-                return url.hasSuffix("/" + slug) || url.hasSuffix(":" + slug)
-            }
-        }?.id
+        return remoteURLs(of: checkout).contains { url in
+            var url = url.lowercased()
+            if url.hasSuffix(".git") { url = String(url.dropLast(4)) }
+            return url.hasSuffix("/" + slug) || url.hasSuffix(":" + slug)
+        }
     }
 
     private func worktree(around path: String) -> (UUID, String)? {
@@ -376,21 +422,7 @@ final class CheckoutLocator {
     }
 
     private func owner(ofWorktreeAt directory: String, marker: String) -> (UUID, String)? {
-        guard let text = try? String(contentsOfFile: marker, encoding: .utf8),
-              let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else {
-            return nil
-        }
-        var gitDirectory = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
-        if !gitDirectory.hasPrefix("/") { gitDirectory = directory + "/" + gitDirectory }
-        let common: String
-        if let relative = try? String(contentsOfFile: gitDirectory + "/commondir", encoding: .utf8) {
-            let trimmed = relative.trimmingCharacters(in: .whitespacesAndNewlines)
-            common = trimmed.hasPrefix("/") ? trimmed : gitDirectory + "/" + trimmed
-        } else if let range = gitDirectory.range(of: "/worktrees/", options: .backwards) {
-            common = String(gitDirectory[..<range.lowerBound])
-        } else {
-            return nil
-        }
+        guard let common = Self.commonGitDirectory(ofWorktreeMarker: marker, in: directory) else { return nil }
         let repository = resolved(common)
         guard let candidate = candidates.first(where: { $0.path + "/.git" == repository }) else {
             return nil
@@ -398,15 +430,54 @@ final class CheckoutLocator {
         return (candidate.id, directory)
     }
 
-    private func remoteURLs(of candidate: ProjectReach.Candidate) -> [String] {
-        if let cached = remotes[candidate.id] { return cached }
-        let config = (try? String(contentsOfFile: candidate.path + "/.git/config", encoding: .utf8)) ?? ""
-        let urls = config.split(separator: "\n").compactMap { line -> String? in
-            let parts = line.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces) == "url" else { return nil }
-            return parts[1].trimmingCharacters(in: .whitespaces)
+    // The repository a worktree's `.git` file points back at.
+    private static func commonGitDirectory(ofWorktreeMarker marker: String, in directory: String) -> String? {
+        guard let text = try? String(contentsOfFile: marker, encoding: .utf8),
+              let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else {
+            return nil
         }
-        remotes[candidate.id] = urls
+        var gitDirectory = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+        if !gitDirectory.hasPrefix("/") { gitDirectory = directory + "/" + gitDirectory }
+        if let relative = try? String(contentsOfFile: gitDirectory + "/commondir", encoding: .utf8) {
+            let trimmed = relative.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.hasPrefix("/") ? trimmed : gitDirectory + "/" + trimmed
+        }
+        if let range = gitDirectory.range(of: "/worktrees/", options: .backwards) {
+            return String(gitDirectory[..<range.lowerBound])
+        }
+        return nil
+    }
+
+    // Where a checkout pushes. Only `origin` counts when there is one: a fork also lists
+    // the repository it came from, and a pull request there is not the fork's work.
+    private func remoteURLs(of checkout: String) -> [String] {
+        if let cached = remotes[checkout] { return cached }
+        let marker = checkout + "/.git"
+        var isDirectory: ObjCBool = false
+        let gitDirectory: String? = if !FileManager.default.fileExists(atPath: marker, isDirectory: &isDirectory) {
+            nil
+        } else if isDirectory.boolValue {
+            marker
+        } else {
+            Self.commonGitDirectory(ofWorktreeMarker: marker, in: checkout)
+        }
+        let config = gitDirectory.flatMap { try? String(contentsOfFile: $0 + "/config", encoding: .utf8) } ?? ""
+        var byRemote: [(remote: String, url: String)] = []
+        var section = ""
+        for line in config.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") {
+                section = trimmed
+                continue
+            }
+            let parts = trimmed.split(separator: "=", maxSplits: 1)
+            guard section.hasPrefix("[remote "), parts.count == 2,
+                  parts[0].trimmingCharacters(in: .whitespaces) == "url" else { continue }
+            byRemote.append((section, parts[1].trimmingCharacters(in: .whitespaces)))
+        }
+        let origin = byRemote.filter { $0.remote == "[remote \"origin\"]" }
+        let urls = (origin.isEmpty ? byRemote : origin).map(\.url)
+        remotes[checkout] = urls
         return urls
     }
 

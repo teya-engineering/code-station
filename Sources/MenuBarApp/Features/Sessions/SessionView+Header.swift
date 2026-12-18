@@ -151,8 +151,7 @@ extension SessionView {
                     return usageTooltip(usage, agent: session.agent,
                                         clearable: !contextActions().isEmpty)
                 },
-                attachProject: session.workspaceID != nil
-                    || store.project(session.projectID)?.kind == .project
+                attachProject: store.canAttachProjects(to: session)
                     ? { attachRequest = AttachProjectRequest() } : nil,
                 attachDisabled: runner.state(sessionID).isBusy || runner.isBeingRemoved(sessionID),
                 arrival: attachArrival,

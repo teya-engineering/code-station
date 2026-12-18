@@ -243,6 +243,105 @@ struct ProjectReachTests {
         #expect(segments[1].first?.isRedirect == false)
     }
 
+    // A `git worktree add` that failed made nothing, and the folder it named is often
+    // someone else's worktree. Taking it as the session's own would delete it later.
+    @Test func aFailedWorktreeAddMakesNothing() throws {
+        try withLayout { layout in
+            let worktree = try makeWorktree(of: layout.other, at: layout.root + "/other-fix")
+            var add = bash("git -C \(layout.other) worktree add ../other-fix",
+                           result: "fatal: '../other-fix' already exists")
+            add.isError = true
+            let hits = ProjectReach.suggestions(
+                in: transcript([[add, call("Edit", ["file_path": worktree + "/src/a.swift"])]]),
+                context: layout.context)
+            #expect(hits.first?.checkout == worktree)
+            #expect(hits.first?.madeWorktree == false)
+        }
+    }
+
+    // Reading a file in, a heredoc and an arrow in quotes all look like redirects, and
+    // none of them writes anything in the project.
+    @Test func onlyAnOutputRedirectIsAChange() throws {
+        try withLayout { layout in
+            for line in ["wc -l < \(layout.other)/src/data.csv",
+                         "cd \(layout.other) && rg \"a -> b\" src",
+                         "cd \(layout.other) && cat <<'EOF'\ncd /tmp\n> \(layout.other)/x\nEOF\nls src"] {
+                let reach = ProjectReach.shellReach(line, from: layout.lead)
+                #expect(!reach.touches.isEmpty, "\(line)")
+                #expect(reach.touches.allSatisfy { $0.signal == .read }, "\(line)")
+                #expect(!reach.touches.contains { $0.path.hasPrefix("/tmp") || $0.path.hasSuffix("EOF") })
+            }
+            let written = ProjectReach.shellReach("echo hi >> \(layout.other)/log 2>&1", from: layout.lead)
+            #expect(written.touches == [.init(path: layout.other + "/log", signal: .change)])
+        }
+    }
+
+    // Copying a file out of a project only reads it. The copy is what changes.
+    @Test func aCopyChangesOnlyWhereItLands() throws {
+        try withLayout { layout in
+            let out = ProjectReach.shellReach("cp \(layout.other)/config.yml ./config.yml", from: layout.lead)
+            #expect(out.touches == [.init(path: layout.other + "/config.yml", signal: .read),
+                                    .init(path: layout.lead + "/config.yml", signal: .change)])
+            let moved = ProjectReach.shellReach("mv \(layout.other)/a ./a", from: layout.lead)
+            #expect(moved.touches.allSatisfy { $0.signal == .change })
+        }
+    }
+
+    @Test func gitCommandsThatOnlyListAreReads() throws {
+        try withLayout { layout in
+            func signal(_ rest: String) -> ProjectReach.Signal? {
+                ProjectReach.shellReach("git -C \(layout.other) \(rest)", from: layout.lead).touches.first?.signal
+            }
+            for read in ["worktree list", "stash list", "stash show -p", "tag", "tag -l 'v*'"] {
+                #expect(signal(read) == .read, "\(read)")
+            }
+            for change in ["worktree remove ../x", "stash", "stash -u", "stash pop", "tag v1.2", "tag -d v1"] {
+                #expect(signal(change) == .change, "\(change)")
+            }
+        }
+    }
+
+    // One call that names several files is one look, so a couple of busy commands are
+    // not enough to call a project the session's own.
+    @Test func readsCountCallsNotPaths() throws {
+        try withLayout { layout in
+            let busy = bash("cd ../other && ls a/ b/ c/ d/ e/ 2>&1 && cat f/x g/y h/z i/w")
+            let hits = ProjectReach.scan(transcript([[busy], [bash("ls ../other/src/")]]),
+                                         context: layout.context)
+            #expect(hits.first?.reads == 2)
+            #expect(hits.first?.isWorthSuggesting == false)
+        }
+    }
+
+    // A fork also lists the repository it came from as `upstream`. A pull request opened
+    // on the lead's own repository is the session's work, not the fork's.
+    @Test func aPullRequestOnTheLeadsRepositoryIsNotCreditedElsewhere() throws {
+        try withLayout { layout in
+            try "[remote \"origin\"]\n\turl = git@github.com:acme/lead.git\n"
+                .write(toFile: layout.lead + "/.git/config", atomically: true, encoding: .utf8)
+            try """
+            [remote "origin"]
+            \turl = git@github.com:me/lead.git
+            [remote "upstream"]
+            \turl = git@github.com:acme/lead.git
+            """.write(toFile: layout.other + "/.git/config", atomically: true, encoding: .utf8)
+            let opened = bash("gh pr create --fill", result: "https://github.com/acme/lead/pull/12\n")
+            #expect(ProjectReach.scan(transcript([[opened]]), context: layout.context).isEmpty)
+
+            // Even with no lead remote to compare, an upstream alone does not claim it.
+            try FileManager.default.removeItem(atPath: layout.lead + "/.git/config")
+            #expect(ProjectReach.scan(transcript([[opened]]), context: layout.context).isEmpty)
+        }
+    }
+
+    @Test func shellLineHonoursQuotesAndHeredocs() {
+        let segments = ShellLine.segments("echo 'a; b' \"c > d\" && cat <<-EOF > out\n\tbody; rm -rf x\n\tEOF\nls")
+        #expect(segments.map { $0.map(\.text) } == [["echo", "a; b", "c > d"], ["cat", "out"], ["ls"]])
+        #expect(segments[1].last?.redirect == .write)
+        #expect(ShellLine.segments("sort < in.txt 2>&1 &> all.log").first
+            == [.init(text: "sort"), .init(text: "in.txt", redirect: .read), .init(text: "all.log", redirect: .write)])
+    }
+
     // MARK: - Helpers
 
     // The layout git writes for `git worktree add`, without running git.

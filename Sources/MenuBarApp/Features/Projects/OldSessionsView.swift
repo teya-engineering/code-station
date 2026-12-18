@@ -441,7 +441,7 @@ struct OldSessionsView: View {
     }
 
     private func worktreePaths(_ session: ChatSession) -> [String] {
-        store.checkoutProjects(for: session).compactMap(\.ownedWorktreePath)
+        store.worktreesGoing(with: session).compactMap(\.worktreePath)
     }
 
     private func settle(_ id: UUID, on cost: SessionRemovalCost) {

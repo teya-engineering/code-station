@@ -100,6 +100,7 @@ package final class ProjectStore {
     // Known projects each session's agent has worked in without the session holding them,
     // read back from its transcript. Not saved: the transcript can always be read again.
     package private(set) var projectReach: [UUID: [ProjectReach.Hit]] = [:]
+    @ObservationIgnored private var reachScans: [UUID: Int] = [:]
 
     // MARK: - Navigation and attention
 
@@ -1398,7 +1399,8 @@ package final class ProjectStore {
     // The projects worth offering to attach to a session: worked in, not attached since
     // and not turned down.
     package func reachSuggestions(for sessionID: UUID) -> [ProjectReach.Hit] {
-        guard let session = session(sessionID), let hits = projectReach[sessionID] else { return [] }
+        guard let session = session(sessionID), canAttachProjects(to: session),
+              let hits = projectReach[sessionID] else { return [] }
         let held = Set(checkoutProjects(for: session).map(\.projectID))
         return hits.filter { hit in
             !held.contains(hit.projectID) && !session.dismissedReachProjectIDs.contains(hit.projectID)
@@ -1409,8 +1411,10 @@ package final class ProjectStore {
     // Reads the session's transcript again for work in other projects. Run as a turn ends
     // and as a session opens, so one left for days still says where its work went.
     package func refreshProjectReach(_ sessionID: UUID) async {
-        guard let session = session(sessionID), !session.isDesignSession,
+        guard let session = session(sessionID), !session.isDesignSession, canAttachProjects(to: session),
               let messages = loadedTranscript(of: sessionID) else { return }
+        reachScans[sessionID, default: 0] &+= 1
+        let scan = reachScans[sessionID]
         let held = Set(checkoutProjects(for: session).map(\.projectID))
         let context = ProjectReach.Context(
             candidates: projects
@@ -1427,8 +1431,17 @@ package final class ProjectStore {
         let hits = await Task.detached(priority: .utility) {
             ProjectReach.suggestions(in: messages, context: context)
         }.value
-        guard self.session(sessionID) != nil, projectReach[sessionID] != hits else { return }
+        // A scan started on open can finish after one started at the end of a later turn,
+        // and only the newest one read the whole transcript.
+        guard reachScans[sessionID] == scan, self.session(sessionID) != nil,
+              projectReach[sessionID] != hits else { return }
         projectReach[sessionID] = hits.isEmpty ? nil : hits
+    }
+
+    // A project can join a session that already sits in a workspace, or one led by a
+    // project, which then moves into a workspace. A run of a task stays as it is.
+    package func canAttachProjects(to session: ChatSession) -> Bool {
+        session.workspaceID != nil || project(session.projectID)?.kind == .project
     }
 
     // The person said no to bringing a project in, which holds until they attach it by hand.
@@ -1876,9 +1889,8 @@ package final class ProjectStore {
                 "The session could not be saved before removal started."))
         }
         let leaving = session
-        // A worktree the session only borrowed is left where it is.
-        let worktrees = session.isDesignSession ? [] : checkoutProjects(for: session).compactMap { checkout in
-            checkout.ownedWorktreePath.map { path in
+        let worktrees = session.isDesignSession ? [] : worktreesGoing(with: session).compactMap { checkout in
+            checkout.worktreePath.map { path in
                 PendingSessionRemoval.Worktree(
                     path: path,
                     projectPath: project(checkout.projectID)?.path,
@@ -1890,11 +1902,53 @@ package final class ProjectStore {
         switch persistRemovalJournal(updated) {
         case .success:
             pendingSessionRemovals = updated
+            if !session.isDesignSession { handOverSharedWorktrees(of: session) }
             onSessionLeaving?(leaving)
             removeSessionFromMemory(sessionID)
             return .success(pending)
         case .failure(let failure):
             return .failure(failure)
+        }
+    }
+
+    // The worktrees removed from disk along with a session. One it only borrowed stays,
+    // and so does one another session still works in, even when this session made it.
+    package func worktreesGoing(with session: ChatSession) -> [SessionProject] {
+        let shared = worktreesHeld(besides: session.id)
+        return checkoutProjects(for: session).filter { checkout in
+            guard let path = checkout.ownedWorktreePath else { return false }
+            return !shared.contains(Self.standardizedPath(path))
+        }
+    }
+
+    private func worktreesHeld(besides sessionID: UUID) -> Set<String> {
+        var paths = Set(pendingSessionRemovals.filter { $0.id != sessionID }.flatMap(\.worktrees).map(\.path))
+        for other in sessions where other.id != sessionID {
+            paths.formUnion(checkoutProjects(for: other).compactMap(\.worktreePath))
+        }
+        return Set(paths.map(Self.standardizedPath))
+    }
+
+    // A worktree this session made that another one borrowed passes to the borrower, so
+    // it still goes when the last session working in it does.
+    private func handOverSharedWorktrees(of session: ChatSession) {
+        for path in checkoutProjects(for: session).compactMap(\.ownedWorktreePath) {
+            let path = Self.standardizedPath(path)
+            guard let heir = sessions.first(where: { other in
+                other.id != session.id && (other.sessionProjects ?? []).contains {
+                    $0.worktreePath.map(Self.standardizedPath) == path
+                }
+            }) else { continue }
+            let isOwnedAlready = (heir.sessionProjects ?? []).contains {
+                $0.worktreePath.map(Self.standardizedPath) == path && $0.ownsWorktree != false
+            }
+            guard !isOwnedAlready else { continue }
+            update(heir.id) { heir in
+                guard let i = heir.sessionProjects?.firstIndex(where: {
+                    $0.worktreePath.map(Self.standardizedPath) == path
+                }) else { return }
+                heir.sessionProjects?[i].ownsWorktree = nil
+            }
         }
     }
 
@@ -1966,6 +2020,7 @@ package final class ProjectStore {
         holds[sessionID] = nil
         transcripts[sessionID] = nil
         projectReach[sessionID] = nil
+        reachScans[sessionID] = nil
         transcriptLoads[sessionID]?.cancel()
         transcriptLoads[sessionID] = nil
         evictWhenWritten.remove(sessionID)

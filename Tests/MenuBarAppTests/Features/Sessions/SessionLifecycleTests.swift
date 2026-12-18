@@ -314,6 +314,44 @@ struct SessionLifecycleTests {
         #expect(try JSONDecoder().decode(ChatSession.self, from: saved).dismissedReachProjectIDs == [other.id])
     }
 
+    // A worktree one session made and another borrowed is still in use when its maker
+    // goes. It stays on disk and passes to the borrower, which removes it in turn.
+    @Test func aWorktreeAnotherSessionBorrowedOutlivesItsMaker() async throws {
+        let maker = try workspaceSession(branch: "feature/login")
+        let first = try #require(store.checkoutProjects(for: maker).first)
+        let borrowed = SessionProject(projectID: first.projectID, worktreePath: "/worktrees/first",
+                                      worktreeBranch: "feature/login", ownsWorktree: false)
+        let borrower = try store.insertSession(in: try #require(maker.workspaceID),
+                                               projects: [borrowed]).get()
+
+        #expect(store.worktreesGoing(with: maker).isEmpty)
+        let pending = try store.prepareSessionRemoval(maker.id).get()
+        #expect(!pending.worktrees.map(\.path).contains("/worktrees/first"))
+
+        let heir = try #require(store.session(borrower.id))
+        #expect(store.checkoutProjects(for: heir).first?.ownsWorktree == nil)
+        _ = store.finishSessionRemoval(maker.id)
+        let heirs = try store.prepareSessionRemoval(borrower.id).get()
+        #expect(heirs.worktrees.map(\.path) == ["/worktrees/first"])
+    }
+
+    // A run of a task cannot take in another project, so its agent's work elsewhere is
+    // not offered either.
+    @Test func aTaskRunIsNotOfferedProjectsToAttach() async throws {
+        let other = try project(named: "other")
+        let task = try store.addTask(named: "Release", prompt: "Ship it", in: scratch.path("tasks")).get()
+        let run = store.newSession(in: task.id)
+        let input = try JSONSerialization.data(withJSONObject: ["file_path": other.path + "/a.swift"])
+        store.append(ChatMessage(role: .user, text: "Go"), to: run.id)
+        store.append(ChatMessage(role: .assistant, tools: [
+            ToolUse(id: "e", name: "Edit", input: String(decoding: input, as: UTF8.self), result: "ok")
+        ]), to: run.id)
+
+        await store.refreshProjectReach(run.id)
+        #expect(!store.canAttachProjects(to: run))
+        #expect(store.reachSuggestions(for: run.id).isEmpty)
+    }
+
     @Test func attachingNotifiesBothConversationsAndKeepsTheirDrafts() async throws {
         let lead = try project(named: "lead")
         let session = store.newSession(in: lead.id)

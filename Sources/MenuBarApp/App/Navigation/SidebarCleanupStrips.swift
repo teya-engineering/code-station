@@ -435,7 +435,7 @@ final class OldSessionsWatch {
         for session in old {
             guard !Task.isCancelled else { return }
             let cost = await SessionCost.settledCost(
-                worktrees: store.checkoutProjects(for: session).compactMap(\.ownedWorktreePath),
+                worktrees: store.worktreesGoing(with: session).compactMap(\.worktreePath),
                 design: store.designCost(for: session))
             let reasons = OldSessionSweep.reasons(of: session, cost: cost, store: store, now: Date())
             guard cleanupRule.isOld(session, reasons: reasons) else { continue }

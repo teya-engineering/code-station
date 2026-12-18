@@ -870,10 +870,20 @@ struct AttachProjectSheet: View {
         if useWorktree, !useFound { working = "Creating a worktree for \(project.name)…" }
         stage += 1
         let movingInto = newWorkspaceName
-        let existing = useFound ? foundWorktree.map {
-            SessionProject(projectID: project.id, worktreePath: $0, worktreeBranch: foundBranch,
-                           ownsWorktree: reach?.madeWorktree == true ? nil : false)
-        } : nil
+        var existing: SessionProject?
+        if useFound, let found = foundWorktree {
+            // The sheet reads the branch while it is open, but an attach made at once can
+            // beat that read, and a worktree saved without its branch can never be rebuilt.
+            var branch = foundBranch
+            if branch == nil {
+                branch = await AttachProjectSearch.branches(of: [(project.id, found)])[project.id]
+            }
+            // A worktree another session already holds stays that session's, even when
+            // this transcript shows it being made: a fork carries its source's history.
+            let owns = reach?.madeWorktree == true && !store.protectsWorktree(at: found)
+            existing = SessionProject(projectID: project.id, worktreePath: found, worktreeBranch: branch,
+                                      ownsWorktree: owns ? nil : false)
+        }
         let result = await SessionLifecycle.attachProject(
             project, to: session, useWorktree: useWorktree && !useFound,
             base: useWorktree && startPoint == .remote ? freshness?.remoteRef : nil,
