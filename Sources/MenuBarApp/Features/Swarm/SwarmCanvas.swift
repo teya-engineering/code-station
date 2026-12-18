@@ -28,6 +28,9 @@ struct SwarmCanvas<Footer: View>: View {
     let swarms: SwarmStore
     let model: SwarmBandModel
     let close: () -> Void
+    // The room leaves the header out, since the rail above it already goes back to the
+    // chat and starts another swarm.
+    var showsHeader = true
     @ViewBuilder let footer: Footer
 
     @Environment(ProjectStore.self) private var store
@@ -45,7 +48,7 @@ struct SwarmCanvas<Footer: View>: View {
         let ids = Set(membership?.swarm.live.map(\.sessionID) ?? [])
         GeometryReader { geo in
             VStack(spacing: 0) {
-                header(width: geo.size.width)
+                if showsHeader { header(width: geo.size.width) }
                 if let (swarm, viewer) = membership {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: swarms, model: model,
                              playback: playback, namespace: portraits)

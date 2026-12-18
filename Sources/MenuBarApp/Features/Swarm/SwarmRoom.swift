@@ -14,7 +14,7 @@ struct SwarmRoom: View {
 
     var body: some View {
         if let swarms, let session = store.session(swarm.id) {
-            SwarmCanvas(session: session, swarms: swarms, model: model, close: close) {
+            SwarmCanvas(session: session, swarms: swarms, model: model, close: close, showsHeader: false) {
                 Hairline()
                 SwarmRoomReplies(swarm: swarm)
                 SwarmRoomComposer(swarm: swarm, composerFocused: $composerFocused)
