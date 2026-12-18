@@ -171,6 +171,66 @@ struct SidebarNavigationTests {
         #expect(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 14)
     }
 
+    @Test func aWorkerSharesItsCoordinatorsCardOnlyInTheSameUnfilteredList() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, coordinator) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: coordinator.id)
+        let other = fixture.store.newSession(in: coordinator.projectID)
+
+        let grouped = AppSidebar.sessionCards([worker, other, coordinator], selectedID: worker.id,
+                                             swarms: fixture.swarms, filtering: false)
+        #expect(grouped.cards.map(\.id) == [other.id, coordinator.id])
+        #expect(grouped.selectedCardID == coordinator.id)
+
+        let filtered = AppSidebar.sessionCards([worker, coordinator], selectedID: worker.id,
+                                              swarms: fixture.swarms, filtering: true)
+        #expect(filtered.cards.map(\.id) == [worker.id, coordinator.id])
+        #expect(filtered.selectedCardID == worker.id)
+
+        let separate = AppSidebar.sessionCards([worker, other], selectedID: worker.id,
+                                              swarms: fixture.swarms, filtering: false)
+        #expect(separate.cards.map(\.id) == [worker.id, other.id])
+        #expect(separate.selectedCardID == worker.id)
+    }
+
+    @Test(arguments: [false, true])
+    func groupedWorkerRevealsItsCoordinatorBelowTheSessionLimit(reduceMotion: Bool) async throws {
+        let expansion = Preferences.sidebarExpansion()
+        let groups = Preferences.collapsedSidebarGroups()
+        defer {
+            Preferences.setSidebarExpansion(expansion)
+            Preferences.setCollapsedSidebarGroups(groups)
+        }
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let harness = try SidebarHarness(swarm: fixture)
+        defer { harness.close() }
+        let (_, coordinator) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: coordinator.id)
+        for _ in 0..<harness.settings.sidebarSessionLimit {
+            _ = harness.store.newSession(in: coordinator.projectID)
+        }
+        harness.store.renameProject(coordinator.projectID, to: "z-swarm")
+        for index in 1...18 {
+            _ = try TestStore.project(in: harness.store, named: "a-project-\(index)")
+        }
+        harness.settings.projectGrouping = .flat
+        harness.store.selectHome()
+        harness.mount(reduceMotion: reduceMotion)
+        await harness.settle()
+        let scroll = try #require(harness.scrollView)
+        #expect(scroll.documentVisibleRect.minY == 0)
+
+        harness.store.selectSession(worker.id)
+        await harness.settle()
+        #expect(harness.store.selection == .session(worker.id))
+        #expect(harness.store.navigation.sessionOpenRequest?.sessionID == worker.id)
+        #expect(harness.store.navigation.sessionToReveal == nil)
+        #expect(scroll.documentVisibleRect.minY > 0)
+        try harness.snapshot(reduceMotion ? "grouped-worker-reduced" : "grouped-worker")
+    }
+
     @Test func externalWorkspaceNavigationRevealsItsParentAndRecoversFromAFilter() async throws {
         let expansion = Preferences.sidebarExpansion()
         let groups = Preferences.collapsedSidebarGroups()
@@ -273,6 +333,7 @@ private final class SidebarHarness {
     private let testPreferences = TestPreferences()
     let scratch: ScratchDirectory
     let store: ProjectStore
+    let swarms: SwarmStore?
     lazy var runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
     let settings: AppSettings
     let preferences: UserDefaults
@@ -281,9 +342,10 @@ private final class SidebarHarness {
     var window: NSWindow?
     var hosting: NSHostingController<AnyView>?
 
-    init() throws {
+    init(swarm: SwarmFixture? = nil) throws {
         _ = NSApplication.shared
-        (store, scratch) = TestStore.make()
+        (store, scratch) = swarm.map { ($0.store, $0.scratch) } ?? TestStore.make()
+        swarms = swarm?.swarms
         preferences = scratchDefaults()
         settings = AppSettings(agentAvatarURL: scratch.path("avatar.png"), preferences: preferences)
         settings.sidebarSessionLimit = 2
@@ -300,6 +362,7 @@ private final class SidebarHarness {
                                     openSettings: {}, openAgentUpdate: { _ in }),
             onReviewOldSessions: {}, paneOwnsFindShortcut: false, picks: picks)
             .environment(store)
+            .environment(swarms)
             .environment(runner)
             .environment(settings)
             .environment(\.pressAndHoldMouseInput, mouse.input)

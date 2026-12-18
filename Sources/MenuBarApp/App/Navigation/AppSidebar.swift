@@ -279,7 +279,7 @@ struct AppSidebar: View {
             } else {
                 // Grouped once per redraw, since every row below reads from this.
                 let grouped = groupedSessions
-                let workspaceGroups = groupedWorkspaceSessions
+                let selectedCardID = store.sidebarDestination.flatMap { grouped[$0.containerID]?.selectedCardID }
                 ScrollViewReader { scroller in
                     ScrollView {
                         // Lazy so the rail costs what is on screen rather than what the
@@ -300,12 +300,9 @@ struct AppSidebar: View {
                                     ForEach(section.items) { item in
                                         switch item {
                                         case .project(let project):
-                                            projectSection(project,
-                                                           sessions: grouped[project.id] ?? [])
+                                            projectSection(project, list: grouped[project.id] ?? .empty)
                                         case .workspace(let workspace):
-                                            workspaceSection(
-                                                workspace,
-                                                sessions: workspaceGroups[workspace.id] ?? [])
+                                            workspaceSection(workspace, list: grouped[workspace.id] ?? .empty)
                                         }
                                     }
                                 }
@@ -318,9 +315,9 @@ struct AppSidebar: View {
                         // project row, or the first session arriving under an open one.
                         // Easing out rather than a spring: the block must not overshoot its
                         // own height, or it opens onto a gap under the last card.
-                        .motion(Motion.reveal, value: visibilityKey(grouped, workspaceGroups: workspaceGroups))
+                        .motion(Motion.reveal, value: visibilityKey(grouped))
                         .motion(Motion.reveal, value: itemOrderKey)
-                        .motion(Motion.reveal, value: sessionOrderKey(grouped, workspaceGroups: workspaceGroups))
+                        .motion(Motion.reveal, value: sessionOrderKey(grouped))
                         .motion(Motion.reveal, value: appSettings.projectSort)
                         .motion(Motion.reveal, value: appSettings.projectGrouping)
                         .motion(Motion.reveal, value: collapsedGroups)
@@ -349,7 +346,10 @@ struct AppSidebar: View {
                     }
                     .onPreferenceChange(SidebarRenderedSessionsKey.self) { renderedSessions.ids = $0 }
                     .onDisappear { renderedSessions.ids = [] }
-                    .task(id: store.navigation.sessionToReveal) { await reveal(with: scroller) }
+                    // Clearing a filter can move the requested session onto its coordinator's card.
+                    .task(id: [store.navigation.sessionToReveal, selectedCardID]) {
+                        await reveal(cardID: selectedCardID, with: scroller)
+                    }
                     .task(id: store.navigation.projectToReveal) { await revealProject(with: scroller) }
                 }
             }
@@ -560,33 +560,60 @@ struct AppSidebar: View {
         }
     }
 
-    // Every session under its project, most recently active first - the order the cards
-    // are drawn in. The counts on a project row read from this, so it stays whole even
-    // while a filter is on; the filter narrows the cards, not what the project holds.
-    private var groupedSessions: [UUID: [ChatSession]] {
-        var groups = Dictionary(grouping: store.sidebarSessions.filter { $0.workspaceID == nil },
-                                by: \.projectID)
-        for key in groups.keys {
-            groups[key]?.sort(by: SessionSort.pinnedFirstByLastActivity)
-        }
-        return groups
+    // Counts include the whole project or workspace, even when its cards are grouped,
+    // filtered or capped.
+    private struct SessionList {
+        let all: [ChatSession]
+        let cards: [ChatSession]
+        let visible: [ChatSession]
+        let selectedCardID: UUID?
+
+        static let empty = SessionList(all: [], cards: [], visible: [], selectedCardID: nil)
     }
 
-    private var groupedWorkspaceSessions: [UUID: [ChatSession]] {
-        let groups = Dictionary(grouping: store.sidebarSessions.compactMap { session in
-            session.workspaceID.map { ($0, session) }
-        }, by: \.0)
-        return groups.mapValues { rows in
-            rows.map(\.1).sorted(by: SessionSort.pinnedFirstByLastActivity)
+    private var groupedSessions: [UUID: SessionList] {
+        let destination = store.sidebarDestination
+        let filter = self.filter
+        var lists: [UUID: SessionList] = [:]
+        for (id, sessions) in Dictionary(grouping: store.sidebarSessions, by: \.containerID) {
+            let all = sessions.sorted(by: SessionSort.pinnedFirstByLastActivity)
+            let selectedID = destination?.containerID == id ? destination?.sessionID : nil
+            let (cards, selectedCardID) = Self.sessionCards(
+                all, selectedID: selectedID, swarms: swarms, filtering: filter.isActive)
+            let visible = if filter.isActive {
+                filter.sessions(from: cards, revealingAll: filterBox.revealsEverything(in: id),
+                                selectedSessionID: selectedCardID)
+            } else {
+                sessionVisibility.visible(cards, in: id, limit: appSettings.sidebarSessionLimit,
+                                          selectedSessionID: selectedCardID)
+            }
+            lists[id] = SessionList(all: all, cards: cards, visible: visible, selectedCardID: selectedCardID)
         }
+        return lists
+    }
+
+    // A member shares its coordinator's card only when both are in this list.
+    // Filtering gives every member a card of its own so it can match by name.
+    static func sessionCards(_ sessions: [ChatSession], selectedID: UUID?,
+                             swarms: SwarmStore?, filtering: Bool) -> (cards: [ChatSession], selectedCardID: UUID?) {
+        guard !filtering, let swarms, !swarms.swarms.isEmpty else { return (sessions, selectedID) }
+        let listed = Set(sessions.map(\.id))
+        var cards: [ChatSession] = []
+        var selectedCardID = selectedID
+        for session in sessions {
+            if let coordinator = swarms.coordinator(of: session.id), listed.contains(coordinator) {
+                if session.id == selectedID { selectedCardID = coordinator }
+            } else {
+                cards.append(session)
+            }
+        }
+        return (cards, selectedCardID)
     }
 
     @ViewBuilder
-    private func workspaceSection(_ workspace: ProjectWorkspace,
-                                  sessions: [ChatSession]) -> some View {
+    private func workspaceSection(_ workspace: ProjectWorkspace, list: SessionList) -> some View {
         let expanded = isExpanded(workspace)
-        let cards = withoutCrews(sessions)
-        let visible = visibleSessions(cards, in: workspace.id)
+        let sessions = list.all
         let running = sessions.count { runner.isBusy($0.id) }
         let projects = workspace.projectIDs.compactMap(store.project)
         let removal = cleanup.workspaceRemoval
@@ -596,7 +623,7 @@ struct AppSidebar: View {
             projects: projects,
             selected: store.sidebarDestination?.containerID == workspace.id,
             activeSessionTitle: activeSessionTitle(in: workspace.id),
-            isExpanded: expanded && !visible.isEmpty,
+            isExpanded: expanded && !list.visible.isEmpty,
             sessionCount: sessions.count,
             runningCount: running,
             needsYouCount: needsYouCount(sessions),
@@ -656,8 +683,8 @@ struct AppSidebar: View {
                      onDropInto: { carry.join($0, workspace, in: carrySurroundings) })
         .id(workspace.id)
 
-        if expanded, !visible.isEmpty {
-            sessionRail(cards, visible: visible, in: workspace.id,
+        if expanded, !list.visible.isEmpty {
+            sessionRail(list, in: workspace.id,
                         tint: sidebarRailTint(for: workspace.sidebarAvatar,
                                               name: workspace.name,
                                               monogramTint: Theme.workspaceTint),
@@ -687,17 +714,16 @@ struct AppSidebar: View {
     // is only built as far as it is on screen. The gaps around the cards belong to the
     // cards, so they leave with them and the row does not jump at the end of a close.
     @ViewBuilder
-    private func projectSection(_ project: Project, sessions: [ChatSession]) -> some View {
+    private func projectSection(_ project: Project, list: SessionList) -> some View {
         let expanded = isExpanded(project)
-        let cards = withoutCrews(sessions)
-        let visible = visibleSessions(cards, in: project.id)
+        let sessions = list.all
         let running = sessions.count { runner.isBusy($0.id) }
 
         ProjectHeaderRow(
             project: project,
             selected: store.sidebarDestination?.containerID == project.id,
             activeSessionTitle: activeSessionTitle(in: project.id),
-            isExpanded: expanded && !visible.isEmpty,
+            isExpanded: expanded && !list.visible.isEmpty,
             isMissing: store.isMissing(project),
             sessionCount: sessions.count,
             runningCount: running,
@@ -744,8 +770,8 @@ struct AppSidebar: View {
 
         // An expanded project with nothing under it draws no cards at all: an empty rail
         // still carries its padding, which reads as the row shifting on every click.
-        if expanded, !visible.isEmpty {
-            sessionRail(cards, visible: visible, in: project.id,
+        if expanded, !list.visible.isEmpty {
+            sessionRail(list, in: project.id,
                         tint: sidebarRailTint(for: project.sidebarAvatar,
                                               name: project.name,
                                               monogramTint: Theme.projectTint(for: project.name)),
@@ -758,17 +784,20 @@ struct AppSidebar: View {
     // differ only in what a card says about its branch and whether its folders hold
     // uncommitted work.
     @ViewBuilder
-    private func sessionRail(_ sessions: [ChatSession], visible: [ChatSession],
-                             in containerID: UUID, tint: Theme.ProjectTint,
+    private func sessionRail(_ list: SessionList, in containerID: UUID, tint: Theme.ProjectTint,
                              branch: @escaping (ChatSession) -> String?,
                              uncommitted: @escaping (ChatSession) -> Bool) -> some View {
+        let sessions = list.cards
+        let visible = list.visible
+        let highlight = store.navigation.sidebarHighlight
+        let highlightedCardID = highlight == store.sidebarDestination?.sessionID ? list.selectedCardID : highlight
         // The rest of a filtered list is what did not match, so there is nothing to
         // unfold.
         let hidden = isFiltering ? 0 : sessions.count - visible.count
         let rows = visible.count + (hidden > 0 ? 1 : 0)
         let rowOf = Dictionary(visible.enumerated().map { ($1.id, $0) }) { first, _ in first }
         ForEach(visible) { session in
-            let selected = isSelected(session)
+            let selected = session.id == list.selectedCardID
             let snooze = store.snooze(of: session.id)
             // A sleeping session is not asking for anyone, however its last turn ended.
             let finished = store.isUnread(session.id) && snooze == nil
@@ -832,7 +861,7 @@ struct AppSidebar: View {
                                 renamingID = nil
                             },
                             onCancelRename: { renamingID = nil })
-                    .sidebarRevealGlow(store.navigation.sidebarHighlight == session.id)
+                    .sidebarRevealGlow(highlightedCardID == session.id)
                     .sidebarCleanupMark(cleanupMark(session.id))
             }
             .sidebarDrag(session.id,
@@ -993,17 +1022,6 @@ struct AppSidebar: View {
         Preferences.setCollapsedSidebarGroups(collapsedGroups)
     }
 
-    // A swarm's members stand in the foot of their coordinator's card, so they leave the
-    // list of cards. A member whose coordinator is not in this list keeps its card, and
-    // so does every member while a filter is on, since a filter looks for one session.
-    private func withoutCrews(_ sessions: [ChatSession]) -> [ChatSession] {
-        guard let swarms, !swarms.swarms.isEmpty, !isFiltering else { return sessions }
-        let listed = Set(sessions.map(\.id))
-        return sessions.filter { session in
-            swarms.coordinator(of: session.id).map { !listed.contains($0) } ?? true
-        }
-    }
-
     private func crew(of session: ChatSession, among sessions: [ChatSession]) -> [SidebarCrew.Row] {
         guard let swarms, !isFiltering else { return [] }
         let listed = Set(sessions.map(\.id))
@@ -1022,35 +1040,15 @@ struct AppSidebar: View {
         }
     }
 
-    // A list stays capped at its chosen number of sessions unless the user unfolded it with
-    // see-more, so a new session pushes the last visible one below the fold. A filtered
-    // list starts with just its matches, then shows the complete container after its row is
-    // clicked so the result can be explored without clearing the filter.
-    private func visibleSessions(_ sessions: [ChatSession], in containerID: UUID) -> [ChatSession] {
-        let filter = self.filter
-        let destination = store.sidebarDestination
-        let selectedSessionID = destination?.containerID == containerID ? destination?.sessionID : nil
-        guard filter.isActive else {
-            return sessionVisibility.visible(
-                sessions, in: containerID, limit: appSettings.sidebarSessionLimit,
-                selectedSessionID: selectedSessionID)
-        }
-        return filter.sessions(from: sessions,
-                               revealingAll: filterBox.revealsEverything(in: containerID),
-                               selectedSessionID: selectedSessionID)
-    }
-
     // Keyed on the cards that are drawn rather than the sessions that exist, so the
     // fade plays for see-more the same as for a session arriving or leaving.
-    private func visibilityKey(_ grouped: [UUID: [ChatSession]],
-                               workspaceGroups: [UUID: [ChatSession]]) -> [UUID: Int] {
+    private func visibilityKey(_ grouped: [UUID: SessionList]) -> [UUID: Int] {
         var key: [UUID: Int] = [:]
         for project in store.projects where isExpanded(project) {
-            key[project.id] = visibleSessions(grouped[project.id] ?? [], in: project.id).count
+            key[project.id] = grouped[project.id]?.visible.count ?? 0
         }
         for workspace in store.workspaces where isExpanded(workspace) {
-            key[workspace.id] = visibleSessions(
-                workspaceGroups[workspace.id] ?? [], in: workspace.id).count
+            key[workspace.id] = grouped[workspace.id]?.visible.count ?? 0
         }
         return key
     }
@@ -1058,12 +1056,10 @@ struct AppSidebar: View {
     // Cards are ordered by when their sessions were last active, so this leaves activity
     // out for the same reason the rows' key does: a card that moves because its agent
     // spoke lands at once, and one the person pinned or dragged glides to its place.
-    private func sessionOrderKey(_ grouped: [UUID: [ChatSession]],
-                                 workspaceGroups: [UUID: [ChatSession]]) -> [[SidebarArrangement]] {
-        let containers = store.workspaces.map { workspaceGroups[$0.id, default: []] }
-            + store.projects.map { grouped[$0.id, default: []] }
-        return containers.map { sessions in
-            sessions
+    private func sessionOrderKey(_ grouped: [UUID: SessionList]) -> [[SidebarArrangement]] {
+        let containers = store.workspaces.map(\.id) + store.projects.map(\.id)
+        return containers.map { id in
+            (grouped[id]?.all ?? [])
                 .map { SidebarArrangement(id: $0.id, pinned: $0.isPinned, placement: $0.sidebarPlacement) }
                 .sorted { $0.id.uuidString < $1.id.uuidString }
         }
@@ -1072,23 +1068,22 @@ struct AppSidebar: View {
     // Brings the selected card on screen, and only as far as that takes: a card already
     // in view leaves the rail where the user put it. Starting a session is the common
     // case, and its card is drawn next to the row that was just clicked.
-    private func reveal(with scroller: ScrollViewProxy) async {
-        guard let id = store.navigation.sessionToReveal, store.sidebarDestination?.sessionID == id,
-              let session = store.sidebarSession(id) else { return }
-        let containerID = session.containerID
+    private func reveal(cardID: UUID?, with scroller: ScrollViewProxy) async {
+        guard let cardID, let requestedID = store.navigation.sessionToReveal,
+              let destination = store.sidebarDestination, destination.sessionID == requestedID else { return }
         // The card is created by the same change that asked for this, so the list has to be
         // laid out again before there is anything to scroll to.
         await Task.yield()
-        guard !Task.isCancelled, expansion[containerID] != false else { return }
-        if !renderedSessions.ids.contains(id) {
+        guard !Task.isCancelled, expansion[destination.containerID] != false else { return }
+        if !renderedSessions.ids.contains(cardID) {
             // A card far down an unfolded list is not built until it is near the screen,
             // so scrolling to its row is what builds it, and the scroll below settles it
             // in place once it reports itself. It is looked for on a short beat rather
             // than by waking the rail as cards are built, which would redraw it each
             // time. A card that has not come in two seconds keeps the request.
-            scroller.scrollTo(id)
+            scroller.scrollTo(cardID)
             var beats = 0
-            while !renderedSessions.ids.contains(id) {
+            while !renderedSessions.ids.contains(cardID) {
                 guard beats < 120 else { return }
                 beats += 1
                 try? await Task.sleep(for: .milliseconds(16))
@@ -1096,7 +1091,7 @@ struct AppSidebar: View {
             }
         }
         withAnimation(reduceMotion ? nil : Motion.reveal) {
-            scroller.scrollTo(id)
+            scroller.scrollTo(cardID)
         }
         store.navigation.sessionToReveal = nil
     }
@@ -1346,11 +1341,6 @@ struct AppSidebar: View {
         session.worktreeBranch ?? GitHead.branch(at: project.path)
     }
 
-    private func isSelected(_ session: ChatSession) -> Bool {
-        if case .session(let id) = store.selection { return id == session.id }
-        return false
-    }
-
     // MARK: - Uncommitted work
 
     // Only the folders behind cards that are on screen are looked at, and the list is
@@ -1366,14 +1356,12 @@ struct AppSidebar: View {
         var folders: Set<String> = []
         let grouped = groupedSessions
         for project in store.projects where isExpanded(project) {
-            for session in visibleSessions(grouped[project.id] ?? [], in: project.id) {
+            for session in grouped[project.id]?.visible ?? [] {
                 folders.insert(folder(session, project: project))
             }
         }
-        let workspaceGroups = groupedWorkspaceSessions
         for workspace in store.workspaces where isExpanded(workspace) {
-            for session in visibleSessions(
-                workspaceGroups[workspace.id] ?? [], in: workspace.id) {
+            for session in grouped[workspace.id]?.visible ?? [] {
                 folders.formUnion(store.workingDirectories(for: session))
             }
         }
