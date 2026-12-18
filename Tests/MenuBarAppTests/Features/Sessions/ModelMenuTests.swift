@@ -186,7 +186,6 @@ struct ModelMenuTests {
     @Test func anAgentWithNoAdvisorGetsTheModelColumnAloneInItsOwnOrder() {
         let menu = menu(model: nil, agent: .codex, advisor: nil)
         #expect(menu.partner == nil)
-        #expect(!menu.staysOpen)
         #expect(menu.lead.rows.map(\.label) == ModelChoice.options(for: .codex).map(\.title))
         #expect(menu.lead.checked == 0)
         #expect(menu.summary.text == "From your next prompt, Codex's default model does the work.")

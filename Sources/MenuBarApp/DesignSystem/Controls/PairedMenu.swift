@@ -9,8 +9,8 @@ import StationCore
 // sentence: the foot under the columns says what the pair comes to, and gives way to a
 // row's own sentence while that row is under the pointer or has keyboard focus.
 //
-// With no second column it is a plain list of the first choice at half the width, and a
-// pick closes it. With both, it stays open after a pick.
+// With no second column it is a plain list of the first choice at half the width. Either
+// way, a pick closes it.
 struct PairedMenu {
     // One sentence of the foot. Some of its words stand out: a name, a problem, or
     // something the machine reads.
@@ -90,8 +90,6 @@ struct PairedMenu {
     var partner: Column?
     var tie: Tie = .none
     var summary: Line
-
-    var staysOpen: Bool { partner != nil }
 
     // MARK: - Moving by keyboard
 
@@ -549,9 +547,8 @@ struct PairedMenuView: View {
             shakes[slot, default: 0] += 1
             return
         }
+        dismiss()
         row.pick()
-        acts[slot, default: 0] += 1
-        if !menu.staysOpen { dismiss() }
     }
 
     private func key(_ press: KeyPress) -> KeyPress.Result {
