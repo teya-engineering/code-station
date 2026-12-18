@@ -94,8 +94,7 @@ extension SessionView {
                 openRoom(nil)
                 secondOpinion.close()
                 swarms?.openSetup(for: sessionID)
-            },
-            tuck: toggleSwarm) {
+            }) {
                 if let open {
                     SwarmCommands(swarm: open, sessionID: open.id, playback: roomBand.roomPlayback,
                                   model: roomBand) { text, icon in showRailNote(text, icon: icon) }

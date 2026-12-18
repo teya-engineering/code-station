@@ -45,7 +45,7 @@ struct SwarmRoomRenderingTests {
             VStack(spacing: 0) {
                 SwarmRail(stops: stops, selected: selected,
                           addBlocked: stops.count == 5 ? "A session leads up to 5 swarms. End one to start another." : nil,
-                          select: { _ in }, add: {}, tuck: {}) {
+                          select: { _ in }, add: {}) {
                     // The open swarm's commands take their room from the stops.
                     ActionButton(title: "Stop", tone: .outlined, height: ControlHeight.md, icon: "stop.fill") {}
                     GlyphButton(icon: "ellipsis", side: ControlHeight.md) {}

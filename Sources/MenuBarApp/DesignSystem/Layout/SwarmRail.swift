@@ -68,7 +68,6 @@ struct SwarmRail<Actions: View>: View {
     var addBlocked: String? = nil
     let select: (UUID?) -> Void
     let add: () -> Void
-    let tuck: () -> Void
     // The commands of the open swarm. They belong to that swarm alone, so the rail
     // leaves them out while Chat is open.
     @ViewBuilder let actions: Actions
@@ -90,15 +89,9 @@ struct SwarmRail<Actions: View>: View {
                     if selected != nil {
                         HStack(spacing: Space.sm) {
                             actions
-                            Rectangle().fill(Theme.border).frame(width: 1, height: Space.xl)
-                                .accessibilityHidden(true)
                         }
                         .transition(.fold)
                     }
-                    GlyphButton(icon: "chevron.up", side: ControlHeight.sm, action: tuck)
-                        .appTooltip("Tuck the swarms away")
-                        .accessibilityLabel("Tuck the swarms away")
-                        .accessibilityIdentifier("swarm-rail-tuck")
                 }
             }
         }
@@ -174,8 +167,8 @@ struct SwarmRail<Actions: View>: View {
 
 extension SwarmRail where Actions == EmptyView {
     init(stops: [SwarmStop], selected: UUID?, addBlocked: String? = nil, select: @escaping (UUID?) -> Void,
-         add: @escaping () -> Void, tuck: @escaping () -> Void) {
-        self.init(stops: stops, selected: selected, addBlocked: addBlocked, select: select, add: add, tuck: tuck) {
+         add: @escaping () -> Void) {
+        self.init(stops: stops, selected: selected, addBlocked: addBlocked, select: select, add: add) {
             EmptyView()
         }
     }
