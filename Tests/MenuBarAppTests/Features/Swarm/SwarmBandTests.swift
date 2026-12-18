@@ -448,9 +448,6 @@ struct SwarmBandRenderingTests {
         await settle(host.view)
         #expect(model.step == .team && fixture.begun.isEmpty)
         try capture(host.view, name: "wizard-team", reduceMotion: false)
-        model.step = .review
-        await settle(host.view)
-        try capture(host.view, name: "wizard-review", reduceMotion: false)
         let start = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
@@ -478,7 +475,7 @@ struct SwarmBandRenderingTests {
         var body: some View {
             Group {
                 if let draft {
-                    SwarmWizard(session: lead, draft: .constant(draft), step: .constant(.review),
+                    SwarmWizard(session: lead, draft: .constant(draft), step: .constant(.team),
                                 creating: false, start: {}, cancel: {})
                 } else {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: store, model: model, playback: playback,
@@ -574,12 +571,12 @@ struct SwarmBandRenderingTests {
         draft.workers = 8
         host.rootView = screen(draft: draft)
         await settle(host.view)
-        try capture(host.view, name: "canvas-narrow-plan", reduceMotion: reduceMotion)
+        try capture(host.view, name: "canvas-narrow-team", reduceMotion: reduceMotion)
         window.setContentSize(CGSize(width: 1240, height: 740))
         draft.workers = nil
         host.rootView = screen(draft: draft)
         await settle(host.view)
-        try capture(host.view, name: "canvas-plan", reduceMotion: reduceMotion)
+        try capture(host.view, name: "canvas-team", reduceMotion: reduceMotion)
     }
 
     private func settle(_ view: NSView) async {

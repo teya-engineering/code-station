@@ -76,16 +76,14 @@ struct SwarmSetupTests {
         #expect(SwarmWizardStep.brief.next(for: draft) == nil)
         draft.task = "Split the parser work"
         #expect(SwarmWizardStep.brief.next(for: draft) == .team)
-        #expect(SwarmWizardStep.team.next(for: draft) == .review)
         // The last step starts the swarm rather than moving on.
-        #expect(SwarmWizardStep.review.next(for: draft) == nil)
+        #expect(SwarmWizardStep.team.next(for: draft) == nil)
     }
 
     @Test func backWalksTheStepsInOrder() {
-        #expect(SwarmWizardStep.review.previous == .team)
         #expect(SwarmWizardStep.team.previous == .brief)
         #expect(SwarmWizardStep.brief.previous == nil)
-        #expect(SwarmWizardStep.allCases.map(\.title) == ["Brief", "Team", "Review"])
+        #expect(SwarmWizardStep.allCases.map(\.title) == ["Brief", "Team"])
     }
 
     @Test func theDialogStandsOverASessionOnlyWhileItSetsUpASwarm() throws {
