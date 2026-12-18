@@ -60,10 +60,14 @@ struct SwarmWizardHost: View {
                     SwarmWizard(session: lead, draft: draft, step: Bindable(model).step,
                                 separate: model.planning, creating: creating,
                                 start: { start(lead, swarms: swarms) }, cancel: { cancel(swarms) })
-                        .frame(width: min(SwarmCanvasMetrics.wizardWidth, max(0, geo.size.width - Space.xxxl * 2)),
-                               height: min(SwarmCanvasMetrics.wizardHeight, max(0, geo.size.height - Space.xxxl * 2)))
+                        .frame(width: min(SwarmCanvasMetrics.wizardWidth, max(0, geo.size.width - Space.xxxl * 2)))
                         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
                         .floatingCard(cornerRadius: Radius.floating)
+                        // The tallest the card may be. It takes only what its step needs and
+                        // hangs from the top, so the header and its steps hold still while
+                        // the card grows or shrinks under them.
+                        .frame(height: min(SwarmCanvasMetrics.wizardHeight, max(0, geo.size.height - Space.xxxl * 2)),
+                               alignment: .top)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .transition(.dialogCard(reduceMotion: reduceMotion))
@@ -144,6 +148,8 @@ struct SwarmWizard: View {
     @State private var focused = false
     @State private var refusals = 0
     @State private var forward = true
+    @State private var width = SwarmCanvasMetrics.wizardWidth
+    @State private var pageHeight: CGFloat?
     private typealias Metrics = SwarmCanvasMetrics
 
     private var installed: [AgentKind] { runner.catalog.availableAgents }
@@ -170,20 +176,27 @@ struct SwarmWizard: View {
 
     var body: some View {
         let seats = preview
-        GeometryReader { geo in
-            let narrow = geo.size.width < Metrics.compact
-            VStack(spacing: 0) {
-                header
-                ScrollView {
+        let narrow = width < Metrics.compact
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                // A ScrollView swaps its direct content without a transition, so the page
+                // sits in a stack of its own for the step change to play.
+                ZStack(alignment: .topLeading) {
                     page(seats, narrow: narrow)
                         .padding(Space.pane)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .id(step)
                         .transition(.stepPage(forward: forward, reduceMotion: reduceMotion))
                 }
-                footer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit($0) }
             }
+            // The card is as tall as its step, up to the height its host allows. A longer
+            // step scrolls.
+            .frame(maxHeight: pageHeight)
+            footer
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.background)
         .focusBoundary()
         .motion(Motion.reveal, value: draft.queued)
@@ -297,7 +310,7 @@ struct SwarmWizard: View {
             .padding(Space.card)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardSurface()
-            outline(seats, narrow: narrow)
+            blueprint(seats, narrow: narrow)
         }
     }
 
@@ -328,68 +341,7 @@ struct SwarmWizard: View {
         }
     }
 
-    // What the choices on the form come to: the plan as the weave the run will draw, the
-    // three numbers it costs, and what the coordinator does once it starts.
-    private func outline(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Space.lg) {
-            blueprint(seats, narrow: narrow)
-            facts(narrow: narrow)
-            let steps = ["The coordinator reads the code and splits the task.",
-                         "It briefs the team on one shared board. Nobody messages in private.",
-                         "It merges what they finish. You keep talking to it in chat."]
-            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.md))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: Space.lg))
-            layout {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .top, spacing: Space.md) {
-                        Text("\(index + 1)").font(Typography.micro).foregroundStyle(Theme.accent)
-                            .frame(width: ControlHeight.xs, height: ControlHeight.xs)
-                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Radius.tag))
-                            .accessibilityHidden(true)
-                        Text(step).font(Typography.detail).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.top, Space.md)
-        }
-    }
-
-    private func facts(narrow: Bool) -> some View {
-        let sessions = draft.hints.sessions
-        let layout = narrow ? AnyLayout(VStackLayout(spacing: Space.md)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.md))
-        return layout {
-            fact("Sessions", figure: sessions.map(String.init) ?? "Auto", unit: sessions == nil ? nil : "at once",
-                 note: sessions.map { "Spends about as much as \($0) sessions together." }
-                    ?? "The coordinator picks the team. Usage adds up across sessions.")
-            fact("Worktrees", figure: draft.workers.map(String.init) ?? "Auto", unit: nil,
-                 note: "Each worker gets a branch and a worktree of its own.")
-            fact("Check", figure: draft.verifies ? draft.verifierAgent.title : "Coordinator", unit: nil,
-                 note: !draft.verifies ? "Workers report straight to the coordinator." :
-                    draft.verifierRepeatsWorkers ? "The same agent as the workers checks each branch before merge."
-                    : "A different agent checks each branch before merge.")
-        }
-    }
-
-    private func fact(_ title: String, figure: String, unit: String?, note: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
-            Text(title).font(Typography.detail).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: Space.md) {
-                Text(figure).font(Typography.display).lineLimit(1)
-                    .contentTransition(.numericText())
-                if let unit { Text(unit).font(Typography.detail).foregroundStyle(.secondary) }
-            }
-            Text(note).font(Typography.detail).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-        }
-        .padding(Space.xl)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .cardSurface()
-        .accessibilityElement(children: .combine)
-    }
-
+    // What the choices on the form come to, drawn as the weave the run will draw.
     private func blueprint(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
         let key = narrow ? Metrics.planKeyNarrow : Metrics.planKey
         let sessions = draft.hints.sessions
@@ -578,6 +530,16 @@ struct SwarmWizard: View {
         forward = target.rawValue > step.rawValue
         draft.refusal = nil
         step = target
+    }
+
+    // The card grows or shrinks to the step it shows. Its first height is taken as it
+    // is, since the card is still arriving then.
+    private func fit(_ height: CGFloat) {
+        guard pageHeight != nil, !reduceMotion else {
+            pageHeight = height
+            return
+        }
+        withAnimation(Motion.reveal) { pageHeight = height }
     }
 
     // Next from the brief or the team. A brief with nothing in it is refused where the
