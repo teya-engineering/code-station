@@ -64,7 +64,6 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | `RailTint.coordinator`, `RailTint.workers`, `RailTint.verifier` | Identify a member by role and join order throughout the plan, Timeline and Activity. Agent choice keeps its provider colour. |
 | `RailTint.swarm` | A swarm: its seat, its mark and the task that started it. The olive a workspace wears, since both are a group. |
 | `swarmFloor`, `swarmStrip`, `swarmPlate`, `swarmRail`, `swarmEdge` | The swarm uses an olive wash on the band, a deeper shade on the board timeline and the deepest shade behind the selected member. The rail and rules mark the edges. |
-| `swarmRoom` | The faint olive wash over a swarm's room, so it is never taken for the chat. Its strength comes from `SwarmMetrics.roomWash`. |
 | `RailTint` | Which tool this is, while it is pointed at. Each header rail shortcut has one, set by its `RailTool`, and it shows only under the pointer or keyboard focus, as a wash behind the seat, the glyph's ink and a square dot in the tooltip. The colour follows the tool into the panel it opens: the glyph at the head of that panel takes `RailTool.mark`. An open seat keeps the accent, since green means chosen. |
 | `chartSeries` | Chart lines, in a fixed order. A series is never red: on a chart, `deletion` means a reading past its limit or a failed span. |
 

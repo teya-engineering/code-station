@@ -467,10 +467,6 @@ enum SwarmMetrics {
     static let rail: CGFloat = 46
     static let stopName: CGFloat = 192
     static let stopNameTight: CGFloat = 96
-    // How much of the swarm's colour a swarm's own room takes over the page.
-    static let roomWash: (light: CGFloat, dark: CGFloat) = (0.05, 0.04)
-    // The widest a room's thread with its coordinator runs.
-    static let roomThread: CGFloat = 720
 }
 
 // A post thrown from one head to another: how high its arc rises over the heads (a share

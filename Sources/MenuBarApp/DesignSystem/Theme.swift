@@ -455,9 +455,6 @@ enum Theme {
     static let swarmFloor = swarmSurface(SwarmMetrics.bandFloor)
     static let swarmStrip = swarmSurface(SwarmMetrics.bandStrip)
     static let swarmPlate = swarmSurface(SwarmMetrics.bandPlate)
-    // The faint wash a swarm's own room lays over the page, so it is never taken for the chat.
-    static let swarmRoom = solid(wash(NSColor(swarmRail), light: SwarmMetrics.roomWash.light,
-                                      dark: SwarmMetrics.roomWash.dark), on: background)
     static let swarmRail = RailTint.swarm.colour ?? RailTint.swarm.ink
     static let swarmEdge = RailTint.swarm.edge
 

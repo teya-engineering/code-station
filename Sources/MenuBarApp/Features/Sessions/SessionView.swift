@@ -705,7 +705,7 @@ struct SessionView: View {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
             && !findFocused && !previewAddressFocused
             && swarms?.openDraft(for: sessionID) == nil && !swarmBand.hasSurface && !roomBand.hasSurface
-            && roomBand.board == nil
+            && swarms?.openRoom(of: sessionID) == nil
     }
 
     // The Swarm seat's key works wherever the seat is on the rail.

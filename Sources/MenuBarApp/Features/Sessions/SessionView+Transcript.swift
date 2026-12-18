@@ -59,7 +59,8 @@ extension SessionView {
                 if let room {
                     // The room it replaces goes at once and only the new one moves in,
                     // from the side of the rail it was picked on.
-                    SwarmRoom(swarm: room, model: roomBand, composerFocused: $roomComposerFocused)
+                    SwarmRoom(swarm: room, model: roomBand, composerFocused: $roomComposerFocused,
+                              close: { openRoom(nil) })
                         .id(room.id)
                         .transition(.stepPage(forward: roomForward, reduceMotion: reduceMotion))
                 }

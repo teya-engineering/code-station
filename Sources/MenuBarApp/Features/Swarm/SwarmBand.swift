@@ -170,7 +170,7 @@ struct SwarmBandHost<Content: View>: View {
         .accessibilityHidden(expanded || wizard)
         .overlay {
             if expanded, let swarms, let session = swarms.store.session(sessionID) {
-                SwarmCanvas(session: session, swarms: swarms, model: model)
+                SwarmCanvas(session: session, swarms: swarms, model: model, close: model.closeAll)
                     .transition(.popover(reduceMotion: reduceMotion))
             }
         }

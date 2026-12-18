@@ -65,9 +65,9 @@ struct SwarmRoomRenderingTests {
         }
     }
 
-    // The room keeps to the pane at any width, with the team over the thread.
+    // The room keeps to the pane at any width, with the board over the composer.
     @Test(arguments: [false, true])
-    func aRoomShowsItsTeamAndItsOwnThread(reduceMotion: Bool) async throws {
+    func aRoomShowsTheBoardOverTheComposer(reduceMotion: Bool) async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
@@ -90,7 +90,7 @@ struct SwarmRoomRenderingTests {
         let focus = Focus()
         let model = SwarmBandModel()
         let frame = Frame()
-        let room = SwarmRoom(swarm: swarm, model: model, composerFocused: Bindable(focus).on)
+        let room = SwarmRoom(swarm: swarm, model: model, composerFocused: Bindable(focus).on, close: {})
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
             .environment(settings)

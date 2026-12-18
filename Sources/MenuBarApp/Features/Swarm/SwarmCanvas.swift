@@ -21,10 +21,14 @@ struct SwarmLocation: View {
     }
 }
 
-struct SwarmCanvas: View {
+// The board of a swarm. It floats over a member's chat, and it is the whole of a swarm's
+// room on the page of the session that owns it, where the footer holds the composer.
+struct SwarmCanvas<Footer: View>: View {
     let session: ChatSession
     let swarms: SwarmStore
     let model: SwarmBandModel
+    let close: () -> Void
+    @ViewBuilder let footer: Footer
 
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
@@ -46,6 +50,7 @@ struct SwarmCanvas: View {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: swarms, model: model,
                              playback: playback, namespace: portraits)
                 }
+                footer
             }
             .background(Theme.background)
             .clipped()
@@ -99,7 +104,7 @@ struct SwarmCanvas: View {
                         .accessibilityIdentifier("swarm-new")
                 }
             }
-            GlyphButton(icon: "xmark", action: model.closeAll)
+            GlyphButton(icon: "xmark", action: close)
                 .appTooltip("Return to chat").accessibilityLabel("Return to chat")
                 .accessibilityIdentifier("swarm-canvas-close")
         }
@@ -114,7 +119,7 @@ struct SwarmCanvas: View {
         else if playback.searching { playback.query = ""; playback.searching = false }
         else if playback.member != nil || playback.selection != nil { playback.clear() }
         else if !playback.live { playback.clear(); playback.cursor = nil }
-        else { model.closeAll() }
+        else { close() }
     }
 
     // The session that owns the swarm, where its coordinator is a session of its own.
@@ -128,5 +133,11 @@ struct SwarmCanvas: View {
         model.closeAll()
         swarms.setOpenRoom(nil, for: owner)
         swarms.openSetup(for: owner)
+    }
+}
+
+extension SwarmCanvas where Footer == EmptyView {
+    init(session: ChatSession, swarms: SwarmStore, model: SwarmBandModel, close: @escaping () -> Void) {
+        self.init(session: session, swarms: swarms, model: model, close: close) { EmptyView() }
     }
 }
