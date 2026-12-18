@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct GitRemoteCommit: Identifiable, Sendable, Equatable {
     let id: String
@@ -94,6 +95,18 @@ enum GitActions {
         return await Git.offMain {
             guard !GitBranches.blocksOtherActions(tool, url) else {
                 return "Finish or abort the current operation in Branches before discarding files."
+            }
+            // A file can reappear while the confirmation is open, even at the old
+            // name of a rename. Check both paths before changing any of them.
+            let status = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall", "--no-renames",
+                                        "--ignored", "--"] + pathspec(for: files), in: url)
+            do {
+                let current = try GitInspector.statusByPath(status)
+                for file in files where current[file.path]?.isUntracked != file.isUntracked {
+                    return "The status of \(file.path) changed. Refresh and select the files again."
+                }
+            } catch {
+                return error.localizedDescription
             }
             let paths = pathspec(for: files.filter { !$0.isUntracked })
             if !paths.isEmpty {

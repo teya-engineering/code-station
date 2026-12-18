@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // How a reading's move is said: as words in the reading card, and only when it is big
 // enough to round to a whole percent.

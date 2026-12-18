@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A ChoicePill whose choice carries a value of its own, such as the branch to compare
 // with. The words pick the choice. The chevron opens the menu of values, and so do the

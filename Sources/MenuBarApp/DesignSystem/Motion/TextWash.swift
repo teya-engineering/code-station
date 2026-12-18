@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import StationCore
 
 // A short wash of colour over words that have just been put into a text view, fading as
 // it goes, so words that land in the middle of a sentence show where they went. Core

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The messages here are trimmed from what opencode 2.2.5 sent over ACP, recorded with
 // its free models and no provider connected.
@@ -54,18 +55,16 @@ struct OpenCodeConnectionTests {
         #expect((set["params"] as? [String: Any])?["value"] as? String == "build")
     }
 
-    @Test func theFirstUpdateOfATurnStartsIt() throws {
+    @Test func theFirstUpdateStartsTheTurnAndTheNextChunkContinuesIt() throws {
         let wire = try OpenCodeWire()
         try wire.open()
-        let first = try wire.update(["sessionUpdate": "agent_message_chunk",
-                                     "content": ["type": "text", "text": "Done"]])
-        guard case .turnStarted? = first.first else {
-            Issue.record("Expected the turn to start first")
+        let first = try wire.update(KiroConnectionTests.chunk("agent_message_chunk", "Done"))
+        let second = try wire.update(KiroConnectionTests.chunk("agent_message_chunk", "."))
+        guard first.count == 2, case .turnStarted = first[0], case .textChunk("Done", false) = first[1],
+              second.count == 1, case .textChunk(".", true) = second[0] else {
+            Issue.record("Unexpected events: \(first + second)")
             return
         }
-        let second = try wire.update(["sessionUpdate": "agent_message_chunk",
-                                      "content": ["type": "text", "text": "."]])
-        #expect(!second.contains { if case .turnStarted = $0 { true } else { false } })
     }
 
     @Test func letsEditsInsideTheWorkspaceThroughWhenEditsAreAllowed() throws {
@@ -125,6 +124,33 @@ struct OpenCodeConnectionTests {
 }
 
 struct OpenCodeStreamTests {
+    @Test func thinkingToolsAndNewTurnsStartSeparateBlocks() {
+        let stream = ACPStream(agent: .opencode)
+        let chunk = KiroConnectionTests.chunk
+        stream.beginTurn()
+        var events = stream.events(chunk("agent_thought_chunk", "Check "))
+        events += stream.events(chunk("agent_thought_chunk", "the file"))
+        events += stream.events(chunk("agent_message_chunk", "Reading."))
+        events += stream.events(["sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "read",
+                                 "rawInput": ["path": "a.txt"]])
+        events += stream.events(chunk("agent_message_chunk", "Done."))
+        stream.beginTurn()
+        events += stream.events(chunk("agent_message_chunk", "Next."))
+
+        guard events.count == 8,
+              case .turnStarted = events[0],
+              case .thinkingChunk("Check ", false) = events[1],
+              case .thinkingChunk("the file", true) = events[2],
+              case .textChunk("Reading.", false) = events[3],
+              case .toolUse = events[4],
+              case .textChunk("Done.", false) = events[5],
+              case .turnStarted = events[6],
+              case .textChunk("Next.", false) = events[7] else {
+            Issue.record("Unexpected events: \(events)")
+            return
+        }
+    }
+
     @Test func waitsForACallsInputBeforeShowingIt() {
         let stream = ACPStream(agent: .opencode)
         #expect(stream.events(["sessionUpdate": "tool_call", "toolCallId": "c1", "name": "shell",
@@ -193,7 +219,8 @@ struct OpenCodeStreamTests {
 }
 
 struct OpenCodeConfigTests {
-    @Test func readsCommentsAndTrailingCommas() throws {
+    @Test(arguments: ["\n", "\r\n"])
+    func readsCommentsAndTrailingCommas(lineEnding: String) throws {
         let text = """
         {
           // the person's own rules
@@ -206,7 +233,8 @@ struct OpenCodeConfigTests {
         """
         let scratch = ScratchDirectory()
         let file = scratch.url.appendingPathComponent("opencode.jsonc")
-        try text.write(to: file, atomically: true, encoding: .utf8)
+        try text.replacingOccurrences(of: "\n", with: lineEnding)
+            .write(to: file, atomically: true, encoding: .utf8)
         #expect(OpenCodeConfig.rules(in: file) == [
             ["action": "shell", "resource": "rm *", "effect": "deny"],
             ["action": "webfetch", "resource": "https://example.com/*", "effect": "allow"],

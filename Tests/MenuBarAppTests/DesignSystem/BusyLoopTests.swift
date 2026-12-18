@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The loops that run while something works are played by Core Animation: the ring round
 // the stop button, the Run button's spinner and sweep, the usage shimmer, the side copy's

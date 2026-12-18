@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct ChangesProgressLabel: View {
     let title: String

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // One line under a file in the Changes list. Every kind of note is a comment there:
 // one not sent yet, one sent to the agent, or a question answered on the screen. What

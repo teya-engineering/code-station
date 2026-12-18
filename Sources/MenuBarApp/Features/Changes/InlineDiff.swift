@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Which words of a changed line actually changed. git marks whole lines, so a one-word
 // edit lights up the same as a rewrite. Within a run of removed lines followed by added

@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Moving the files an older version wrote is the one part of the storage change that can
 // lose someone's work, so the rules it follows are pinned down here.
@@ -218,18 +219,18 @@ struct AppPathsTests {
         #expect(Preferences.sidebarSessionLimit.read(in: defaults) == 10)
     }
 
-    @Test @MainActor func sessionRecapsDefaultOffAndPersist() throws {
+    @Test @MainActor func sessionRecapsDefaultOnAndPersist() throws {
         let defaults = scratchDefaults()
         let avatar = root.appendingPathComponent("avatar.png")
         let settings = AppSettings(agentAvatarURL: avatar, preferences: defaults)
 
-        #expect(!Preferences.sessionRecapsEnabled(in: defaults))
-        #expect(!settings.sessionRecapsEnabled)
-
-        settings.sessionRecapsEnabled = true
-
         #expect(Preferences.sessionRecapsEnabled(in: defaults))
-        #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults)
+        #expect(settings.sessionRecapsEnabled)
+
+        settings.sessionRecapsEnabled = false
+
+        #expect(!Preferences.sessionRecapsEnabled(in: defaults))
+        #expect(!AppSettings(agentAvatarURL: avatar, preferences: defaults)
             .sessionRecapsEnabled)
     }
 
@@ -294,6 +295,7 @@ struct AppPathsTests {
         Preferences.textSize.write(.larger, in: firstDefaults)
         Preferences.mobileAccessEnabled.write(true, in: firstDefaults)
         Preferences.setShowCost(false, for: .codex, in: firstDefaults)
+        Preferences.setCheckUpdates(false, for: .copilot, in: firstDefaults)
 
         let first = AppSettings(agentAvatarURL: avatar, preferences: firstDefaults)
         let second = AppSettings(agentAvatarURL: avatar, preferences: secondDefaults)
@@ -307,6 +309,8 @@ struct AppPathsTests {
         #expect(first.textSize == .larger)
         #expect(first.mobileAccessEnabled)
         #expect(!first.showsCost(for: .codex))
+        #expect(!first.checksForUpdates(for: .copilot))
+        #expect(first.checksForUpdates(for: .codex))
 
         #expect(second.oldSessionDays == OldSessions.defaultDays)
         #expect(second.skillsRefreshInterval == .fiveDays)
@@ -317,6 +321,7 @@ struct AppPathsTests {
         #expect(second.textSize == .standard)
         #expect(!second.mobileAccessEnabled)
         #expect(second.showsCost(for: .codex))
+        #expect(second.checksForUpdates(for: .copilot))
 
         first.oldSessionDays = 21
         first.skillsRefreshInterval = .thirtyDays
@@ -327,6 +332,8 @@ struct AppPathsTests {
         first.textSize = .small
         first.mobileAccessEnabled = false
         first.setShowsCost(true, for: .codex)
+        first.setChecksForUpdates(true, for: .copilot)
+        second.setChecksForUpdates(false, for: .opencode)
 
         #expect(Preferences.oldSessionDays.read(in: firstDefaults) == 21)
         #expect(Preferences.skillsRefreshInterval.read(in: firstDefaults) == .thirtyDays)
@@ -338,6 +345,7 @@ struct AppPathsTests {
         #expect(Preferences.textSize.read(in: firstDefaults) == .small)
         #expect(!Preferences.mobileAccessEnabled.read(in: firstDefaults))
         #expect(Preferences.showCost(for: .codex, in: firstDefaults))
+        #expect(Preferences.checkUpdates(for: .copilot, in: firstDefaults))
 
         let restoredSecond = AppSettings(agentAvatarURL: avatar, preferences: secondDefaults)
         #expect(restoredSecond.oldSessionDays == OldSessions.defaultDays)
@@ -349,6 +357,7 @@ struct AppPathsTests {
         #expect(restoredSecond.textSize == .standard)
         #expect(!restoredSecond.mobileAccessEnabled)
         #expect(restoredSecond.showsCost(for: .codex))
+        #expect(!restoredSecond.checksForUpdates(for: .opencode))
     }
 
     @Test @MainActor func appSettingsPersistsSidebarAvatarChoices() throws {

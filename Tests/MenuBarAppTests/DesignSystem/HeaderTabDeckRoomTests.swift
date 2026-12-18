@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The destination deck fits itself to what the deck and the rail together ask for, so the
 // deck has to give the same answer every time it is asked. A deck whose width moved -

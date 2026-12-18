@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The gutter numbers a line and the highlighter reads one, and both start from here, so
 // an off-by-one shows up as numbers against the wrong rows or colour bleeding a line.

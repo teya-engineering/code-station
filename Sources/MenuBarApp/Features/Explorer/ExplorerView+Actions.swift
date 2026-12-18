@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 extension ExplorerView {
     func copyPath(_ node: FileNode) {
@@ -110,6 +111,7 @@ extension ExplorerView {
             }
             memory.removed(node.path)
             editor.removed(node.path)
+            blame.removed(node.path)
             await tree.removed(node)
         }
     }
@@ -180,6 +182,7 @@ extension ExplorerView {
         let new = url.path
         memory.moved(from: old, to: new)
         editor.moved(from: old, to: new)
+        blame.moved(from: old, to: new)
         await tree.moved(from: old, to: url)
     }
 

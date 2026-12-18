@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The JSON box is typed into through the same calls a keystroke makes, so these follow
 // what a person editing by hand would see.

@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import StationCore
 
 struct TranscriptFindMatch: Equatable, Sendable {
     let messageID: UUID

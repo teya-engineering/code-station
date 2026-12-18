@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The composer bar shows each choice as a state rather than a name, so the readings it
 // draws have to come out the same for every agent and every run.

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct BotSettingsEntry: View {
     @Environment(AppSettings.self) private var settings

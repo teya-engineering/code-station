@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A remote server's address and headers are edited in place, so what reaches the file
 // has to be something an agent can use, and an edit must land on the right list.

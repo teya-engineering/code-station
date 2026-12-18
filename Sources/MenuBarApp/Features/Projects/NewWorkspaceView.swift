@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Creates a workspace. The kind is fixed by whoever opens the sheet: one that holds
 // nothing, which is a scratch workspace, or one of projects and plain folders. With

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The sheet for the site's MCP presets. A team can carry many presets, so they are a
 // list on the left with one open editor on the right, grouped the way the add menu
@@ -273,11 +274,11 @@ struct MCPPresetsEditorView: View {
                 }
             }
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
         }
         .buttonStyle(.plain)
         .hoverFill()
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .motion(Motion.control, value: selected)
         .motion(Motion.pop, value: dirty)
         .motion(Motion.pop, value: draft.environment.isEmpty)
     }
@@ -458,10 +459,10 @@ struct MCPPresetsEditorView: View {
                     .background(RoundedRectangle(cornerRadius: Radius.inset)
                         .fill(auto ? Theme.accent.opacity(0.1) : Theme.sunken))
                     .contentShape(Rectangle())
+                    .motion(Motion.control, value: auto)
             }
             .buttonStyle(.plain)
             .hoverLift(amount: Motion.smallLift)
-            .motion(Motion.control, value: auto)
             .accessibilityLabel(auto ? "Name made from the label" : "Custom name")
             .accessibilityHint(auto ? "Type your own name" : "Make the name from the label again")
         }

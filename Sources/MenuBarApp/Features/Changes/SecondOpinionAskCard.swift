@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What the person settled on in the ask, for the subject they picked.
 struct SecondOpinionAskChoice {
@@ -932,11 +933,11 @@ private struct SeatToggle: View {
             .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.4) : Theme.border))
             .contentShape(Capsule())
             .fixedSize()
+            .motion(Motion.control, value: on)
         }
         .buttonStyle(.plain)
         .hoverLift(hovering)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: on)
         .motion(Motion.hover, value: hovering)
         .appTooltip { Tooltip(title: agent == author.agent ? "\(agent.title), fresh start" : agent.title,
                               subtitle: independence.line) }

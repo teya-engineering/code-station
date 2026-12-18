@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct SessionFactsLayout: Equatable {
     var width: CGFloat = 430

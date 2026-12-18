@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A disclosure chevron answers the pointer with a lean, a seat and slips under its
 // tile. These hold what that answer has to keep true: the lean stands down after a

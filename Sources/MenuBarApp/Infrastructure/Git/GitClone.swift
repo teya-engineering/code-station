@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import StationCore
 
 // Brings a repository down from a remote so it can become a project. The clone lands in a
 // hidden folder beside the destination and only takes its real name once it is whole, so

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // How a chart arrives and how it answers a change.
 //

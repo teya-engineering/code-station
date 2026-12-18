@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A session the person marked to come back to: what keeps the mark, and what clears it.
 @MainActor

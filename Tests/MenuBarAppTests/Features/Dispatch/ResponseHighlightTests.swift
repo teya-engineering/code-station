@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The response colouring works by scanning, so what matters is that a key, a string
 // value and a literal land in their own colours and that broken input stays whole.

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 struct SiteConfigurationSection: View {
     @Environment(DispatchStore.self) private var dispatch
@@ -14,7 +15,7 @@ struct SiteConfigurationSection: View {
     @State private var loaded = SiteDefaults.current
     @State private var loader = SiteConfigurationLoader()
     @State private var chosen: Set<SiteConfigurationAspect> = []
-    @State private var editor: SiteConfigurationAspect?
+    @State private var form: SiteConfigurationForm?
     @State private var showingDispatch = false
     @State private var showingEnvironmentAccess = false
     @State private var showingSkills = false
@@ -31,15 +32,16 @@ struct SiteConfigurationSection: View {
             configuration.id(SettingsSearchTarget.advancedConfiguration.id)
             importing.id(SettingsSearchTarget.advancedImport.id)
         }
-        .sheet(item: $editor) { aspect in
+        .sheet(item: $form) { form in
             Group {
-                if aspect == .mcp {
-                    MCPPresetsEditorView(defaults: loaded) { defaults in
-                        apply(defaults, changed: [aspect])
+                switch form {
+                case .editor(let section):
+                    SiteConfigurationEditorView(section: section, defaults: loaded) { defaults in
+                        apply(defaults, changed: [section.aspect])
                     }
-                } else {
-                    SiteConfigurationEditorView(aspect: aspect, defaults: loaded) { defaults in
-                        apply(defaults, changed: [aspect])
+                case .mcp:
+                    MCPPresetsEditorView(defaults: loaded) { defaults in
+                        apply(defaults, changed: [.mcp])
                     }
                 }
             }
@@ -137,49 +139,28 @@ struct SiteConfigurationSection: View {
     }
 
     @ViewBuilder private func configurationActions(for aspect: SiteConfigurationAspect) -> some View {
-        if aspect == .apiAccess {
+        switch aspect {
+        case .environments:
+            configurationButton("Configure") { form = .editor(.environments) }
+        case .apiAccess:
             HStack(spacing: Space.sm) {
-                ActionButton(title: "Shared defaults",
-                             tone: .sunken,
-                             height: ControlHeight.md,
-                             size: Typography.Size.detail) {
-                    editor = .apiAccess
-                }
-                ActionButton(title: "Environment credentials",
-                             tone: .sunken,
-                             height: ControlHeight.md,
-                             size: Typography.Size.detail) {
-                    showingEnvironmentAccess = true
-                }
+                configurationButton("Shared defaults") { form = .editor(.apiAccess) }
+                configurationButton("Environment credentials") { showingEnvironmentAccess = true }
             }
-        } else {
-            ActionButton(title: actionTitle(for: aspect),
-                         tone: .sunken,
-                         height: ControlHeight.md,
-                         size: Typography.Size.detail) {
-                open(aspect)
-            }
-        }
-    }
-
-    private func actionTitle(for aspect: SiteConfigurationAspect) -> String {
-        switch aspect {
-        case .requests, .skills, .shortcuts: "Open"
-        default: "Configure"
-        }
-    }
-
-    private func open(_ aspect: SiteConfigurationAspect) {
-        switch aspect {
         case .requests:
-            showingDispatch = true
+            configurationButton("Open") { showingDispatch = true }
+        case .mcp:
+            configurationButton("Configure") { form = .mcp }
         case .skills:
-            showingSkills = true
+            configurationButton("Open") { showingSkills = true }
         case .shortcuts:
-            showingShortcuts = true
-        default:
-            editor = aspect
+            configurationButton("Open") { showingShortcuts = true }
         }
+    }
+
+    private func configurationButton(_ title: String, action: @escaping () -> Void) -> some View {
+        ActionButton(title: title, tone: .sunken, height: ControlHeight.md,
+                     size: Typography.Size.detail, action: action)
     }
 
     private func refreshConfiguration() {

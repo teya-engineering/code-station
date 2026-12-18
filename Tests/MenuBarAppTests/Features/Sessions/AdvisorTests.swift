@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The advisor a Claude Code session consults: what each choice sends, how the app
 // default is followed, and how a refused advisor is dropped without stranding the turn.

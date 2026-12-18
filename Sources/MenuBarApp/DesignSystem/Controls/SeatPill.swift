@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A compact reviewer menu, or a full-width field whose words can wrap.
 struct SeatPill<Content: View>: View {

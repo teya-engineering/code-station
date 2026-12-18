@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A reading that keeps changing on its own clock, such as a count of seconds while a turn
 // runs. Any change inside the window's view tree makes SwiftUI update and lay out the

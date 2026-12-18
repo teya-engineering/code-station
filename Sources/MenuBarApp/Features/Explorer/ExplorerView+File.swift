@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 extension ExplorerView {
     func detail(navigatorVisible: Bool) -> some View {
@@ -19,7 +20,7 @@ extension ExplorerView {
                             : AnyLayout(HStackLayout(spacing: Space.xl))
                         header {
                             fileTitle(node, compact: compact)
-                            fileActions(node, compact: compact)
+                            fileActions(node, compact: compact, roomForBlame: editorWidth >= Self.blameButtonRoom)
                         }
                         .padding(.horizontal, inset)
                         .padding(.vertical, node.supportsMarkdownPreview ? 10 : compact ? 5 : 4)
@@ -191,7 +192,7 @@ extension ExplorerView {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: compact ? 24 : nil, alignment: .leading)
     }
 
-    private func fileActions(_ node: FileNode, compact: Bool) -> some View {
+    private func fileActions(_ node: FileNode, compact: Bool, roomForBlame: Bool) -> some View {
         HStack(spacing: compact ? 2 : 5) {
             if !compact { markdownModes(node) }
             if editor.isEditable {
@@ -205,6 +206,11 @@ extension ExplorerView {
             ExplorerIcon(symbol: "magnifyingglass", label: keyBindings.tooltip("Find in file", for: .findInFile), action: showFind)
                 .disabled(!canFind)
             if !node.supportsMarkdownPreview {
+                if roomForBlame, canBlame(node), editor.isEditable {
+                    ExplorerIcon(symbol: Self.blameSymbol,
+                                 label: keyBindings.tooltip(blameIsOn(node) ? "Hide blame" : "Show blame", for: .toggleBlame),
+                                 selected: blameIsOn(node)) { toggleBlame(node) }
+                }
                 if !node.isDirectory {
                     ExplorerIcon(symbol: isPinned(node) ? "pin.fill" : "pin", label: isPinned(node) ? "Unpin file" : "Pin file",
                                  selected: isPinned(node)) { togglePin(node) }
@@ -228,6 +234,10 @@ extension ExplorerView {
                         ]
                     } else {
                         items.append(.item("Copy path") { copyPath(node) })
+                        if canBlame(node), editor.isEditable {
+                            items += [.item("Show blame", checked: blameIsOn(node), detail: blameKeys) { toggleBlame(node) },
+                                      .separator]
+                        }
                     }
                     return items + [.item("Open externally") { openExternally(node) },
                                     .item("Reveal in Finder") { revealInFinder(node) }]
@@ -266,6 +276,15 @@ extension ExplorerView {
                     VoiceOver.announce(message)
                 }
             HStack(spacing: Space.lg) {
+                if width >= 530, blameIsOn(node), let summary = blame.summary(for: node.path) {
+                    HStack(spacing: Space.xs) {
+                        Image(systemName: Self.blameSymbol).foregroundStyle(Theme.accent).accessibilityHidden(true)
+                        Text(summary).foregroundStyle(.primary).contentTransition(.numericText())
+                    }
+                    .accessibilityElement(children: .combine)
+                    .transition(.fadeIn)
+                    .onChange(of: summary, initial: true) { _, summary in VoiceOver.announce(summary) }
+                }
                 if node.supportsMarkdownPreview && width >= 530 {
                     Text("\(editor.draft.split(whereSeparator: \.isWhitespace).count) words")
                         .contentTransition(.numericText())
@@ -283,6 +302,7 @@ extension ExplorerView {
             .font(Font.system(size: Typography.Size.micro)).fixedSize()
         }
         .motion(Motion.reveal, value: editStatusMessage)
+        .motion(Motion.reveal, value: blame.summary(for: node.path))
         .font(Typography.caption).foregroundStyle(editor.dirty ? Theme.attention : Theme.accent)
         .padding(.horizontal, inset).padding(.vertical, Space.lg)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -302,6 +322,7 @@ extension ExplorerView {
 
     func closeTab(_ node: FileNode) {
         let close = {
+            blame.forget(node.path)
             editor.closeTab(node, motion: reduceMotion ? nil : Motion.leave)
             rememberPlace()
         }
@@ -369,7 +390,7 @@ extension ExplorerView {
                                sourceEditor: AnyView(source),
                                onOutline: { editor.lineToReveal = $0 }, canEdit: $markdownCanEdit)
             } else {
-                source
+                blameSource(source, node)
             }
         case .image(let data):
             if let image = NSImage(data: data) {
@@ -447,10 +468,6 @@ extension ExplorerView {
         .frame(minWidth: 82, minHeight: 30)
         .motion(Motion.control, value: editor.dirty || editor.saving)
         .motion(Motion.control, value: editor.saving)
-    }
-
-    private func relativePath(_ node: FileNode) -> String {
-        node.path.pathRelative(to: root) ?? node.path
     }
 
     private func revert() {

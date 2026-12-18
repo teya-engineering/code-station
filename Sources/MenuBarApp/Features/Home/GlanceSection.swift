@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What Home can say about today without Stats: it is read off the sessions themselves.
 struct GlanceToday {
@@ -51,19 +52,12 @@ struct GlanceSection: View {
     @State private var zoom: Zoom?
     @State private var plotWidth: CGFloat = 0
     @FocusState private var focusedBar: Int?
-    @FocusState private var focusedLens: StatsLens?
     @Namespace private var rangeTrack
-    @Namespace private var lensTrack
 
-    // One owner for every bar, so moving between bars hands the card along instead of
-    // closing one and waiting to open the next.
-    @State private var cardOwner = UUID()
     @State private var card = CardState()
-    @State private var trackAnchor = FrameAnchor()
     @State private var sectionAnchor = FrameAnchor()
 
     @State private var entrance = Entrance.waiting
-    @State private var settling: Task<Void, Never>?
 
     private static let bandHeight: CGFloat = 132
     private static let barSpacing: CGFloat = 3
@@ -73,35 +67,18 @@ struct GlanceSection: View {
     private static let wideBarLimit: CGFloat = 44
     // Room above the band for the "now" label, and how far its line rises past the band.
     private static let markerRoom: CGFloat = 21
-    private static let markerOverhang: CGFloat = 6
-    private static let axisGap: CGFloat = 8
+    private static let markerOverhang = Space.sm
     private static let axisLabelWidth: CGFloat = 72
     private static let cardWidth: CGFloat = 290
-    // The line of readings under the chart.
-    private static let lineHeight = ControlHeight.xl + Space.xl
     nonisolated private static let space = "glance"
     // Resting on a bar answers almost at once. It is just long enough that a pointer
     // passing straight over the chart does not flash a card up.
-    private static let hoverDelay = Duration.milliseconds(80)
+    fileprivate static let hoverDelay = Duration.milliseconds(80)
     // Crossing the gap between two bars ends one hover just before the next begins, so
     // the card waits this long before going, in case the pointer is only passing over.
     private static let hideGrace = Duration.milliseconds(140)
-    // The card and the dimming of the other bars keep pace with the short hover delay.
-    fileprivate static let quick = Animation.easeOut(duration: Motion.hoverDuration)
-    private static let fade = Motion.revealDuration
     // Sessions keep working while Home is open, so Stats reads them again now and then.
     private static let rereadEvery = Duration.seconds(30)
-
-    private enum Entrance {
-        case waiting
-        case fading(since: Date)
-        case settled
-    }
-
-    // One frame of whatever the chart is doing.
-    private struct Moment {
-        var chartOpacity: Double = 1
-    }
 
     // The stretch being left, held while the axis moves from it to the new one.
     private struct Zoom {
@@ -119,26 +96,17 @@ struct GlanceSection: View {
 
     private var statsOn: Bool { settings.statsEnabled }
     private var stretch: StatsRange { statsOn ? shownRange : .today }
-    private var peeking: Bool { tooltips.isShowing(owner: cardOwner) }
-
-    private var isMoving: Bool {
-        switch entrance {
-        case .fading: true
-        case .waiting, .settled: false
-        }
-    }
+    private var peeking: Bool { tooltips.isShowing(owner: card.owner) }
 
     var body: some View {
-        let ribbon = ribbon
-        let shape = shape(ribbon)
+        let readings = GlanceReadings(ribbon: ribbon, stretch: stretch, scanned: scanned,
+                                      report: statsOn ? report : nil)
         VStack(alignment: .leading, spacing: Space.lg) {
             // The "How Stats counts" panel hangs out of the title row over the card, so the
             // row has to draw above the card or the card hides the panel.
             titleRow
                 .zIndex(1)
-            TimelineView(.animation(paused: !isMoving)) { context in
-                glanceCard(ribbon: ribbon, shape: shape, moment: moment(at: context.date))
-            }
+            glanceCard(readings)
             if showsBreakdown, statsOn, let report {
                 StatsBreakdown(report: report, subject: $subject, tint: tint(for:))
                     .padding(.top, Space.lg)
@@ -148,9 +116,7 @@ struct GlanceSection: View {
         .motion(Motion.reveal, value: showsBreakdown)
         .onAppear {
             if statsOn { stats.refresh(store) }
-            begin()
         }
-        .onChange(of: scanned) { begin() }
         .onChange(of: statsOn) { _, on in
             guard !on else { return }
             withAnimation(reduceMotion ? nil : Motion.control) {
@@ -170,11 +136,8 @@ struct GlanceSection: View {
             await rebuild()
         }
         .onDisappear {
-            card.pendingShow?.cancel()
-            card.pendingHide?.cancel()
-            settling?.cancel()
-            entrance = .waiting
-            tooltips.hide(owner: cardOwner, immediately: true)
+            card.cancelPending()
+            tooltips.hide(owner: card.owner, immediately: true)
         }
     }
 
@@ -285,9 +248,9 @@ struct GlanceSection: View {
 
     // MARK: - Card
 
-    private func glanceCard(ribbon: DayRibbon, shape: GlanceShape, moment: Moment) -> some View {
+    private func glanceCard(_ readings: GlanceReadings) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            headline(ribbon: ribbon)
+            headline(readings)
                 .padding(Space.xxl)
             if statsOn && stats.isReading {
                 ProgressCard(title: "Reading your sessions",
@@ -304,7 +267,7 @@ struct GlanceSection: View {
                         .fixedSize()
                 }
             }
-            chart(shape, moment: moment)
+            chart(shape(readings.ribbon))
                 .padding(.horizontal, Space.xxl)
                 .padding(.top, Space.xs)
                 .padding(.bottom, Space.xl)
@@ -314,7 +277,8 @@ struct GlanceSection: View {
                     .padding(.bottom, Space.xl)
                     .transition(.asymmetric(insertion: .fadeIn, removal: .fold))
             }
-            readings(ribbon: ribbon)
+            GlanceLenses(readings: readings, statsOn: statsOn, lens: lens, pickLens: pickLens,
+                         sectionAnchor: sectionAnchor, showsBreakdown: $showsBreakdown)
         }
         .coordinateSpace(.named(Self.space))
         .background(FrameAnchorView(anchor: sectionAnchor))
@@ -327,11 +291,11 @@ struct GlanceSection: View {
 
     // MARK: - Headline
 
-    private func headline(ribbon: DayRibbon) -> some View {
+    private func headline(_ readings: GlanceReadings) -> some View {
         HStack(alignment: .center, spacing: Space.xxl) {
             VStack(alignment: .leading, spacing: Space.xs) {
-                sentence(ribbon: ribbon)
-                summary(ribbon)
+                sentence(readings)
+                summary(readings)
                     .font(Typography.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -351,28 +315,24 @@ struct GlanceSection: View {
         }
     }
 
-    private var agentSeconds: TimeInterval {
-        stretch == .today ? ribbon.spent : report?.agentTime.value ?? 0
-    }
-
     // The stretch said as one sentence about whatever the chart measures, so the card
     // opens on what the bars mean rather than on four numbers to add up.
-    private func sentence(ribbon: DayRibbon) -> some View {
-        let value = reading(lens, ribbon: ribbon).value
+    private func sentence(_ readings: GlanceReadings) -> some View {
+        let value = readings.tile(lens)?.value ?? 0
         let ink = lens.tint
         let text: Text
-        if stretch == .today && !scanned {
+        if readings.counting {
             text = Text("Counting session time…")
-        } else if agentSeconds <= 0 {
+        } else if readings.agentSeconds <= 0 {
             text = Text(stretch == .today ? "Nothing ran in the last 24 hours." : "Nothing ran in this stretch.")
         } else if value <= 0 {
             text = Text(emptyLine)
         } else {
             let amount = Text(lens == .prompts ? counted(Int(value.rounded()), "prompt") : lens.format(value))
                 .foregroundStyle(ink)
-            let scope: Text = if let name = focusName(ribbon) {
+            let scope: Text = if let name = focusName(readings.ribbon) {
                 Text(" on ") + Text(name).foregroundStyle(ink)
-            } else if let projects = projectCount(ribbon) {
+            } else if let projects = projectCount(readings.ribbon) {
                 Text(" across ") + Text(counted(projects, "project")).foregroundStyle(ink)
             } else {
                 Text("")
@@ -423,19 +383,20 @@ struct GlanceSection: View {
 
     // Where the time went, then what it changed: "Mostly on code-station, 180 prompts,
     // busiest around 11:00. +1,204 −318 lines changed today, in 35 sessions."
-    private func summary(_ ribbon: DayRibbon) -> Text {
-        if stretch == .today && !scanned { return Text(verbatim: " ") }
-        if agentSeconds <= 0 {
+    private func summary(_ readings: GlanceReadings) -> Text {
+        if readings.counting { return Text(verbatim: " ") }
+        if readings.agentSeconds <= 0 {
             if stretch == .today { return Text(statsOn ? "Look back further to see the week." : " ") }
             return Text(stretch == .month ? " " : "Try a longer stretch.")
         }
-        let work = workSentence(ribbon)
+        let work = workSentence(readings)
         guard let changes = changeSentence else { return Text(work ?? " ") }
         guard let work else { return changes }
         return Text(work + " ") + changes
     }
 
-    private func workSentence(_ ribbon: DayRibbon) -> String? {
+    private func workSentence(_ readings: GlanceReadings) -> String? {
+        let ribbon = readings.ribbon
         var parts: [String] = []
         if shownSubject == nil {
             let lead = stretch == .today
@@ -445,13 +406,12 @@ struct GlanceSection: View {
         }
         // The headline already says the number the chart measures, so the line under it
         // brings in agent time and prompts only when the headline is about something else.
-        if lens != .time { parts.append(StatsFormat.time(agentSeconds) + " of agent time") }
+        if lens != .time { parts.append(StatsFormat.time(readings.agentSeconds) + " of agent time") }
         if statsOn, lens != .prompts, let report { parts.append(counted(Int(report.prompts.value), "prompt")) }
         if stretch == .today {
             let hours = ribbon.activity(bucketCount: 24)
             if let busiest = hours.max(by: { $0.spent < $1.spent }), busiest.spent > 0 {
-                parts.append("busiest around " + String(format: "%02d:00",
-                    Calendar.current.component(.hour, from: busiest.interval.start)))
+                parts.append("busiest around " + hour(busiest.interval.start))
             }
         } else if let day = report?.busiestDay {
             parts.append("busiest on \(day.name)")
@@ -486,6 +446,14 @@ struct GlanceSection: View {
             + Text(" lines changed \(stretchWords), in \(count).")
     }
 
+    private var stretchWords: String {
+        switch stretch {
+        case .today: "today"
+        case .week: "in 7 days"
+        case .month: "in 30 days"
+        }
+    }
+
     private func mark(icon: String, tint: Color, value: Int, label: String) -> some View {
         HStack(spacing: Space.md) {
             IconBadge(icon: icon, tint: tint, side: ControlHeight.xl, round: true)
@@ -503,142 +471,30 @@ struct GlanceSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Lenses
-
-    private struct Reading {
-        var value: Double = 0
-        var text = "–"
-        var change: Double?
-        var spark: [Double] = []
-    }
-
-    // One slim line along the bottom of the card. Four cells, split by hairlines, each with
-    // a dot, a name, the reading and how it moved. The one picked decides what the chart
-    // measures, and a mark slides along their top edge to it, pointing up at the chart.
-    // Resting on a cell opens a card with the rest of the reading. The full breakdown sits
-    // at the right end.
-    private func readings(ribbon: DayRibbon) -> some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(Array(StatsLens.allCases.enumerated()), id: \.element) { index, choice in
-                    if index > 0 {
-                        Hairline(axis: .vertical)
-                    }
-                    lensCell(choice, reading: reading(choice, ribbon: ribbon))
-                }
-            }
-            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-                step(lens: press.key == .rightArrow ? 1 : -1)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("What the chart measures")
-            Hairline(axis: .vertical)
-            breakdownToggle
-                .padding(.horizontal, Space.lg)
-        }
-        .frame(height: Self.lineHeight)
-        .lineLimit(1)
-        .overlay(alignment: .top) { Hairline() }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.floating,
-                                          bottomTrailingRadius: Radius.floating))
-    }
-
-    private func lensCell(_ choice: StatsLens, reading: Reading) -> some View {
-        let locked = !statsOn && choice != .time
-        let picked = lens == choice
-        let change = ChangeFigure.isWorthSaying(reading.change) ? reading.change : nil
-        return Button { pickLens(choice) } label: {
-            HStack(spacing: Space.md) {
-                Circle()
-                    .fill(choice.tint)
-                    .frame(width: Space.sm, height: Space.sm)
-                    .opacity(picked ? 1 : 0.45)
-                Text(choice.title)
-                    .font(Typography.body)
-                    .foregroundStyle(picked ? Color.primary : Color.secondary)
-                Text(locked ? "–" : reading.text)
-                    .font(Typography.title.weight(.semibold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: reading.value))
-                    .motion(Motion.control, value: reading.value)
-                if let change, !locked {
-                    ChangeFigure(change: change, lowerIsBetter: choice.lowerIsBetter)
-                        .transition(.fadeIn)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Space.xxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(picked ? Theme.sunken : Color.clear)
-            .overlay(alignment: .top) {
-                if picked {
-                    Rectangle()
-                        .fill(choice.tint)
-                        .frame(height: Space.xxs)
-                        .matchedGeometryEffect(id: "underline", in: lensTrack)
-                }
-            }
-            .opacity(locked ? 0.55 : 1)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(locked)
-        .focused($focusedLens, equals: choice)
-        .hoverFill(cornerRadius: 0)
-        .modifier(LensHint(locked: locked, isFocused: focusedLens == choice, delay: Self.hoverDelay) {
-            peek(choice, reading: reading)
-        })
-        .accessibilityLabel(choice.title)
-        .accessibilityValue(locked ? "" : spoken(reading, change: change))
-        .accessibilityAddTraits(picked ? .isSelected : [])
-        .accessibilityHint(locked ? "Turn on Stats to count this" : "Shows this on the chart")
-        .motion(Motion.control, value: lens)
-    }
-
-    private func spoken(_ reading: Reading, change: Double?) -> String {
-        guard let change else { return reading.text }
-        return "\(reading.text), \(ChangeFigure.words(change)) than \(stretch.versus)"
-    }
-
-    // Built when the pointer comes to rest, so it reads the lens picked by then.
-    private func peek(_ choice: StatsLens, reading: Reading) -> Tooltip {
-        let edges = sectionAnchor.frame().map { $0.minX...max($0.maxX, $0.minX + ReadingPeek.width) }
-            ?? 0...CGFloat.greatestFiniteMagnitude
-        let content = ReadingPeek(
-            title: choice.title, value: reading.text, tint: choice.tint,
-            change: reading.change, lowerIsBetter: choice.lowerIsBetter, versus: stretch.versus,
-            note: reading.value > 0 ? "In \(stretch.phrase)" : "Nothing counted in \(stretch.phrase)",
-            spark: reading.spark,
-            footnote: lens == choice ? "On the chart now" : "Click to put this on the chart")
-        // Above, so the card covers the chart it describes rather than whatever sits below.
-        return Tooltip(title: "", hanging: Tooltip.Hanging(width: ReadingPeek.width, edges: edges,
-                                                           content: AnyView(content), side: .above))
-    }
-
-    private func reading(_ choice: StatsLens, ribbon: DayRibbon) -> Reading {
-        if stretch == .today && choice == .time {
-            var reading = Reading(value: ribbon.spent,
-                                  text: scanned ? StatsFormat.time(ribbon.spent) : "–",
-                                  spark: ribbon.activity(bucketCount: Sparkline.points).map(\.spent))
-            if statsOn, let previous = report?.agentTime.previous, previous > 0 {
-                reading.change = (ribbon.spent - previous) / previous
-            }
-            return reading
-        }
-        guard statsOn, let report else { return Reading() }
-        let tile = report.tile(choice)
-        return Reading(value: tile.value, text: choice.format(tile.value),
-                       change: (tile.previous ?? 0) > 0 ? tile.change : nil,
-                       spark: tile.spark)
-    }
-
     // MARK: - Chart
 
-    private func chart(_ shape: GlanceShape, moment: Moment) -> some View {
+    private enum Entrance {
+        case waiting
+        case fading(since: Date)
+        case settled
+
+        var isFading: Bool {
+            if case .fading = self { return true }
+            return false
+        }
+
+        func opacity(at date: Date) -> Double {
+            guard case .fading(let since) = self else { return 1 }
+            let progress = max(0, min(1, date.timeIntervalSince(since) / Motion.revealDuration))
+            return 0.35 + 0.65 * (1 - (1 - progress) * (1 - progress))
+        }
+    }
+
+    private func chart(_ shape: GlanceShape) -> some View {
         VStack(alignment: .leading, spacing: Space.md) {
             caption(shape)
-            ZStack(alignment: .center) {
-                VStack(spacing: Self.axisGap) {
+            let plot = ZStack(alignment: .center) {
+                VStack(spacing: Space.md) {
                     ZStack(alignment: .bottomLeading) {
                         if let zoom {
                             band(zoom.outgoing, domain: zoom.domain, role: .leaving)
@@ -660,7 +516,20 @@ struct GlanceSection: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plotWidth = $0 }
-            .opacity(moment.chartOpacity)
+            TimelineView(.animation(paused: !entrance.isFading)) { context in
+                plot.opacity(entrance.opacity(at: context.date))
+            }
+            .onChange(of: scanned, initial: true) { _, ready in
+                guard ready, case .waiting = entrance else { return }
+                entrance = reduceMotion ? .settled : .fading(since: Date())
+            }
+            .task(id: entrance.isFading) {
+                guard entrance.isFading else { return }
+                try? await Task.sleep(for: .seconds(Motion.revealDuration))
+                guard !Task.isCancelled else { return }
+                entrance = .settled
+            }
+            .onDisappear { entrance = .waiting }
         }
     }
 
@@ -736,7 +605,7 @@ struct GlanceSection: View {
         }
         .allowsHitTesting(role == .shown && zoom == nil)
         .background {
-            if role == .shown { FrameAnchorView(anchor: trackAnchor) }
+            if role == .shown { FrameAnchorView(anchor: card.trackAnchor) }
         }
         .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
             step(bar: press.key == .rightArrow ? 1 : -1, in: shape)
@@ -941,51 +810,27 @@ struct GlanceSection: View {
         .washSurface(tint: Theme.accent)
     }
 
-    @ViewBuilder
-    private var breakdownToggle: some View {
-        if statsOn {
-            ActionButton(title: showsBreakdown ? "Hide the full breakdown" : "Show the full breakdown",
-                         tone: .outlined, height: ControlHeight.md, size: Typography.Size.detail,
-                         trailingIcon: showsBreakdown ? "chevron.up" : "chevron.down") {
-                showsBreakdown.toggle()
-            }
-            .fixedSize()
-            .accessibilityValue(showsBreakdown ? "Shown" : "Hidden")
-        } else {
-            Label("The full breakdown needs Stats", systemImage: "lock.fill")
-                .font(Typography.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize()
-        }
-    }
-
-    private var stretchWords: String {
-        switch stretch {
-        case .today: "today"
-        case .week: "in 7 days"
-        case .month: "in 30 days"
-        }
-    }
-
     // MARK: - Picking
+
+    private func endPreview() {
+        if entrance.isFading { entrance = .settled }
+        tooltips.hide(owner: card.owner, immediately: true)
+    }
 
     private func pick(_ choice: StatsRange) {
         guard statsOn || choice == .today, choice != range else { return }
-        skip()
-        tooltips.hide(owner: cardOwner, immediately: true)
+        endPreview()
         withAnimation(reduceMotion ? nil : Motion.control) { range = choice }
     }
 
     private func pickLens(_ choice: StatsLens) {
         guard statsOn || choice == .time, choice != lens else { return }
-        skip()
-        tooltips.hide(owner: cardOwner, immediately: true)
+        endPreview()
         withAnimation(reduceMotion ? nil : Motion.control) { lens = choice }
     }
 
     private func pickSubject(_ id: UUID?) {
-        skip()
-        tooltips.hide(owner: cardOwner, immediately: true)
+        endPreview()
         subject = id
     }
 
@@ -994,17 +839,6 @@ struct GlanceSection: View {
         guard statsOn, let index = all.firstIndex(of: range),
               all.indices.contains(index + offset) else { return .ignored }
         pick(all[index + offset])
-        return .handled
-    }
-
-    private func step(lens offset: Int) -> KeyPress.Result {
-        let all = StatsLens.allCases
-        guard statsOn, let index = all.firstIndex(of: lens),
-              all.indices.contains(index + offset) else { return .ignored }
-        let next = all[index + offset]
-        pickLens(next)
-        // Focus follows the pick, so the card under it moves along to the new reading.
-        if focusedLens != nil { focusedLens = next }
         return .handled
     }
 
@@ -1019,7 +853,7 @@ struct GlanceSection: View {
     }
 
     private func zoomIn(from stretch: StatsRange) {
-        tooltips.hide(owner: cardOwner, immediately: true)
+        tooltips.hide(owner: card.owner, immediately: true)
         pick(stretch.zoomedIn)
     }
 
@@ -1060,20 +894,16 @@ struct GlanceSection: View {
         subjects = listed
 
         let zooms = range != shownRange && !reduceMotion && zoom == nil
-        let refiltered = subject != shownSubject
-        let outgoing = shape(ribbon)
-        guard zooms else {
-            withAnimation(refiltered && !reduceMotion ? Motion.control : nil) {
-                report = built
-                shownRange = range
-                shownSubject = subject
-            }
-            return
+        let outgoing = zooms ? shape(ribbon) : nil
+        let animateFilter = subject != shownSubject && !zooms && !reduceMotion
+        withAnimation(animateFilter ? Motion.control : nil) {
+            report = built
+            shownRange = range
+            shownSubject = subject
         }
+
         // The new bars go down at once on the old axis, unseen, and then the axis moves.
-        report = built
-        shownRange = range
-        shownSubject = subject
+        guard let outgoing else { return }
         zoom = Zoom(outgoing: outgoing, domain: outgoing.domain)
         let target = shape(ribbon).domain
         Task { @MainActor in
@@ -1106,40 +936,6 @@ struct GlanceSection: View {
                                    name: subject.name, monogramTint: fallback)
     }
 
-    // MARK: - Entrance
-
-    private func moment(at date: Date) -> Moment {
-        switch entrance {
-        case .waiting, .settled:
-            return Moment()
-        case .fading(let since):
-            let progress = max(0, min(1, date.timeIntervalSince(since) / Self.fade))
-            return Moment(chartOpacity: 0.35 + 0.65 * (1 - (1 - progress) * (1 - progress)))
-        }
-    }
-
-    // The chart fades in once the scan lands, every time Home opens.
-    private func begin() {
-        guard case .waiting = entrance, scanned else { return }
-        entrance = reduceMotion ? .settled : .fading(since: Date())
-        settle(after: Self.fade)
-    }
-
-    private func settle(after seconds: TimeInterval) {
-        settling?.cancel()
-        settling = Task {
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            entrance = .settled
-        }
-    }
-
-    private func skip() {
-        guard isMoving else { return }
-        settling?.cancel()
-        entrance = .settled
-    }
-
     // MARK: - Hover card
 
     private struct BarPlace {
@@ -1150,10 +946,9 @@ struct GlanceSection: View {
     }
 
     private func hover(_ place: BarPlace, _ shape: GlanceShape, _ inside: Bool) {
-        guard !isMoving else { return }
+        guard !entrance.isFading else { return }
         if inside {
-            card.pendingShow?.cancel()
-            card.pendingHide?.cancel()
+            card.cancelPending()
             card.hovered = place.index
             if peeking {
                 showCard(place, shape)
@@ -1175,10 +970,9 @@ struct GlanceSection: View {
 
     // A keyboard user has no pointer to rest, so focus shows the card straight away.
     private func focus(_ place: BarPlace, _ shape: GlanceShape, _ focused: Bool) {
-        guard !isMoving else { return }
+        guard !entrance.isFading else { return }
         if focused {
-            card.pendingShow?.cancel()
-            card.pendingHide?.cancel()
+            card.cancelPending()
             showCard(place, shape)
         } else if card.hovered == nil && card.shown == place.index {
             hideCard()
@@ -1190,12 +984,12 @@ struct GlanceSection: View {
         card.pendingHide = Task {
             try? await Task.sleep(for: Self.hideGrace)
             guard !Task.isCancelled else { return }
-            tooltips.hide(owner: cardOwner, immediately: true)
+            tooltips.hide(owner: card.owner, immediately: true)
         }
     }
 
     private func showCard(_ place: BarPlace, _ shape: GlanceShape) {
-        guard let track = trackAnchor.frame(), let section = sectionAnchor.frame() else { return }
+        guard let track = card.trackAnchor.frame(), let section = sectionAnchor.frame() else { return }
         let bar = CGRect(x: track.minX + place.x, y: track.minY,
                          width: place.width, height: track.height)
         card.shown = place.index
@@ -1204,8 +998,185 @@ struct GlanceSection: View {
                                   width: Self.cardWidth,
                                   edges: section.minX...max(section.maxX, section.minX + Self.cardWidth),
                                   content: AnyView(GlanceCard(bar: place.bar, shape: shape)),
-                                  arrival: Self.quick)),
-                      from: bar, owner: cardOwner)
+                                  arrival: Motion.hover)),
+                      from: bar, owner: card.owner)
+    }
+}
+
+// Today's time comes from the live session scan. Use the same reading in the
+// headline and the lens row, even when Stats has not finished its own scan.
+@MainActor
+struct GlanceReadings {
+    let ribbon: DayRibbon
+    let stretch: StatsRange
+    let counting: Bool
+    private let report: StatsReport?
+    private let time: StatsReport.Tile?
+
+    init(ribbon: DayRibbon, stretch: StatsRange, scanned: Bool, report: StatsReport?) {
+        self.ribbon = ribbon
+        self.stretch = stretch
+        self.report = report
+        counting = stretch == .today && !scanned
+        if stretch == .today {
+            time = StatsReport.Tile(value: ribbon.spent, previous: report?.agentTime.previous,
+                                    spark: ribbon.activity(bucketCount: Sparkline.points).map(\.spent))
+        } else {
+            time = report?.agentTime
+        }
+    }
+
+    var agentSeconds: TimeInterval { time?.value ?? 0 }
+
+    func tile(_ lens: StatsLens) -> StatsReport.Tile? {
+        lens == .time ? time : report?.tile(lens)
+    }
+
+    func text(for lens: StatsLens) -> String {
+        guard let tile = tile(lens), !(lens == .time && counting) else { return "–" }
+        return lens.format(tile.value)
+    }
+}
+
+private struct GlanceLenses: View {
+    let readings: GlanceReadings
+    let statsOn: Bool
+    let lens: StatsLens
+    let pickLens: (StatsLens) -> Void
+    let sectionAnchor: FrameAnchor
+    @Binding var showsBreakdown: Bool
+
+    @FocusState private var focusedLens: StatsLens?
+    @Namespace private var lensTrack
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(Array(StatsLens.allCases.enumerated()), id: \.element) { index, choice in
+                    if index > 0 {
+                        Hairline(axis: .vertical)
+                    }
+                    lensCell(choice)
+                }
+            }
+            .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                step(lens: press.key == .rightArrow ? 1 : -1)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("What the chart measures")
+            Hairline(axis: .vertical)
+            breakdownToggle
+                .padding(.horizontal, Space.lg)
+        }
+        .frame(height: ControlHeight.xl + Space.xl)
+        .lineLimit(1)
+        .overlay(alignment: .top) { Hairline() }
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.floating,
+                                          bottomTrailingRadius: Radius.floating))
+    }
+
+    private func lensCell(_ choice: StatsLens) -> some View {
+        let reading = readings.tile(choice) ?? StatsReport.Tile()
+        let text = readings.text(for: choice)
+        let locked = !statsOn && choice != .time
+        let picked = lens == choice
+        let change = ChangeFigure.isWorthSaying(reading.change) ? reading.change : nil
+        return Button { pickLens(choice) } label: {
+            HStack(spacing: Space.md) {
+                Circle()
+                    .fill(choice.tint)
+                    .frame(width: Space.sm, height: Space.sm)
+                    .opacity(picked ? 1 : 0.45)
+                Text(choice.title)
+                    .font(Typography.body)
+                    .foregroundStyle(picked ? Color.primary : Color.secondary)
+                Text(text)
+                    .font(Typography.title.weight(.semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: reading.value))
+                    .motion(Motion.control, value: reading.value)
+                if let change, !locked {
+                    ChangeFigure(change: change, lowerIsBetter: choice.lowerIsBetter)
+                        .transition(.fadeIn)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.xxl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(picked ? Theme.sunken : Color.clear)
+            .overlay(alignment: .top) {
+                if picked {
+                    Rectangle()
+                        .fill(choice.tint)
+                        .frame(height: Space.xxs)
+                        .matchedGeometryEffect(id: "underline", in: lensTrack)
+                }
+            }
+            .opacity(locked ? 0.55 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+        .focused($focusedLens, equals: choice)
+        .hoverFill(cornerRadius: 0)
+        .modifier(LensHint(locked: locked, isFocused: focusedLens == choice, delay: GlanceSection.hoverDelay) {
+            peek(choice, reading: reading, text: text)
+        })
+        .accessibilityLabel(choice.title)
+        .accessibilityValue(locked ? "" : spoken(text, change: change))
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityHint(locked ? "Turn on Stats to count this" : "Shows this on the chart")
+        .motion(Motion.control, value: lens)
+    }
+
+    private func spoken(_ text: String, change: Double?) -> String {
+        guard let change else { return text }
+        return "\(text), \(ChangeFigure.words(change)) than \(readings.stretch.versus)"
+    }
+
+    // Built when the pointer comes to rest, so it reads the lens picked by then.
+    private func peek(_ choice: StatsLens, reading: StatsReport.Tile, text: String) -> Tooltip {
+        let edges = sectionAnchor.frame().map { $0.minX...max($0.maxX, $0.minX + ReadingPeek.width) }
+            ?? 0...CGFloat.greatestFiniteMagnitude
+        let stretch = readings.stretch
+        let content = ReadingPeek(
+            title: choice.title, value: text, tint: choice.tint,
+            change: reading.change, lowerIsBetter: choice.lowerIsBetter, versus: stretch.versus,
+            note: reading.value > 0 ? "In \(stretch.phrase)" : "Nothing counted in \(stretch.phrase)",
+            spark: reading.spark,
+            footnote: lens == choice ? "On the chart now" : "Click to put this on the chart")
+        // Above, so the card covers the chart it describes rather than whatever sits below.
+        return Tooltip(title: "", hanging: Tooltip.Hanging(width: ReadingPeek.width, edges: edges,
+                                                           content: AnyView(content), side: .above))
+    }
+
+    private func step(lens offset: Int) -> KeyPress.Result {
+        let all = StatsLens.allCases
+        guard statsOn, let index = all.firstIndex(of: lens),
+              all.indices.contains(index + offset) else { return .ignored }
+        let next = all[index + offset]
+        pickLens(next)
+        // Focus follows the pick, so the card under it moves along to the new reading.
+        if focusedLens != nil { focusedLens = next }
+        return .handled
+    }
+
+    @ViewBuilder
+    private var breakdownToggle: some View {
+        if statsOn {
+            ActionButton(title: showsBreakdown ? "Hide the full breakdown" : "Show the full breakdown",
+                         tone: .outlined, height: ControlHeight.md, size: Typography.Size.detail,
+                         trailingIcon: showsBreakdown ? "chevron.up" : "chevron.down") {
+                showsBreakdown.toggle()
+            }
+            .fixedSize()
+            .accessibilityValue(showsBreakdown ? "Shown" : "Hidden")
+        } else {
+            Label("The full breakdown needs Stats", systemImage: "lock.fill")
+                .font(Typography.caption)
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+        }
     }
 }
 
@@ -1283,10 +1254,18 @@ private struct LensHint: ViewModifier {
 @MainActor
 @Observable
 private final class CardState {
+    // One owner lets the card move straight to the next bar without closing first.
+    let owner = UUID()
+    let trackAnchor = FrameAnchor()
     var shown: Int?
     @ObservationIgnored var hovered: Int?
     @ObservationIgnored var pendingShow: Task<Void, Never>?
     @ObservationIgnored var pendingHide: Task<Void, Never>?
+
+    func cancelPending() {
+        pendingShow?.cancel()
+        pendingHide?.cancel()
+    }
 }
 
 // MARK: - Bar

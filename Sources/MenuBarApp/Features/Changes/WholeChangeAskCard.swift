@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // One project the whole change spans, with how much of the change is in it.
 struct WholeChangeAskScope: Identifiable {
@@ -388,6 +389,7 @@ private struct WholeChangeAskButton: View {
             .surface(ready ? (hovering ? Theme.plan.opacity(0.86) : Theme.plan) : Theme.sunken,
                      cornerRadius: Radius.control, border: ready ? .clear : Theme.border)
             .contentShape(RoundedRectangle(cornerRadius: Radius.control))
+            .motion(Motion.control, value: ready)
         }
         .buttonStyle(.plain)
         .disabled(!ready)

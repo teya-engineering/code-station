@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // One multi-project conversation. The structure carries the meaning: the lead project is
 // the working directory and the others are indented under it, so nothing has to say in
@@ -1064,7 +1065,7 @@ struct WorkspaceDetailView: View {
     // workspace's row and follows with the receipt.
     private func add(_ projectID: UUID, to workspace: ProjectWorkspace) {
         guard let before = WorkspaceAddition.add(projectID, to: workspace.id, store: store) else { return }
-        store.navigation.workspaceAddition = WorkspaceAddition.Added(projectID: projectID, before: before)
+        store.navigation.workspaceAddition = AddedToWorkspace(projectID: projectID, before: before)
     }
 
     private func reveal(_ project: Project) {

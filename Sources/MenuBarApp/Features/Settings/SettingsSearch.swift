@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 enum SettingsSearchTarget: String, Hashable {
     case generalSidebar
@@ -41,6 +42,7 @@ enum SettingsSearchTarget: String, Hashable {
     case advancedConfiguration
     case advancedImport
     case advancedSessionLog
+    case advancedExperimental
     case mobileAccess
     case mobilePairingLifetime
 
@@ -129,6 +131,16 @@ enum SettingsSearchIndex {
                "limits meters current weekly updated reset", agent: .codex),
         result("Copilot account", .agents, .agentDetails,
                "connected refresh github version path sign in login", agent: .copilot),
+        result("Update Claude Code", .agents, .agentDetails,
+               "version installed latest release upgrade cli automatic check", agent: .claudeCode),
+        result("Update Codex", .agents, .agentDetails,
+               "version installed latest release upgrade cli automatic check missing models sol", agent: .codex),
+        result("Update Copilot", .agents, .agentDetails,
+               "version installed latest release upgrade cli automatic check", agent: .copilot),
+        result("Update Kiro", .agents, .agentDetails,
+               "version installed latest release upgrade cli automatic check", agent: .kiro),
+        result("Update OpenCode", .agents, .agentDetails,
+               "version installed latest release upgrade cli automatic check", agent: .opencode),
         result("Copilot usage", .agents, .agentUsage,
                "premium requests github", agent: .copilot),
         result("Model", .agents, .agentModel,
@@ -161,6 +173,8 @@ enum SettingsSearchIndex {
                "export import backup restore laptop migrate transfer new computer"),
         result("Session log", .advanced, .advancedSessionLog,
                "system open reveal stuck diagnostics debug troubleshoot"),
+        result("Experimental features", .advanced, .advancedExperimental,
+               "experimental engine remote machine server preview beta flag socket ssh tunnel token clients connect other mac machine linux station-engine remote sessions"),
         result("Mobile access", .mobile, .mobileAccess,
                "qr code phone wifi remote share iphone android"),
         result("Keep a code working", .mobile, .mobilePairingLifetime,

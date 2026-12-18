@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Moving a session to another agent between turns: which access level it lands on, what
 // the dialog warns about, what the next agent is handed, and that a failed handover

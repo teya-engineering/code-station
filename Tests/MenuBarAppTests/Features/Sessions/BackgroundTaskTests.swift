@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A turn that starts a background task is not over when its result arrives: the CLI runs
 // a follow-up turn when the task finishes, but only while its process is alive. These

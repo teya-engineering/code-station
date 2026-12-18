@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A session's WT chip answers one question: can it run beside the other sessions in
 // its projects. That is only true when every checkout is a worktree, so the chip has

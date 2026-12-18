@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A swarm on real repositories: members are sessions in real Git worktrees, kept in a
 // scratch folder, and the turns the board starts are recorded instead of run.
@@ -256,7 +257,7 @@ struct SwarmStoreTests {
         try GitRepo.run(["add", "."], in: worktree)
         try GitRepo.run(["commit", "-m", "Add the parser"], in: worktree)
 
-        #expect(await fixture.swarms.progress(in: lead.id)["parser"]
+        #expect(await fixture.swarms.progress(of: "parser", in: lead.id)
                 == SwarmGit.Progress(commits: 1, added: 3, removed: 0))
         #expect(await fixture.swarms.unmerged(in: lead.id) == ["parser"])
         _ = try await fixture.swarms.merge("parser", in: lead.id).get()
@@ -304,6 +305,38 @@ struct SwarmStoreTests {
         // It is an ordinary session again, so it launches without a board and can lead anew.
         #expect(fixture.swarms.launch(for: lead.id) == nil)
         #expect(fixture.swarms.startBlocker(for: lead.id) == nil)
+    }
+
+    @Test func endingASwarmDoesNotWakeAMemberWithPostsItWasOwed() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("sleeper", to: lead.id)
+        fixture.busy = [worker.id, lead.id]
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@sleeper report when done").get()
+        fixture.delivered = []
+        // As in the app: a stopped turn ends a moment later and reports it, and a delivered
+        // post starts a new turn.
+        var hands = fixture.hands()
+        hands.stop = { [unowned fixture] id in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(20))
+                fixture.busy.remove(id)
+                fixture.swarms.turnEnded(id)
+            }
+        }
+        hands.deliver = { [unowned fixture] id, prompt in
+            fixture.delivered.append((id, prompt))
+            fixture.busy.insert(id)
+            return true
+        }
+        fixture.swarms.hands = hands
+
+        try await fixture.swarms.end(lead.id).get()
+
+        #expect(fixture.delivered.isEmpty)
+        #expect(fixture.store.session(worker.id) == nil)
+        #expect(fixture.swarms.swarm(lead.id) == nil)
     }
 
     @Test func aTuckedBandStaysTucked() async throws {
@@ -462,6 +495,58 @@ struct SwarmStoreTests {
         fixture.swarms.turnEnded(worker.id)
         #expect(await waitUntil { fixture.delivered.contains { $0.prompt.contains("empty input") } })
         #expect(fixture.swarms.swarm(lead.id)?.unread(for: "parser").isEmpty == true)
+    }
+
+    @Test func aNoticeWakesNobodyButEveryReadAndWakeShowsIt() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let parser = try await fixture.add("parser", to: lead.id)
+        _ = try await fixture.add("api", to: lead.id)
+        fixture.delivered = []
+        fixture.busy = [parser.id]
+
+        let pinned = try await fixture.swarms.call("board_pin", arguments: SwarmJSON(
+            ["text": "Running the full test suite", "until_turn_ends": true]), from: "parser", in: lead.id).get()
+        #expect(pinned.contains("#1"))
+        #expect(fixture.delivered.isEmpty)
+
+        let read = try await fixture.swarms.call("board_read", arguments: SwarmJSON([:]), from: "api", in: lead.id).get()
+        #expect(read.contains("@parser (working") && read.contains("Running the full test suite"))
+        #expect(read.contains("No new posts for you."))
+
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@api also cover empty input").get()
+        #expect(fixture.delivered.last?.prompt.contains("Running the full test suite") == true)
+
+        // The claim held only for parser's turn.
+        fixture.busy = []
+        fixture.swarms.turnEnded(parser.id)
+        #expect(fixture.swarms.swarm(lead.id)?.notices?.isEmpty == true)
+    }
+
+    @Test func aMemberCannotTakeDownAnothersNotice() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("parser", to: lead.id)
+        _ = try await fixture.add("api", to: lead.id)
+        _ = try await fixture.swarms.call("board_pin", arguments: SwarmJSON(["text": "Port 8080 is mine"]),
+                                          from: "parser", in: lead.id).get()
+
+        let refused = await fixture.swarms.call("board_unpin", arguments: SwarmJSON(["number": 1]), from: "api", in: lead.id)
+        #expect(throws: Swarm.Failure.self) { try refused.get() }
+        let taken = try await fixture.swarms.call("board_unpin", arguments: SwarmJSON(["number": "#1"]),
+                                                  from: "coordinator", in: lead.id).get()
+        #expect(taken.contains("#1"))
+        #expect(fixture.swarms.swarm(lead.id)?.notices?.isEmpty == true)
+
+        // The person can take down any member's notice from the board.
+        _ = try await fixture.swarms.call("board_pin", arguments: SwarmJSON(["text": "Port 9090 is mine"]),
+                                          from: "api", in: lead.id).get()
+        fixture.delivered = []
+        fixture.swarms.takeDownNotice(2, in: lead.id)
+        #expect(fixture.swarms.swarm(lead.id)?.notices?.isEmpty == true)
+        #expect(fixture.delivered.isEmpty)
     }
 
     @Test func aPostWakesOnlyTheMembersItNames() async throws {
@@ -874,7 +959,7 @@ struct SwarmBoardServerTests {
             let tools = (listed["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
             return Set(tools.compactMap { $0["name"] as? String })
         }
-        #expect(try await names(workerURL) == ["board_post", "board_read", "swarm_members"])
+        #expect(try await names(workerURL) == ["board_post", "board_read", "board_pin", "board_unpin", "swarm_members"])
         #expect(try await names(leadURL) == Set(SwarmToolCall.Action.allCases.map(\.rawValue)))
 
         // The coordinator is mid-turn, so the post waits for it to read rather than

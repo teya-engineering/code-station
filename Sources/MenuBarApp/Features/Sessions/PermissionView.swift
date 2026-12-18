@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The agent waiting on the person, at the foot of the transcript. A tool asking for
 // permission and a question with options are the same thing on the wire, but not to read:
@@ -76,7 +77,7 @@ struct PermissionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if request.subjectIsMarkdown {
+            if request.isPlanApproval {
                 document
             } else if !request.subject.isEmpty {
                 Text(request.subject)
@@ -115,7 +116,7 @@ struct PermissionCard: View {
                     CardButton(title: always) { onAnswer(.allowAlways) }
                 }
                 if !wrapsActions { Spacer(minLength: 0) }
-                if request.subjectIsMarkdown, let secondOpinion {
+                if request.isPlanApproval, let secondOpinion {
                     SecondOpinionButton(usual: Preferences.secondOpinionLineup().map(\.agent),
                                         action: secondOpinion)
                         .appTooltip("Ask other agents to check this plan before anything changes")

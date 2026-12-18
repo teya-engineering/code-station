@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Prose images render inline only when they point at a real local file; everything
 // else must fall back to the text that was written.

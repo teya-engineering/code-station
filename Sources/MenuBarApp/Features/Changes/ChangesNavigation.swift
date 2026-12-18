@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct ChangeFileSelection: Equatable {
     private(set) var ids: Set<GitChange.ID> = []

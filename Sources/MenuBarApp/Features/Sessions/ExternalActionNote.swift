@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Lets a click deep inside a pane leave a note when its work happens outside the window,
 // such as revealing a file in Finder or copying a path. Nothing in the window moves for

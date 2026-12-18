@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The whole trace in a strip, a lane per depth, with the part the waterfall shows marked
 // on it. Dragging across it zooms the waterfall in; dragging the marked part or its edges
@@ -111,7 +112,7 @@ struct TraceOverview: View {
 
     private func time(_ x: CGFloat, _ width: CGFloat) -> Int64 {
         let share = min(max(Double(x / max(width, 1)), 0), 1)
-        return trace.startNanos + Int64(share * Double(trace.durationNanos))
+        return trace.startNanos + Trace.offsetNanos(at: share, length: trace.durationNanos)
     }
 
     private func dragged(_ value: DragGesture.Value, width: CGFloat) {
@@ -145,7 +146,8 @@ struct TraceOverview: View {
             window = trace.zoomWindow(current.lowerBound, max(now, current.lowerBound))
         case .move(let grab, let start):
             let span = start.upperBound - start.lowerBound
-            let lower = min(max(start.lowerBound + now - grab, trace.startNanos), trace.endNanos - span)
+            let moved = Int128(start.lowerBound) + Int128(now) - Int128(grab)
+            let lower = min(max(Int64(clamping: moved), trace.startNanos), trace.endNanos - span)
             window = trace.zoomWindow(lower, lower + span)
         case nil:
             break

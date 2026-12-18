@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A project whose folder has been moved or deleted. The app cannot start a session in one,
 // so the only thing left to do with it is take it out of the list - which has to work when

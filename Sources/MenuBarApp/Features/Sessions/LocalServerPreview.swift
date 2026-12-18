@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import WebKit
+import StationCore
 
 @MainActor
 @Observable
@@ -324,8 +325,7 @@ struct LocalServerPreviewPage: View {
                                        openPreview: openPreview,
                                        openChange: openChange,
                                        runInShell: runInShell,
-                                       showInExplorer: showInExplorer,
-                                       pagesTranscript: true)
+                                       showInExplorer: showInExplorer)
                         .padding(DesignConversationLayout.inset(in: geometry.size))
                 }
             }

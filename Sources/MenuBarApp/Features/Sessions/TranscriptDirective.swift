@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 enum TranscriptDirective {
     enum Result: Equatable {

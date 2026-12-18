@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 enum DesignConversationLayout {
     static let minimizedSize = CGSize(width: 210, height: 56)
@@ -184,8 +185,6 @@ struct DesignConversation: View {
     var openChange: (@MainActor (String) -> Void)? = nil
     var runInShell: (@MainActor (String) -> Void)? = nil
     var showInExplorer: ((URL) -> Bool)? = nil
-    // Every row here is built at once, so a long chat is paged as the chat itself is.
-    var pagesTranscript = false
 
     @FocusState private var conversationToggleFocused: Bool
     @State private var conversationHovered = false
@@ -397,13 +396,11 @@ struct DesignConversation: View {
     private func transcript(_ session: ChatSession, width: CGFloat) -> some View {
         let projectPath = store.workingDirectory(for: session) ?? ""
         let bubble = appSettings.userMessageStyle(for: session, in: store)
-        let messages = pagesTranscript
-            ? transcriptWindow.visibleMessages(in: store.messages(of: session.id)) : store.messages(of: session.id)[...]
-        let hiddenCount = store.messages(of: session.id).count - messages.count
+        let messages = transcriptWindow.visibleMessages(in: store.messages(of: session.id))
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
-                    if store.messages(of: session.id).isEmpty, showsDesignAmbition {
+                    if messages.isEmpty, showsDesignAmbition {
                         VStack(alignment: .leading, spacing: Space.sm) {
                             Text("What would you like to design?")
                                 .font(Typography.body.weight(.medium))
@@ -413,9 +410,10 @@ struct DesignConversation: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if hiddenCount > 0 {
-                        LoadEarlierMessages(hiddenCount: hiddenCount) {
-                            transcriptWindow.loadEarlier(totalCount: store.messages(of: session.id).count)
+                    if messages.startIndex > 0 {
+                        LoadEarlierMessages {
+                            transcriptAtBottom = false
+                            transcriptWindow.loadEarlier(in: store.messages(of: session.id))
                             guard let earliestID = transcriptWindow
                                 .visibleMessages(in: store.messages(of: session.id)).first?.id else { return }
                             Task {
@@ -470,6 +468,11 @@ struct DesignConversation: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollPosition($transcriptPosition)
+            // The panel can appear before the conversation has been read from disk.
+            .onChange(of: messages.isEmpty ? nil : session.id, initial: true) {
+                transcriptWindow.reset()
+                transcriptWindow.settle(in: store.messages(of: session.id))
+            }
             .onChange(of: conversationExpanded) { _, expanded in
                 if expanded {
                     if !hasOpenedConversation {

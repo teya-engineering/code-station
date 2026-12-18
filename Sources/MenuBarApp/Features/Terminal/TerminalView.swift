@@ -1,6 +1,7 @@
 import AppKit
 import SwiftTerm
 import SwiftUI
+import StationCore
 
 // The output of one shell, and the keyboard that drives it. The real work happens in
 // SwiftTerm; this wraps its view for SwiftUI and keeps focus behaving like the rest
@@ -15,7 +16,9 @@ struct TerminalScreen: View {
     @Environment(MenuPresenter.self) private var menus: MenuPresenter?
     @Environment(\.keyBindings) private var keyBindings
 
-    let terminal: TerminalSession
+    // The screen of a shell, whether it runs here or on another machine.
+    let surface: TerminalSurface
+    let failure: String?
     @Binding var isFocused: Bool
     // What the terminal key does from inside this shell. A shell with no drawer to put
     // away, such as one in a sheet, leaves it nil and keeps the key for the shell.
@@ -24,14 +27,31 @@ struct TerminalScreen: View {
     var maximizeKeys: [KeyCombo] = []
     var onMaximizeKey: (() -> Void)?
 
+    init(surface: TerminalSurface, failure: String? = nil, isFocused: Binding<Bool>,
+         onDrawerKey: (() -> Void)? = nil, maximizeKeys: [KeyCombo] = [],
+         onMaximizeKey: (() -> Void)? = nil) {
+        self.surface = surface
+        self.failure = failure
+        _isFocused = isFocused
+        self.onDrawerKey = onDrawerKey
+        self.maximizeKeys = maximizeKeys
+        self.onMaximizeKey = onMaximizeKey
+    }
+
+    init(terminal: TerminalSession, isFocused: Binding<Bool>, onDrawerKey: (() -> Void)? = nil,
+         maximizeKeys: [KeyCombo] = [], onMaximizeKey: (() -> Void)? = nil) {
+        self.init(surface: terminal.surface, failure: terminal.failure, isFocused: isFocused,
+                  onDrawerKey: onDrawerKey, maximizeKeys: maximizeKeys, onMaximizeKey: onMaximizeKey)
+    }
+
     var body: some View {
-        TerminalHost(surface: terminal.surface, isFocused: $isFocused, textScale: textScale,
+        TerminalHost(surface: surface, isFocused: $isFocused, textScale: textScale,
                      claimsKeys: isEnabled && dialogs?.current == nil && menus?.isOpen != true,
                      drawerKeys: onDrawerKey == nil ? nil : keyBindings.keys(for: .terminal),
                      onDrawerKey: onDrawerKey,
                      maximizeKeys: onMaximizeKey == nil ? [] : maximizeKeys,
                      onMaximizeKey: onMaximizeKey)
-            .id(terminal.id)
+            .id(ObjectIdentifier(surface))
             .background(Theme.background)
             .overlay {
                 // A focused terminal draws a faint ring, so it is clear where typing goes.
@@ -42,7 +62,7 @@ struct TerminalScreen: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if let failure = terminal.failure {
+                if let failure {
                     Text(failure)
                         .scaledText(Typography.Size.detail)
                         .foregroundStyle(Theme.warningText)

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Says that the agent has been working in a project the session does not hold, and offers
 // to bring it in. It sits above the composer because that is where the next step goes,

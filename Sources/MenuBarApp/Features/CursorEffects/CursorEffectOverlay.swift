@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 struct CursorEffectOverlay: NSViewRepresentable {
     let settings: CursorEffectsSettings

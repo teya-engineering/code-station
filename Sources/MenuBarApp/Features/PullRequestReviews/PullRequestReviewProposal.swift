@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // What the agent suggests doing about one thread. A fix is already made in the working
 // tree, uncommitted; the reply is the words that would go under the reviewer's. Nothing

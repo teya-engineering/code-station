@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 struct SidebarDropSlot: Equatable {
     enum Place: Equatable {

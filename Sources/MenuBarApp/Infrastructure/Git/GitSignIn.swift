@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Git run by the app has no terminal, so it cannot ask for a username or a password, and
 // ssh cannot ask whether to trust a server it has never seen. Each of those fails with a

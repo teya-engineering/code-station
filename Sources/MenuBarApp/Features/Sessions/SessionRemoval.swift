@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Deleting a session. The action is offered from the sidebar's context menu and from every
 // detail pane, and all of them take the same things away with it - the conversation, any

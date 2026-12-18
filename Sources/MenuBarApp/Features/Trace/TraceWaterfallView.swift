@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A trace drawn as one card a reader takes in at a glance: how long it took, what failed
 // and where the time went, above a waterfall with a row per span, indented under its
@@ -198,9 +199,9 @@ struct TraceWaterfallView: View {
             .modifier(TraceChip())
             .contentShape(Rectangle())
             .hoverLift()
+            .motion(Motion.pop, value: copiedID)
         }
         .buttonStyle(.plain)
-        .motion(Motion.pop, value: copiedID)
         .appTooltip("Copy trace ID")
         .accessibilityLabel("Copy trace ID \(trace.traceID)")
     }
@@ -1089,7 +1090,8 @@ struct TraceWaterfallView: View {
         let to = caller?.endNanos ?? trace.endNanos
         let range = Double(max(to - from, 1))
         let stripWidth: CGFloat = 120
-        let left = CGFloat(Double(span.startNanos - from) / range) * stripWidth
+        let position = Double(span.startNanos - from) / range
+        let left = CGFloat(position) * stripWidth
         let width = max(CGFloat(Double(span.durationNanos) / range) * stripWidth, 2)
         return VStack(alignment: .leading, spacing: Space.sm) {
             Text(caller == nil ? "Within the trace" : "Within its caller")
@@ -1105,7 +1107,7 @@ struct TraceWaterfallView: View {
             .frame(width: stripWidth, height: 6)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Starts \(Int((Double(span.startNanos - from) / range * 100).rounded())) percent into its caller")
+        .accessibilityLabel("Starts \(String(Int128((position * 100).rounded()))) percent into its caller")
     }
 
     private func sectionTitle(_ title: String, count: Int) -> some View {
@@ -1183,9 +1185,9 @@ struct TraceWaterfallView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .contentTransition(.opacity)
                             .contentShape(Rectangle())
+                            .motion(Motion.hover, value: copiedValue == id)
                     }
                     .buttonStyle(.plain)
-                    .motion(Motion.hover, value: copiedValue == id)
                     .appTooltip("Copy value")
                     .accessibilityLabel("\(attribute.key): \(attribute.value)")
                     .accessibilityHint("Copies the value")
@@ -1365,7 +1367,7 @@ private struct TraceHoverLabel: View {
 
     var body: some View {
         if let fraction = hover.fraction {
-            Text(Trace.offsetText(start + Int64(Double(fraction) * Double(length))))
+            Text(Trace.offsetText(start + Trace.offsetNanos(at: Double(fraction), length: length)))
                 .scaledMono(Typography.Size.micro, .semibold)
                 .foregroundStyle(Theme.accent)
                 .fixedSize()

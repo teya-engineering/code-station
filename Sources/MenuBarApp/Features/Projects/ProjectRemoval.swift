@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Taking a project out of the app. The action is offered from three places - the sidebar's
 // context menu and the banner in each detail pane - and all three make the same promises

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // A place on the earth, for working out where the sun is from it.
 struct Coordinates: Equatable, Sendable {

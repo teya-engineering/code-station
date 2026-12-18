@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct SidebarCarryTests {
@@ -124,7 +125,7 @@ struct SidebarCarryTests {
         let payments = try workspace(of: [api.id, web.id])
         let before = try #require(WorkspaceAddition.add(billing.id, to: payments.id, store: store))
 
-        carry.landInPlace(WorkspaceAddition.Added(projectID: billing.id, before: before),
+        carry.landInPlace(AddedToWorkspace(projectID: billing.id, before: before),
                           in: surroundings())
         #expect(carry.flight == nil)
         #expect(carry.landing?.phase == .landed)

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A Design session's canvas and its tools, with the conversation floating over them.
 struct DesignView: View {
@@ -64,7 +65,6 @@ struct DesignView: View {
                 runner.forgetCanvasWidth(sessionID)
                 designWindow.close()
             }
-            .task(id: sessionID) { await store.transcriptReady(sessionID) }
             .task(id: directory.path) { await canvas.watch(directory) }
         } else {
             PaneMessage(icon: "paintbrush.pointed",
@@ -451,11 +451,6 @@ struct DesignView: View {
             store.selectSession(implementation.id)
         }
     }
-}
-
-enum DesignSplitLayout {
-    static let minimumCanvasWidth: CGFloat = 320
-    static let barHeight: CGFloat = 42
 }
 
 struct DesignElementSelection: Equatable {

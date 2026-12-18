@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Reads `~/.claude/projects`, where Claude Code keeps one JSONL file per conversation in a
 // folder named after the directory it ran in.

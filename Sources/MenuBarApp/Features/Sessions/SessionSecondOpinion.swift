@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StationCore
 
 // A second opinion asked from a session's pane: the ask card while it is open, the lanes
 // under the header control, and the requests an ask turns into. The pane lays these out
@@ -45,12 +46,21 @@ final class SessionSecondOpinion {
 
     // MARK: - Subjects
 
-    static func planID(_ request: PermissionRequest) -> String { "plan:" + request.id }
+    static func planID(_ request: PermissionRequest) -> String? {
+        request.isPlanApproval ? "plan:" + request.instanceID.uuidString : nil
+    }
 
     // The plan waiting on an answer, judged against the request that led to it.
-    static func planSubject(_ request: PermissionRequest, in messages: [ChatMessage]) -> ChatSecondOpinion.Subject {
-        ChatSecondOpinion.Subject(kind: .plan, id: planID(request), text: request.subject,
-                                  request: messages.last(where: { $0.role == .user })?.text ?? "")
+    static func planSubject(_ request: PermissionRequest, in messages: [ChatMessage]) -> ChatSecondOpinion.Subject? {
+        guard let id = planID(request) else { return nil }
+        return ChatSecondOpinion.Subject(kind: .plan, id: id, text: request.subject,
+                                         request: messages.last(where: { $0.role == .user })?.text ?? "")
+    }
+
+    static func pendingPlan(for subject: ChatSecondOpinion.Subject, request: PermissionRequest?) -> PermissionRequest? {
+        guard subject.kind == .plan, let request, planID(request) == subject.id,
+              request.subject == subject.text else { return nil }
+        return request
     }
 
     static func answerSubject(_ message: ChatMessage, in messages: [ChatMessage]) -> ChatSecondOpinion.Subject {
@@ -106,7 +116,7 @@ final class SessionSecondOpinion {
         // A plan waiting on an answer comes before the last answer.
         let latest = picked == nil ? latestAnswer(in: messages, state: runner.state(session.id)) : nil
         let pendingPlan = picked == nil && origin == .header
-            ? runner.question(session.id).map { planSubject($0, in: messages) } : nil
+            ? runner.question(session.id).flatMap { planSubject($0, in: messages) } : nil
         let chatSubject = picked ?? pendingPlan ?? latest.map { answerSubject($0, in: messages) }
 
         var facts = SecondOpinionAskFacts(origin: origin)
@@ -311,7 +321,6 @@ final class SessionSecondOpinion {
     // The MCP servers the session's reviewers get, when the ask lets them use any.
     static func reviewerServers(_ session: ChatSession, usesServers: Bool) -> SecondOpinion.ServerAccess? {
         guard usesServers else { return nil }
-        return .session(session.settings, claudeServers: SecondOpinion.claudeServers(),
-                        codexServers: SecondOpinion.codexServers())
+        return .session(session.settings, codexServers: SecondOpinion.codexServers())
     }
 }

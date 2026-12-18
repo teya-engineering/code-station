@@ -1,6 +1,7 @@
 import CoreServices
 import Foundation
 import SwiftUI
+import StationCore
 
 // Which folders hold work that git does not have yet. Sessions edit real files, either
 // in the project folder or in a worktree of their own, and deleting a session takes its

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The workspace page sits next to the sidebar in a window the user can make narrow. If
 // any part of it refuses to shrink, SwiftUI widens the whole window content past the

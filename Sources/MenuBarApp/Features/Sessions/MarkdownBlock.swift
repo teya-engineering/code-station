@@ -1,6 +1,7 @@
 import Markdown
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 // Block-level markdown for chat prose: headings, tables, lists, quotes and rules.
 // Fenced code is split out before this runs (see MessageSegment). swift-markdown reads

@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Text picked out of the transcript, taken into the composer as a Markdown quote.
 struct ReplyQuoteTests {

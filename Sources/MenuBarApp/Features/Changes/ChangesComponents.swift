@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A changed picture side by side with its last committed version. A file with only one
 // side, new or deleted, gets that side on its own.

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A /btw question is answered on the side. What matters is that it never reaches the
 // session's own conversation: no queued prompt, no line in the transcript, and for

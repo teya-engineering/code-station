@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The sidebar says a session's state with a band across the top of its card, and says a
 // row is pinned with a mark on its tile or its rail. These hold what the marks have to

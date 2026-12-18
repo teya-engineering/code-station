@@ -1,3 +1,4 @@
+import StationCore
 enum AgentPersonality: String, CaseIterable, Codable, Sendable {
     case standard = "default"
     case sarcastic

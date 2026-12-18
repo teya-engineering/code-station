@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The session's title on the header, which a double-click turns into a field to rename
 // it in place. The draft is held by the pane rather than here, because the header is

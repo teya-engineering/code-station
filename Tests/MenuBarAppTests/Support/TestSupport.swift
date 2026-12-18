@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Polls until the condition holds or the timeout passes. Returns whether it held. The
 // default window is generous because these waits cover real processes, and a loaded

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The Docker sheet does two jobs: show what is running, and get disk space back. The rail
 // picks a kind and shows where the disk went; the table beside it lists that kind with a
@@ -230,10 +231,10 @@ struct DockerView: View {
             .background(current ? Theme.card : .clear, in: RoundedRectangle(cornerRadius: Radius.card))
             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(current ? Theme.border : .clear))
             .contentShape(RoundedRectangle(cornerRadius: Radius.card))
+            .motion(Motion.control, value: current)
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.card)
-        .motion(Motion.control, value: current)
         .accessibilityLabel("\(item.title), \(count(item))")
         .accessibilityHint("⌘\(item.rawValue + 1)")
         .accessibilityAddTraits(current ? .isSelected : [])
@@ -509,12 +510,12 @@ struct DockerView: View {
                 CheckboxMark(isOn: headCheck.on, mixed: headCheck.mixed)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
+                    .motion(Motion.control, value: selection)
             }
             .buttonStyle(.plain)
             .hoverLift(amount: Motion.smallLift)
             .disabled(selectableVisibleIDs.isEmpty)
             .frame(width: DockerColumns.check, alignment: .leading)
-            .motion(Motion.control, value: selection)
             .accessibilityLabel("Select everything shown")
 
             headerTitle(titles.name, sortsBy: kind == .containers && grouped ? nil : .name)

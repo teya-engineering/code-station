@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // A proposal owns the difference between two trees, not every edit in the files it names.
 // These trees use a spare index so recording a draft never changes staged work.

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The board as a branch graph: where each lane starts, bends back and ends, which lanes
 // a post's thread stops at and passes under, and what is lit when the person points.
@@ -188,5 +189,13 @@ struct SwarmLoomTests {
         #expect(eight.x(7) + SwarmMetrics.laneRoom == eight.gutter)
         // Even a large team leaves the rows most of the board.
         #expect(eight.gutter < SwarmMetrics.boardWidth / 2)
+    }
+
+    @Test(arguments: [9, 17, 32, 100])
+    func aLargeTeamLeavesRoomForPosts(lanes: Int) {
+        let layout = LoomLayout(lanes: lanes)
+        #expect(layout.gutter < SwarmMetrics.boardWidth / 2)
+        #expect(layout.x(lanes - 1) + SwarmMetrics.laneRoom <= layout.gutter)
+        #expect(layout.x(lanes - 1) > layout.x(lanes - 2))
     }
 }

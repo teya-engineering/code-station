@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The fixed steps the interface is built from: type, space, corners and depth. Colour
 // lives in `Theme` and timing in `Motion`. A view picks a step by what the thing is, not
@@ -227,6 +228,7 @@ enum FormMetrics {
     static let guidanceHeight: CGFloat = 96
     static let pairedFieldsWidth: CGFloat = 340
     static let rowLabelWidth: CGFloat = 68
+    static let wideRowLabelWidth: CGFloat = 96
     static let inlineRowWidth: CGFloat = 360
 }
 
@@ -286,80 +288,80 @@ enum ReviewMetrics {
 
 // A swarm as a session shows it: the band under the tab deck, the board that hangs from
 // it, the crew strip in the sidebar and the panel one is started from.
+enum SwarmCanvasMetrics {
+    static let stacked: CGFloat = 760
+    static let compact: CGFloat = 600
+    static let planner: CGFloat = 840
+    static let planKey: CGFloat = 160
+    static let column: CGFloat = 192
+    static let inspector: CGFloat = 344
+    static let inspectorShare: CGFloat = 0.36
+    static let side: CGFloat = 456
+    static let author: CGFloat = 240
+    static let stamp: CGFloat = 54
+    static let ruler: CGFloat = 64
+    static let lane: CGFloat = 44
+    static let trackMin: CGFloat = 440
+    static let trackMax: CGFloat = 470
+    static let trackShare: CGFloat = 0.4
+    static let ribbonShare: CGFloat = 0.57
+    static let marker: CGFloat = 22
+    // Where a plan's wires turn between two stages, as shares of its width, and the
+    // room a ribbon leaves on each side of a turn.
+    static let planWork: CGFloat = 0.22
+    static let planCheck: CGFloat = 0.58
+    static let planMerge: CGFloat = 0.82
+    static let planGap: CGFloat = 0.02
+    static let planKeyNarrow: CGFloat = 132
+    static let planRow: CGFloat = 52
+    static let planStages: CGFloat = 30
+    // The New swarm dialog card at its largest, and the room its brief takes.
+    static let wizardWidth: CGFloat = 760
+    static let wizardHeight: CGFloat = 640
+    static let wizardBrief: CGFloat = 168
+    static let muted: Double = 0.42
+    // A post and an action in the activity list.
+    static let postRow: CGFloat = 40
+    static let actionRow: CGFloat = 32
+}
+
 enum SwarmMetrics {
-    // The band under the tab deck, whole and tucked. Each height counts the record, the
-    // strip that closes the band.
-    static let band: CGFloat = 130
+    // A row of names only earns its space when each member can keep a readable label.
+    static let bandCompactWidth: CGFloat = 560
+    static let bandSummary: CGFloat = 60
+    static let bandTeam: CGFloat = 56
+    static let band = bandSummary + bandTeam
+    static let bandFinished: CGFloat = 52
     static let bandTucked: CGFloat = 40
-    // The band while a swarm is set up in it, with a brief of one line, and the strip that
-    // closes it where the record will be. The brief grows to this many lines, and the band
-    // with it, before it scrolls.
-    static let bandSetup: CGFloat = 136
-    static let bandSetupStrip: CGFloat = 24
-    static let setupBriefLines = 4
-    // From one ghost head to the next in the row the team is shaped in.
-    static let setupHeadStep: CGFloat = 42
+    static let seatMin: CGFloat = 144
+    static let seatMax: CGFloat = 224
+    static let seatLimit = 6
+    static let teamWidth: CGFloat = 336
     static let record: CGFloat = 16
-    static let recordTucked: CGFloat = 6
     // How much of the swarm's colour each of the band's surfaces takes over the card, on
     // paper and on charcoal: the floor from edge to edge, the record strip a step deeper,
-    // and the plate under the lead block deepest. The plate is as deep as it can go on
+    // and the selected member deepest. The plate is as deep as it can go on
     // paper before the amber of a waiting member stops reading on it.
     static let bandFloor: (light: CGFloat, dark: CGFloat) = (0.14, 0.10)
     static let bandStrip: (light: CGFloat, dark: CGFloat) = (0.19, 0.15)
     static let bandPlate: (light: CGFloat, dark: CGFloat) = (0.24, 0.21)
     // The rail of the swarm's full colour down the band's leading edge.
     static let bandRail: CGFloat = 3
-    // The fill of the pill that names a waiting member on the tucked band.
-    static let askWash: (light: CGFloat, dark: CGFloat) = (0.16, 0.22)
-    // The lead block at each width, the latest post beside the band's commands, and the
-    // pane widths under which the latest post and then the smaller readings give way.
-    static let bandLead: CGFloat = 304
-    static let bandLeadMin: CGFloat = 232
-    static let bandLeadMedium: CGFloat = 236
-    static let bandLeadNarrow: CGFloat = 176
-    static let bandLatest: CGFloat = 224
-    // The column of worded commands between the latest post and the band's glyph buttons.
-    static let bandCommands: CGFloat = 106
-    static let bandLatestBreak: CGFloat = 940
-    static let bandNarrowBreak: CGFloat = 700
-    // The tile behind the swarm's glyph, whole and tucked, and one segment of the meter
-    // that counts merged workers.
-    static let bandGlyph: CGFloat = ControlHeight.md
-    static let bandGlyphTucked: CGFloat = 22
-    static let meterSegment = CGSize(width: 22, height: 6)
-    static let meterSegmentMin: CGFloat = 5
-    // A seat on the stage: the head, the smaller one of a large team, the tucked one, the
-    // widest and narrowest a seat gets, its shelf, the room for the name and for the line
-    // under it, and the room kept under the seats.
+    static let setupHintWidth: CGFloat = 224
     static let stageHead: CGFloat = 40
-    static let stageHeadCrowd: CGFloat = 34
+    static let seatHead = ControlHeight.lg
     static let tuckedHead: CGFloat = 22
-    static let stageSeatMax: CGFloat = 140
-    static let stageSeatMin: CGFloat = 38
-    static let shelf: CGFloat = 3
-    static let seatName: CGFloat = 15
-    static let seatLine: CGFloat = 14
-    static let stageFoot: CGFloat = 7
-    // Past these many seats the lines under the names give way, then the names.
-    static let seatsBeforeDense = 6
-    static let seatsBeforeCrowd = 9
-    // The rings round a head: the amber one of a member that waits, and the accent one
-    // of the member that is picked. Each is this much wider than the head.
-    static let seatHalo: CGFloat = 6
-    static let seatPick: CGFloat = 10
     // The arcs from a picked head to the members it traded posts with: the thinnest, how
     // much each post adds, and the most posts that count.
     static let tieLine: CGFloat = 1
     static let tieStep: CGFloat = 0.5
     static let tieLimit = 4
     // A tick on the record: the room it takes clicks in, a post's mark, the taller one of
-    // a problem or a sign-off, a merge's diamond, and each when the band is tucked.
+    // a problem or a sign-off, and a merge's diamond.
     static let tickHit = CGSize(width: 11, height: 15)
     static let tick = CGSize(width: 2, height: 7)
     static let tickTall = CGSize(width: 3, height: 11)
     static let tickMerge: CGFloat = 7
-    static let tickTucked: CGFloat = 4
     // Where the record's ticks start and stop, clear of the time it began and of "now".
     static let recordLeading: CGFloat = 64
     static let recordTrailing: CGFloat = 48
@@ -381,16 +383,13 @@ enum SwarmMetrics {
     // The state dot on a tile's corner, and the larger one that carries a tick.
     static let tileDot: CGFloat = 10
     static let tileTick: CGFloat = 13
-    // A bobblehead's head on its own: beside a member's name in a line of text, and in
-    // the row of heads on the receipt.
+    // Heads beside a member's name in a line of text or on the board.
     static let postHead: CGFloat = ControlHeight.sm
     static let receiptHead: CGFloat = ControlHeight.md
-    // The ring that stands in for a member still to join, and how far a head hops and
-    // drops.
-    static let seatGhost: CGFloat = 30
+    // How far a head hops and drops.
     static let headHop: CGFloat = 6
     static let headDrop: CGFloat = 26
-    // A head carried between the band's two sizes: how far it leans into the move, how far
+    // A head carried from setup to its seat: how far it leans into the move, how far
     // it rocks each way as it settles where it lands, how high it rises off its line on the
     // way out and on the way back, and how far its one ring spreads.
     static let headLean: Double = 10
@@ -404,6 +403,7 @@ enum SwarmMetrics {
     static let trunk: CGFloat = 24
     static let laneStep: CGFloat = 20
     static let laneStepTight: CGFloat = 14
+    static let laneSpanMax: CGFloat = 112
     static let lanesBeforeTight = 5
     static let laneRoom: CGFloat = 20
     // How far above a row's mark a lane starts to bend into or out of the trunk.
@@ -443,7 +443,7 @@ enum SwarmMetrics {
     static let eventRow: CGFloat = 26
     static let nowRow: CGFloat = 34
     // The card a member's head opens, the head on it, and its pointer.
-    static let memberCard: CGFloat = 308
+    static let memberCard = teamWidth
     static let cardHead: CGFloat = 40
     static let cardNotch = CGSize(width: 12, height: 6)
     // The crew strip in the foot of a coordinator's card in the sidebar: its height, the
@@ -453,8 +453,24 @@ enum SwarmMetrics {
     static let crewStep: CGFloat = 26
     // The most places the strip has. A larger team ends in a tile that counts the others.
     static let crewPlaces = 9
-    // The room the strip's count needs before it is shown.
+    // The room the strip always keeps at its end for the run's state.
     static let crewCountRoom: CGFloat = 78
+    // A line of a session that owns several swarms carries the swarm's name, so its
+    // tiles are a step smaller and the name always keeps some room.
+    static let lineTile: CGFloat = 16
+    static let lineStep: CGFloat = 19
+    static let lineName: CGFloat = 56
+    // How many swarms a card gives a line each. The rest wait behind one row.
+    static let cardLines = 3
+    // The rail of stops under a session's tabs, and the most room a stop gives its name
+    // before and after the rail runs short.
+    static let rail: CGFloat = 46
+    static let stopName: CGFloat = 192
+    static let stopNameTight: CGFloat = 96
+    // How much of the swarm's colour a swarm's own room takes over the page.
+    static let roomWash: (light: CGFloat, dark: CGFloat) = (0.05, 0.04)
+    // The widest a room's thread with its coordinator runs.
+    static let roomThread: CGFloat = 720
 }
 
 // A post thrown from one head to another: how high its arc rises over the heads (a share
@@ -473,6 +489,44 @@ enum PostFlightMetrics {
     static let threadOpacity: Double = 0.45
     static let ring: CGFloat = 8
     static let ringReach: CGFloat = 3.4
+}
+
+// A branch graph on a time axis: how far from a lane a fork or a merge starts to bend, the
+// trunk, a lane and a route, a connector that is lit, how far a route bulges and how much
+// further for each lane it crosses, the bead of a commit and its rim, and how faint a
+// part is drawn while it is not the one being read.
+enum WeaveMetrics {
+    static let bend: CGFloat = 14
+    static let trunk: CGFloat = 3
+    static let lane: CGFloat = 2
+    static let route: CGFloat = 1.5
+    static let lit: CGFloat = 2.5
+    static let bulge: CGFloat = 16
+    static let bulgeStep: CGFloat = 3
+    static let bead: CGFloat = 14
+    static let beadRim: CGFloat = 3
+    static let trunkOpacity: Double = 0.62
+    static let laneOpacity: Double = 0.5
+    static let ghost: Double = 0.24
+    static let ghostSaturation: Double = 0.3
+}
+
+// A `BranchTracker` chip: its width with a name and without one, its height, and the
+// bar that stands for one step.
+enum BranchTrackerMetrics {
+    static let width: CGFloat = 166
+    static let compactWidth: CGFloat = 76
+    static let height: CGFloat = 44
+    static let segment: CGFloat = 3
+}
+
+// A `DecisionStrip`: its height, the rail down its leading edge, the round behind its
+// mark, and the widest a command may run before it loses its middle.
+enum DecisionStripMetrics {
+    static let height: CGFloat = 52
+    static let rail: CGFloat = 3
+    static let mark = ControlHeight.lg
+    static let code: CGFloat = 280
 }
 
 // The bars that stand in for content still being read, and the rule that runs while it is.
@@ -525,6 +579,28 @@ enum PairedMenuMetrics {
     static let dot: CGFloat = 6
     static let footRoom: CGFloat = 96
     static let dimmed: Double = 0.4
+}
+
+// A menu whose rows unfold into tiles: its width when it does not take its control's,
+// a row at rest and open, the heading an open row keeps, the mark on a row and the chip
+// on a tile, the two boxes that say a row splits, how far words travel as a row opens,
+// how much accent a tile under the pointer takes, and what a press adds.
+enum UnfoldingMenuMetrics {
+    static let width: CGFloat = 248
+    static let row: CGFloat = 48
+    static let openRow: CGFloat = 126
+    static let heading = ControlHeight.md
+    static let mark: CGFloat = 22
+    static let chip: CGFloat = 26
+    static let chipWash: Double = 0.10
+    static let box = CGSize(width: 6, height: 9)
+    static let boxCorner: CGFloat = 1.5
+    static let boxLine: CGFloat = 1.5
+    static let travel = Space.md
+    static let hotWash = Theme.wash(Theme.accentNSColor, light: 0.10, dark: 0.16)
+    static let hotEdge: Double = 0.24
+    static let pressed: Double = 0.04
+    static let dip: CGFloat = 1
 }
 
 // The Find dialog: its width, the room its results take, a file's row and a line's row in
@@ -582,4 +658,51 @@ enum DisclosureMetrics {
 enum SkillsMetrics {
     // One column per agent, narrow enough that four leave the package names room.
     static let hostColumnWidth: CGFloat = 160
+}
+
+// The Other Machine page: its list of sessions beside the open one, and how wide the open
+// conversation reads.
+enum RemoteMetrics {
+    static let listWidth: CGFloat = 280
+    static let readingWidth: CGFloat = 760
+    static let composerHeight: CGFloat = 64
+}
+
+// Blame in the Explorer: the column beside the line numbers, the rail that says how old
+// a commit is, the commit card, and the mark a tree row wears for its last change.
+enum BlameMetrics {
+    static let column: CGFloat = 196
+    static let rail: CGFloat = 3
+    // The rail of the commit under the pointer.
+    static let railLit: CGFloat = 4
+    static let railInset: CGFloat = 1
+    static let date: CGFloat = 74
+    static let labelLeading: CGFloat = 13
+    static let labelTrailing: CGFloat = 10
+    static let labelGap: CGFloat = 10
+    static let card: CGFloat = 344
+    // How strong a rail is for each step of its commit's age, newest first.
+    static let heat: [Double] = [1, 0.66, 0.42, 0.27, 0.16]
+    // The washes laid across the lines of the commit under the pointer.
+    static let wash: Double = 0.07
+    static let uncommittedWash: Double = 0.09
+    // The line under the pointer: the same fill a row takes there.
+    static let lineFill: Double = 0.05
+    static let flash: Double = 0.22
+    // Labels and rails take turns to land, and stop counting after this many.
+    static let turnLimit = 16
+    static let labelTravel: CGFloat = 10
+    // How long the pointer rests on a line before its card opens.
+    static let rest: TimeInterval = 0.32
+    // The author's tile on the card and on a tree row, and the card's file strip.
+    static let tile: CGFloat = 30
+    static let rowTile: CGFloat = 16
+    static let strip: CGFloat = 8
+    static let stripMark: CGFloat = 2
+    static let stripSegment: CGFloat = 4
+    static let age: CGFloat = 22
+    // The room kept above a line that is jumped to.
+    static let jumpRoom: CGFloat = 80
+
+    static func heat(step: Int) -> Double { heat[min(max(step, 0), heat.count - 1)] }
 }

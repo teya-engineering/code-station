@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The sun's arithmetic is checked against published times and against itself: the moments
 // it names for noon and the horizon have to agree with the altitude it reports there.

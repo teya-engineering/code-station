@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import StationCore
 
 enum AgentHistoryReader {
     struct Reading: Sendable {

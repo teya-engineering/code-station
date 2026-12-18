@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Where the day went: how a conversation is read back as stretches of work and as the
 // changes it wrote, and how those stretches land on the band Home draws.

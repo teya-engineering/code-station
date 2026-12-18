@@ -1,60 +1,110 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 // Long conversations stay fully available to the runner and persistence layer, but the
 // view only builds a bounded tail. Earlier pages are added on demand without changing
 // the transcript format or making old sessions migrate their data.
 struct TranscriptWindow: Equatable {
-    // What a session opens with. Every row is built eagerly, so this is what opening one
+    // The most a session opens with, and how far new messages grow the window before the
+    // oldest start to leave it. Every row is built eagerly, so this is what opening one
     // costs, and it is kept small because it is paid before anything is on screen.
     let openingPage: Int
+    // How much drawn content the opening page may hold, counted in lines of text and
+    // tool rows. One agent turn can be a short reply or a long table, so a fixed number
+    // of messages made a long session slow to open. The newest messages are taken until
+    // the budget is spent.
+    let openingWeight: Int
     // What each request for earlier messages adds. Every loaded message stays built and
     // laid out, and scrolling costs the whole loaded window rather than the part on
     // screen, so a page is kept small enough that reading back stays smooth.
     let step: Int
     private(set) var visibleCount: Int
+    // The oldest message shown, once the window has been sized. Until then the opening
+    // page follows the budget; after it, a reply that grows as it streams never pushes
+    // rows out from under someone reading them, and new messages only add to the window.
+    private var firstShownID: UUID?
 
-    init(openingPage: Int = 20, step: Int = 25) {
+    // The last prompt and its answer are always shown, however large.
+    private static let openingMinimum = 2
+
+    init(openingPage: Int = 20, openingWeight: Int = 150, step: Int = 25) {
         self.openingPage = max(1, openingPage)
+        self.openingWeight = openingWeight
         self.step = max(1, step)
         visibleCount = self.openingPage
     }
 
-    func hiddenCount(totalCount: Int) -> Int {
-        max(0, totalCount - visibleCount)
+    func shownCount(in messages: [ChatMessage]) -> Int {
+        if let firstShownID {
+            // A message taken out of the conversation leaves the window its size.
+            guard let index = messages.position(of: firstShownID) else {
+                return min(messages.count, visibleCount)
+            }
+            return min(messages.count - index, visibleCount)
+        }
+        var count = 0
+        var weight = 0
+        for index in messages.indices.reversed().prefix(visibleCount) {
+            weight += Self.weight(of: messages[index])
+            if count >= Self.openingMinimum, weight > openingWeight { break }
+            count += 1
+        }
+        return count
+    }
+
+    func hiddenCount(in messages: [ChatMessage]) -> Int {
+        messages.count - shownCount(in: messages)
     }
 
     func visibleMessages(in messages: [ChatMessage]) -> ArraySlice<ChatMessage> {
-        messages.suffix(visibleCount)
+        messages.suffix(shownCount(in: messages))
     }
 
-    mutating func loadEarlier(totalCount: Int) {
-        guard hiddenCount(totalCount: totalCount) > 0 else { return }
-        visibleCount = min(totalCount, visibleCount + step)
+    // Fixes the opening page once the conversation has been read in.
+    mutating func settle(in messages: [ChatMessage]) {
+        guard firstShownID == nil else { return }
+        firstShownID = visibleMessages(in: messages).first?.id
+    }
+
+    mutating func loadEarlier(in messages: [ChatMessage]) {
+        guard hiddenCount(in: messages) > 0 else { return }
+        show(min(messages.count, shownCount(in: messages) + step), of: messages)
     }
 
     mutating func reveal(_ messageID: UUID, in messages: [ChatMessage]) {
-        guard let index = messages.firstIndex(where: { $0.id == messageID }) else { return }
-        visibleCount = max(visibleCount, messages.count - index)
+        guard let index = messages.position(of: messageID) else { return }
+        show(max(shownCount(in: messages), messages.count - index), of: messages)
     }
 
     mutating func reset() {
         visibleCount = openingPage
+        firstShownID = nil
+    }
+
+    private mutating func show(_ count: Int, of messages: [ChatMessage]) {
+        visibleCount = max(count, openingPage)
+        firstShownID = messages.suffix(count).first?.id
+    }
+
+    // Roughly the rows a message draws: a text view for each line of its markdown, and
+    // a row for each tool call.
+    private static func weight(of message: ChatMessage) -> Int {
+        let lines = message.text.isEmpty ? 0 : message.text.utf8.count(where: { $0 == UInt8(ascii: "\n") }) + 1
+        return lines + message.tools.count
     }
 }
 
 struct LoadEarlierMessages: View {
-    let hiddenCount: Int
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.sm) {
                 Image(systemName: "arrow.up")
+                    .accessibilityHidden(true)
                 Text("Load earlier messages")
-                Text("\(hiddenCount) hidden")
-                    .foregroundStyle(.secondary)
             }
             .font(Typography.label)
             .foregroundStyle(Theme.accent)
@@ -66,7 +116,6 @@ struct LoadEarlierMessages: View {
         .buttonStyle(.plain)
         .hoverLift()
         .frame(maxWidth: .infinity)
-        .accessibilityLabel("Load earlier messages, \(hiddenCount) hidden")
     }
 }
 

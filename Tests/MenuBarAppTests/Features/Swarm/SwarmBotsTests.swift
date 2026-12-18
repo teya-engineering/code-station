@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Who on a team wears which bot, and what the light on a head's hat says.
 @MainActor

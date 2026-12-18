@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor struct MarkdownWritingTests {
     @Test func openingAndLeavingEditPreservesSourceExactly() throws {

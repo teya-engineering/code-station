@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A view can turn the composer's focus flag off while the cursor stays in the box, for
 // example when a dialog opens over the chat. Pasting an image waits for that flag, so the

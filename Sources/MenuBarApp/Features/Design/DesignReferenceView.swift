@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct DesignReferenceView: View {
     @Environment(ProjectStore.self) private var store

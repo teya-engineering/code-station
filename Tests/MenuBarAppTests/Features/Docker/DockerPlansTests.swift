@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The Docker sheet decides for itself what a deletion or a clean up will take, before
 // docker is asked. Those guesses are what the user reads in the dialog, so they are

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Synchronization
+import StationCore
 
 // One turn of the conversation. The user gets a bubble, Claude does not: long
 // answers read better as plain page text than as a giant tinted block.
@@ -177,7 +178,7 @@ struct MessageView: View, Equatable {
 
     private static let edgeWidth: CGFloat = 4
 
-    // The task of a swarm that has just started comes down from the band it was written
+    // The task of a swarm that has just started comes down from the dialog it was written
     // in, not up from the composer.
     private var startsSwarmNow: Bool {
         message.swarmTask == true && Date().timeIntervalSince(message.date) < SwarmDraft.briefingHold
@@ -540,7 +541,7 @@ struct CopyCardReach: Equatable {
 // the copy button on a small card lifted off the page, since it floats over text rather
 // than sitting in a row of its own. On an answer that can be judged, asking for a second
 // opinion shares the card.
-private struct TranscriptCopyButton: ViewModifier {
+struct TranscriptCopyButton: ViewModifier {
     @State private var hovering = false
     @State private var descendantHovering = false
     @State private var pointed: CopyCardReach.Action?

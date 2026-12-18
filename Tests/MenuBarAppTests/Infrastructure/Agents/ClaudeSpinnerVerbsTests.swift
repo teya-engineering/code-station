@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The spinner words a person set for Claude Code, carried into the app's working row.
 // What matters is that they are read from where Claude reads them, settled the way

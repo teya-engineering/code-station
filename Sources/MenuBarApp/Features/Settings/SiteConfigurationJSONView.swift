@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct SiteConfigurationJSONView: View {
     @Environment(\.dismiss) private var dismiss

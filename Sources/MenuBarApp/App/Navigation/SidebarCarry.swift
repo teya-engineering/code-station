@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // MARK: - Anchors
 
@@ -516,7 +517,7 @@ final class SidebarCarry {
 
     // An add made away from the sidebar has no flight in: the tile lands in the row at
     // once, and everything after that is the same as a drop.
-    func landInPlace(_ added: WorkspaceAddition.Added, in around: Surroundings) {
+    func landInPlace(_ added: AddedToWorkspace, in around: Surroundings) {
         landings += 1
         let landed = SidebarLanding(workspaceID: added.before.id, projectID: added.projectID,
                                     before: added.before, phase: .landed, token: landings)

@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // The sound a finished session plays. The choices are the alert sounds macOS ships with,
 // so nothing has to be bundled and every name is one already seen in System Settings.

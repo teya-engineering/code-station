@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Finding the terminals installed on a Mac comes down to one question: of all the apps
 // that claim a shell script, which ones would run it rather than open it for editing.

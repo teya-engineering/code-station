@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct DispatchWorkbenchTests {
     private let scratch = ScratchDirectory(prefix: "dispatch-workbench")

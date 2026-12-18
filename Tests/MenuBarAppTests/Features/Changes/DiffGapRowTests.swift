@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The grey row between two parts of a diff is a control: it says how many unchanged
 // lines it stands for, and each of its arrows opens one end of them.

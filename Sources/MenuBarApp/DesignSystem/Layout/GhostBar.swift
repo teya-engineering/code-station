@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 // A bar standing in for words or a control that are still being read, so the screen
 // holds its layout before the answer is there. It fills the width it is given unless it

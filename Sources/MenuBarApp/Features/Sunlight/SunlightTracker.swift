@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import StationCore
 
 // Follows the sun through the day for the Sunlight theme. It reads the sun once a minute
 // and again whenever the clock could have jumped: the machine waking, the time zone

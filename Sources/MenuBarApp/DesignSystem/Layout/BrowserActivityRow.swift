@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct BrowserActivityRow: View {
     let title: String

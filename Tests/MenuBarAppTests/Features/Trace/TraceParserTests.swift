@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TraceParserTests {
     // Tempo's v1 API: "batches", base64 ids, enum names as strings, and the older

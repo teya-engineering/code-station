@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Signing in belongs to the CLI, so the sheet does not imitate its login flow: it hosts
 // a real shell, starts the CLI's own login command in it, and lets the CLI take it from

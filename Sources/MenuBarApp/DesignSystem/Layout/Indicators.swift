@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct UpdateIndicator: View {
     var body: some View {

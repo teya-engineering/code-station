@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The board reaches each of the five agents through that agent's own way of taking an
 // extra MCP server for one launch, and each agent reports a board call in a dialect of
@@ -23,6 +24,14 @@ struct SwarmAgentStreamTests {
         #expect(call.argument == "Post · @verifier · Parser done")
         let presentation = ToolPresentation(tool: tool, projectPath: "/tmp")
         #expect(presentation.label == "Board · Post · @verifier · Parser done")
+    }
+
+    @Test func aPinAndAnUnpinSayWhatTheyName() throws {
+        let pin = ToolUse(id: "1", name: "mcp__\(Self.board)__board_pin",
+                          input: #"{"text":"Running the full suite\nabout 5 min","until_turn_ends":true}"#)
+        #expect(try #require(SwarmToolCall(tool: pin)).argument == "Pin · Running the full suite")
+        let unpin = ToolUse(id: "2", name: "mcp__\(Self.board)__board_unpin", input: #"{"number":3}"#)
+        #expect(try #require(SwarmToolCall(tool: unpin)).argument == "Unpin · #3")
     }
 
     @Test func codexsBoardCallIsRead() throws {
@@ -89,12 +98,11 @@ struct SwarmLaunchTests {
     private static let url = "http://127.0.0.1:50123/swarm/abc"
 
     private func configuration(_ agent: AgentKind, board: String? = url,
-                               settings: SessionSettings = SessionSettings(),
-                               mcpConfigPath: String? = nil) -> AgentLaunchConfiguration {
+                               settings: SessionSettings = SessionSettings()) -> AgentLaunchConfiguration {
         let servers = agent.speaksACP && board != nil
             ? [ACPMCPServer(name: SwarmBoardServer.serverName, url: board, transport: "http")] : []
         return AgentLaunchConfiguration(agent: agent, settings: settings, defaults: SessionSettings(),
-                                        prompt: "go", mcpConfigPath: mcpConfigPath,
+                                        prompt: "go",
                                         acpMCPServers: servers, swarmBoardURL: board)
     }
 
@@ -113,10 +121,6 @@ struct SwarmLaunchTests {
         let off = configuration(.claudeCode, settings: SessionSettings(mcpServersEnabled: false)).arguments
         #expect(off.contains("--strict-mcp-config"))
         #expect(value(after: "--mcp-config", in: off)?.contains(Self.url) == true)
-
-        let filtered = configuration(.claudeCode, mcpConfigPath: "/tmp/filtered.json").arguments
-        let at = try #require(filtered.firstIndex(of: "--mcp-config"))
-        #expect(filtered[at + 1] == "/tmp/filtered.json" && filtered[at + 2].contains(Self.url))
     }
 
     @Test func codexIsHandedTheBoardInBothOfItsLaunches() throws {

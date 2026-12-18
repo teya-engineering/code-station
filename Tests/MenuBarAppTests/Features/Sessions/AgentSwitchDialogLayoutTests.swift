@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The switch dialog is one screen: whichever handoff is picked, and with the Full access
 // warning folded in, the review stands at the same width and under the dialog's height

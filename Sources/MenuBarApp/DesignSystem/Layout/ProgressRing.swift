@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // How far through a short list the person is, as a small ring beside a count such as
 // "3 of 7 viewed". The arc draws round with `Motion.draw` as the share moves. The words

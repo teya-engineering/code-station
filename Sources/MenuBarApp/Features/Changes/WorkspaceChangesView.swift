@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct WorkspaceChangesView: View {
     let session: ChatSession

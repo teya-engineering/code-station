@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A warning surface draws adaptive text on an adaptive tint. If either half stops following
 // the appearance the two collapse into each other in one mode while still compiling and
@@ -263,6 +264,21 @@ struct WarningContrastTests {
             for (name, tile) in tiles {
                 #expect(mark.contrast(against: try swatch(tile, in: appearance)) >= 3,
                         "\(name) on \(appearance.name.rawValue)")
+            }
+        }
+    }
+
+    @Test func swarmWorkLabelsStayReadableAcrossEachRibbon() throws {
+        let tints = [Theme.RailTint.coordinator, .verifier] + Theme.RailTint.workers
+        for appearance in try appearances() {
+            let floor = try swatch(Theme.background, in: appearance)
+            for (i, tint) in tints.enumerated() {
+                let ink = try swatch(tint.ink, in: appearance)
+                for colour in [tint.ribbonWash, tint.wash] {
+                    let background = try swatch(colour, in: appearance).over(floor)
+                    #expect(ink.contrast(against: background) >= 4.5,
+                            "Swarm ribbon \(i) on \(appearance.name.rawValue)")
+                }
             }
         }
     }

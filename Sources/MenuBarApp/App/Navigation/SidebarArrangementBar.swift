@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct SidebarArrangementBar: View {
     @Binding var sort: ProjectSort

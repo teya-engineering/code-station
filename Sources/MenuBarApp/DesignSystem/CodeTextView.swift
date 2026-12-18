@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // What every text view that holds code shares with the others: no prose helpers, and
 // colour laid on by the shared highlighter.

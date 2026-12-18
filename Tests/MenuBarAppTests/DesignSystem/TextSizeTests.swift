@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The reading size the transcript, tool output, diffs and the terminal are drawn at.
 struct TextSizeTests {

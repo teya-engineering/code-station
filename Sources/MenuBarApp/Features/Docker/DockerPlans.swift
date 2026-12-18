@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // The four kinds of thing the Docker sheet lists, in the order of its rail.
 enum DockerKind: Int, CaseIterable, Identifiable, Sendable {

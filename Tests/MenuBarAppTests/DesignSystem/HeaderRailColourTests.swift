@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The rail says its states in colour, on a 13pt glyph, which is the least a colour can be
 // asked to carry. What keeps that readable is the seat under the glyph, so these measure

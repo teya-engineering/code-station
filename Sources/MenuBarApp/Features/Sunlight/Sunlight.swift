@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // How much of the day's sun is up at a moment, and the colour of the light that goes
 // with it. This is what Sunlight follows: the window is neutral daylight when the sun is

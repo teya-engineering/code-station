@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Central palette and small style helpers so the whole UI reads as one system.
 enum Theme {
@@ -289,6 +290,8 @@ enum Theme {
         light: NSColor(srgbRed: 0.886, green: 0.541, blue: 0.494, alpha: 1),
         dark: NSColor(srgbRed: 0.851, green: 0.388, blue: 0.357, alpha: 1))
 
+    // The dimming laid over a window while a dialog card stands in front of it.
+    static let scrim = Color.black.opacity(0.18)
     static let border = adaptive(
         light: NSColor(srgbRed: 0.46, green: 0.42, blue: 0.34, alpha: 0.1),
         dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.1))
@@ -346,33 +349,15 @@ enum Theme {
     }
 
     // Picked from the name so a project keeps the same colour between launches, which is
-    // what makes the tile readable as an identity rather than decoration. They walk the
-    // whole colour wheel rather than staying near the rest of the palette, because two
-    // projects sitting next to each other have to be told apart at a glance.
-    private static let projectTints = [
-        tint((0.184, 0.498, 0.851), (0.118, 0.329, 0.576)),
-        tint((0.337, 0.380, 0.851), (0.212, 0.247, 0.600)),
-        tint((0.541, 0.333, 0.851), (0.361, 0.200, 0.588)),
-        tint((0.737, 0.267, 0.737), (0.514, 0.184, 0.514)),
-        tint((0.851, 0.239, 0.467), (0.600, 0.145, 0.310)),
-        tint((0.851, 0.251, 0.184), (0.588, 0.161, 0.114)),
-        tint((0.878, 0.416, 0.122), (0.620, 0.282, 0.071)),
-        tint((0.851, 0.604, 0.043), (0.576, 0.404, 0.039)),
-        tint((0.631, 0.416, 0.239), (0.431, 0.271, 0.137)),
-        tint((0.549, 0.651, 0.075), (0.361, 0.431, 0.039)),
-        tint((0.184, 0.639, 0.333), (0.114, 0.431, 0.220)),
-        tint((0.071, 0.627, 0.659), (0.043, 0.420, 0.439))
-    ]
+    // what makes the tile readable as an identity rather than decoration.
+    private static let projectTints = ProjectWheel.tints.map { tint($0.colour, $0.ink) }
 
     // A workspace is not one repository, so it sits outside the project wheel on the
     // olive the rest of the app uses for a group.
     static let workspaceTint = tint((0.494, 0.541, 0.243), (0.353, 0.392, 0.145))
 
-    // Hashed rather than summed: summing the scalars would be stable across launches too,
-    // but it lands names built from the same letters on the same tint, which is most of a
-    // project list.
     static func projectTint(for name: String) -> ProjectTint {
-        projectTints[Int(StableHash.fnv1a(name) % UInt64(projectTints.count))]
+        projectTints[ProjectWheel.index(for: name)]
     }
 
     static func monogram(for name: String) -> Color { projectTint(for: name).ink }
@@ -409,6 +394,23 @@ enum Theme {
         // A swarm is a group, so it takes the olive a workspace wears. The ink is a step
         // darker than the wheel's own, which falls just short of readable on its wash.
         static let swarm = wheel(0x8CA613, ink: 0x566808, dark: 0xA9C43A, darkInk: 0xC3DB5C)
+
+        var ribbonWash: Color {
+            Theme.wash(NSColor(colour ?? ink), light: 0.22, dark: 0.38)
+        }
+
+        // Lane colours identify members even when they all run on the same agent.
+        static let coordinator = wheel(0x2FA355, ink: 0x245835, dark: 0x45B775, darkInk: 0x9AE7AD)
+        static let verifier = wheel(0x8A55D9, ink: 0x5C3396, dark: 0xA26EF5, darkInk: 0xCBAAFF)
+        static let workers: [RailTint] = [
+            wheel(0x2F7FD9, ink: 0x1E5493, dark: 0x4594F0, darkInk: 0x96C9FF),
+            wheel(0xE06A1F, ink: 0x913D08, dark: 0xE8813D, darkInk: 0xFFB575),
+            wheel(0x12A0A8, ink: 0x0B6267, dark: 0x2BB8BF, darkInk: 0x69D7DA),
+            wheel(0x5661D9, ink: 0x363F99, dark: 0x6B7AF5, darkInk: 0xBDC5FF),
+            wheel(0xD93D77, ink: 0x99254F, dark: 0xEC5C8F, darkInk: 0xFFA6C7),
+            wheel(0xA46937, ink: 0x715334, dark: 0xBE8050, darkInk: 0xEFBB82),
+            .swarm, wheel(0xBC44BC, ink: 0x832F83, dark: 0xD259D1, darkInk: 0xF2ACF2)
+        ]
 
         // The terminal borrows the shell's own surface rather than a new hue: the seat
         // goes dark like the drawer it opens.
@@ -447,12 +449,15 @@ enum Theme {
     }
 
     // What the swarm band is made of: a floor of the swarm's colour mixed into the card,
-    // the record strip a step deeper and the plate under the task deepest, with a rail of
+    // the record strip a step deeper and the selected member deepest, with a rail of
     // the full colour. Each is solid, so a mark can cut its edge out of the one it sits
     // on. WarningContrastTests measures the words on them.
     static let swarmFloor = swarmSurface(SwarmMetrics.bandFloor)
     static let swarmStrip = swarmSurface(SwarmMetrics.bandStrip)
     static let swarmPlate = swarmSurface(SwarmMetrics.bandPlate)
+    // The faint wash a swarm's own room lays over the page, so it is never taken for the chat.
+    static let swarmRoom = solid(wash(NSColor(swarmRail), light: SwarmMetrics.roomWash.light,
+                                      dark: SwarmMetrics.roomWash.dark), on: background)
     static let swarmRail = RailTint.swarm.colour ?? RailTint.swarm.ink
     static let swarmEdge = RailTint.swarm.edge
 

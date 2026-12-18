@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A command is shown as a run of chips. A server whose package name is longer than the
 // pane once held its chip at full width, and that pushed the whole MCP servers window

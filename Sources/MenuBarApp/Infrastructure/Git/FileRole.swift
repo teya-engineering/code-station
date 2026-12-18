@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 enum FileRole: Sendable, CaseIterable {
     case code, test, generated

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A changed line picks out the words that changed, so a one-word edit does not read the
 // same as a rewrite.

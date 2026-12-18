@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What a pane says when it has nothing to show: no changes, no file picked, a folder that
 // is not there any more. Centred in whatever room it is given.

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Reads off a pipe end wherever they like, so the framer has to give the same lines
 // however the bytes are cut up.

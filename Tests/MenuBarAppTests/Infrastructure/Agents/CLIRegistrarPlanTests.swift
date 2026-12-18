@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The order the CLI calls go out in is what decides whether a changed server ends up
 // registered once, twice, or not at all. All three agents share this plan, so the rule is

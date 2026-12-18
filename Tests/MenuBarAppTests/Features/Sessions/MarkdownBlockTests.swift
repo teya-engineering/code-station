@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Prose is cut into blocks so tables, headings and lists can be drawn as such
 // instead of showing their raw markdown.
@@ -766,6 +767,39 @@ struct MarkdownBlockTests {
             #expect(window.contentView?.hitTest(point) === textView,
                     "\(textView.string)")
         }
+    }
+
+    private func wraps(_ text: String, language: String? = nil) -> Bool {
+        MarkdownCodeBlock.wraps(MessageSegment(id: 0, text: text, isCode: true, language: language))
+    }
+
+    @Test func wrapsProseFences() {
+        let prose = "A long sentence that should wrap to the card rather than run off its edge."
+        #expect(wraps(prose))
+        #expect(wraps(prose, language: "text"))
+        #expect(wraps(prose, language: "Markdown"))
+        #expect(wraps("  an indented line, then\nanother one"))
+    }
+
+    @Test func keepsCodeFencesOnTheirOwnLines() {
+        #expect(!wraps("let total = items.reduce(0, +)", language: "swift"))
+        #expect(!wraps("plain words", language: "unknownlang"))
+    }
+
+    @Test func keepsLaidOutTextOnItsOwnLines() {
+        #expect(!wraps("src\n├── main.swift\n└── util.swift"))
+        #expect(!wraps("┌────┐\n│ box │\n└────┘"))
+        #expect(!wraps("NAME       STATUS    AGE\napi-7f9c   Running   3d"))
+        #expect(!wraps("name\tsize\nfile.txt\t12"))
+        #expect(!wraps("| a | b |\n|---|---|"))
+        #expect(!wraps("+-----+\n| box |\n+-----+"))
+        #expect(!wraps("a\n`-- b"))
+        #expect(!wraps("table:\n  col1    col2", language: "text"))
+    }
+
+    @Test func keepsVeryLongBlocksOnTheirOwnLines() {
+        let long = String(repeating: "word ", count: MarkdownCodeBlock.wrapLimit / 5 + 1)
+        #expect(!wraps(long))
     }
 }
 

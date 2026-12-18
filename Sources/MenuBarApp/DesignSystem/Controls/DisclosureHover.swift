@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // How a chevron that opens and closes a row answers the pointer. The hover says whose
 // chevron it is, which way a click will go and what is inside, before the click: a seat

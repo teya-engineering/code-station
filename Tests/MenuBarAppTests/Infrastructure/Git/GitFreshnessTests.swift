@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The warning the new session sheet shows about the checkout a session would fork from.
 // A wrong answer either lets work start from stale code in silence or nags about a

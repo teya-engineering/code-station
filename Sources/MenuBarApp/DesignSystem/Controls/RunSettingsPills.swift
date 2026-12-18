@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // MARK: - Model
 
@@ -125,16 +126,7 @@ struct EffortPill: View {
 
 // MARK: - Asks before
 
-// How far the agent is trusted to act without asking, as the colour of its shield. Green
-// asks before everything, plain only asks about risky steps, amber lets edits through,
-// and blue changes nothing at all. Red is kept for access with no limits whatever.
-enum TrustTone: Equatable {
-    case asksEverything
-    case risky
-    case allowsEdits
-    case plans
-    case unrestricted
-
+extension TrustTone {
     var ink: Color {
         switch self {
         case .asksEverything: Theme.addition

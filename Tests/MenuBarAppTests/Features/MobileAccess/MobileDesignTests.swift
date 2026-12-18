@@ -2,6 +2,7 @@ import Foundation
 import JavaScriptCore
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct MobileDesignTests {
     @Test func servesOnlyManifestScreensAndSupportedAssets() throws {
@@ -102,7 +103,7 @@ struct MobileDesignTests {
     }
 
     private func mobileFunction(_ name: String, before next: String) throws -> String {
-        let url = try #require(AppResources.bundle.url(forResource: "mobile-session", withExtension: "js"))
+        let url = try #require(CoreResources.bundle.url(forResource: "mobile-session", withExtension: "js"))
         let html = try String(contentsOf: url, encoding: .utf8)
         let start = try #require(html.range(of: "const \(name) ="))
         let end = try #require(html.range(of: "const \(next) =", range: start.upperBound..<html.endIndex))

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A small mark carried from one place in a view to another, such as a project tile
 // flying into the workspace it was dropped on. Both frames are in the coordinate space

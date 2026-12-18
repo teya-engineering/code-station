@@ -1,5 +1,6 @@
 import AppKit
 import UserNotifications
+import StationCore
 
 // How a session reaches someone who is not watching it: a sound when a turn ends, and a
 // system notification for a turn that ended or a question that is waiting while the app
@@ -7,7 +8,7 @@ import UserNotifications
 // app is active - this is for the person who went to another app while their agents
 // worked, and would otherwise never hear that one of them is waiting.
 @MainActor
-final class AppNotifier: NSObject {
+final class AppNotifier: NSObject, SessionNotifier {
     static let shared = AppNotifier()
 
     // How a clicked notification opens its session, handed in by the app delegate.

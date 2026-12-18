@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // How a consultation with Claude Code's advisor reads off the stream, and which model a
 // turn that consulted one is reported under. The lines are cut down from a recorded

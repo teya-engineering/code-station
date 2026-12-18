@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 extension SkillsManager {
     // MARK: - Marketplace catalogue

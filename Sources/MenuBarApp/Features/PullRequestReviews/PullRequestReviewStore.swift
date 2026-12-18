@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StationCore
 
 // The reviews on each session's pull request, read from GitHub. Nothing is saved: GitHub
 // is the record, and the store only holds what it last said.
@@ -65,15 +66,21 @@ final class PullRequestReviewStore {
             do {
                 let fetched = try await GitHubPullRequests.fetch(pullRequest)
                 result.append(Loaded(pullRequest: pullRequest, status: fetched.status, reviews: fetched.reviews))
-                errors[sessionID] = nil
+                setError(nil, for: sessionID)
             } catch {
-                errors[sessionID] = (error as? GitHubPullRequests.Failure)?.message ?? error.localizedDescription
+                setError((error as? GitHubPullRequests.Failure)?.message ?? error.localizedDescription, for: sessionID)
                 if let previous = loaded[sessionID]?.first(where: { $0.pullRequest.url == pullRequest.url }) {
                     result.append(previous)
                 }
             }
         }
-        loaded[sessionID] = result
+        // The cards on the rail read these, so a reading that says the same thing again
+        // must not redraw them.
+        if loaded[sessionID] != result { loaded[sessionID] = result }
+    }
+
+    private func setError(_ message: String?, for sessionID: UUID) {
+        if errors[sessionID] != message { errors[sessionID] = message }
     }
 
     // Threads on open pull requests still waiting for the person's answer.

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A prompt typed while a turn runs reaches the agent inside that turn when the agent can
 // take it, and waits in the queue when asked to or when it cannot.

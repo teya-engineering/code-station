@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Every key the app answers. A key that can be moved shows as a cap to click and press;
 // the rest are shown as they are, so the page still says what the whole set is.

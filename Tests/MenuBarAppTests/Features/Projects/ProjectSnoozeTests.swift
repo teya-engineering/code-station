@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Snooze gives one project an extra day before its old sessions are offered for deletion
 // or taken by the unattended sweep. What matters here is that a snooze really does take

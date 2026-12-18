@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The expanded URL is what actually goes on the wire, so the rules that matter are:
 // params fold into the template without touching {{env}}, disabled rows stay out,

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A transcript is drawn as several text views, so selecting across two of them is
 // something the app has to arrange rather than something AppKit does.
@@ -558,7 +559,7 @@ struct TranscriptSelectionTests {
     @Test func aLongSentCodeLineScrollsWithinTheBubble() throws {
         let page = try Page(selection: TranscriptSelection()) {
             MessageView(message: ChatMessage(role: .user,
-                                             text: "```text\n\(String(repeating: "long line ", count: 80))\n```"),
+                                             text: "```sh\n\(String(repeating: "long line ", count: 80))\n```"),
                         projectPath: "/tmp", textScale: 1, availableWidth: 320)
         }
         defer { page.close() }

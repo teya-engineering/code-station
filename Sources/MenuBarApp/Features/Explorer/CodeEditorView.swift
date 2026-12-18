@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A source pane: one text view, with line numbers beside it
 // and syntax colour on whatever is on screen.
@@ -21,6 +22,12 @@ struct CodeEditorView: NSViewRepresentable {
     var isEditable = true
     var textScale: CGFloat = 1
     var onFind: (() -> Void)?
+    // The blame column beside the line numbers. Nil shuts it.
+    var blame: BlameColumnModel?
+    var blameActions = BlameColumnActions()
+    var blameJump: BlameJump?
+    // A right-click on the line numbers, with where it landed in the window.
+    var onGutterMenu: ((CGPoint) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -29,6 +36,7 @@ struct CodeEditorView: NSViewRepresentable {
     }
 
     func updateNSView(_ pane: CodeEditorPane, context: Context) {
+        context.coordinator.reduceMotion = context.environment.accessibilityReduceMotion
         context.coordinator.apply(self)
     }
 
@@ -41,6 +49,11 @@ struct CodeEditorView: NSViewRepresentable {
         private var parent: CodeEditorView
         private weak var textView: CodeDocumentView?
         private weak var gutter: LineNumberGutter?
+        private weak var pane: CodeEditorPane?
+        var reduceMotion = false
+        private var blameShown = false
+        private var blameLandings = 0
+        private var jumped: BlameJump?
 
         private var documentID: String?
         private var language: CodeLanguage?
@@ -106,7 +119,7 @@ struct CodeEditorView: NSViewRepresentable {
             textView.allowsUndo = parent.isEditable
             textView.drawsBackground = false
             textView.insertionPointColor = NSColor(Theme.accent)
-            textView.textContainerInset = NSSize(width: 10, height: 8)
+            textView.textContainerInset = CodeEditorStyle.inset
             textView.typingAttributes = CodeEditorStyle.attributes(scale: parent.textScale)
             textView.turnOffProseHelpers()
             // Height follows the text on its own. Width does not: a non-wrapping view
@@ -130,11 +143,12 @@ struct CodeEditorView: NSViewRepresentable {
             scrollView.horizontalScrollElasticity = .none
 
             let gutter = LineNumberGutter(textView: textView)
-            textView.textContainerInset.width = gutter.thickness + 10
+            textView.textContainerInset.width = gutter.thickness + CodeEditorStyle.inset.width
             let pane = CodeEditorPane(scrollView: scrollView, gutter: gutter)
 
             self.textView = textView
             self.gutter = gutter
+            self.pane = pane
 
             // The gutter and the colouring both follow the viewport, so both are redone
             // whenever the pane scrolls under the text or changes size around it. Without
@@ -158,6 +172,8 @@ struct CodeEditorView: NSViewRepresentable {
             guard let textView else { return }
             textView.isEditable = parent.isEditable
             textView.onFind = parent.onFind
+            textView.onGutterMenu = parent.onGutterMenu
+            let swapped = documentID != parent.documentID
 
             if documentID != parent.documentID {
                 documentID = parent.documentID
@@ -186,7 +202,54 @@ struct CodeEditorView: NSViewRepresentable {
                 revealedLine = parent.revealLine
                 if let line = parent.revealLine { reveal(line: line, in: textView) }
             }
+            applyBlame(swapped: swapped, in: textView)
             colourViewport()
+        }
+
+        // The column slides open when it is switched on in a file that is already in
+        // front. A file that arrives with its blame on simply has it.
+        private func applyBlame(swapped: Bool, in textView: CodeDocumentView) {
+            guard let pane else { return }
+            let column = pane.blameColumn
+            column.actions = parent.blameActions
+            column.reduceMotion = reduceMotion
+            let shown = parent.blame != nil
+            let opened = shown && !blameShown && !swapped
+            if shown != blameShown {
+                blameShown = shown
+                column.isOn = shown
+                pane.setBlameShown(shown, animated: !swapped && !reduceMotion)
+            }
+            if let model = parent.blame {
+                let landed = (model.landings != blameLandings || opened) && !swapped && !model.runs.isEmpty
+                blameLandings = model.landings
+                column.show(model, landing: landed)
+            }
+            guard parent.blameJump != jumped else { return }
+            jumped = parent.blameJump
+            if let jump = jumped, !swapped { self.jump(to: jump.lines, in: textView) }
+        }
+
+        // Scrolls the lines into sight without touching the caret, and marks them.
+        private func jump(to lines: Range<Int>, in textView: CodeDocumentView) {
+            guard let span = textView.span(ofLines: lines, in: lineIndex),
+                  let scrollView = textView.enclosingScrollView else { return }
+            let clip = scrollView.contentView
+            let lowest = max(0, textView.frame.height - clip.bounds.height)
+            let origin = NSPoint(x: clip.bounds.minX, y: min(max(0, span.lowerBound - BlameMetrics.jumpRoom), lowest))
+            if reduceMotion {
+                clip.scroll(to: origin)
+                scrollView.reflectScrolledClipView(clip)
+            } else {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = Motion.controlDuration
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    clip.animator().setBoundsOrigin(origin)
+                } completionHandler: {
+                    MainActor.assumeIsolated { scrollView.reflectScrolledClipView(clip) }
+                }
+            }
+            pane?.blameColumn.mark(lines)
         }
 
         private func reveal(line: Int, in textView: CodeDocumentView) {
@@ -239,6 +302,7 @@ struct CodeEditorView: NSViewRepresentable {
         private func reindex(_ text: String) {
             lineIndex = LineIndex(text as NSString)
             gutter?.index = lineIndex
+            pane?.blameColumn.index = lineIndex
         }
 
         // MARK: - Typing
@@ -281,6 +345,7 @@ struct CodeEditorView: NSViewRepresentable {
         // and it scrolls to keep up, which posts another bounds change and never settles.
         @objc func viewportMoved() {
             gutter?.needsDisplay = true
+            pane?.blameColumn.scrolled()
             guard !colourQueued else { return }
             colourQueued = true
             Task { @MainActor in
@@ -386,6 +451,9 @@ private extension String {
 enum CodeEditorStyle {
     static let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
     static let rulerFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+    // The room between the pane's edge, or the line numbers, and the text.
+    static let inset = NSSize(width: 10, height: 8)
+    static let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
 
     // The colour of anything the highlighter has no token for.
     static let plain = NSColor.labelColor
@@ -425,6 +493,61 @@ enum CodeEditorStyle {
 final class CodeDocumentView: NSTextView {
     private var contentWidth: CGFloat = 0
     var onFind: (() -> Void)?
+    var onGutterMenu: ((CGPoint) -> Void)?
+
+    // The line numbers lie over the leading inset, so a right-click there reaches this
+    // view. It is theirs, and gets the app's menu instead of the text's.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if let onGutterMenu, let scrollView = enclosingScrollView, let content = window?.contentView,
+           scrollView.convert(event.locationInWindow, from: nil).x < textContainerInset.width - CodeEditorStyle.inset.width {
+            onGutterMenu(FrameAnchor.fromTop(content.convert(event.locationInWindow, from: nil), in: content))
+            return nil
+        }
+        return super.menu(for: event)
+    }
+
+    // MARK: - Where lines are
+
+    // The first and last line with any part in sight.
+    func visibleLines(in index: LineIndex) -> ClosedRange<Int>? {
+        guard let layoutManager, let container = textContainer else { return nil }
+        let glyphs = layoutManager.glyphRange(forBoundingRect: verticalViewport, in: container)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        return index.line(at: characters.location)...index.line(at: max(characters.location, NSMaxRange(characters) - 1))
+    }
+
+    // From the top of the first line to the bottom of the last, in this view's own
+    // coordinates. Read from the layout, so a line made taller by a fallback font is
+    // still where this says.
+    func span(ofLines lines: Range<Int>, in index: LineIndex) -> ClosedRange<CGFloat>? {
+        guard !lines.isEmpty, let top = fragment(ofLine: lines.lowerBound, in: index),
+              let bottom = fragment(ofLine: lines.upperBound - 1, in: index) else { return nil }
+        let origin = textContainerInset.height
+        return origin + top.minY...origin + max(top.minY, bottom.maxY)
+    }
+
+    private func fragment(ofLine line: Int, in index: LineIndex) -> NSRect? {
+        guard let layoutManager, let length = textStorage?.length, line >= 0, line < index.count else { return nil }
+        let start = index.start(of: line)
+        // An empty last line has no glyph of its own.
+        guard start < length else {
+            let extra = layoutManager.extraLineFragmentRect
+            return extra.height > 0 ? extra : nil
+        }
+        return layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: start),
+                                              effectiveRange: nil)
+    }
+
+    // The line at a height in this view, or nil above the first and below the last.
+    func line(atY y: CGFloat, in index: LineIndex) -> Int? {
+        guard let layoutManager, let container = textContainer, let length = textStorage?.length, length > 0
+        else { return nil }
+        let point = NSPoint(x: 0, y: y - textContainerInset.height)
+        guard point.y >= 0 else { return nil }
+        let glyph = layoutManager.glyphIndex(for: point, in: container)
+        guard point.y < layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).maxY else { return nil }
+        return index.line(at: layoutManager.characterIndexForGlyph(at: glyph))
+    }
 
     override func keyDown(with event: NSEvent) {
         // AppKit binds Ctrl+F to moving the caret, which can bypass SwiftUI shortcuts.
@@ -439,9 +562,10 @@ final class CodeDocumentView: NSTextView {
 
     // Horizontal scrolling changes which columns are visible, not which lines are on
     // screen. TextKit's lazy layout must cover the full width or it can discard every
-    // short line when the viewport moves past its last glyph.
+    // short line when the viewport moves past its last glyph. The layout manager measures
+    // from the top of the text, which sits below this view's top by the inset.
     var verticalViewport: NSRect {
-        NSRect(x: bounds.minX, y: visibleRect.minY,
+        NSRect(x: bounds.minX, y: visibleRect.minY - textContainerInset.height,
                width: bounds.width, height: visibleRect.height)
     }
 
@@ -482,32 +606,70 @@ final class CodeDocumentView: NSTextView {
 
 // NSScrollView reserves parts of its surface for native rulers and scrollers. Keeping the
 // gutter in a plain parent view avoids that machinery while still pinning it over the
-// leading edge of the text.
+// leading edge of the text. The blame column stands before both and is shut at no
+// width, so opening it moves the numbers and the text across together.
 final class CodeEditorPane: NSView {
     let scrollView: NSScrollView
     let gutter: LineNumberGutter
+    let blameColumn = BlameColumnView()
+    let blameBands = BlameBandsView()
+    private let blameWidth: NSLayoutConstraint
 
     init(scrollView: NSScrollView, gutter: LineNumberGutter) {
         self.scrollView = scrollView
         self.gutter = gutter
+        blameWidth = blameColumn.widthAnchor.constraint(equalToConstant: 0)
         super.init(frame: .zero)
 
+        blameColumn.textView = scrollView.documentView as? CodeDocumentView
+        blameColumn.bands = blameBands
         addSubview(scrollView)
         addSubview(gutter, positioned: .above, relativeTo: scrollView)
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        gutter.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(blameColumn, positioned: .above, relativeTo: gutter)
+        addSubview(blameBands, positioned: .above, relativeTo: blameColumn)
+        for view in [scrollView, gutter, blameColumn, blameBands] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
         NSLayoutConstraint.activate([
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            blameColumn.leadingAnchor.constraint(equalTo: leadingAnchor),
+            blameColumn.topAnchor.constraint(equalTo: topAnchor),
+            blameColumn.bottomAnchor.constraint(equalTo: bottomAnchor),
+            blameWidth,
+            scrollView.leadingAnchor.constraint(equalTo: blameColumn.trailingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            gutter.leadingAnchor.constraint(equalTo: leadingAnchor),
+            gutter.leadingAnchor.constraint(equalTo: blameColumn.trailingAnchor),
             gutter.topAnchor.constraint(equalTo: topAnchor),
-            gutter.bottomAnchor.constraint(equalTo: bottomAnchor)
+            gutter.bottomAnchor.constraint(equalTo: bottomAnchor),
+            blameBands.leadingAnchor.constraint(equalTo: leadingAnchor),
+            blameBands.trailingAnchor.constraint(equalTo: trailingAnchor),
+            blameBands.topAnchor.constraint(equalTo: topAnchor),
+            blameBands.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 
     required init?(coder: NSCoder) { nil }
+
+    var blameIsShown: Bool { blameWidth.constant > 0 }
+
+    // The width eases without the overshoot a control has, since text that slides past
+    // its place and back reads as a wobble. Shutting is quicker than opening.
+    func setBlameShown(_ shown: Bool, animated: Bool) {
+        let width = shown ? BlameMetrics.column : 0
+        guard blameWidth.constant != width else { return }
+        guard animated, window != nil else {
+            blameWidth.constant = width
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = shown ? Motion.controlDuration : Motion.leaveDuration
+            context.timingFunction = CAMediaTimingFunction(name: shown ? .easeOut : .easeIn)
+            context.allowsImplicitAnimation = true
+            blameWidth.animator().constant = width
+            layoutSubtreeIfNeeded()
+        }
+    }
 }
 
 // The line numbers sit above the scroll view rather than inside its document, so the

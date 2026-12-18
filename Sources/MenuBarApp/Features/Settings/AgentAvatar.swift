@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import SwiftUI
+import StationCore
 
 struct AgentAvatar: Identifiable {
     let url: URL

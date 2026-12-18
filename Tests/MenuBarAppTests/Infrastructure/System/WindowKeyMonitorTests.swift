@@ -2,6 +2,7 @@ import AppKit
 import SwiftTerm
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A local monitor sees every key press in the app, so several controls listening for the
 // same chord all wake on one stroke. This is the rule that decides which of them acts:

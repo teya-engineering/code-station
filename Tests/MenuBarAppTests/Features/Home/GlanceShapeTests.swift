@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // How Home's glance turns a Stats report into bars: the rolling day merged down to the
 // bars the width takes, the lens deciding what each bar measures, and one stacking order

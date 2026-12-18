@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The dot keeps its own look while motion plays, so these check what it shows once a
 // change has played out. A point just outside the resting dot is filled only while the

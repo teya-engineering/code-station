@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A Grafana query's result drawn as what it is: log lines as a table whose rows open to
 // show everything Loki returned with them, samples as a table, and range series as a chart.

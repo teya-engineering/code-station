@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Tab, escape and command-return are borrowed by the suggestion above the composer, and
 // the arrows, return, tab and escape by the command menu, in both cases only while there

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The time written beside each transcript entry, picked in Settings → Appearance.
 @MainActor

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A session's agent often carries a fix into a sibling repository. The suggestion to take
 // that project into the session is only worth showing when the agent really worked there,

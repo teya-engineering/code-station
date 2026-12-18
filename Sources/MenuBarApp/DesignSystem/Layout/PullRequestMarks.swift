@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A pull request's light: the size of a session's own light, filled in the state's colour,
 // or an empty ring while the state is not known yet.

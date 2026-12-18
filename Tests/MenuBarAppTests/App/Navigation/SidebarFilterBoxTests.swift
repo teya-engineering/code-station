@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The box is small but it carries three rules that only show up in combination: when the
 // field stays on screen, which clear makes the rail chase the current row, and how long a

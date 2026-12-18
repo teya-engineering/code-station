@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import StationCore
 
 // A line or area chart worked out from its block, before anything is drawn: which series
 // share a scale, which moments are marked, and what each one reads at a given time. Kept

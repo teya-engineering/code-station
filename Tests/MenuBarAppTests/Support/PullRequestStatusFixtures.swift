@@ -1,4 +1,5 @@
 @testable import MenuBarApp
+@testable import StationCore
 
 extension PullRequestStatus {
     // A status that reads as the given readiness, for tests that walk every state.

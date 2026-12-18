@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 @MainActor
 @Observable
@@ -161,9 +162,9 @@ struct CommitHistoryView: View {
                     .background(Theme.field, in: RoundedRectangle(cornerRadius: Radius.inset))
                     .contentShape(Rectangle())
                     .hoverLift()
+                    .motion(Motion.pop, value: copied)
                 }
                 .buttonStyle(.plain)
-                .motion(Motion.pop, value: copied)
                 .appTooltip(commit.hash)
                 .accessibilityLabel("Copy full commit hash")
                 .accessibilityValue(copied ? "Copied" : commit.shortHash)
@@ -339,10 +340,10 @@ struct CommitHistoryView: View {
                     .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                     .frame(width: 24, height: 30).contentShape(Rectangle())
                     .hoverLift(amount: Motion.smallLift)
+                    .motion(Motion.control, value: isCollapsed)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .motion(Motion.control, value: isCollapsed)
             .accessibilityLabel("\(isCollapsed ? "Expand" : "Collapse") \(file.fileName)")
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
             kindLetter(file).frame(width: 20, alignment: .leading)

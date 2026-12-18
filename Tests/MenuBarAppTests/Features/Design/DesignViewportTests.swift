@@ -2,6 +2,7 @@ import AppKit
 import Testing
 import WebKit
 @testable import MenuBarApp
+@testable import StationCore
 
 struct DesignViewportTests {
     @Test func fittedTallArtboardOverlapsOneThirdOfTheMinimizedConversation() {

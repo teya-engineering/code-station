@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // While a cap listens, every press in its window is its own: the keys being recorded must
 // not also run what they are bound to, or close the sheet the cap sits in.

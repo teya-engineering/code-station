@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import StationCore
 
 // The app is started as an AppKit one rather than through SwiftUI's App protocol. Every
 // window it shows is an AppKit window it builds itself, so the only thing a SwiftUI scene
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let projects = ProjectStore()
     private lazy var runner: SessionRunner = {
         let runner = SessionRunner(store: projects, configs: store)
+        runner.notifier = AppNotifier.shared
         // Agents usually commit at the end of a turn, so the sidebar reads the session's
         // folders again then instead of waiting for the file system to report it.
         runner.onTurnEnded = { [projects, workingTrees] sessionID in
@@ -54,13 +56,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runner.reviews.onSecondOpinionSettled = opinionSettled
         runner.opinions.onSettled = opinionSettled
         runner.designOpinions.onSettled = opinionSettled
+        runner.designOpinions.captureScreens = { await DesignSecondOpinion.capture($0, in: $1, to: $2) }
         return runner
     }()
     private lazy var scheduledTasks = ScheduledTaskService(
         store: projects, runner: runner, agentAvatarName: { [appSettings] in appSettings.defaultAgentAvatarName })
     private let dictation = Dictation()
+    private lazy var engine = SessionEngine(store: projects, runner: runner, gitStats: gitStats)
+    private lazy var engineServer = EngineServer(store: projects, runner: runner, engine: engine)
+    private let remoteMac = RemoteEngineLink()
     private lazy var mobileAccess = MobileAccessController(store: projects, runner: runner,
-                                                           gitStats: gitStats)
+                                                           engine: engine, gitStats: gitStats)
     private let workingTrees = WorkingTreeWatch()
     // Named after the store's own transcript folder, so a second copy of the app reads
     // the conversations it actually owns.
@@ -201,8 +207,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 runner.startSwarm(task: task, attachments: attachments, hints: hints, sessionID: id)
             })
         swarms.dealMissingBots()
+        let afterAnswer = runner.onQuestionAnswered
+        runner.onQuestionAnswered = { [swarms] request, allowed, sessionID in
+            afterAnswer(request, allowed, sessionID)
+            swarms.recordDecision(request, allowed: allowed, in: sessionID)
+        }
         runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
-        runner.isTeamMember = { [swarms] id in swarms.coordinator(of: id) != nil }
+        runner.coordinatesTeamAtWork = { [swarms] id in swarms.crew(of: id).contains { swarms.hands.isBusy($0.sessionID) } }
+        runner.isTeamMember = { [swarms] id in swarms.owner(of: id) != nil }
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
         runner.takeSwarmNote = { [swarms] id in swarms.takeStopNote(for: id) }
         runner.beginSwarm = { [swarms] task, hints, id in
@@ -326,6 +338,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .environment(copilot)
                     .environment(projects)
                     .environment(runner)
+                    .environment(engine)
+                    .environment(engineServer)
+                    .environment(remoteMac)
                     .environment(swarms)
                     .environment(scheduledTasks)
                     .environment(dictation)
@@ -386,6 +401,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         stats.flush()
         terminals.stopEverything()
         mobileAccess.stop()
+        engineServer.stop()
+        remoteMac.disconnect()
         // Blocking here is deliberate. While the main thread waits, nothing can react to
         // a process ending by starting the next one, such as a queued prompt.
         let swept = leftovers.finish()

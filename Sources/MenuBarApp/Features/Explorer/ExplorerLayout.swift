@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 enum ExplorerSplitLayout {
     static let defaultTreeWidth: CGFloat = 300

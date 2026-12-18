@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct OneShotAgentTests {
     // `claude -p --output-format json` prints one result object and no text events.

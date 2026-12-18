@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct SidebarSelectionContrastTests {
     @Test func navigationLabelsAndFocusRemainReadableInBothAppearances() throws {

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A small switch that sits inside a text field and changes how its text is read, such as
 // Match case at the end of a search field. It lives with the text because it is about the
@@ -46,12 +47,12 @@ struct FieldToggle: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.inset)
                     .strokeBorder(isOn ? Theme.accent.opacity(0.45) : .clear))
                 .contentShape(RoundedRectangle(cornerRadius: Radius.inset))
+                .motion(Motion.control, value: isOn)
+                .motion(Motion.hover, value: hovering)
         }
         .buttonStyle(.plain)
         .onPointerHover { hovering = $0 }
         .reportsPointerOverControl(hovering)
-        .motion(Motion.control, value: isOn)
-        .motion(Motion.hover, value: hovering)
         .onChange(of: isOn) { _, on in
             guard on, !reduceMotion else { return }
             withAnimation(Motion.hover) {

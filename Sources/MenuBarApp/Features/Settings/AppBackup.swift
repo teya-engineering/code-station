@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // One file that carries a person's setup to another Mac. It holds what they built up over
 // time - preferences, bots, the configuration, shortcuts, requests and the project list -

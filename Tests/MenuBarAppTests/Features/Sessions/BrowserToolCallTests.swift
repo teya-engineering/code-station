@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct BrowserToolCallTests {
     @Test(arguments: ["cua_repl.js", "mcp__cua_repl__js"])

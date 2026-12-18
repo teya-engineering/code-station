@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import StationCore
 
 @MainActor
 @Observable
@@ -583,7 +584,7 @@ struct GlobalCommandPalette: View {
         var found: [GlobalCommandItem] = []
         let selectedSessionID: UUID? = switch store.selection {
         case .session(let id): id
-        case .home, .workspace, nil: nil
+        case .home, .remote, .workspace, nil: nil
         }
 
         for session in store.sidebarSessions.sorted(by: { $0.lastActivity > $1.lastActivity }) {

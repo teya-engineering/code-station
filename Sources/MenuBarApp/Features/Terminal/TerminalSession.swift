@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import SwiftTerm
+import StationCore
 
 // One shell tab: a pty, the SwiftTerm surface that emulates and draws it, and the
 // little bit of state the tab strip shows. Terminals are owned by TerminalStore and
@@ -31,13 +32,6 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var busyMonitoringEnabled = true
     @ObservationIgnored private let registry: ShellRegistry
     @ObservationIgnored private let onExit: ((TerminalSession) -> Void)?
-
-    private static let shell: String = {
-        // The login shell is what the user actually configured; fall back to zsh, the
-        // macOS default, when the environment does not say.
-        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        return FileManager.default.isExecutableFile(atPath: shell) ? shell : "/bin/zsh"
-    }()
 
     init(directory: String, name: String, registry: ShellRegistry = .shared,
          scrollback: Int = Preferences.terminalScrollback.read(),
@@ -77,17 +71,10 @@ final class TerminalSession: Identifiable {
             })
         pty = terminal
 
-        var environment = ProcessInfo.processInfo.environment
-        environment["TERM"] = "xterm-256color"
-        environment["TERM_PROGRAM"] = "TeyaCodeStation"
-        environment["PATH"] = ProcessManager.searchPath
-        environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
-
         do {
             let screen = surface.terminalDimensions
-            // -i so the shell reads the user's rc files and behaves like their terminal.
-            try terminal.start(shell: Self.shell, arguments: ["-i"], directory: directory,
-                               environment: environment,
+            try terminal.start(shell: TerminalShell.path, arguments: TerminalShell.arguments, directory: directory,
+                               environment: TerminalShell.environment,
                                columns: screen.cols, rows: screen.rows)
             isRunning = true
             failure = nil
@@ -212,48 +199,6 @@ final class TerminalSession: Identifiable {
         isBusy = false
         pty = nil
         onExit?(self)
-    }
-}
-
-final class TerminalOutputBuffer: @unchecked Sendable {
-    private let condition = NSCondition()
-    private let capacity: Int
-    private var pending = Data()
-    private var closed = false
-
-    init(capacity: Int = 256 * 1024) {
-        precondition(capacity > 0)
-        self.capacity = capacity
-    }
-
-    // Called only from the PTY's read queue. Blocking here lets the kernel's terminal
-    // buffer slow the writer without blocking the UI or discarding escape sequences.
-    func append(_ data: Data) -> Bool {
-        precondition(data.count <= capacity)
-        condition.lock()
-        defer { condition.unlock() }
-        while !closed, pending.count + data.count > capacity { condition.wait() }
-        guard !closed, !data.isEmpty else { return false }
-        let needsFlush = pending.isEmpty
-        pending.append(data)
-        return needsFlush
-    }
-
-    func drain() -> Data {
-        condition.lock()
-        defer { condition.unlock() }
-        let data = pending
-        pending = Data()
-        condition.broadcast()
-        return data
-    }
-
-    func close() {
-        condition.lock()
-        defer { condition.unlock() }
-        closed = true
-        pending = Data()
-        condition.broadcast()
     }
 }
 

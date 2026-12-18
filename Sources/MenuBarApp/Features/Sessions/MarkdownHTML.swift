@@ -1,5 +1,6 @@
 import Foundation
 import Markdown
+import StationCore
 
 // HTML that a Markdown document carries as blocks of its own, the way a README opens
 // with a centred logo and title. A document preview draws it instead of printing the

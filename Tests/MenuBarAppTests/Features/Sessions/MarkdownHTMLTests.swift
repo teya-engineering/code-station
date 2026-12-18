@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A document's HTML blocks are drawn as the page they describe, not printed as tags.
 // A transcript keeps them as written.

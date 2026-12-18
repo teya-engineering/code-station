@@ -30,7 +30,7 @@ Create the app bundle used for normal manual testing:
 open "build/Teya Code Station.app"
 ```
 
-`build-app.sh` builds the `MenuBarApp` executable, copies its SwiftPM resource bundle into the app, adds the icon and `Info.plist`, and applies an ad-hoc signature. The result is written to `build/Teya Code Station.app`.
+`build-app.sh` builds the `MenuBarApp` executable, copies the SwiftPM resource bundles of the app and of `StationCore` into it, adds the icon and `Info.plist`, and applies an ad-hoc signature. The result is written to `build/Teya Code Station.app`.
 
 Pass `debug` or `release` as its first argument. Any following options go to SwiftPM, such as `./build-app.sh debug --disable-sandbox`.
 
@@ -60,15 +60,15 @@ Add tests for behavior and business logic. Trivial view wiring, accessors, and f
 
 ## Project structure
 
-- `Package.swift` defines one macOS executable target and one test target.
+- `Package.swift` defines three targets and one test target. `StationCore` is a library that holds the session engine and everything it needs: agents, sessions, projects and their store, Git, persistence, processes and the engine server. It has no SwiftUI or AppKit code. `MenuBarApp` is the macOS executable that draws the window on top of it. `StationEngine` builds `station-engine`, which runs the engine with no window, for a Linux machine or a Mac with no screen (see `docs/headless-engine.md`).
+- `Sources/StationCore` and `Sources/MenuBarApp` use the same folders (`App`, `Features`, `Infrastructure`), so a feature's model sits under the same path in the core as its views do in the app.
 - `Sources/MenuBarApp/App` creates the window, owns shared service lifetimes, and composes the main navigation.
-- `Sources/MenuBarApp/Features` groups each feature's views and behavior: Projects, Sessions, Changes, PullRequestReviews, Explorer, Design, Tasks, Home, Stats, Notes, Settings, MCP, Skills, Dispatch, Terminal, MobileAccess, Shortcuts, Docker, Trace, Troubleshoot, Sunlight, and CursorEffects.
-- `Sources/MenuBarApp/Infrastructure` contains agent protocols, Git and GitHub operations, persistence, process execution, local HTTP, system integration, and small shared helpers.
+- `Sources/MenuBarApp/Features` groups each feature's views: Projects, Sessions, Changes, PullRequestReviews, Explorer, Design, Tasks, Home, Stats, Notes, Settings, MCP, Skills, Dispatch, Terminal, MobileAccess, Shortcuts, Docker, Trace, Troubleshoot, Sunlight, and CursorEffects.
 - `Sources/MenuBarApp/DesignSystem` contains the palette, typography, controls, layout components, and motion.
-- `Sources/MenuBarApp/Resources` contains bundled assets, including the mobile page's HTML, CSS, and JavaScript.
-- `Tests/MenuBarAppTests` follows the same folders. Shared fixtures live in `Support`.
+- `Sources/MenuBarApp/Resources` contains fonts and other app assets. `Sources/StationCore/Resources` contains the mobile page's HTML, CSS, and JavaScript.
+- `Tests/MenuBarAppTests` covers both targets and follows the same folders. Shared fixtures live in `Support`.
 
-Folders describe ownership within the existing Swift target. Put behavior beside the feature that owns it, and move a type into shared infrastructure only when its callers need that boundary. A view keeps focus, hover, and presentation state; its model owns asynchronous reads and operations.
+Put behavior beside the feature that owns it. Code the engine needs goes in `StationCore` and is marked `package`; when it needs something only the app can do, such as a notification or a screenshot, it exposes a hook that the app fills in at launch. `StationCore` must also build on Linux, along with `station-engine` (`Sources/StationEngine`), the small command that runs the engine with no app. The `linux-core` check in the Tests workflow enforces this. Wrap anything that only a Mac has, such as `Darwin`, CryptoKit or `sysctl`, in `#if canImport(...)` or `#if os(Linux)` with a Linux version beside it. To check locally, run `docker run --rm -v "$PWD":/src -w /src swift:6.4-noble swift build --product station-engine --scratch-path /tmp/build`. A view keeps focus, hover, and presentation state; its model owns asynchronous reads and operations.
 
 ## Docs and decisions
 

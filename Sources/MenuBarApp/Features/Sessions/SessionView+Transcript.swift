@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The conversation page: the transcript, what hangs under it, and the cards that stand
 // in for a sent review.
@@ -35,16 +36,100 @@ extension SessionView {
         }
     }
 
+    // The chat, and over it the room of whichever swarm the rail has open. The rail sits
+    // under the tabs while the session owns a swarm and has not tucked it away.
     private func conversationContent(session: ChatSession, project: Project) -> some View {
-        SwarmBandHost(sessionID: sessionID, model: swarmBand, seat: swarmSeatFrame,
-                      seatSpace: SecondOpinionAskCard.space) {
-            chatColumn(session: session, project: project)
+        let hosted = swarms?.hosted(by: sessionID) ?? []
+        let room = swarms?.openRoom(of: sessionID)
+        let showsRail = !hosted.isEmpty && swarms?.isBandTucked(sessionID) != true
+        return VStack(spacing: 0) {
+            if showsRail {
+                swarmRail(hosted, open: room?.id)
+                    .transition(.fold)
+                    .zIndex(1)
+            }
+            ZStack {
+                // The chat keeps its place while a room is on show.
+                RetainedPane(hidden: room != nil) {
+                    SwarmBandHost(sessionID: sessionID, model: swarmBand, seat: swarmSeatFrame,
+                                  seatSpace: SecondOpinionAskCard.space) {
+                        chatColumn(session: session, project: project)
+                    }
+                }
+                if let room {
+                    // The room it replaces goes at once and only the new one moves in,
+                    // from the side of the rail it was picked on.
+                    SwarmRoom(swarm: room, model: roomBand, composerFocused: $roomComposerFocused)
+                        .id(room.id)
+                        .transition(.stepPage(forward: roomForward, reduceMotion: reduceMotion))
+                }
+            }
         }
+        .motion(showsRail ? Motion.arrive : Motion.leave, value: showsRail)
         // The brief takes the keys while a swarm is set up, and the composer has them
-        // back when the band is put away.
-        .onChange(of: swarms?.openDraft(for: sessionID) != nil) { _, settingUp in
-            composerFocused = !settingUp
+        // back when the New swarm dialog closes.
+        .onChange(of: swarms?.openDraft(for: sessionID) != nil || swarmBand.board != nil) { _, showing in
+            composerFocused = !showing && room == nil
         }
+        // The click that ended a swarm did its work in a room that is now gone.
+        .onChange(of: hosted.count) { old, new in
+            guard new < old else { return }
+            showRailNote(new == 0 ? "Swarm ended. This session leads none now." : "Swarm ended", icon: "checkmark")
+        }
+    }
+
+    private func swarmRail(_ hosted: [Swarm], open: UUID?) -> some View {
+        let blocked = swarms?.startBlocker(for: sessionID)?.message
+        return SwarmRail(
+            stops: hosted.map { swarm in
+                SwarmStop(id: swarm.id, name: swarm.label,
+                          standing: SwarmRunSummary(swarm, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
+                                                    question: runner.question).standing())
+            },
+            selected: open,
+            addBlocked: blocked,
+            select: openRoom,
+            add: {
+                openRoom(nil)
+                secondOpinion.close()
+                swarms?.openSetup(for: sessionID)
+            },
+            tuck: toggleSwarm)
+    }
+
+    // Opens a swarm's room, or the chat for nil, and notes which way along the rail it lies.
+    func openRoom(_ swarmID: UUID?) {
+        guard let swarms else { return }
+        let order: [UUID?] = [nil] + swarms.hosted(by: sessionID).map { Optional($0.id) }
+        let from = order.firstIndex(of: swarms.openRoom(of: sessionID)?.id) ?? 0
+        let to = order.firstIndex(of: swarmID) ?? 0
+        guard from != to else { return }
+        roomForward = to > from
+        swarms.setOpenRoom(swarmID, for: sessionID)
+        if let swarmID, let swarm = swarms.swarm(swarmID) {
+            AccessibilityNotification.Announcement("Swarm \(swarm.label)").post()
+        } else {
+            AccessibilityNotification.Announcement("Chat").post()
+        }
+    }
+
+    func stepRoom(_ by: Int) {
+        guard let swarms else { return }
+        let order: [UUID?] = [nil] + swarms.hosted(by: sessionID).map { Optional($0.id) }
+        guard order.count > 1 else { return }
+        let from = order.firstIndex(of: swarms.openRoom(of: sessionID)?.id) ?? 0
+        openRoom(order[((from + by) % order.count + order.count) % order.count])
+    }
+
+    // The one line a swarm leaves in this chat: where it was started, read as it stands now.
+    @ViewBuilder private func swarmMarker(_ line: SwarmLine, at date: Date) -> some View {
+        let swarm = swarms?.swarm(line.swarm).flatMap { $0.host == sessionID ? $0 : nil }
+        SwarmMarker(name: swarm?.label ?? line.name, started: date,
+                    standing: swarm.map {
+                        SwarmRunSummary($0, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
+                                        question: runner.question).standing(long: true)
+                    },
+                    open: { openRoom(line.swarm) })
     }
 
     private func chatColumn(session: ChatSession, project: Project) -> some View {
@@ -87,7 +172,7 @@ extension SessionView {
                 let visibleMessages = transcriptWindow.visibleMessages(in: store.messages(of: session.id))
                 transcriptContent(session, messages: visibleMessages, state: state,
                                   projectPath: projectPath) {
-                    transcriptWindow.loadEarlier(totalCount: store.messages(of: session.id).count)
+                    transcriptWindow.loadEarlier(in: store.messages(of: session.id))
                     // Land on the oldest message the page just added, so the reader
                     // starts at the beginning of what they asked for and reads forward
                     // into what they had already.
@@ -176,6 +261,7 @@ extension SessionView {
                 // it fades in once, already full and already at its end, rather than
                 // arriving empty and filling in.
                 await store.transcriptReady(sessionID)
+                transcriptWindow.settle(in: store.messages(of: session.id))
                 await Task.yield()
                 if let agentFocus {
                     transcriptWindow.reveal(agentFocus.messageID, in: store.messages(of: session.id))
@@ -268,13 +354,15 @@ extension SessionView {
                 }
             }
 
-            let hiddenCount = transcriptWindow.hiddenCount(totalCount: store.messages(of: session.id).count)
-            if hiddenCount > 0 {
-                LoadEarlierMessages(hiddenCount: hiddenCount, action: loadEarlier)
+            if messages.startIndex > 0 {
+                LoadEarlierMessages(action: loadEarlier)
             }
 
             ForEach(messages) { message in
-                if let round = reviewRounds.cards[message.id] {
+                if let line = message.swarmLine, line.kind == .started {
+                    swarmMarker(line, at: message.date)
+                        .transition(.fadeIn)
+                } else if let round = reviewRounds.cards[message.id] {
                     reviewCard(round, session: session, working: state.isBusy, projectPath: projectPath)
                         .transition(.fadeIn)
                 } else if !reviewRounds.hidden.contains(message.id) {
@@ -417,7 +505,7 @@ extension SessionView {
                     Spacer(minLength: 0)
                     ActionButton(title: "Stop", tone: .outlined,
                                  height: ControlHeight.md, size: Typography.Size.detail) {
-                        runner.stop(sessionID)
+                        stop(sessionID)
                     }
                     if runner.canRetryStalled(sessionID) {
                         ActionButton(title: "Retry turn", height: ControlHeight.md, size: Typography.Size.detail) {
@@ -595,21 +683,28 @@ extension SessionView {
     @ViewBuilder private func pendingQuestion(projectPath: String) -> some View {
         if let request = runner.question(sessionID) {
             let session = store.session(sessionID)
+            let planID = SessionSecondOpinion.planID(request)
             PermissionCard(request: request,
                            workingDirectories: session.map(store.workingDirectories(for:)) ?? [],
                            projectPath: projectPath,
                            secondOpinion: appSettings.secondOpinionPlacement.showsInMessages
                                ? session.map { session in
-                                   { askForSecondOpinion(session, on: SessionSecondOpinion.planSubject(request, in: store.messages(of: session.id)),
-                                                         anchor: store.messages(of: session.id).last(where: { !$0.isEmpty })?.id) }
+                                   {
+                                       let messages = store.messages(of: session.id)
+                                       guard let plan = SessionSecondOpinion.planSubject(request, in: messages) else { return }
+                                       askForSecondOpinion(session, on: plan, anchor: messages.last(where: { !$0.isEmpty })?.id)
+                                   }
                                } : nil) { answer in
-                runner.answer(request, with: answer, sessionID: sessionID)
+                if let engine = commandEngine {
+                    engine.answer(request.id, with: answer, in: sessionID)
+                } else {
+                    runner.answer(request, with: answer, sessionID: sessionID)
+                }
             }
-            .subjectRail(secondOpinion.ask?.stop == .answer
-                         && secondOpinion.ask?.chatSubject?.id == SessionSecondOpinion.planID(request))
+            .subjectRail(planID != nil && secondOpinion.ask?.stop == .answer
+                         && secondOpinion.ask?.chatSubject?.id == planID)
             .id(request.id)
-            if let session, let opinion = runner.opinions.opinion(on: SessionSecondOpinion.planID(request),
-                                                                 in: sessionID) {
+            if let session, let planID, let opinion = runner.opinions.opinion(on: planID, in: sessionID) {
                 opinionCard(opinion, session: session)
                     .transition(.fadeIn)
             }

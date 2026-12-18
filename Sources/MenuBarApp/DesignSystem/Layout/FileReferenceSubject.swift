@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 enum FileReferenceMetrics {
     static let menuWidth: CGFloat = 256

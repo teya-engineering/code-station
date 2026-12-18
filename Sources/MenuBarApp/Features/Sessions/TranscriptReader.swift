@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Hands its content one conversation. A reply that streams in redraws what is built
 // here and nothing around it, so a pane keeps its header, tabs and composer still by

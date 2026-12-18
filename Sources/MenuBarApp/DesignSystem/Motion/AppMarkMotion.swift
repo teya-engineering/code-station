@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // Only the dots move. Coordinates include the original artwork's outer margin.
 struct AppMarkPose: Equatable {

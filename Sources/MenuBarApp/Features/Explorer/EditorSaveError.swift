@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import StationCore
 
 struct EditorSaveError: View {
     let message: String

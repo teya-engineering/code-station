@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 struct NoteLinkForm: View {
     let insert: (String) -> Void

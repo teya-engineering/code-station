@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The one place where everything cleanup holds for a yes is answered. The waiting list
 // is the sweep's own, so its length is the number on the sidebar card. Each row says why

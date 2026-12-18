@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The slash words the composer finds in a prompt, and what its menu offers for them.
 struct SlashQueryTests {

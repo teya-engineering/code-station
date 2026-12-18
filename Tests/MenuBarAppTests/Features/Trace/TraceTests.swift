@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TraceTests {
     static func span(_ id: String, parent: String? = nil, service: String = "api",
@@ -210,6 +211,23 @@ struct TraceTests {
         #expect(Trace.tickText(4_000_000_000, step: ticks.step) == "4 s")
         #expect(Trace.tickText(16_980_000_000, step: 20_000_000) == "16,980 ms")
         #expect(Trace.tickText(0, step: 1) == "0")
+    }
+
+    @Test func drawsAndZoomsTheLongestTraceWithoutOverflow() throws {
+        let span = Self.span("a", start: 0, duration: .max)
+        let trace = Trace(traceID: "t", spans: [span, Self.span("b", start: 0, duration: 1)])
+        #expect(trace.ownTime["api"] == Int64.max)
+        #expect(trace.ticks(in: trace.wholeWindow).offsets.last == 8_000_000_000_000_000_000)
+        #expect(Trace.offsetNanos(at: 1, length: trace.durationNanos) == Int64.max)
+        #expect(trace.zoomWindow(around: span) == nil)
+        let zoom = try #require(trace.zoomWindow(.max, .max))
+        #expect(zoom.upperBound == Int64.max)
+        #expect(!trace.ticks(in: zoom).offsets.isEmpty)
+    }
+
+    @Test func aZeroLengthSpanAtTheLastNanosecondHasAWindow() {
+        let trace = Trace(traceID: "t", spans: [Self.span("a", start: .max, duration: 0)])
+        #expect(trace.wholeWindow == Int64.max...Int64.max)
     }
 
     @Test func writesTimesForReadingOnTheirOwn() {

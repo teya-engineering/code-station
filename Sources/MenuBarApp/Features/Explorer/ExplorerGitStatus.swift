@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What git says about each file under the open projects, keyed by absolute path, so a
 // row can carry its status badge without asking git as it draws.

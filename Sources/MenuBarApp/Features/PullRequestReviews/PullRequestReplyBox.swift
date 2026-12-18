@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Under every open thread. With a proposal it carries the agent's suggestion and the
 // buttons that act on it; without one it is still the way to answer or resolve by hand,

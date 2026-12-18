@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Says that a pane with a find of its own, a file or the chat, has taken the key the
 // sidebar's filter is on. It travels up to the window so the sidebar can stop naming that
@@ -55,6 +56,8 @@ struct ExplorerView: View {
     var designFilesRoot: String?
     @Binding var collapsedProjects: Set<String>
     var selectRoot: (String) -> Void = { _ in }
+    // Opens the Changes tab, where the pane sits beside one. Nil where it does not.
+    var openChanges: (() -> Void)?
     // The project row the keyboard is on. The keyboard lands on a file by selecting it,
     // so with this nil the cursor sits on the selected file.
     @State var projectCursor: String?
@@ -67,7 +70,8 @@ struct ExplorerView: View {
          openFolders: Binding<Int>? = nil, refreshed: @escaping (Int) -> Void = { _ in },
          repositories: [ChangesRepository] = [], designFilesRoot: String? = nil,
          collapsedProjects: Binding<Set<String>> = .constant([]),
-         selectRoot: @escaping (String) -> Void = { _ in }) {
+         selectRoot: @escaping (String) -> Void = { _ in },
+         openChanges: (() -> Void)? = nil) {
         self.root = root
         self.reveal = reveal
         self.command = command
@@ -78,6 +82,7 @@ struct ExplorerView: View {
         self.designFilesRoot = designFilesRoot
         self._collapsedProjects = collapsedProjects
         self.selectRoot = selectRoot
+        self.openChanges = openChanges
     }
 
     var projectRoots: [ChangesRepository] {
@@ -91,7 +96,9 @@ struct ExplorerView: View {
 
     @Environment(DialogPresenter.self) var dialogs
     @Environment(ExplorerMemory.self) var memory
-    @Environment(MenuPresenter.self) private var menus
+    @Environment(MenuPresenter.self) var menus
+    @Environment(TooltipPresenter.self) var tooltips
+    @Environment(\.askAgent) var askAgent
     @State var markdownOnly = false
     @State var markdownCanEdit = true
 
@@ -101,6 +108,12 @@ struct ExplorerView: View {
     @State var pastingFiles = false
     @State private var treeWidth = ExplorerSplitLayout.defaultTreeWidth
     @State var git = ExplorerGitStatus()
+    @State var blame = ExplorerBlame()
+    @State var blameJump: BlameJump?
+    // Names the commit card to the tooltip presenter, so the column can ask whether its
+    // own card is the one that is up.
+    @State var blamePeek = UUID()
+    @State private var blameMonitor = WindowKeyMonitor(AppCommand.toggleBlame.info.keys)
     @State var focusEditor = false
     @State var narrowNavigator = false
     @State var detailsPresented = false
@@ -220,6 +233,7 @@ struct ExplorerView: View {
         .background(WindowAnchor(monitor: commandFindMonitor).keyMonitor(commandFindMonitor, follows: .findInFile))
         .background(WindowAnchor(monitor: findInFilesMonitor).keyMonitor(findInFilesMonitor, follows: .findInFiles))
         .background(WindowAnchor(monitor: escapeMonitor))
+        .background(WindowAnchor(monitor: blameMonitor).keyMonitor(blameMonitor, follows: .toggleBlame))
         .background(WindowAnchor(monitor: closeTabMonitor))
         .onAppear {
             closeTabMonitor.start {
@@ -249,6 +263,11 @@ struct ExplorerView: View {
                 }
             }
         }
+        .onChange(of: canFind, initial: true) { _, free in
+            guard free else { blameMonitor.stop(); return }
+            blameMonitor.start { toggleBlameOfOpenFile() }
+        }
+        .task(id: blameRequest) { await readBlame() }
         // Left running while the Find dialog is open, so the stroke switches its mode.
         .onChange(of: dialogs.current == nil || finderIsOpen, initial: true) { _, free in
             guard free else { findInFilesMonitor.stop(); return }
@@ -262,6 +281,7 @@ struct ExplorerView: View {
             findInFilesMonitor.stop()
             escapeMonitor.stop()
             closeTabMonitor.stop()
+            blameMonitor.stop()
             rememberPlace()
         }
         .onChange(of: editor.find.query) {
@@ -273,7 +293,10 @@ struct ExplorerView: View {
         .onChange(of: editor.find.presented) { _, presented in
             if !presented { findFocused = false }
         }
-        .onChange(of: editor.draft) { editor.draftChanged() }
+        .onChange(of: editor.draft) {
+            editor.draftChanged()
+            blame.follow(editor.draft, of: editor.selected?.path)
+        }
         .onChange(of: editor.markdownMode) { _, mode in
             if let selected = editor.selected { editor.documents.modes[selected.path] = mode }
             if mode != .source { editor.find = ExplorerFileFind() }

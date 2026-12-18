@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // What a session with no project shows before its first message: the person and the
 // agent, what the session can do, and a few prompts to start from. Picking one puts it in

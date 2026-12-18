@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The menu that promotes what the agent just ran has to read both shapes a shell call
 // arrives in, since the two CLIs file the same call differently.

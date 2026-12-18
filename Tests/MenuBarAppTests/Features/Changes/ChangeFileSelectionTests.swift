@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct ChangeFileSelectionTests {
     private let files = ["one", "two", "three", "four", "five"]

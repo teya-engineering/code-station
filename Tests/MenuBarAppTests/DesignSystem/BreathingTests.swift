@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Breathing is played by Core Animation, read off the media clock. These hold what that
 // has to keep true: loops of the same length move in step, resting is the full-strength

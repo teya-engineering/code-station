@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // An ACP agent's past sessions (Kiro's or OpenCode's), read through its own server the
 // way Codex's and Copilot's are read through theirs. Listing asks for the folder's

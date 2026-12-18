@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Web diagrams take the same palette and reading size as the native card around them.
 struct DiagramStyle: Equatable, Sendable {

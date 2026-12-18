@@ -1,16 +1,15 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The chip is the branch, and behind it the rest of what a session is looked up by.
 @MainActor
 struct SessionFactsTests {
     @Test func namesTheBranchOnTheChip() {
-        let facts = SessionFacts(branch: "lantern/billing-split",
-                                 pullRequests: [PullRequest(number: 482,
-                                                            url: "https://github.com/a/b/pull/482")],
-                                 model: "Opus",
-                                 context: 0.38)
+        let request = PullRequest(number: 482, url: "https://github.com/a/b/pull/482")
+        let facts = SessionFacts(branch: "lantern/billing-split", pullRequests: .init([request]),
+                                 model: "Opus", context: 0.38)
 
         #expect(facts.summary == "lantern/billing-split")
     }
@@ -111,59 +110,60 @@ struct SessionFactsTests {
         #expect(SessionStateReading.sinceLine(lastWeek, tone: .idle)
                     == "last active \(RelativeTime.stamp(lastWeek))")
     }
+
     @Test func countsOpenPullRequestsIncludingDraftsByRepositoryURL() {
         let first = PullRequest(number: 3, url: "https://github.com/team/first/pull/3")
         let second = PullRequest(number: 3, url: "https://github.com/team/second/pull/3")
-        var facts = SessionFacts(pullRequests: [first, second])
-        #expect(facts.pullRequestCountLabel == "2 linked")
-        facts.pullRequestStatuses[first.url] = PullRequestStatus(
-            state: .open, title: "First", headBranch: "topic", isDraft: true)
-        #expect(facts.pullRequestCountLabel == "2 linked")
-        facts.pullRequestStatuses[second.url] = PullRequestStatus(
-            state: .merged, title: "Second", headBranch: "topic")
-        #expect(facts.pullRequestCountLabel == "1 open")
-        #expect(facts.pullRequestStatuses[first.url]?.readiness.label == "Draft")
-        #expect(facts.pullRequestStatuses[second.url]?.readiness.label == "Merged")
+        let draft = PullRequestStatus(state: .open, title: "First", headBranch: "topic", isDraft: true)
+        let merged = PullRequestStatus(state: .merged, title: "Second", headBranch: "topic")
+        let partial = SessionFacts.PullRequests([first, second], statuses: [second.url: merged])
+        #expect(partial.countLabel == "2 linked")
+        #expect(partial.besideLead == 1)
+        #expect(partial.lead?.request == second)
+        #expect(partial.spokenStates == "1 merged, 1 linked")
+
+        let complete = SessionFacts.PullRequests([first, second], statuses: [first.url: draft, second.url: merged])
+        #expect(complete.countLabel == "1 open")
+        #expect(complete.besideLead == 0)
+        #expect(complete.linked.map(\.tone.word) == ["Draft", "Merged"])
         #expect(SessionFactsChip.accessibilityLabel(state: .init(tone: .idle),
-            facts: facts, showsBranch: true).contains("pull requests: 1 draft, 1 merged"))
+            facts: SessionFacts(pullRequests: complete), showsBranch: true).contains("pull requests: 1 draft, 1 merged"))
     }
 
-    // The chip names the pull request that most needs the person and counts the rest;
-    // VoiceOver hears every state, most pressing first.
     @Test func namesTheMostPressingPullRequestOnTheChip() {
         let merged = PullRequest(number: 1777, url: "https://github.com/team/a/pull/1777")
         let approved = PullRequest(number: 412, url: "https://github.com/team/b/pull/412")
         let review = PullRequest(number: 1809, url: "https://github.com/team/a/pull/1809")
         let changes = PullRequest(number: 1812, url: "https://github.com/team/a/pull/1812")
-        var facts = SessionFacts(pullRequests: [merged, approved, review, changes])
-        // Nothing read yet: the newest, still Linked.
-        #expect(facts.leadPullRequest == changes)
-        #expect(facts.pullRequestTone(changes).word == "Linked")
-        #expect(facts.spokenPullRequestStates == "4 linked")
-        #expect(facts.pullRequestsBesideLead == 3)
+        let links = [merged, approved, review, changes]
+        let unread = SessionFacts.PullRequests(links)
+        #expect(unread.lead?.request == changes)
+        #expect(unread.lead?.tone.word == "Linked")
+        #expect(unread.spokenStates == "4 linked")
+        #expect(unread.countLabel == "4 linked")
+        #expect(unread.besideLead == 3)
 
-        facts.pullRequestStatuses = [
+        let statuses = [
             merged.url: PullRequestStatus(state: .merged, title: "", headBranch: "a"),
             approved.url: PullRequestStatus(state: .open, title: "", headBranch: "b", reviewDecision: .approved),
             review.url: PullRequestStatus(state: .open, title: "", headBranch: "c", reviewDecision: .reviewRequired),
             changes.url: PullRequestStatus(state: .open, title: "", headBranch: "d", reviewDecision: .changesRequested)
         ]
-        #expect(facts.leadPullRequest == changes)
-        #expect(facts.spokenPullRequestStates == "1 changes requested, 1 in review, 1 approved, 1 merged")
-        // The chip counts what the heading counts: three open, so the lead and two more.
-        #expect(facts.pullRequestCountLabel == "3 open")
-        #expect(facts.pullRequestsBesideLead == 2)
+        let all = SessionFacts.PullRequests(links, statuses: statuses)
+        #expect(all.lead?.request == changes)
+        #expect(all.spokenStates == "1 changes requested, 1 in review, 1 approved, 1 merged")
+        #expect(all.countLabel == "3 open")
+        #expect(all.besideLead == 2)
 
-        facts.pullRequests = [merged, approved]
-        #expect(facts.leadPullRequest == approved)
-        // One open and one merged: the heading says 1 open, so nothing beside the lead.
-        #expect(facts.pullRequestsBesideLead == 0)
-        facts.pullRequests = [merged]
-        #expect(facts.leadPullRequest == merged)
-        #expect(facts.pullRequestsBesideLead == 0)
-        #expect(facts.pullRequestTone(merged).symbol == .merge)
-        facts.pullRequests = []
-        #expect(facts.leadPullRequest == nil)
+        let oneOpen = SessionFacts.PullRequests([merged, approved], statuses: statuses)
+        #expect(oneOpen.lead?.request == approved)
+        #expect(oneOpen.besideLead == 0)
+        let settled = SessionFacts.PullRequests([merged], statuses: statuses)
+        #expect(settled.lead?.request == merged)
+        #expect(settled.countLabel == "0 open")
+        #expect(settled.besideLead == 0)
+        #expect(settled.lead?.tone.symbol == .merge)
+        #expect(SessionFacts.PullRequests().lead == nil)
     }
 
     // Closed sorts under merged, and one not read yet waits under both.
@@ -185,71 +185,71 @@ struct SessionFactsTests {
         let unknown = PullRequest(number: 3, url: "https://github.com/team/b/pull/3")
         let closed = PullRequest(number: 4, url: "https://github.com/team/b/pull/4")
         let draft = PullRequest(number: 5, url: "https://github.com/team/c/pull/5")
-        let facts = SessionFacts(
-            pullRequests: [merged, open, unknown, closed, draft],
-            pullRequestStatuses: [
-                merged.url: .init(state: .merged, title: "", headBranch: ""),
-                open.url: .init(state: .open, title: "", headBranch: ""),
-                closed.url: .init(state: .closed, title: "", headBranch: ""),
-                draft.url: .init(state: .open, title: "", headBranch: "", isDraft: true)
-            ])
+        let requests = SessionFacts.PullRequests([merged, open, unknown, closed, draft], statuses: [
+            merged.url: .init(state: .merged, title: "", headBranch: ""),
+            open.url: .init(state: .open, title: "", headBranch: ""),
+            closed.url: .init(state: .closed, title: "", headBranch: ""),
+            draft.url: .init(state: .open, title: "", headBranch: "", isDraft: true)
+        ])
 
-        #expect(facts.orderedPullRequests.map(\.number) == [5, 3, 2, 4, 1])
+        #expect(requests.ordered().map(\.request.number) == [5, 3, 2, 4, 1])
     }
 
-    // An open card keeps the order it opened with when a state lands, so nothing moves
-    // under the pointer. One opened meanwhile goes on top, and one that went is dropped.
     @Test func holdsTheOrderAnOpenCardStartedWith() {
         let first = PullRequest(number: 1, url: "https://github.com/team/a/pull/1")
         let second = PullRequest(number: 2, url: "https://github.com/team/a/pull/2")
         let third = PullRequest(number: 3, url: "https://github.com/team/a/pull/3")
-        var facts = SessionFacts(pullRequests: [first, second])
-        let held = facts.orderedPullRequests.map(\.url)
+        let held = SessionFacts.PullRequests([first, second]).ordered().map(\.id)
         #expect(held == [second.url, first.url])
 
-        facts.pullRequestStatuses[second.url] = .init(state: .merged, title: "", headBranch: "")
-        #expect(facts.orderedPullRequests.map(\.number) == [1, 2])
-        #expect(facts.pullRequests(holding: held).map(\.number) == [2, 1])
+        let statuses = [second.url: PullRequestStatus(state: .merged, title: "", headBranch: "")]
+        let updated = SessionFacts.PullRequests([first, second], statuses: statuses)
+        #expect(updated.ordered().map(\.request.number) == [1, 2])
+        #expect(updated.ordered(holding: held).map(\.request.number) == [2, 1])
+        #expect(updated.ordered(holding: held).first?.tone.word == "Merged")
 
-        facts.pullRequests = [first, second, third]
-        #expect(facts.pullRequests(holding: held).map(\.number) == [3, 2, 1])
+        let added = SessionFacts.PullRequests([first, second, third], statuses: statuses)
+        #expect(added.ordered(holding: held).map(\.request.number) == [3, 2, 1])
 
-        facts.pullRequests = [first, third]
-        #expect(facts.pullRequests(holding: held).map(\.number) == [3, 1])
+        let removed = SessionFacts.PullRequests([first, third], statuses: statuses)
+        #expect(removed.ordered(holding: held).map(\.request.number) == [3, 1])
     }
 
-    // A pull request already merged when it is linked to an open card joins the bottom,
-    // under the open ones the person may still need.
-    @Test func putsASettledLateArrivalUnderTheHeldRows() {
-        let first = PullRequest(number: 1, url: "https://github.com/team/a/pull/1")
-        let second = PullRequest(number: 2, url: "https://github.com/team/a/pull/2")
-        let old = PullRequest(number: 3, url: "https://github.com/team/b/pull/3")
-        var facts = SessionFacts(pullRequests: [first, second])
-        let held = facts.orderedPullRequests.map(\.url)
-
-        facts.pullRequests = [old, first, second]
-        facts.pullRequestStatuses[old.url] = .init(state: .merged, title: "", headBranch: "")
-        #expect(facts.pullRequests(holding: held).map(\.number) == [2, 1, 3])
+    @Test func putsSettledArrivalsBelowHeldRowsAndOthersAbove() {
+        let links = (1...6).map { PullRequest(number: $0, url: "https://github.com/team/a/pull/\($0)") }
+        let held = SessionFacts.PullRequests(Array(links.prefix(2))).ordered().map(\.id)
+        let requests = SessionFacts.PullRequests(links, statuses: [
+            links[2].url: .init(state: .merged, title: "", headBranch: ""),
+            links[4].url: .init(state: .closed, title: "", headBranch: ""),
+            links[5].url: .init(state: .open, title: "", headBranch: "")
+        ])
+        #expect(requests.ordered(holding: held).map(\.request.number) == [6, 4, 2, 1, 5, 3])
     }
 
-    // The stored list keeps a pull request found for the branch behind the ones read from
-    // the transcript, whatever its age, so newest is read from when GitHub says each was
-    // opened. One GitHub has not answered for yet counts as the newest.
     @Test func ordersByWhenGitHubSaysEachWasOpened() {
         let fromTranscript = PullRequest(number: 9, url: "https://github.com/team/a/pull/9")
         let fromBranch = PullRequest(number: 4, url: "https://github.com/team/b/pull/4")
         let unread = PullRequest(number: 12, url: "https://github.com/team/c/pull/12")
         let day: TimeInterval = 86_400
-        let facts = SessionFacts(
-            pullRequests: [fromTranscript, unread, fromBranch],
-            pullRequestStatuses: [
-                fromTranscript.url: .init(state: .open, title: "", headBranch: "",
-                                          createdAt: Date(timeIntervalSince1970: 3 * day)),
-                fromBranch.url: .init(state: .open, title: "", headBranch: "",
-                                      createdAt: Date(timeIntervalSince1970: day))
-            ])
+        let requests = SessionFacts.PullRequests([fromTranscript, unread, fromBranch], statuses: [
+            fromTranscript.url: .init(state: .open, title: "", headBranch: "",
+                                      createdAt: Date(timeIntervalSince1970: 3 * day)),
+            fromBranch.url: .init(state: .open, title: "", headBranch: "",
+                                  createdAt: Date(timeIntervalSince1970: day))
+        ])
+        #expect(requests.ordered().map(\.request.number) == [12, 9, 4])
+        #expect(requests.lead?.request == fromTranscript)
+    }
 
-        #expect(facts.orderedPullRequests.map(\.number) == [12, 9, 4])
+    @Test func breaksTiesByLastLinkOnTheChipAndInTheCard() {
+        let links = (1...3).map { PullRequest(number: $0, url: "https://github.com/team/a/pull/\($0)") }
+        let latest = PullRequestStatus(state: .open, title: "", headBranch: "", createdAt: .now)
+        let requests = SessionFacts.PullRequests(links, statuses: [
+            links[0].url: latest, links[1].url: latest,
+            links[2].url: .init(state: .open, title: "", headBranch: "", createdAt: .distantPast)
+        ])
+        #expect(requests.ordered().map(\.request.number) == [2, 1, 3])
+        #expect(requests.lead?.request == links[1])
     }
 
     private func snapshot(branch: String, files: [(added: Int, removed: Int)] = []) -> GitSnapshot {
@@ -291,7 +291,8 @@ struct SessionFactsTests {
                                    modelTitle: { $0 }, showsCost: true)
         #expect(waiting.branch == "made/at-creation")
         #expect(waiting.changes == nil)
-        #expect(waiting.pullRequestStatuses == [request.url: status])
+        #expect(waiting.pullRequests.lead?.request == request)
+        #expect(waiting.pullRequests.lead?.tone.readiness == .inReview)
         #expect(waiting.agent == .codex)
 
         // A clean tree is known to be clean only once every folder has answered.

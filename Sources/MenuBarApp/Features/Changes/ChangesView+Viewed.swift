@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 extension ChangesView {
     func repositorySnapshot(_ repositoryRoot: String) -> GitSnapshot? {

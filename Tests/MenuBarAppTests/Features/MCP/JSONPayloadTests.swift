@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A pasted server is laid out the way setup guides print it, and the curly quotes that
 // chat apps and smart-quote settings put in are read as the straight ones they stand for.

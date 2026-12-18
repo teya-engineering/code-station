@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 @Suite(.serialized)
@@ -170,6 +171,90 @@ struct SidebarNavigationTests {
         #expect(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 14)
     }
 
+    @Test func aWorkerSharesItsCoordinatorsCardOnlyInTheSameUnfilteredList() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, coordinator) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: coordinator.id)
+        let other = fixture.store.newSession(in: coordinator.projectID)
+
+        let grouped = AppSidebar.sessionCards([worker, other, coordinator], selectedID: worker.id,
+                                             swarms: fixture.swarms, filtering: false)
+        #expect(grouped.cards.map(\.id) == [other.id, coordinator.id])
+        #expect(grouped.selectedCardID == coordinator.id)
+
+        let filtered = AppSidebar.sessionCards([worker, coordinator], selectedID: worker.id,
+                                              swarms: fixture.swarms, filtering: true)
+        #expect(filtered.cards.map(\.id) == [worker.id, coordinator.id])
+        #expect(filtered.selectedCardID == worker.id)
+
+        let separate = AppSidebar.sessionCards([worker, other], selectedID: worker.id,
+                                              swarms: fixture.swarms, filtering: false)
+        #expect(separate.cards.map(\.id) == [worker.id, other.id])
+        #expect(separate.selectedCardID == worker.id)
+    }
+
+    @Test func theHeadingCountsLiveSwarmsAndThoseWaitingOnThePerson() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, first) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: first.id)
+        let second = try fixture.store.insertSession(in: first.projectID, seed: .init(agent: .claudeCode)).get()
+        _ = try fixture.swarms.start(task: "Second run", coordinator: second.id).get()
+        let plain = fixture.store.newSession(in: first.projectID)
+        let sessions = [first, worker, second, plain]
+
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { _ in false }
+                == SidebarSwarmTally(live: 2, asking: 0))
+        // A member asking flags its swarm, even when the member has no card of its own.
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == worker.id }
+                == SidebarSwarmTally(live: 2, asking: 1))
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == second.id || $0 == worker.id }
+                == SidebarSwarmTally(live: 2, asking: 2))
+        // A session outside every swarm asking is not a swarm waiting.
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == plain.id }.asking == 0)
+        // Only the swarms led from this list are counted.
+        #expect(AppSidebar.swarmTally([plain], swarms: fixture.swarms) { _ in true } == .none)
+        #expect(AppSidebar.swarmTally(sessions, swarms: nil) { _ in true } == .none)
+    }
+
+    @Test(arguments: [false, true])
+    func groupedWorkerRevealsItsCoordinatorBelowTheSessionLimit(reduceMotion: Bool) async throws {
+        let expansion = Preferences.sidebarExpansion()
+        let groups = Preferences.collapsedSidebarGroups()
+        defer {
+            Preferences.setSidebarExpansion(expansion)
+            Preferences.setCollapsedSidebarGroups(groups)
+        }
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let harness = try SidebarHarness(swarm: fixture)
+        defer { harness.close() }
+        let (_, coordinator) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: coordinator.id)
+        for _ in 0..<harness.settings.sidebarSessionLimit {
+            _ = harness.store.newSession(in: coordinator.projectID)
+        }
+        harness.store.renameProject(coordinator.projectID, to: "z-swarm")
+        for index in 1...18 {
+            _ = try TestStore.project(in: harness.store, named: "a-project-\(index)")
+        }
+        harness.settings.projectGrouping = .flat
+        harness.store.selectHome()
+        harness.mount(reduceMotion: reduceMotion)
+        await harness.settle()
+        let scroll = try #require(harness.scrollView)
+        #expect(scroll.documentVisibleRect.minY == 0)
+
+        harness.store.selectSession(worker.id)
+        await harness.settle()
+        #expect(harness.store.selection == .session(worker.id))
+        #expect(harness.store.navigation.sessionOpenRequest?.sessionID == worker.id)
+        #expect(harness.store.navigation.sessionToReveal == nil)
+        #expect(scroll.documentVisibleRect.minY > 0)
+        try harness.snapshot(reduceMotion ? "grouped-worker-reduced" : "grouped-worker")
+    }
+
     @Test func externalWorkspaceNavigationRevealsItsParentAndRecoversFromAFilter() async throws {
         let expansion = Preferences.sidebarExpansion()
         let groups = Preferences.collapsedSidebarGroups()
@@ -272,6 +357,7 @@ private final class SidebarHarness {
     private let testPreferences = TestPreferences()
     let scratch: ScratchDirectory
     let store: ProjectStore
+    let swarms: SwarmStore?
     lazy var runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
     let settings: AppSettings
     let preferences: UserDefaults
@@ -280,9 +366,10 @@ private final class SidebarHarness {
     var window: NSWindow?
     var hosting: NSHostingController<AnyView>?
 
-    init() throws {
+    init(swarm: SwarmFixture? = nil) throws {
         _ = NSApplication.shared
-        (store, scratch) = TestStore.make()
+        (store, scratch) = swarm.map { ($0.store, $0.scratch) } ?? TestStore.make()
+        swarms = swarm?.swarms
         preferences = scratchDefaults()
         settings = AppSettings(agentAvatarURL: scratch.path("avatar.png"), preferences: preferences)
         settings.sidebarSessionLimit = 2
@@ -296,9 +383,10 @@ private final class SidebarHarness {
             skills: SkillsManager(cacheURL: scratch.path("skills.json"), preferences: preferences),
             tools: ToolsMenuActions(configureServers: {}, openSkills: {}, openDocker: {},
                                     openDispatch: {}, openShortcuts: {},
-                                    openSettings: {}),
+                                    openSettings: {}, openAgentUpdate: { _ in }),
             onReviewOldSessions: {}, paneOwnsFindShortcut: false, picks: picks)
             .environment(store)
+            .environment(swarms)
             .environment(runner)
             .environment(settings)
             .environment(\.pressAndHoldMouseInput, mouse.input)

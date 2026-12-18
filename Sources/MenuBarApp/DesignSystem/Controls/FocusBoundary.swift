@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 extension View {
     func focusBoundary(active: Bool = true) -> some View {

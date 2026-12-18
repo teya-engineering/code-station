@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StationCore
 
 // A terminal belongs to a project overview, a workspace or one chat session. The kind is
 // part of the key, so the store never has to guess which screen an id belongs to.

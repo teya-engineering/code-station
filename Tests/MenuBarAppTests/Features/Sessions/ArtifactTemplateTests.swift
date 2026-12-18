@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct ArtifactTemplateTests {
     private let directive = #"::artifact-template{skill_name="artifact-template-report" skill_directory="/tmp/templates/report" display_name="Weekly report" artifact_kind="document"}"#

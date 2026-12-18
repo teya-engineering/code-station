@@ -1,5 +1,6 @@
 import AppKit
 import UniformTypeIdentifiers
+import StationCore
 
 // Clipboard writes are kept together so text and files both replace the old contents
 // before advertising the types other Mac apps expect.

@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The row for a project in the Workspace navigator. It is the one place a screen names
 // the project it is showing and the one control that picks it, so Changes and Explorer
@@ -29,9 +30,9 @@ struct WorkspaceProjectRow: View {
                         .font(Font.system(size: Typography.Size.micro))
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
                         .frame(width: 20, height: 30).contentShape(Rectangle())
+                        .motion(Motion.control, value: collapsed)
                 }
                 .buttonStyle(.plain)
-                .motion(Motion.control, value: collapsed)
                 .accessibilityLabel("\(collapsed ? "Expand" : "Collapse") \(name)")
                 .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
             } else {

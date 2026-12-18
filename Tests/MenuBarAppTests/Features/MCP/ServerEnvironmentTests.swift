@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The tag decides which diagnoses can reach a server, so what it survives matters as much
 // as what it says.
@@ -101,26 +102,6 @@ struct ServerEnvironmentTests {
         let tags = Dictionary(uniqueKeysWithValues:
             configs.servers.map { ($0.name, $0.environmentTag) })
         #expect(tags == ["docs": "", "grafana-edge-dev": "", "billing": "prd"])
-    }
-
-    // The tag is this app's own bookkeeping. An agent should only meet the keys its own
-    // loader expects, so the filtered copy handed over must not carry it.
-    @Test func theCopyHandedToAnAgentCarriesNoTag() throws {
-        let servers = [
-            Server(name: "grafana-platform-dev", environmentTag: "dev", command: "mcp-grafana",
-                   args: [], url: nil, type: nil, env: [], headers: [], disabled: false),
-        ]
-
-        let mine = try #require(ConfigStore.mcpConfigurationData(
-            from: servers, allowing: ["grafana-platform-dev"]))
-        let theirs = try #require(ConfigStore.mcpConfigurationData(
-            from: servers, allowing: ["grafana-platform-dev"], taggingEnvironments: false))
-
-        #expect(try JSONDecoder().decode(ConfigFile.self, from: mine)
-            .mcpServers["grafana-platform-dev"]?.environment == "dev")
-        #expect(try JSONDecoder().decode(ConfigFile.self, from: theirs)
-            .mcpServers["grafana-platform-dev"]?.environment == nil)
-        #expect(!String(decoding: theirs, as: UTF8.self).contains("environment"))
     }
 
     @Test func thePickerOffersEveryEnvironmentAndAnAnyChoice() {

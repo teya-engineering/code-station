@@ -1,4 +1,5 @@
 import AppKit
+import StationCore
 
 // What a copy out of the transcript puts on the clipboard. Plain text for anything that
 // only reads text, and HTML for anything that keeps formatting, such as a chat, a mail

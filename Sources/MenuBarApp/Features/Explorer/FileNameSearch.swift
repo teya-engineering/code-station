@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 enum FileNameSearch {
     static let resultLimit = 200

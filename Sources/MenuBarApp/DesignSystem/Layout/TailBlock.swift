@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The end of a long text the machine made, read only. The last lines sit at the bottom
 // and the ones above fade out, so it reads as the tail of something longer rather than

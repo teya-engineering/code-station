@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StationCore
 
 struct DockerContainer: Identifiable, Sendable, Equatable {
     enum State: String, Sendable {

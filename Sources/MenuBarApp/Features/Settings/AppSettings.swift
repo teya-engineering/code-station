@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Observation
+import StationCore
 
 // The settings that Reset Appearance puts back, held together so a reset can be undone
 // as one value.
@@ -251,6 +252,36 @@ final class AppSettings {
         }
     }
 
+    var engineCommandsEnabled: Bool {
+        didSet {
+            Preferences.engineCommandsEnabled.write(engineCommandsEnabled, in: preferences)
+        }
+    }
+
+    var engineServerEnabled: Bool {
+        didSet {
+            Preferences.engineServerEnabled.write(engineServerEnabled, in: preferences)
+        }
+    }
+
+    var remoteMacEnabled: Bool {
+        didSet {
+            Preferences.remoteMacEnabled.write(remoteMacEnabled, in: preferences)
+        }
+    }
+
+    var remoteMacSSHHost: String {
+        didSet {
+            Preferences.remoteMacSSHHost.write(remoteMacSSHHost.isEmpty ? nil : remoteMacSSHHost, in: preferences)
+        }
+    }
+
+    var remoteMacAddress: String {
+        didSet {
+            Preferences.remoteMacAddress.write(remoteMacAddress.isEmpty ? nil : remoteMacAddress, in: preferences)
+        }
+    }
+
     // What Return does with a prompt typed while a turn runs.
     var midTurnPromptDelivery: SessionRunner.PromptDelivery {
         didSet {
@@ -272,6 +303,9 @@ final class AppSettings {
     // Whether the money a session has spent is on screen, one answer per agent. The
     // choice sits with the agent because only some CLIs report a cost at all.
     private var costShown: [AgentKind: Bool]
+
+    // Whether each agent's CLI is checked for a newer release without being asked.
+    private var updateChecks: [AgentKind: Bool]
 
     private(set) var agentAvatars: [AgentAvatar]
     private(set) var defaultAgentAvatarName: String
@@ -316,12 +350,20 @@ final class AppSettings {
         sessionRecapsEnabled = Preferences.sessionRecapsEnabled(in: preferences)
         sessionTitlesEnabled = Preferences.sessionTitlesEnabled.read(in: preferences)
         promptSuggestionsEnabled = Preferences.promptSuggestionsEnabled.read(in: preferences)
+        engineCommandsEnabled = Preferences.engineCommandsEnabled.read(in: preferences)
+        engineServerEnabled = Preferences.engineServerEnabled.read(in: preferences)
+        remoteMacEnabled = Preferences.remoteMacEnabled.read(in: preferences)
+        remoteMacSSHHost = Preferences.remoteMacSSHHost.read(in: preferences) ?? ""
+        remoteMacAddress = Preferences.remoteMacAddress.read(in: preferences) ?? ""
         midTurnPromptDelivery = Preferences.midTurnPromptDelivery.read(in: preferences)
         sessionFinishedSound = Preferences.sessionFinishedSound.read(in: preferences)
         designAmbition = Preferences.designAmbition.read(in: preferences)
         hasCompletedOnboarding = Preferences.hasCompletedOnboarding.read(in: preferences)
         costShown = Dictionary(uniqueKeysWithValues: AgentKind.allCases.map {
             ($0, Preferences.showCost(for: $0, in: preferences))
+        })
+        updateChecks = Dictionary(uniqueKeysWithValues: AgentKind.allCases.map {
+            ($0, Preferences.checkUpdates(for: $0, in: preferences))
         })
         let avatars = AgentAvatarFile.loadAll(from: agentAvatarURL)
         let preferredName = Preferences.defaultAgentAvatarName.read(in: preferences)
@@ -384,6 +426,13 @@ final class AppSettings {
     func setShowsCost(_ shown: Bool, for agent: AgentKind) {
         costShown[agent] = shown
         Preferences.setShowCost(shown, for: agent, in: preferences)
+    }
+
+    func checksForUpdates(for agent: AgentKind) -> Bool { updateChecks[agent] ?? true }
+
+    func setChecksForUpdates(_ enabled: Bool, for agent: AgentKind) {
+        updateChecks[agent] = enabled
+        Preferences.setCheckUpdates(enabled, for: agent, in: preferences)
     }
 
     func importAgentAvatars(from urls: [URL], personality: AgentPersonality = .standard) throws {

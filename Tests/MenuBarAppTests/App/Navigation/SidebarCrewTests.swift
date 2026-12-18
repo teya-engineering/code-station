@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A swarm's members stand in one strip in the foot of their coordinator's card. The strip
 // keeps one height whatever the size of the team, so the sessions under it never move.
@@ -32,43 +33,64 @@ struct SidebarCrewTests {
         }
     }
 
+    @Test func theStripKeepsOneHeightOnceTheTeamHasFinished() {
+        let strip = NSHostingView(rootView: SidebarCrew(rows: [], finished: .init(merged: 2), open: { _ in })
+            .environment(TooltipPresenter())
+            .environment(MenuPresenter())
+            .frame(width: Self.card))
+        strip.layoutSubtreeIfNeeded()
+        #expect(strip.fittingSize.height == SwarmMetrics.crewStrip + 1)
+    }
+
     @Test func tilesKeepTheirGapWhileThereIsRoom() {
         let plan = SidebarCrew.plan(count: 3, width: Self.card)
-        #expect(plan == SidebarCrew.Plan(tiles: 3, rest: 0, step: SwarmMetrics.crewStep, showsCount: true))
+        #expect(plan == SidebarCrew.Plan(tiles: 3, rest: 0, step: SwarmMetrics.crewStep))
     }
 
-    @Test func nineMembersCloseUpAndStillFit() {
+    // The state at the end of the strip is what tells two swarms apart, so tiles give way
+    // to it rather than the other way round.
+    @Test func aCrowdedStripKeepsRoomForTheRunsState() {
+        for count in [5, 9, 14] {
+            let plan = SidebarCrew.plan(count: count, width: Self.card)
+            let places = plan.tiles + (plan.rest > 0 ? 1 : 0)
+            #expect(plan.tiles + plan.rest == count)
+            // Closed up, but never onto each other.
+            #expect(plan.step > SwarmMetrics.postTile)
+            let edge = Space.md + Space.xxs
+            let first = edge * 2 + SwarmMetrics.crewMark
+            let lastEdge = first + CGFloat(places - 1) * plan.step + SwarmMetrics.postTile
+            #expect(lastEdge <= Self.card - edge - SwarmMetrics.crewCountRoom)
+        }
+    }
+
+    @Test func aTeamTooLargeForTheStripEndsInATileThatCountsTheOthers() {
         let plan = SidebarCrew.plan(count: 9, width: Self.card)
-        #expect(plan.tiles == 9)
-        #expect(plan.rest == 0)
-        // Closed up, but never onto each other.
-        #expect(plan.step < SwarmMetrics.crewStep)
-        #expect(plan.step > SwarmMetrics.postTile)
-        #expect(!plan.showsCount)
+        #expect(plan.rest > 1)
+        #expect(plan.tiles + plan.rest == 9)
+        let wide = SidebarCrew.plan(count: 14, width: 600)
+        #expect(wide.tiles == SwarmMetrics.crewPlaces - 1)
+        #expect(wide.rest == 6)
     }
 
-    @Test func aLargerTeamEndsInATileThatCountsTheOthers() {
-        let plan = SidebarCrew.plan(count: 14, width: Self.card)
-        #expect(plan.tiles == SwarmMetrics.crewPlaces - 1)
-        #expect(plan.rest == 6)
-        #expect(plan.tiles + plan.rest == 14)
-    }
-
-    @Test func theCountGivesWayBeforeTheTiles() {
-        #expect(SidebarCrew.plan(count: 6, width: 400).showsCount)
-        let tight = SidebarCrew.plan(count: 6, width: Self.card)
-        #expect(!tight.showsCount)
-        #expect(tight.step == SwarmMetrics.crewStep)
-    }
-
-    @Test func theCountSaysWhoNeedsThePersonFirst() {
+    @Test func theStatusSaysWhoNeedsThePersonFirst() {
         var team = rows(3)
-        #expect(SidebarCrew.count(of: team) == ("3 working", false))
+        #expect(SidebarCrew.status(of: team) == .init(text: "3 working", tone: .working))
         team[1].standing = .needsYou
-        #expect(SidebarCrew.count(of: team) == ("1 needs you", true))
+        #expect(SidebarCrew.status(of: team) == .init(text: "1 needs you", tone: .needsYou))
         team[2].standing = .needsYou
-        #expect(SidebarCrew.count(of: team) == ("2 need you", true))
-        #expect(SidebarCrew.count(of: rows(2, standing: .standingBy)) == ("Standing by", false))
+        #expect(SidebarCrew.status(of: team) == .init(text: "2 need you", tone: .needsYou))
+        #expect(SidebarCrew.status(of: rows(2, standing: .standingBy)) == .init(text: "Standing by", tone: .quiet))
+    }
+
+    @Test func aFinishedRunSaysSoAndWhatItMerged() {
+        #expect(SidebarCrew.status(of: [], finished: .init(merged: 3))
+                == .init(text: "Finished, 3 merged", tone: .finished))
+        #expect(SidebarCrew.status(of: [], finished: .init(merged: 0)) == .init(text: "Finished", tone: .finished))
+    }
+
+    @Test func theHeadingTallySaysHowManySwarmsRunAndWhoWaits() {
+        #expect(SidebarSwarmTally(live: 1).text == "1 swarm running")
+        #expect(SidebarSwarmTally(live: 3, asking: 1).text == "3 swarms running, 1 waiting for you")
     }
 
     // The ring round a tile's dot is cut from the strip's colour, so it has to be the

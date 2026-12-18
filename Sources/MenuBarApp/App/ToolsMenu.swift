@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The setup and utility screens folded behind one control, so the screens that offer it
 // keep belonging to the work rather than to the app. Each card carries its state under
@@ -14,6 +15,7 @@ struct ToolsMenuActions {
     let openDispatch: () -> Void
     let openShortcuts: () -> Void
     let openSettings: () -> Void
+    let openAgentUpdate: (AgentKind) -> Void
 }
 
 extension View {
@@ -34,6 +36,8 @@ private struct ToolsMenuModifier: ViewModifier {
     @Environment(DispatchAuthStore.self) private var dispatchAuth
     @Environment(ShortcutStore.self) private var shortcuts
     @Environment(AppUpdateChecker.self) private var appUpdates
+    @Environment(SessionRunner.self) private var runner
+    @Environment(AppSettings.self) private var settings
 
     func body(content: Content) -> some View {
         content.appMenu(edge: edge, refreshOnOpen: { await docker.refresh() }) { entries }
@@ -60,13 +64,19 @@ private struct ToolsMenuModifier: ViewModifier {
                              handler: actions.openShortcuts)
             ])
         ]
-        if let release = appUpdates.availableRelease {
+        let outdatedAgents = runner.catalog.agentInfo.outdated { settings.checksForUpdates(for: $0) }
+        if appUpdates.availableRelease != nil || !outdatedAgents.isEmpty {
             entries.append(.separator)
+        }
+        if let release = appUpdates.availableRelease {
             entries.append(.item("Teya Code Station \(release.version)",
                                  icon: updateIcon,
                                  showsUpdate: true,
                                  subtitle: updateSubtitle,
                                  action: takeUpdate))
+        }
+        for update in outdatedAgents {
+            entries.append(agentUpdateItem(update))
         }
         entries.append(.separator)
         entries.append(.item("Settings", detail: "⌘,", action: actions.openSettings))
@@ -107,6 +117,25 @@ private struct ToolsMenuModifier: ViewModifier {
         case .ready: "Restart to finish"
         case .failed: "The update failed - try again"
         }
+    }
+
+    // The app does not update agents, so the row only says the CLI is behind and opens
+    // its card in Settings, which names the command to run.
+    private func agentUpdateItem(_ update: AgentUpdate) -> MenuEntry {
+        let agent = update.agent
+        let subtitle: String = if update.isUnsupported {
+            "Too old for Code Station"
+        } else if let installed = update.installedVersion, let latest = update.latestVersion {
+            "\(installed) installed, \(latest) is out"
+        } else {
+            "Out of date"
+        }
+        return .item(agent.title,
+                     icon: update.isUnsupported ? "exclamationmark.triangle" : "exclamationmark.circle",
+                     iconTint: update.isUnsupported ? Theme.warningText : nil,
+                     showsUpdate: true,
+                     subtitle: subtitle,
+                     action: { actions.openAgentUpdate(agent) })
     }
 
     private var dockerDetail: (text: String, colour: Color?) {

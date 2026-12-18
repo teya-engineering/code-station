@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Everything behind Home's glance, opened in place under its card. Every section reads
 // from the same report, so a stretch or a filter changes them all in one movement.

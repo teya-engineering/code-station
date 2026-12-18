@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Questions about the whole change are asked and answered in a card that grows out of the
 // session header, over the diff, rather than at the foot of the file list.

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // The whole window: one sidebar listing projects and their sessions. The detail pane
 // belongs to the session being worked on; MCP servers are configured in a sheet on
@@ -14,6 +15,8 @@ struct RootView: View {
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(SessionRunner.self) private var runner
     @Environment(MobileAccessController.self) private var mobileAccess
+    @Environment(EngineServer.self) private var engineServer: EngineServer?
+    @Environment(RemoteEngineLink.self) private var remoteMac: RemoteEngineLink?
     @Environment(CleanupCoordinator.self) private var cleanup
     @Environment(PullRequestReviewStore.self) private var pullRequestReviews
     @Environment(AppUpdateChecker.self) private var appUpdates
@@ -25,6 +28,7 @@ struct RootView: View {
     // replace it rather than stack, so which one is showing is a single choice.
     @State private var sheet: Sheet?
     @State private var settingsTarget: SettingsSearchTarget?
+    @State private var settingsAgent: AgentKind?
     @State private var dismissedAttention: Attention?
     // Raised by the file being read in the detail pane while it holds Command-F.
     @State private var paneOwnsFindShortcut = false
@@ -43,7 +47,7 @@ struct RootView: View {
                 sheetContent(sheet).background(QuitConfirmation()).appOverlays()
             }
             .onChange(of: sheet) { _, now in
-                if now != .settings { settingsTarget = nil }
+                if now != .settings { settingsTarget = nil; settingsAgent = nil }
             }
             // Outermost, so the sheets see the person's keys as well.
             .environment(\.keyBindings, settings.keyBindings)
@@ -159,6 +163,17 @@ struct RootView: View {
             .onChange(of: attention) { oldValue, newValue in
                 if oldValue != newValue { dismissedAttention = nil }
             }
+            .task {
+                await engineServer?.setEnabled(settings.engineServerEnabled)
+            }
+            .onChange(of: settings.engineServerEnabled) { _, enabled in
+                Task { await engineServer?.setEnabled(enabled) }
+            }
+            .onChange(of: settings.remoteMacEnabled) { _, enabled in
+                guard !enabled else { return }
+                remoteMac?.disconnect()
+                if store.selection == .remote { store.selectHome() }
+            }
             .onAppear {
                 mobileAccess.setEnabled(settings.mobileAccessEnabled)
                 mobileAccess.pairingLifetime = settings.mobilePairingLifetime
@@ -199,6 +214,9 @@ struct RootView: View {
                 }
             }
             .task { await appUpdates.keepChecking() }
+            .task {
+                await runner.catalog.agentInfo.keepCheckingForUpdates { settings.checksForUpdates(for: $0) }
+            }
             // Only Claude's own report counts: another agent's would merge Claude's older
             // windows back over a newer read of the account.
             .onChange(of: runner.rateLimitsUpdatedAt[.claudeCode]) { _, _ in
@@ -279,7 +297,8 @@ struct RootView: View {
         case .servers: ConfigManagerView()
         case .skills: SkillsView(manager: skills)
         case .docker: DockerView()
-        case .settings: SettingsView(skills: skills, initialTarget: settingsTarget)
+        case .settings: SettingsView(skills: skills, initialTarget: settingsTarget,
+                                     initialAgent: settingsAgent)
         case .dispatch: DispatchView()
         case .shortcuts: ShortcutsView()
         case .oldSessions:
@@ -309,7 +328,12 @@ struct RootView: View {
                          openDocker: { sheet = .docker },
                          openDispatch: { sheet = .dispatch },
                          openShortcuts: { sheet = .shortcuts },
-                         openSettings: { sheet = .settings })
+                         openSettings: { sheet = .settings },
+                         openAgentUpdate: { agent in
+                             settingsTarget = .agentDetails
+                             settingsAgent = agent
+                             sheet = .settings
+                         })
     }
 
     private var persistenceError: String? {
@@ -384,6 +408,9 @@ struct RootView: View {
             switch store.selection {
             case .home:
                 home
+            case .remote:
+                RemoteMacView()
+                    .transition(.headerPage(reduceMotion: reduceMotion))
             case .session(let id):
                 let opening = store.sessionOpenRequest?.sessionID == id
                     ? store.sessionOpenRequest?.destination ?? .conversation

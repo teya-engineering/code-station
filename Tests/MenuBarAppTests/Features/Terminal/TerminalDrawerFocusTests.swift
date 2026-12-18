@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What the header's button and the terminal key ask of the drawer. Every screen goes
 // through these, so they decide the behaviour once.

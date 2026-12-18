@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Where the lanes of one board stand. Room is kept for every member the person asked
 // for, so the lanes hold still while the team joins.
@@ -6,7 +7,9 @@ struct LoomLayout: Equatable {
     let lanes: Int
 
     var step: CGFloat {
-        lanes > SwarmMetrics.lanesBeforeTight ? SwarmMetrics.laneStepTight : SwarmMetrics.laneStep
+        guard lanes > SwarmMetrics.lanesBeforeTight else { return SwarmMetrics.laneStep }
+        // Keep the posts readable even when the coordinator keeps adding workers.
+        return min(SwarmMetrics.laneStepTight, SwarmMetrics.laneSpanMax / CGFloat(lanes - 1))
     }
 
     func x(_ lane: Int) -> CGFloat { SwarmMetrics.trunk + CGFloat(lane) * step }
@@ -463,15 +466,6 @@ extension SwarmHeads.Head {
         }
     }
 
-    var stateWord: String {
-        switch standing {
-        case .needsYou: "NEEDS YOU"
-        case .working: "WORKING"
-        case .standingBy: member.merged == nil ? "STANDING BY" : "MERGED"
-        case .stoodDown: member.merged == nil ? "REMOVED" : "MERGED"
-        }
-    }
-
     var stateInk: Color {
         switch standing {
         case .needsYou: Theme.attentionText
@@ -487,20 +481,28 @@ extension SwarmHeads.Head {
 // bot says, where its work stands, and the way into its session.
 struct SwarmMemberCard: View {
     let head: SwarmHeads.Head
+    let state: SwarmSeatState
     // Picks which of the bot's lines a working member says.
     var turn = 0
     var branch: String? = nil
-    var progress: SwarmGit.Progress? = nil
     var width = SwarmMetrics.memberCard
     // Nil for a member with no session to open: one that is gone, or the one being read.
     var open: (() -> Void)? = nil
     // Opens the board with this member's posts lit.
-    var posts: (() -> Void)? = nil
+    let posts: () -> Void
+    let back: () -> Void
+    let review: () -> Void
     let close: () -> Void
+
+    @Environment(SwarmStore.self) private var swarms: SwarmStore?
+    @State private var progress: SwarmGit.Progress?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.md + Space.xxs) {
+            HStack(spacing: Space.md) {
+                GlyphButton(icon: "chevron.left", side: ControlHeight.sm, action: back)
+                    .appTooltip("Back to team")
+                    .accessibilityLabel("Back to team")
                 BobbleHead(image: head.face.image, colour: head.face.colour, role: head.face.role,
                            standing: head.tileStanding, width: SwarmMetrics.cardHead)
                 VStack(alignment: .leading, spacing: Space.xxs) {
@@ -526,6 +528,12 @@ struct SwarmMemberCard: View {
                 .padding(.top, Space.md + Space.xxs)
             work
                 .padding(.top, Space.sm)
+            if state == .needsYou {
+                ActionButton(title: "Review question", tone: .attentionOutlined, height: ControlHeight.sm,
+                             icon: "exclamationmark.circle", action: review)
+                    .padding(.top, Space.md)
+                    .transition(.fadeIn)
+            }
             Hairline()
                 .padding(.top, Space.lg)
             HStack(spacing: Space.md) {
@@ -538,9 +546,7 @@ struct SwarmMemberCard: View {
                         .foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: Space.sm)
-                if let posts {
-                    InlineLink(title: "See its posts", action: posts)
-                }
+                InlineLink(title: "See its posts", action: posts)
             }
             .padding(.top, Space.md + Space.xxs)
         }
@@ -551,6 +557,13 @@ struct SwarmMemberCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("@\(head.member.name)")
         .accessibilityIdentifier("swarm-member-\(head.member.name)")
+        .task(id: head.standing) {
+            let member = head.member
+            guard member.role == .worker, member.merged == nil, !member.removed,
+                  let swarms, let (swarm, _) = swarms.membership(of: member.sessionID) else { return }
+            let value = await swarms.progress(of: member.name, in: swarm.id)
+            if !Task.isCancelled { progress = value }
+        }
     }
 
     private func nameLine(showsRole: Bool) -> some View {
@@ -566,7 +579,7 @@ struct SwarmMemberCard: View {
             if head.isViewer {
                 MonoChip(text: "YOU", bordered: true).fixedSize()
             }
-            Text(head.stateWord).capsText().foregroundStyle(head.stateInk)
+            Text(state.rawValue.uppercased()).capsText().foregroundStyle(head.stateInk)
                 .fixedSize()
                 .contentTransition(.opacity)
         }
@@ -614,6 +627,9 @@ struct SwarmMemberCard: View {
                     Text(branch).font(Typography.data).foregroundStyle(.secondary)
                         .truncationMode(.head)
                 }
+                let progress = head.member.merged.map {
+                    SwarmGit.Progress(commits: $0.commits, added: $0.added, removed: $0.removed)
+                } ?? progress
                 if let progress, progress.commits > 0 {
                     DiffPair(added: progress.added, removed: progress.removed)
                         .fixedSize()

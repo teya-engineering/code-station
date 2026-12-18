@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Framing a problem for the agent this session already has. Which projects, which agent
 // and which model are settled the moment a session exists, so the tab asks one question
@@ -484,18 +485,15 @@ struct TroubleshootTabView: View {
                 }
             }
 
-            // Claude is told about the servers added to it by hand as well, since they
-            // pass through the filtered configuration and may also be deferred.
+            // Claude is told about the servers added to it by hand as well, since it loads
+            // them alongside the app's and they may also be deferred.
             let managedNames = Set(managedServers.map(\.name))
-            let ownServerNames = session.agent == .claudeCode && !managedServers.isEmpty
+            let ownServerNames = session.agent == .claudeCode
                 ? claude.entries.keys.filter { !managedNames.contains($0) }
                 : []
 
             var settings = store.session(sessionID)?.settings ?? SessionSettings()
             settings.mcpServersEnabled = enableMCPServers
-            settings.allowedMCPServerNames = enableMCPServers && !managedServers.isEmpty
-                ? managedServers.map(\.name)
-                : nil
             settings.disabledMCPServers = disabledServers.isEmpty ? nil : disabledServers
             settings.disabledMCPServerNames = nil
             store.setSettings(settings, for: sessionID)

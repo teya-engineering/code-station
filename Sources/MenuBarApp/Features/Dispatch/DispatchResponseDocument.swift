@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 struct DispatchResponseDocument: Sendable {
     struct Table: Sendable {

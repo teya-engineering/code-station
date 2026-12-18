@@ -1,5 +1,6 @@
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Reading `docker ps` is a guess at another program's output, so the two places that
 // guess could be wrong are covered here: the fields we pick out of its JSON, and the

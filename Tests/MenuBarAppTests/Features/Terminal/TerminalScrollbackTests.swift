@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // How far back a drawer shell can be scrolled, picked in Settings.
 @MainActor

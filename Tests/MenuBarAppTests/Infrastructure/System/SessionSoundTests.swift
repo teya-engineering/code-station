@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The sound is read back from a raw string that a user or an older build can have left
 // in any shape, so what an unknown or missing value falls back to is pinned down.

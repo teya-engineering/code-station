@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A folded post keeps the board an overview: a long post takes no more room than its
 // header and first lines until it is opened.
@@ -28,5 +29,30 @@ struct SwarmPostRowTests {
 
     @Test func aShortPostLooksTheSameFoldedOrOpen() {
         #expect(height(of: "Done: a42f4dd", unfolded: false) == height(of: "Done: a42f4dd", unfolded: true))
+    }
+}
+
+// The notices sit above the feed, so however many are pinned they must leave the posts
+// room to be read.
+@MainActor
+struct SwarmNoticesTests {
+    private func height(of count: Int) -> CGFloat {
+        let notices = (1...count).map {
+            Swarm.Notice(number: $0, from: "fix-\($0)", text: "Running the full test suite in the parser package.",
+                         date: .now, untilTurnEnds: $0.isMultiple(of: 2))
+        }
+        let strip = NSHostingView(rootView: SwarmNotices(notices: notices, faces: [:], isWorking: { _ in true },
+                                                         takeDown: { _ in })
+            .environment(TooltipPresenter())
+            .frame(width: SwarmMetrics.boardWidth))
+        strip.layoutSubtreeIfNeeded()
+        return strip.fittingSize.height
+    }
+
+    @Test func manyNoticesScrollInsteadOfPushingTheFeedAway() {
+        let one = height(of: 1)
+        let many = height(of: 30)
+        #expect(one > 0 && one < many)
+        #expect(many <= ScrollCap.short + Space.xxxl * 2)
     }
 }

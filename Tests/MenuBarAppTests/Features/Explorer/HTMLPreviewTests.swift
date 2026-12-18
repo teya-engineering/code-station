@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import WebKit
 @testable import MenuBarApp
+@testable import StationCore
 
 struct HTMLPreviewTests {
     private let marker = "\u{E200}visualize\u{E202}{\"path\":\"output/preview.html\",\"title\":\"Agent preview\",\"mode\":\"wide\"}\u{E201}"

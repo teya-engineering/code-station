@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A tick on a changed file saying it has been read, the way GitHub's Viewed box works.
 // It is an outlined pill with the checkbox inside, so it reads as the file's own state
@@ -32,14 +33,14 @@ struct ViewedToggle: View {
             .frame(height: height)
             .surface(fill, cornerRadius: height * 0.25, border: stroke)
             .contentShape(RoundedRectangle(cornerRadius: height * 0.25))
+            .motion(Motion.control, value: isOn)
+            .motion(Motion.control, value: edited)
+            .motion(Motion.hover, value: lit)
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.4)
         .hoverLift(hovering)
         .onPointerHover { hovering = $0 }
-        .motion(Motion.control, value: isOn)
-        .motion(Motion.control, value: edited)
-        .motion(Motion.hover, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Viewed")
         .accessibilityValue(isOn ? "On" : "Off")

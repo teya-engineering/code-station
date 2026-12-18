@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct MarkdownEditor: View {
     let documentID: String

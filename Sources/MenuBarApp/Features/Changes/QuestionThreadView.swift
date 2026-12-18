@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A side copy of the session: the agent's mark in a dashed ring, so it reads as the same
 // agent but not the same conversation. The ring turns while it answers.

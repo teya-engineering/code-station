@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct SkillShelfTests {
     private let scratch = ScratchDirectory(prefix: "kiro-skills")

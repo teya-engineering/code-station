@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What the app says before it deletes a session. The action is offered from the sidebar
 // and from every detail pane, and the confirmation is the only place the reader is told

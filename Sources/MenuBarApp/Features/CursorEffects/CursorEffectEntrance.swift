@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import StationCore
 
 // Geometry is sampled once for Core Animation and evaluated directly for inspection.
 @MainActor

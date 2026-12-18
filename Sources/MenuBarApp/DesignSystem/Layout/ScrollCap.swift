@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 extension View {
     // For a ScrollView that sits inside a taller page, such as a card in the transcript.

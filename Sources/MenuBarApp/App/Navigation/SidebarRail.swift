@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The connector under an expanded sidebar row stops at its last child. Each marker is
 // anchored to its row so mixed row heights keep the line and dots aligned.

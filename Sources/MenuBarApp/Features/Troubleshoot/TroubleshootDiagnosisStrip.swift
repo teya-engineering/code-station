@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The line over a diagnosis's conversation, from the moment the brief is sent: what state
 // the agent is in and for how long, where it is looking, the window it was given, who is

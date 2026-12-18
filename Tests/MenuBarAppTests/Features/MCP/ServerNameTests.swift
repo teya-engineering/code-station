@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Claude Code refuses a server name outside letters, numbers, hyphens and underscores,
 // so the app holds every name to that before it reaches an agent.
@@ -109,14 +110,12 @@ struct ServerNameTests {
 
     @Test func aRenameKeepsTheServerSwitchedOffInASession() {
         var settings = SessionSettings(
-            allowedMCPServerNames: ["prod-db", "docs"],
             disabledMCPServers: [DisabledMCPServer(name: "prod-db", transport: .stdio),
                                  DisabledMCPServer(name: "docs", transport: .streamableHTTP)],
             disabledMCPServerNames: ["prod-db"])
 
         settings.renameMCPServer("prod-db", to: "prod-db-ro")
 
-        #expect(settings.allowedMCPServerNames == ["prod-db-ro", "docs"])
         #expect(settings.disabledMCPServers == [DisabledMCPServer(name: "prod-db-ro", transport: .stdio),
                                                 DisabledMCPServer(name: "docs", transport: .streamableHTTP)])
         #expect(settings.disabledMCPServerNames == ["prod-db-ro"])

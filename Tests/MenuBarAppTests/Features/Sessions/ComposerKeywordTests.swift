@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The field colours the thinking keyword with temporary attributes, which belong to the
 // layout manager rather than to the text, so what a reader sees is only readable back off

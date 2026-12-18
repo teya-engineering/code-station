@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // How many log lines landed in each stretch of a result, split by how serious they were.
 // It is counted from the lines the result holds, so it is only as whole as the result is.

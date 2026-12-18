@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What Stats reads out of a conversation, how the report adds it up over a stretch of
 // days, and that nothing is written down until the person turns Stats on.

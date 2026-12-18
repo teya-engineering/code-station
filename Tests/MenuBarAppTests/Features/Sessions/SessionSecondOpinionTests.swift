@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // What a second opinion asked from a session is about, and where its request goes.
 @MainActor
@@ -90,6 +91,61 @@ struct SessionSecondOpinionTests {
         opinion.close()
         #expect(opinion.ask == nil)
         #expect(!opinion.railShows(latest))
+    }
+
+    @Test func onlyAPlanTakesThePlaceOfTheLastAnswerInTheHeader() async throws {
+        let fixture = try RunnerHarness(agent: .claudeCode, script: #"""
+        printf '%s\n' '{"type":"control_request","request_id":"tool","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm test"}}}'
+        printf '%s\n' '{"type":"control_request","request_id":"choice","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Retry?","options":[{"label":"Yes"}]}]}}}'
+        printf '%s\n' '{"type":"control_request","request_id":"plan","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"# Retry once"}}}'
+        wait_for "$folder/finish"
+        """#)
+        defer { fixture.tearDown() }
+        let id = fixture.session.id
+        let runner = fixture.runner
+        fixture.store.append(asked, to: id)
+        fixture.store.append(answer, to: id)
+        runner.send(followUp.text, sessionID: id)
+
+        func headerSubject() -> ChatSecondOpinion.Subject? {
+            SessionSecondOpinion.facts(fixture.session, picked: nil, origin: .header,
+                                       screen: .init(), runner: runner, gitStats: gitStats).chatSubject
+        }
+
+        for tool in ["Bash", "AskUserQuestion"] {
+            try #require(await waitUntil { runner.question(id) != nil })
+            let request = try #require(runner.question(id))
+            #expect(request.toolName == tool)
+            #expect(headerSubject() == SessionSecondOpinion.answerSubject(answer, in: messages))
+            #expect(SessionSecondOpinion.planID(request) == nil)
+            runner.answer(request, with: .deny, sessionID: id)
+        }
+
+        try #require(await waitUntil { runner.question(id) != nil })
+        let plan = try #require(headerSubject())
+        #expect(plan.kind == .plan)
+        #expect(plan.text == "# Retry once")
+        #expect(plan.request == followUp.text)
+        #expect(SessionSecondOpinion.pendingPlan(for: plan, request: runner.question(id)) != nil)
+    }
+
+    @Test func aReviewCanOnlyApproveTheExactRequestItJudged() throws {
+        let input: [String: Any] = ["tool_name": "ExitPlanMode", "input": ["plan": "Retry once"]]
+        let plan = try #require(PermissionRequest.parse(id: "1", request: input, projectPath: ""))
+        let subject = try #require(SessionSecondOpinion.planSubject(plan, in: messages))
+        let repeated = try #require(PermissionRequest.parse(id: "1", request: input, projectPath: ""))
+        let command = try #require(PermissionRequest.parse(id: "1", request: [
+            "tool_name": "Bash", "input": ["command": "Retry once"]
+        ], projectPath: ""))
+        var question = PermissionRequest.question(id: "1", [["question": "Retry?"]])
+        question.subjectIsMarkdown = true
+
+        #expect(SessionSecondOpinion.pendingPlan(for: subject, request: plan) == plan)
+        #expect(SessionSecondOpinion.pendingPlan(for: subject, request: nil) == nil)
+        #expect(SessionSecondOpinion.pendingPlan(for: subject, request: repeated) == nil)
+        #expect(SessionSecondOpinion.pendingPlan(for: subject, request: command) == nil)
+        #expect(SessionSecondOpinion.pendingPlan(for: subject, request: question) == nil)
+        #expect(SessionSecondOpinion.planSubject(question, in: messages) == nil)
     }
 
     @Test func aPickedAnswerOpensWhereItWasPressed() {

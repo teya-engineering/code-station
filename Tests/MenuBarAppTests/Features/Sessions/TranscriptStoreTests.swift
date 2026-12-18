@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Where a conversation lives and when it is in memory. A session the app is not showing
 // has to cost nothing but its record, and still be able to say what it did - so what the
@@ -151,6 +152,25 @@ struct TranscriptStoreTests {
         #expect(!store.isTranscriptLoaded(session.id))
     }
 
+    @Test func swarmViewsShareAReadAndReleaseItIndependently() async throws {
+        let project = try project()
+        let member = store.newSession(in: project.id)
+        store.append(ChatMessage(role: .assistant, tools: [edit()]), to: member.id)
+        let lead = store.newSession(in: project.id)
+        #expect(store.save())
+        let first = ProjectStore.TranscriptHold.swarm(UUID())
+        let second = ProjectStore.TranscriptHold.swarm(UUID())
+        store.hold(member.id, for: first)
+        store.hold(member.id, for: second)
+        #expect(store.isTranscriptLoading(member.id))
+        await store.transcriptReady(member.id)
+        store.release(member.id, for: first)
+        #expect(store.selection == .session(lead.id))
+        #expect(store.messages(of: member.id).first?.tools.first?.name == "Edit")
+        store.release(member.id, for: second)
+        #expect(!store.isTranscriptLoaded(member.id))
+    }
+
     // Opening a session reads its conversation off the main actor, so the click that
     // opened it returns before the messages are there.
     @Test func readsAnOpenedConversationWithoutBlockingTheClick() async throws {
@@ -255,38 +275,90 @@ struct TranscriptStoreTests {
         var window = TranscriptWindow(openingPage: 3, step: 3)
 
         #expect(window.visibleMessages(in: messages).map(\.text) == ["5", "6", "7"])
-        #expect(window.hiddenCount(totalCount: messages.count) == 5)
+        #expect(window.hiddenCount(in: messages) == 5)
 
-        window.loadEarlier(totalCount: messages.count)
+        window.loadEarlier(in: messages)
         #expect(window.visibleMessages(in: messages).map(\.text) == ["2", "3", "4", "5", "6", "7"])
-        #expect(window.hiddenCount(totalCount: messages.count) == 2)
+        #expect(window.hiddenCount(in: messages) == 2)
 
-        window.loadEarlier(totalCount: messages.count)
+        window.loadEarlier(in: messages)
         #expect(window.visibleMessages(in: messages).map(\.text)
             == ["0", "1", "2", "3", "4", "5", "6", "7"])
-        #expect(window.hiddenCount(totalCount: messages.count) == 0)
+        #expect(window.hiddenCount(in: messages) == 0)
     }
 
     // Opening is paid before anything is on screen, reading back is asked for, so the
     // second page is not held to the size of the first.
     @Test func transcriptWindowReadsBackInLargerPagesThanItOpensWith() {
+        let messages = (0..<20).map { ChatMessage(role: .user, text: "\($0)") }
         var window = TranscriptWindow(openingPage: 2, step: 6)
 
         #expect(window.visibleCount == 2)
 
-        window.loadEarlier(totalCount: 20)
+        window.loadEarlier(in: messages)
 
         #expect(window.visibleCount == 8)
     }
 
     @Test func transcriptWindowResetsWhenAViewChangesSessions() {
+        let messages = (0..<5).map { ChatMessage(role: .user, text: "\($0)") }
         var window = TranscriptWindow(openingPage: 2, step: 2)
-        window.loadEarlier(totalCount: 5)
+        window.loadEarlier(in: messages)
         #expect(window.visibleCount == 4)
 
         window.reset()
 
         #expect(window.visibleCount == 2)
+        #expect(window.visibleMessages(in: messages).map(\.text) == ["3", "4"])
+    }
+
+    // A long answer costs as much to open as many short ones, so the opening page stops
+    // when its budget is spent, but never before the last prompt and its answer.
+    @Test func transcriptWindowOpensWithWhatFitsItsBudget() {
+        let short = (0..<10).map { ChatMessage(role: .assistant, text: "line \($0)") }
+        let table = Array(repeating: "| a | b |", count: 40).joined(separator: "\n")
+        let messages = short + [ChatMessage(role: .user, text: "Compare them"),
+                                ChatMessage(role: .assistant, text: table)]
+
+        let window = TranscriptWindow(openingPage: 20, openingWeight: 45)
+        #expect(window.visibleMessages(in: messages).map(\.text)
+            == ["line 6", "line 7", "line 8", "line 9", "Compare them", table])
+
+        let tight = TranscriptWindow(openingPage: 20, openingWeight: 5)
+        #expect(tight.visibleMessages(in: messages).map(\.text) == ["Compare them", table])
+    }
+
+    @Test func transcriptWindowCountsToolCallsOnOpeningAndLoadsWholeMessagesWhenPagingBack() {
+        let history = (0..<30).map { ChatMessage(role: .user, text: "Message \($0)") }
+        let messages = history + [
+            ChatMessage(role: .assistant, text: "Done", tools: (0..<148).map { _ in edit() }),
+            ChatMessage(role: .user, text: "Commit"),
+            ChatMessage(role: .assistant, text: "Committed")
+        ]
+        var window = TranscriptWindow()
+        window.settle(in: messages)
+        #expect(window.visibleMessages(in: messages) == messages.suffix(2))
+
+        window.loadEarlier(in: messages)
+        #expect(window.visibleMessages(in: messages) == messages.suffix(27))
+        window.loadEarlier(in: messages)
+        #expect(window.visibleMessages(in: messages) == messages[...])
+    }
+
+    // Once the conversation is on screen, a reply growing as it streams must not push
+    // rows out from under someone reading, and new messages add to the window until it
+    // is as large as the opening page may be.
+    @Test func transcriptWindowKeepsItsRowsOnceSettled() {
+        var messages = (0..<10).map { ChatMessage(role: .assistant, text: "line \($0)") }
+        var window = TranscriptWindow(openingPage: 6, openingWeight: 3)
+        window.settle(in: messages)
+        #expect(window.visibleMessages(in: messages).map(\.text) == ["line 7", "line 8", "line 9"])
+
+        messages[9].text += Array(repeating: "\nmore", count: 50).joined()
+        #expect(window.visibleMessages(in: messages).count == 3)
+
+        messages += (10..<14).map { ChatMessage(role: .assistant, text: "line \($0)") }
+        #expect(window.visibleMessages(in: messages).map(\.id) == messages[8...].map(\.id))
     }
 
     // A turn runs in a session nobody has open, and the reply has to land somewhere.

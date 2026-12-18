@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct PairedMenuTests {
@@ -138,7 +139,7 @@ struct PairedMenuTests {
     }
 
     @Test(arguments: [false, true])
-    func picksKeepTheMenuOpenAndADimmedRowCannotBePicked(reduceMotion: Bool) async throws {
+    func aPickClosesTheMenuAndADimmedRowCannotBePicked(reduceMotion: Bool) async throws {
         _ = NSApplication.shared
         let model = PickedPair()
         let button = FrameAnchor()
@@ -156,29 +157,38 @@ struct PairedMenuTests {
         NSApp.activate(ignoringOtherApps: true)
         defer { window.close() }
 
-        await settle(host.view)
-        try click(try #require(button.frame()).center, in: window)
-        await settle(host.view)
-        let list = frame(of: try #require(scrollView(in: host.view)), in: host.view)
-        let column = (list.width - PairedMenuMetrics.wireGap) / 2
-        func row(_ index: Int, partner: Bool) -> CGPoint {
-            CGPoint(x: list.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
-                    y: list.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * PairedMenuMetrics.row)
+        func open() async throws -> (Int, Bool) -> CGPoint {
+            try click(try #require(button.frame()).center, in: window)
+            await settle(host.view)
+            let list = frame(of: try #require(scrollView(in: host.view)), in: host.view)
+            let column = (list.width - PairedMenuMetrics.wireGap) / 2
+            return { index, partner in
+                CGPoint(x: list.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
+                        y: list.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * PairedMenuMetrics.row)
+            }
         }
 
-        // Sonnet on the left, then Fable on the right: both land and the menu stays.
-        try click(row(3, partner: false), in: window)
+        // Sonnet on the left lands and closes the menu.
+        await settle(host.view)
+        var row = try await open()
+        try click(row(3, false), in: window)
         await settle(host.view)
         #expect(model.model == "sonnet")
-        try click(row(1, partner: true), in: window)
+        #expect(scrollView(in: host.view) == nil)
+
+        // So does Fable on the right.
+        row = try await open()
+        try click(row(1, true), in: window)
         await settle(host.view)
         #expect(model.advisor == "fable")
-        #expect(scrollView(in: host.view) != nil)
+        #expect(scrollView(in: host.view) == nil)
 
-        // Under Opus the Sonnet advisor is dimmed, so a click on it changes nothing.
+        // Under Opus the Sonnet advisor is dimmed, so a click on it changes nothing and
+        // the menu stays.
         model.model = "opus"
         await settle(host.view)
-        try click(row(3, partner: true), in: window)
+        row = try await open()
+        try click(row(3, true), in: window)
         await settle(host.view)
         #expect(model.advisor == "fable")
         #expect(scrollView(in: host.view) != nil)

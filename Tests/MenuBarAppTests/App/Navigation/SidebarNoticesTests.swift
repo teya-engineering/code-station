@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The notices list is the only place in the app that says a session is waiting on a
 // person, so what it puts first and how it words each line is what decides whether that

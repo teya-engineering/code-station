@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+import StationCore
 
 // A short streak of colour running along a thin line for as long as something is on its
 // way, such as a request that has been sent and not yet answered. It takes the size it

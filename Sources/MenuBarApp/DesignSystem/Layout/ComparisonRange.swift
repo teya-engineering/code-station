@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A range names its endpoints without inventing a commit count.
 struct ComparisonRange: View {

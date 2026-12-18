@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 @Suite(.serialized)
@@ -27,11 +28,10 @@ struct SessionFactsLayoutTests {
         let second = PullRequest(number: 96, url: "https://github.com/team/code-station-settings/pull/96")
         let facts = SessionFacts(
             branch: "code-station/f35da721", changes: .init(files: 8, added: 124, removed: 36),
-            pullRequests: [first, second],
-            pullRequestStatuses: [
+            pullRequests: .init([first, second], statuses: [
                 first.url: .init(state: .open, title: "Refine header", headBranch: "topic"),
                 second.url: .init(state: .open, title: "Defaults", headBranch: "topic", isDraft: true)
-            ], model: "Sonnet", cost: 1.24, context: 0.38,
+            ]), model: "Sonnet", cost: 1.24, context: 0.38,
             projects: [
                 .init(id: UUID(), name: "code-station", kind: .lead, branch: "code-station/f35da721",
                       changes: .init(files: 8, added: 124, removed: 36)),
@@ -101,12 +101,11 @@ struct SessionFactsLayoutTests {
         }
         let facts = SessionFacts(
             branch: "code-station/f35da721", changes: .init(files: 3, added: 9, removed: 0),
-            pullRequests: pullRequests,
             // The newest two are still open, the way a long-running session usually ends.
-            pullRequestStatuses: Dictionary(uniqueKeysWithValues: pullRequests.map {
+            pullRequests: .init(pullRequests, statuses: Dictionary(uniqueKeysWithValues: pullRequests.map {
                 ($0.url, PullRequestStatus(state: $0.number >= 39 ? .open : .merged, title: "Change",
                                            headBranch: "topic", isDraft: $0.number == 40))
-            }), model: "Opus", context: 0.27)
+            })), model: "Opus", context: 0.27)
         let (window, host) = show(facts: facts, sessionID: UUID(), chip: chip, monitor: monitor,
                                   reduceMotion: false)
         defer { window.close() }

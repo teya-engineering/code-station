@@ -2,6 +2,7 @@ import Foundation
 import JavaScriptCore
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct MobileAccessTests {
     @Test func mobilePageSplitsFencedMarkdownIntoACodeBlock() throws {
@@ -75,7 +76,7 @@ struct MobileAccessTests {
     }
 
     private func mobileMarkdownOutline(_ text: String) throws -> [String] {
-        let url = try #require(AppResources.bundle.url(
+        let url = try #require(CoreResources.bundle.url(
             forResource: "mobile-session", withExtension: "js"))
         let html = try String(contentsOf: url, encoding: .utf8)
         let start = try #require(html.range(of: "const listItem"))
@@ -102,7 +103,7 @@ struct MobileAccessTests {
     }
 
     @Test func mobilePageRendersQueuedMessageDetails() throws {
-        let url = try #require(AppResources.bundle.url(
+        let url = try #require(CoreResources.bundle.url(
             forResource: "mobile-session", withExtension: "js"))
         let html = try String(contentsOf: url, encoding: .utf8)
         let start = try #require(html.range(of: "const renderQueue"))
@@ -143,7 +144,7 @@ struct MobileAccessTests {
     }
 
     private func mobileFencedSegments(_ text: String) throws -> [[String: String]] {
-        let url = try #require(AppResources.bundle.url(
+        let url = try #require(CoreResources.bundle.url(
             forResource: "mobile-session", withExtension: "js"))
         let html = try String(contentsOf: url, encoding: .utf8)
         let start = try #require(html.range(of: "const fencedSegments"))

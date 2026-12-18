@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 @Suite(.serialized)
@@ -40,7 +41,24 @@ struct SelectionPersistenceTests {
         #expect(writes.count(for: index) == indexWrites)
     }
 
+    @Test func insertingASessionSavesPendingMessagesAndWritesTheIndexOnce() throws {
+        let scratch = ScratchDirectory(prefix: "session-insertion")
+        let writes = FileWriteRecorder()
+        let index = scratch.path("projects.json")
+        let store = ProjectStore(preferences: testPreferences.store, storeURL: index, files: writes.client)
+        let project = try TestStore.project(in: store)
+        let current = store.newSession(in: project.id)
+        store.append(ChatMessage(role: .assistant, text: "Pending reply"), to: current.id)
+        let indexWrites = writes.count(for: index)
 
+        let inserted = try store.insertSession(in: project.id).get()
+
+        #expect(writes.count(for: index) == indexWrites + 1)
+        #expect(store.selection == .session(inserted.id))
+        let reopened = ProjectStore(preferences: testPreferences.store, storeURL: index)
+        #expect(reopened.selection == .session(inserted.id))
+        #expect(reopened.transcript(of: current.id).last?.text == "Pending reply")
+    }
 }
 
 private final class FileWriteRecorder: @unchecked Sendable {

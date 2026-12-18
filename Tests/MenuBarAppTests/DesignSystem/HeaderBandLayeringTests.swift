@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // A band closes itself with a rule, and the session band draws the window reading along
 // the same edge. That edge is also where the band's chips open their cards, so what is

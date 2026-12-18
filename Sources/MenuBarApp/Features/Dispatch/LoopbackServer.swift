@@ -3,6 +3,7 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 import Synchronization
+import StationCore
 
 // A one-shot web server on the loopback interface. The browser finishes the OAuth dance
 // by being redirected here, which is how the authorization code gets back into the app

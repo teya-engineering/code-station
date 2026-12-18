@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Reading what GitHub says about a pull request: which submissions count as a review,
 // how line comments fold into threads, and where a lone comment goes.

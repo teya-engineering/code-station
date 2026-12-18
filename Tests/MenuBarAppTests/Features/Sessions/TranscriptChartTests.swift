@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TranscriptChartTests {
     private func fence(_ payload: String) -> String {

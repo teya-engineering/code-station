@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 struct ArtifactTemplate: Equatable, Sendable {
     let skillName: String

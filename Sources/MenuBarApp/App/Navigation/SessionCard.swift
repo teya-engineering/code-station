@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A session as a compact card. It carries the same state, title and activity the session
 // shows on its project and on Home, so it reads the same wherever it is met.
@@ -72,7 +73,10 @@ struct SessionCard: View {
                                 }
                             }
                             .frame(minHeight: snoozed == nil ? 0 : 74, alignment: .top)
-                        .contentShape(Rectangle())
+                            // The click on this card is what selects it, and a motion
+                            // outside a button never reaches its label on its own click.
+                            .motion(Motion.control, value: selected)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .sidebarFocusRing($cardFocused)

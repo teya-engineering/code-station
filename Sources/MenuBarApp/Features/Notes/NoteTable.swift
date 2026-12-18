@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // A Markdown table in the rich editor. The text view holds one attachment character for
 // it, and this cell draws the grid in its place. The source rides along on the cell, so

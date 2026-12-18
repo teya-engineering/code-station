@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // A line or area chart read as evidence: one lane per unit on a shared time axis, the
 // moments that matter named in a rail above it, and the numbers in a strip over the plot

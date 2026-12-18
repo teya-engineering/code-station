@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The way out of a wait that has no end of its own. A held-open turn is correct behaviour
 // and usually short, but nothing bounds it: a dev server or a watcher keeps the turn alive
@@ -8,14 +9,14 @@ struct WaitingNotice: View {
     @Environment(\.textScale) private var textScale
 
     let since: Date
-    let tasks: [BackgroundTask]
+    let tasks: [StationCore.BackgroundTask]
     // Past the runner's deadline the session reads NEEDS YOU, so the card has to say that
     // it is the thing asking, not go on reading like calm progress.
     let isStale: Bool
     let agentTitle: String
     // Looked up rather than passed in already resolved: the answer costs a walk back
     // through the transcript, and the card is only on screen after minutes of waiting.
-    let command: (BackgroundTask) -> String?
+    let command: (StationCore.BackgroundTask) -> String?
     let onKeepWaiting: () -> Void
     let onEnd: () -> Void
 
@@ -151,7 +152,7 @@ private struct WaitingTaskRow: View {
     @State private var expanded = false
     @State private var hovering = false
     @FocusState private var focused: Bool
-    let task: BackgroundTask
+    let task: StationCore.BackgroundTask
     let command: String?
 
     var body: some View {

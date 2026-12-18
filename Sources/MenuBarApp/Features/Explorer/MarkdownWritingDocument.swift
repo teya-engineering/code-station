@@ -1,5 +1,6 @@
 import Foundation
 import Markdown
+import StationCore
 
 enum MarkdownEditorMode: String, CaseIterable {
     case edit = "Edit", source = "Source", preview = "Preview"

@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // What a diagnosis has found so far, read off its transcript: the traces and log lines the
 // agent drew, the Grafana results it fetched, and its charts. Nothing here is fetched; the

@@ -3,6 +3,7 @@ import ImageIO
 import Testing
 import UniformTypeIdentifiers
 @testable import MenuBarApp
+@testable import StationCore
 
 @MainActor
 struct BotSettingsTests {

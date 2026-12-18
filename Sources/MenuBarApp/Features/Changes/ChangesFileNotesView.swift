@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The count on a file row that folds its comments away or opens them again.
 struct FileNotesBadge: View {

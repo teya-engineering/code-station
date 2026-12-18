@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // Adding a project or a plain folder to a workspace, from a drop in the sidebar or from the workspace's
 // own page. The add happens first and the receipt says what it changed after, with a
@@ -6,13 +7,6 @@ import SwiftUI
 // would only slow the person down.
 @MainActor
 enum WorkspaceAddition {
-    struct Added: Identifiable, Equatable {
-        let id = UUID()
-        let projectID: UUID
-        // The workspace as it stood before the add, which is what an undo puts back.
-        let before: ProjectWorkspace
-    }
-
     // The receipt rises once the landing has been seen, not on top of it.
     static let receiptDelay: Duration = .milliseconds(380)
 

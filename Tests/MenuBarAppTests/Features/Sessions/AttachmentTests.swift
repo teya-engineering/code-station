@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // Reports what a view asks for when it is offered a width, which is how a picture that
 // cannot be made narrower gives itself away.

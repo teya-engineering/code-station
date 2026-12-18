@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The site file decides what a fresh install starts with, and a build that ships without
 // one still has to run, so both halves are pinned down here.

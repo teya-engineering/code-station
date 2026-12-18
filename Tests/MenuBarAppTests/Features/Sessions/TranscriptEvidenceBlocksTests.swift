@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 struct TranscriptEvidenceBlocksTests {
     private static let traceID = "0af7651916cd43dd8448eb211c80319c"
@@ -30,6 +31,58 @@ struct TranscriptEvidenceBlocksTests {
         #expect(ledger.durationNanos == 2_101_000_000)
         #expect(ledger.attributes == [Trace.Attribute(key: "db.system", value: "postgresql")])
         #expect(spec.trace.spans.first?.statusMessage == "upstream timeout")
+    }
+
+    @Test func skipsTimesThatCannotBeScaledAndTruncatesFractionalNanoseconds() throws {
+        let text = """
+            {"omitted":3,"spans":[
+              {"id":"timestamp","service":"api","start":1.8e18,"duration":1},
+              {"id":"early","service":"api","start":-1.0000019,"duration":0.0000019},
+              {"id":"huge","service":"api","start":0,"duration":1e308},
+              {"id":"late","service":"api","start":1,"duration":-1}]}
+            """
+        let spec = try TranscriptTraceSpec.parse(text).get()
+        #expect(spec.trace.spans.map(\.id) == ["early", "late"])
+        #expect(spec.trace.startNanos == -1_000_001)
+        #expect(spec.trace.span("early")?.durationNanos == 1)
+        #expect(spec.trace.span("late")?.durationNanos == 0)
+        #expect(spec.omittedSpans == 5)
+    }
+
+    @Test func skipsSpansWhoseStartOrEndOverflowsOnTheClock() throws {
+        let text = """
+            {"time":"2026-10-23T14:02:08.240Z","spans":[
+              {"id":"start","service":"api","start":8e12,"duration":1},
+              {"id":"end","service":"api","start":7e12,"duration":1e12},
+              {"id":"ok","service":"api","start":0.000001,"duration":0.000002}]}
+            """
+        let spec = try TranscriptTraceSpec.parse(text).get()
+        #expect(spec.trace.spans.map(\.id) == ["ok"])
+        #expect(spec.trace.startNanos == 1_792_764_128_240_000_001)
+        #expect(spec.trace.endNanos == 1_792_764_128_240_000_003)
+        #expect(spec.omittedSpans == 2)
+    }
+
+    @Test func usesRelativeTimesWhenTheClockDateCannotFitInNanoseconds() throws {
+        let text = """
+            {"time":"9999-01-01T00:00:00Z","spans":[{"id":"a","service":"api","start":0,"duration":1}]}
+            """
+        let spec = try TranscriptTraceSpec.parse(text).get()
+        #expect(spec.trace.startNanos == 0)
+        #expect(spec.trace.durationNanos == 1_000_000)
+    }
+
+    @Test func skipsSpansThatMakeTheTraceTooWideAndKeepsTheTotalCountInRange() throws {
+        let text = """
+            {"omitted":\(Int.max),"spans":[
+              {"id":"a","service":"api","start":-5e12,"duration":1},
+              {"id":"b","service":"db","start":5e12,"duration":1},
+              {"id":"c","service":"api","start":0,"duration":1}]}
+            """
+        let spec = try TranscriptTraceSpec.parse(text).get()
+        #expect(spec.trace.spans.map(\.id) == ["a", "c"])
+        #expect(spec.trace.durationNanos == 5_000_000_000_001_000_000)
+        #expect(spec.omittedSpans == Int.max - spec.trace.rows.count)
     }
 
     // A trace past the cap is cut rather than refused, and the cut is counted, so the
@@ -110,6 +163,9 @@ struct TranscriptEvidenceBlocksTests {
 
     @Test func aTraceWithNoUsableSpanIsUnreadable() {
         let unreadable = ["", "not json", #"{"spans":[]}"#,
+                          #"{"spans":[{"id":"a","service":"a","start":9223372036854.775,"duration":0}]}"#,
+                          #"{"spans":[{"id":"a","service":"a","start":-1e308,"duration":0}]}"#,
+                          #"{"spans":[{"id":"a","service":"a","start":0,"duration":1.8e18}]}"#,
                           #"{"spans":[{"id":"  ","service":"a","start":0,"duration":1}]}"#]
         for text in unreadable {
             guard case .failure = TranscriptTraceSpec.parse(text) else {

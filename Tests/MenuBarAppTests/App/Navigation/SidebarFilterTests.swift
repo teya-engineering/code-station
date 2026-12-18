@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 @Suite("Sidebar filter")
 struct SidebarFilterTests {

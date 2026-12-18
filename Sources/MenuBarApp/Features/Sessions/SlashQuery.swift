@@ -1,4 +1,5 @@
 import Foundation
+import StationCore
 
 // A word in a prompt that starts with a slash and may name a command. Ranges count UTF-16
 // units, the way the text field counts them.

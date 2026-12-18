@@ -1,4 +1,5 @@
 import SwiftUI
+import StationCore
 
 // The Agents tab keeps the agent CLIs one click apart while their defaults and account
 // details stay with the agent they belong to.
@@ -8,12 +9,12 @@ struct AgentSettingsView: View {
     @Environment(AccountUsageMonitor.self) private var usageMonitor: AccountUsageMonitor?
     @Environment(\.settingsNote) private var settingsNote
     @State private var selectedAgent: AgentKind
-    @State private var agents = AgentInfoSet()
     @State private var loggingIn: AgentKind?
 
     let requestedAgent: AgentKind?
 
     private var defaults: SessionSettings { runner.catalog.defaults(for: selectedAgent) }
+    private var agents: AgentInfoSet { runner.catalog.agentInfo }
 
     init(selectedAgent: AgentKind,
          requestedAgent: AgentKind? = nil) {
@@ -36,12 +37,12 @@ struct AgentSettingsView: View {
         .onChange(of: requestedAgent) { _, agent in
             if let agent { selectedAgent = agent }
         }
-        .onAppear { agents.refresh(readingUsage: true) }
+        .onAppear { agents.refresh(readingUsage: true, readingUpdates: appSettings.checksForUpdates) }
     }
 
     private func refresh() {
         runner.catalog.refreshAvailableAgents()
-        agents.refresh(readingUsage: true)
+        agents.refresh(readingUsage: true, readingUpdates: appSettings.checksForUpdates)
         Task { await runner.catalog.refreshDiscoveredModels() }
     }
 
@@ -134,7 +135,7 @@ struct AgentSettingsView: View {
                 fileTitle: "Claude Code settings",
                 configFile: ".claude/settings.json",
                 refresh: {
-                    info.refresh(readingUsage: true)
+                    info.refresh(readingUsage: true, readingUpdates: true)
                     Task { await usageMonitor?.refresh(.claudeCode) }
                 })
         case .codex:
@@ -150,7 +151,7 @@ struct AgentSettingsView: View {
                 fileTitle: "Codex config",
                 configFile: ".codex/config.toml",
                 refresh: {
-                    info.refresh(readingUsage: true)
+                    info.refresh(readingUsage: true, readingUpdates: true)
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         case .copilot:
@@ -166,7 +167,7 @@ struct AgentSettingsView: View {
                 fileTitle: "Copilot config",
                 configFile: ".copilot/config.json",
                 refresh: {
-                    info.refresh(readingUsage: true)
+                    info.refresh(readingUsage: true, readingUpdates: true)
                     Task { await usageMonitor?.refresh(.copilot) }
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
@@ -181,7 +182,7 @@ struct AgentSettingsView: View {
                 fileTitle: "Kiro settings",
                 configFile: ".kiro/settings/cli.json",
                 refresh: {
-                    info.refresh(readingUsage: true)
+                    info.refresh(readingUsage: true, readingUpdates: true)
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         case .opencode:
@@ -195,7 +196,7 @@ struct AgentSettingsView: View {
                 fileTitle: "OpenCode config",
                 configFile: ".config/opencode/opencode.json",
                 refresh: {
-                    info.refresh(readingUsage: true)
+                    info.refresh(readingUsage: true, readingUpdates: true)
                     Task { await runner.catalog.refreshDiscoveredModels() }
                 })
         }
@@ -242,17 +243,23 @@ struct AgentSettingsView: View {
         // A check still under way has words for the row but no sign-in to show yet.
         let account = info.account?.summary ?? (info.isCheckingAccount ? "Checking…" : info.accountProblem)
         return Group {
-            detailRow("Version", info.version ?? "…")
-            // A warning, not a block: the minimum is the app's best reading of each CLI's
-            // history, and most of an older CLI may still work.
-            if let version = info.version, agent.isOutdated(version) == true {
-                Text("The app needs \(agent.title) \(agent.minimumVersion) or newer. Some sessions may fail until the CLI is updated.")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .warningCard()
-                    .padding(.horizontal, Space.lg)
-                    .padding(.bottom, Space.md)
+            AgentUpdateView(update: info.update, installedVersion: info.version,
+                            readingVersion: info.isCheckingVersion) {
+                Task {
+                    await info.checkForUpdates()
+                }
             }
+            SettingsRowDivider()
+            SettingsToggleRow(
+                "Check for updates automatically",
+                detail: "Looks for a newer \(agent.title) release every hour and shows it in the menu.",
+                isOn: Binding(get: { appSettings.checksForUpdates(for: agent) },
+                              set: { enabled in
+                                  appSettings.setChecksForUpdates(enabled, for: agent)
+                                  if enabled { Task { await info.checkForUpdatesQuietly() } }
+                              }))
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.lg)
             SettingsRowDivider()
             detailRow("Account", account ?? "Signed out.")
             if let plan = info.account?.plan {
@@ -543,7 +550,7 @@ struct AgentSettingsView: View {
             Text(label)
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
-                .frame(width: 92, alignment: .leading)
+                .frame(width: FormMetrics.wideRowLabelWidth, alignment: .leading)
             Text(value)
                 .font(mono ? Typography.code : Typography.body)
                 .textSelection(.enabled)

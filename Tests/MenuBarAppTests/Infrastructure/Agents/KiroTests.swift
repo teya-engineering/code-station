@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 import Testing
 @testable import MenuBarApp
+@testable import StationCore
 
 // The messages here are trimmed from what kiro-cli 3.5.0 sent over ACP on its V3 engine,
 // recorded against a free account.
@@ -658,8 +659,6 @@ struct ACPMCPServerTests {
 
     @Test func followsTheSessionsChoices() {
         #expect(ACPMCPServer.handedTo(SessionSettings(mcpServersEnabled: false), from: Self.all).isEmpty)
-        #expect(ACPMCPServer.handedTo(SessionSettings(allowedMCPServerNames: ["docs"]), from: Self.all)
-            .map(\.name) == ["docs"])
         #expect(ACPMCPServer.handedTo(
             SessionSettings(disabledMCPServers: [DisabledMCPServer(name: "grafana", transport: .stdio)]),
             from: Self.all).map(\.name) == ["docs"])
