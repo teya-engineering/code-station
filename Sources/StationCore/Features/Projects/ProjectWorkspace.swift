@@ -95,14 +95,23 @@ package struct SessionProject: Identifiable, Codable, Equatable, Sendable {
     package var projectID: UUID
     package var worktreePath: String?
     package var worktreeBranch: String?
+    // False for a worktree the session borrowed: one that was already there when it was
+    // attached, made by the person or by another session. Nil means the session's own,
+    // which every worktree was before a borrowed one could be attached.
+    package var ownsWorktree: Bool?
 
-    package init(projectID: UUID, worktreePath: String? = nil, worktreeBranch: String? = nil) {
+    package init(projectID: UUID, worktreePath: String? = nil, worktreeBranch: String? = nil,
+                 ownsWorktree: Bool? = nil) {
         self.projectID = projectID
         self.worktreePath = worktreePath
         self.worktreeBranch = worktreeBranch
+        self.ownsWorktree = ownsWorktree
     }
 
     package var id: UUID { projectID }
+
+    // The worktree that goes with the session when it is removed. A borrowed one stays.
+    package var ownedWorktreePath: String? { ownsWorktree == false ? nil : worktreePath }
 }
 
 // Which of a session's projects are walled off in a worktree, and which still share

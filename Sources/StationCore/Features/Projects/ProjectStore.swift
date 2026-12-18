@@ -97,6 +97,9 @@ package final class ProjectStore {
     // A checkout exists before its session can be saved. Keeping that short gap visible
     // prevents an orphan scan from offering the checkout for deletion while it is claimed.
     package private(set) var creatingWorktreePaths: [UUID: Set<String>] = [:]
+    // Known projects each session's agent has worked in without the session holding them,
+    // read back from its transcript. Not saved: the transcript can always be read again.
+    package private(set) var projectReach: [UUID: [ProjectReach.Hit]] = [:]
 
     // MARK: - Navigation and attention
 
@@ -1387,6 +1390,47 @@ package final class ProjectStore {
         }
     }
 
+    // The projects worth offering to attach to a session: worked in, not attached since
+    // and not turned down.
+    package func reachSuggestions(for sessionID: UUID) -> [ProjectReach.Hit] {
+        guard let session = session(sessionID), let hits = projectReach[sessionID] else { return [] }
+        let held = Set(checkoutProjects(for: session).map(\.projectID))
+        return hits.filter { hit in
+            !held.contains(hit.projectID) && !session.dismissedReachProjectIDs.contains(hit.projectID)
+                && project(hit.projectID) != nil
+        }
+    }
+
+    // Reads the session's transcript again for work in other projects. Run as a turn ends
+    // and as a session opens, so one left for days still says where its work went.
+    package func refreshProjectReach(_ sessionID: UUID) async {
+        guard let session = session(sessionID), !session.isDesignSession,
+              let messages = loadedTranscript(of: sessionID) else { return }
+        let held = Set(checkoutProjects(for: session).map(\.projectID))
+        let context = ProjectReach.Context(
+            candidates: projects
+                .filter { $0.kind == .project && !held.contains($0.id) }
+                .map { .init(id: $0.id, path: $0.path) },
+            // A folder opened up from a permission card is left out on purpose: when it is
+            // a known project, that is exactly the project worth attaching.
+            sessionRoots: workingDirectories(for: session),
+            workingDirectory: workingDirectory(for: session))
+        guard !context.candidates.isEmpty else {
+            projectReach[sessionID] = nil
+            return
+        }
+        let hits = await Task.detached(priority: .utility) {
+            ProjectReach.suggestions(in: messages, context: context)
+        }.value
+        guard self.session(sessionID) != nil, projectReach[sessionID] != hits else { return }
+        projectReach[sessionID] = hits.isEmpty ? nil : hits
+    }
+
+    // The person said no to bringing a project in, which holds until they attach it by hand.
+    package func dismissReach(_ projectID: UUID, in sessionID: UUID) {
+        update(sessionID) { $0.dismissedReachProjectIDs.insert(projectID) }
+    }
+
     // What a run of a task was given for the holes in its prompt, kept on the run so the
     // list can say what each one was about.
     package func setTaskValues(_ values: [String: String], for sessionID: UUID) {
@@ -1827,8 +1871,9 @@ package final class ProjectStore {
                 "The session could not be saved before removal started."))
         }
         let leaving = session
+        // A worktree the session only borrowed is left where it is.
         let worktrees = session.isDesignSession ? [] : checkoutProjects(for: session).compactMap { checkout in
-            checkout.worktreePath.map { path in
+            checkout.ownedWorktreePath.map { path in
                 PendingSessionRemoval.Worktree(
                     path: path,
                     projectPath: project(checkout.projectID)?.path,
@@ -1915,6 +1960,7 @@ package final class ProjectStore {
         attention.markedUnread.remove(sessionID)
         holds[sessionID] = nil
         transcripts[sessionID] = nil
+        projectReach[sessionID] = nil
         transcriptLoads[sessionID]?.cancel()
         transcriptLoads[sessionID] = nil
         evictWhenWritten.remove(sessionID)

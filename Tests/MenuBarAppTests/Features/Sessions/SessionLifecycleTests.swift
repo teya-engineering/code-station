@@ -261,6 +261,59 @@ struct SessionLifecycleTests {
         #expect(draft.hasSuffix("Half a thought"))
     }
 
+    // A worktree that was already on disk is attached as it is. Only one the session made
+    // goes with it: a borrowed one belongs to whoever made it.
+    @Test func attachesAnExistingWorktreeAndKeepsABorrowedOneOnRemoval() async throws {
+        let session = try workspaceSession(branch: "feature/login")
+        let third = try project(named: "third")
+        let fourth = try project(named: "fourth")
+        let refuseAdds = operationsForRemoval { .success(()) }
+        let borrowed = SessionProject(projectID: third.id, worktreePath: "/elsewhere/third-fix",
+                                      worktreeBranch: "fix", ownsWorktree: false)
+        let made = SessionProject(projectID: fourth.id, worktreePath: "/elsewhere/fourth-fix",
+                                  worktreeBranch: "fix")
+
+        let composer = SessionComposerStore()
+        _ = try await SessionLifecycle.attachProject(
+            third, to: session, useWorktree: false, base: nil, carryChanges: false,
+            newWorkspaceRemovalDays: nil, existing: borrowed, store: store, composer: composer,
+            worktrees: refuseAdds).get()
+        let updated = try await SessionLifecycle.attachProject(
+            fourth, to: try #require(store.session(session.id)), useWorktree: false, base: nil,
+            carryChanges: false, newWorkspaceRemovalDays: nil, existing: made, store: store,
+            worktrees: refuseAdds).get()
+
+        #expect(Array(try #require(updated.sessionProjects).suffix(2)) == [borrowed, made])
+        #expect(store.workingDirectories(for: updated).contains("/elsewhere/third-fix"))
+        #expect(composer.draft(session.id).text.contains("at /elsewhere/third-fix."))
+
+        let pending = try store.prepareSessionRemoval(session.id).get()
+        let removed = pending.worktrees.map(\.path)
+        #expect(removed.contains("/worktrees/first"))
+        #expect(removed.contains("/elsewhere/fourth-fix"))
+        #expect(!removed.contains("/elsewhere/third-fix"))
+    }
+
+    @Test func suggestsAProjectTheAgentWorkedInUntilItIsTurnedDown() async throws {
+        let lead = try project(named: "lead")
+        let other = try project(named: "other")
+        let session = store.newSession(in: lead.id)
+        let input = try JSONSerialization.data(withJSONObject: ["file_path": other.path + "/a.swift"])
+        store.append(ChatMessage(role: .user, text: "Fix it everywhere"), to: session.id)
+        store.append(ChatMessage(role: .assistant, tools: [
+            ToolUse(id: "e", name: "Edit", input: String(decoding: input, as: UTF8.self), result: "ok")
+        ]), to: session.id)
+
+        await store.refreshProjectReach(session.id)
+        #expect(store.reachSuggestions(for: session.id).map(\.projectID) == [other.id])
+
+        store.dismissReach(other.id, in: session.id)
+        #expect(store.reachSuggestions(for: session.id).isEmpty)
+        #expect(store.session(session.id)?.dismissedReachProjectIDs == [other.id])
+        let saved = try JSONEncoder().encode(try #require(store.session(session.id)))
+        #expect(try JSONDecoder().decode(ChatSession.self, from: saved).dismissedReachProjectIDs == [other.id])
+    }
+
     @Test func attachingNotifiesBothConversationsAndKeepsTheirDrafts() async throws {
         let lead = try project(named: "lead")
         let session = store.newSession(in: lead.id)

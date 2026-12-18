@@ -124,6 +124,9 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     // The agent's own view of them lasts as long as its process, and each turn starts a
     // new one, so the grant has to be kept here and handed over again every turn.
     package var grantedDirectories: [String] = []
+    // Projects the agent worked in that the person chose not to bring into the session,
+    // so the suggestion to attach them does not come back every turn.
+    package var dismissedReachProjectIDs: Set<UUID> = []
     // Optional so conversations written before the app had either still decode. Both
     // read as "nothing chosen yet" and "nothing spent yet".
     package var settings: SessionSettings?
@@ -257,7 +260,7 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case claudeSessionID, codexSessionID, copilotSessionID, kiroSessionID, opencodeSessionID, createdAt
         case importedOrigin, knownAgentSessionIDs
         case worktreePath, worktreeBranch
-        case workspaceID, sessionProjects, grantedDirectories
+        case workspaceID, sessionProjects, grantedDirectories, dismissedReachProjectIDs
         case settings, designAmbitionRan, usage, agentAvatarName
         // `pullRequest` is only read: a file written when a session could hold one
         // pull request keeps it under that key.
@@ -318,6 +321,8 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         sessionProjects = try container.decodeIfPresent([SessionProject].self, forKey: .sessionProjects)
         grantedDirectories = try container.decodeIfPresent(
             [String].self, forKey: .grantedDirectories) ?? []
+        dismissedReachProjectIDs = try container.decodeIfPresent(
+            Set<UUID>.self, forKey: .dismissedReachProjectIDs) ?? []
         settings = try container.decodeIfPresent(SessionSettings.self, forKey: .settings)
         designAmbitionRan = try container.decodeIfPresent(String.self, forKey: .designAmbitionRan)
         usage = try container.decodeIfPresent(SessionUsage.self, forKey: .usage)
@@ -383,6 +388,9 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(sessionProjects, forKey: .sessionProjects)
         if !grantedDirectories.isEmpty {
             try container.encode(grantedDirectories, forKey: .grantedDirectories)
+        }
+        if !dismissedReachProjectIDs.isEmpty {
+            try container.encode(dismissedReachProjectIDs, forKey: .dismissedReachProjectIDs)
         }
         try container.encodeIfPresent(settings, forKey: .settings)
         try container.encodeIfPresent(designAmbitionRan, forKey: .designAmbitionRan)

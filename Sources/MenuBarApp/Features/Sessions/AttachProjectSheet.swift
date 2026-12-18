@@ -1,11 +1,21 @@
 import SwiftUI
 import StationCore
 
+// One opening of the attach sheet, with the project the agent was found working in when
+// the reach strip opened it.
+struct AttachProjectRequest: Identifiable {
+    let id = UUID()
+    var reach: ProjectReach.Hit?
+}
+
 // Adds one more project to a session. The top of the sheet shows the session's lineup:
 // the lead project, and an empty seat beside it. Picking a project from the list puts
 // it in the seat, and the list gives way to how that project should be checked out.
 struct AttachProjectSheet: View {
     let sessionID: UUID
+    // A project the agent was found working in, picked before the sheet opens. Its work
+    // is already on disk, so the sheet starts on the checkout that holds it.
+    var reach: ProjectReach.Hit? = nil
     let onAttached: (_ project: Project, _ newWorkspace: String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -59,6 +69,10 @@ struct AttachProjectSheet: View {
     @State private var blockedClicks = 0
     @State private var stage = 0
     @State private var stages = 1
+    // Attach the worktree the agent worked in, as it is, rather than the folder or a new one.
+    @State private var useFound = false
+    @State private var foundBranch: String?
+    @Namespace private var checkoutTrack
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -124,6 +138,7 @@ struct AttachProjectSheet: View {
             canFork = store.transcript(of: sessionID).contains {
                 store.canForkSession(sessionID, before: $0.id)
             }
+            seatReach()
         }
         .onDisappear { retries.stopAll() }
         .onChange(of: query) { _, _ in cursor = 0 }
@@ -469,6 +484,8 @@ struct AttachProjectSheet: View {
     }
 
     private func unpick() {
+        useFound = false
+        foundBranch = nil
         retries.stopAll()
         flight = nil
         landed = false
@@ -488,6 +505,9 @@ struct AttachProjectSheet: View {
 
     private func setUp(_ project: Project) -> some View {
         VStack(alignment: .leading, spacing: Space.lg) {
+            if let found = foundWorktree {
+                foundChoice(found)
+            }
             if let workspaceLine {
                 Label {
                     Text(workspaceLine).fixedSize(horizontal: false, vertical: true)
@@ -506,20 +526,91 @@ struct AttachProjectSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(cardTransition)
             }
-            SessionProjectCard(project: project, usesWorktree: useWorktree,
-                               report: freshness, startPoint: $startPoint,
-                               carryChanges: $carryChanges,
-                               updateDefaultBranch: $updateDefaultBranch,
-                               selectWorktree: selectWorktree,
-                               selectProjectFolder: selectProjectFolder,
-                               onChoose: { startPointWasChosen = true },
-                               retry: retries.attempts[project.id],
-                               reachedOrigin: retries.reached.contains(project.id),
-                               retryFetch: retryFetch,
-                               stopFetch: { retries.stop(project.id) },
-                               showsName: false,
-                               waiting: isFetching ? "Fetching branch information…" : nil)
-                .id(project.id)
+            if !useFound {
+                SessionProjectCard(project: project, usesWorktree: useWorktree,
+                                   report: freshness, startPoint: $startPoint,
+                                   carryChanges: $carryChanges,
+                                   updateDefaultBranch: $updateDefaultBranch,
+                                   selectWorktree: selectWorktree,
+                                   selectProjectFolder: selectProjectFolder,
+                                   onChoose: { startPointWasChosen = true },
+                                   retry: retries.attempts[project.id],
+                                   reachedOrigin: retries.reached.contains(project.id),
+                                   retryFetch: retryFetch,
+                                   stopFetch: { retries.stop(project.id) },
+                                   showsName: false,
+                                   waiting: isFetching ? "Fetching branch information…" : nil)
+                    .id(project.id)
+                    .transition(cardTransition)
+            }
+        }
+        .motion(Motion.reveal, value: useFound)
+    }
+
+    // The worktree the agent did its work in, offered first: attaching anything else
+    // would leave that work out of the session.
+    private func foundChoice(_ found: String) -> some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            HStack(spacing: Space.xs) {
+                ChoicePill(title: "Where the agent worked", selected: useFound, thumb: checkoutTrack,
+                           height: ControlHeight.sm) { useFound = true }
+                ChoicePill(title: "Another checkout", selected: !useFound, thumb: checkoutTrack,
+                           height: ControlHeight.sm) { useFound = false }
+            }
+            .motion(Motion.control, value: useFound)
+            if useFound {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(found.abbreviatedPath)
+                        .font(Typography.data)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(foundDetail)
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                }
+                .padding(Space.card)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardSurface()
+                .transition(cardTransition)
+            }
+        }
+    }
+
+    private var foundDetail: String {
+        let branch = foundBranch.map { "On \($0). " } ?? ""
+        return branch + (reach?.madeWorktree == true
+            ? "The agent made this worktree here, so it goes with the session when the session is deleted."
+            : "This worktree was already there, so it stays when the session is deleted.")
+    }
+
+    // The worktree of the picked project the agent worked in, when the work was not in
+    // the project's own folder.
+    private var foundWorktree: String? {
+        guard let reach, let project, reach.projectID == project.id else { return nil }
+        let folder = URL(fileURLWithPath: project.path).resolvingSymlinksInPath().path
+        return reach.checkout == folder || reach.checkout == project.path ? nil : reach.checkout
+    }
+
+    // Seats the project the strip asked about, without the flight a pick from the list
+    // makes: the person chose it before the sheet opened.
+    private func seatReach() {
+        guard let reach, projectID == nil,
+              let candidate = attachableProjects.first(where: { $0.id == reach.projectID }) else { return }
+        choose(candidate)
+        land()
+        if let found = foundWorktree {
+            useFound = true
+            Task {
+                foundBranch = await AttachProjectSearch.branches(of: [(candidate.id, found)])[candidate.id]
+            }
+        } else {
+            // The agent's work is in the project folder, so the folder is attached as it
+            // is: a new worktree would not have it, and updating the folder could move it.
+            useWorktree = false
+            startPoint = .currentCheckout
+            startPointWasChosen = true
         }
     }
 
@@ -660,6 +751,7 @@ struct AttachProjectSheet: View {
 
     private var waitingOn: String? {
         if let working { return working }
+        if useFound { return nil }
         if let project, !retries.isEmpty { return "Fetching \(project.name) again…" }
         if isFetching { return "Fetching branch information…" }
 
@@ -674,7 +766,9 @@ struct AttachProjectSheet: View {
         }
 
         let updates = updatesCheckout || fastForwardsDefaultBranch
-        let checkout = if useWorktree {
+        let checkout = if useFound {
+            "The worktree the agent worked in is used as it is."
+        } else if useWorktree {
             updates ? "Will update the project folder. 1 worktree will be created."
                 : "1 worktree will be created."
         } else {
@@ -722,11 +816,11 @@ struct AttachProjectSheet: View {
     }
 
     private var updatesCheckout: Bool {
-        startPoint == .updateCheckout && freshness?.canUpdateCheckout == true
+        !useFound && startPoint == .updateCheckout && freshness?.canUpdateCheckout == true
     }
 
     private var fastForwardsDefaultBranch: Bool {
-        useWorktree && startPoint == .remote && updateDefaultBranch
+        !useFound && useWorktree && startPoint == .remote && updateDefaultBranch
             && freshness?.canFastForwardDefaultBranch == true
     }
 
@@ -773,14 +867,19 @@ struct AttachProjectSheet: View {
 
     private func finish(_ project: Project) async {
         guard let session else { return dismiss() }
-        if useWorktree { working = "Creating a worktree for \(project.name)…" }
+        if useWorktree, !useFound { working = "Creating a worktree for \(project.name)…" }
         stage += 1
         let movingInto = newWorkspaceName
+        let existing = useFound ? foundWorktree.map {
+            SessionProject(projectID: project.id, worktreePath: $0, worktreeBranch: foundBranch,
+                           ownsWorktree: reach?.madeWorktree == true ? nil : false)
+        } : nil
         let result = await SessionLifecycle.attachProject(
-            project, to: session, useWorktree: useWorktree,
+            project, to: session, useWorktree: useWorktree && !useFound,
             base: useWorktree && startPoint == .remote ? freshness?.remoteRef : nil,
             carryChanges: useWorktree && carryChanges && freshness?.dirty == true,
             newWorkspaceRemovalDays: newWorkspaceRemovalDays,
+            existing: existing,
             store: store, composer: runner.composer)
         working = nil
         switch result {

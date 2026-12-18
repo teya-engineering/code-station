@@ -42,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runner.onTurnEnded = { [projects, workingTrees] sessionID in
             guard let session = projects.session(sessionID) else { return }
             workingTrees.noteChanged(projects.workingDirectories(for: session))
+            // Whether the turn reached into a project the session does not hold yet.
+            Task { await projects.refreshProjectReach(sessionID) }
         }
         let afterTurn = runner.onTurnEnded
         runner.onTurnEnded = { [pullRequestReviews] sessionID in

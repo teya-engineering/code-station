@@ -85,7 +85,9 @@ struct SessionView: View {
     @State var opinionCardSize = CGSize.zero
     @State private var explorerShowsDesignFiles = false
     @State var shortcutEditor: ShortcutEditorRequest?
-    @State var attachingProject = false
+    // The attach sheet while it is open, with the project the reach strip asked about.
+    // An item rather than a flag, so the pick travels with the sheet that shows it.
+    @State var attachRequest: AttachProjectRequest?
     // The project the sheet just attached, held until the sheet has gone so the card
     // opens on it in a clear window.
     @State var attachedProjectID: UUID?
@@ -350,12 +352,12 @@ struct SessionView: View {
                 }
                 .appOverlays()
             }
-            .sheet(isPresented: $attachingProject, onDismiss: {
+            .sheet(item: $attachRequest, onDismiss: {
                 guard let attached = attachedProjectID else { return }
                 attachedProjectID = nil
                 attachArrival = .init(projectID: attached, count: (attachArrival?.count ?? 0) + 1)
-            }) {
-                AttachProjectSheet(sessionID: sessionID) { project, newWorkspace in
+            }) { request in
+                AttachProjectSheet(sessionID: sessionID, reach: request.reach) { project, newWorkspace in
                     let days = store.session(sessionID)?.workspaceID
                         .flatMap { store.workspace($0)?.removeWhenEmptyAfterDays }
                     showRailNote(newWorkspace.map { name in
@@ -456,6 +458,7 @@ struct SessionView: View {
                 await store.transcriptReady(sessionID)
                 store.clearFinished(sessionID)
                 store.findPullRequests(in: sessionID)
+                await store.refreshProjectReach(sessionID)
             }
             // Read now rather than on the next beat of the loop, so the tab's count is
             // right as the session opens.

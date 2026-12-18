@@ -39,6 +39,9 @@ extension SessionView {
                             contextNudge(session)
                             aside(directory: session.worktreePath ?? project.path)
                             promptSuggestion(busy: state.isBusy, blocked: blocked)
+                            SessionReachStrip(sessionID: sessionID, busy: state.isBusy) { hit in
+                                attachRequest = AttachProjectRequest(reach: hit)
+                            }
                             SessionQueueStrip(sessionID: sessionID, busy: state.isBusy,
                                               blocked: blocked) { composerFocused = true }
                         },
@@ -53,6 +56,8 @@ extension SessionView {
                         .motion(Motion.reveal, value: runner.queued(sessionID).isEmpty)
                         .motion(Motion.reveal, value: runner.asides.aside(sessionID)?.id)
                         .motion(Motion.leave, value: runner.isNudgeDismissed(sessionID))
+                        .motion(Motion.reveal, value: state.isBusy ? nil
+                                    : store.reachSuggestions(for: sessionID).first?.projectID)
     }
 
     // The choices the next turn will run on, on the line the eye is already on when

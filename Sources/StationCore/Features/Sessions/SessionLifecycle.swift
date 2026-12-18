@@ -224,14 +224,18 @@ package enum SessionLifecycle {
         }
     }
 
+    // `existing` attaches a worktree that is already on disk, such as one the agent made
+    // while working in the project, instead of the folder or a new worktree.
     package static func attachProject(_ project: Project, to session: ChatSession,
                               useWorktree: Bool, base: String?, carryChanges: Bool,
                               newWorkspaceRemovalDays: Int?,
+                              existing: SessionProject? = nil,
                               store: ProjectStore,
                               composer: SessionComposerStore? = nil,
                               worktrees: WorktreeOperations = .live) async
         -> Result<ChatSession, Failure> {
-        var checkout = SessionProject(projectID: project.id, worktreePath: nil, worktreeBranch: nil)
+        var checkout = existing
+            ?? SessionProject(projectID: project.id, worktreePath: nil, worktreeBranch: nil)
         var created: [CreatedWorktree] = []
         var carried: String?
         var reservations: [String] = []
@@ -241,7 +245,7 @@ package enum SessionLifecycle {
             }
         }
 
-        if useWorktree {
+        if useWorktree, existing == nil {
             let branch = store.checkoutProjects(for: session).lazy.compactMap(\.worktreeBranch).first
             let planned = GitWorktree.plan(projectName: project.name, projectID: project.id,
                                            sessionID: session.id, branch: branch)
@@ -347,7 +351,8 @@ package enum SessionLifecycle {
     package static func rebuildableCheckouts(of session: ChatSession,
                                      in store: ProjectStore) -> [LostCheckout] {
         store.checkoutProjects(for: session).compactMap { checkout in
-            guard let path = checkout.worktreePath,
+            // A borrowed worktree is not the session's to put back.
+            guard let path = checkout.ownedWorktreePath,
                   !FileManager.default.fileExists(atPath: path),
                   let branch = checkout.worktreeBranch,
                   let project = store.project(checkout.projectID),

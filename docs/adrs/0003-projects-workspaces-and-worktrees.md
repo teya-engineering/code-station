@@ -22,14 +22,18 @@ Attaching a project to a session adds it to both the session and its workspace. 
 
 A swarm's coordinator can create sessions too. Each worker or verifier it adds gets a new worktree of every Git project in the coordinator's session, forked from the coordinator's branch, and its work reaches the coordinator only through a merge (see [the swarm ADR](0012-swarm.md)). Creating one does not move the person away from the session they are looking at.
 
-Each attached project can use its folder or a new worktree. The session's linked Design conversation gets the same checkout. A note in each conversation's draft names the new folder and asks the agent to read its local instructions on the next turn. A failed save restores the session and workspace and removes any worktree created for the attachment.
+Each attached project can use its folder, a new worktree, or a worktree already on disk. The session's linked Design conversation gets the same checkout. A note in each conversation's draft names the new folder and asks the agent to read its local instructions on the next turn. A failed save restores the session and workspace and removes any worktree created for the attachment.
+
+Work often grows past the session it started in: a bug found in one service turns up in another, and the agent goes and fixes it there too. The app reads each session's transcript, as a turn ends and as the session opens, for work in a known project the session does not hold, and suggests attaching it. It never attaches on its own, since that changes the session and its workspace. A change, a commit or a pull request there is enough to suggest it. Reading is how an agent looks around, so reads count only once they add up across several files and more than one turn. A worktree of a known project counts as that project, wherever it lives, and the suggestion attaches the checkout the work is in, since any other would leave the work out. A project the person turns down is not suggested again for that session. A folder that is not a project yet is not suggested.
+
+A session owns the worktrees it made, including one its agent made while working in it, and removes them when it goes. A worktree that was already there when it was attached is borrowed: it belongs to the person or the session that made it, so it stays.
 
 Removing a project from the app takes it out of every workspace that held it and removes the sessions that worked in it. The workspaces stay, with whatever members are left.
 
 ## Consequences
 
 - Sessions can run side by side on the same repository without sharing a checkout.
-- Worktrees take disk space, so the app removes a session's worktree with the session and cleans up any it finds left behind.
+- Worktrees take disk space, so the app removes a session's own worktrees with the session and cleans up any it finds left behind. A borrowed worktree is left for whoever made it.
 - A conversation can grow to cover another project without losing its history or changing other sessions in the workspace.
 - A workspace needs only a name, so the same screens serve a question with no code behind it, one project, or a change across several.
 - A folder can be a plain folder in a workspace and later become a project. It keeps its identity, so the workspaces and sessions that use it carry on.

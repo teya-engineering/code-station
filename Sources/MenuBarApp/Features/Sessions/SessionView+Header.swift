@@ -153,7 +153,7 @@ extension SessionView {
                 },
                 attachProject: session.workspaceID != nil
                     || store.project(session.projectID)?.kind == .project
-                    ? { attachingProject = true } : nil,
+                    ? { attachRequest = AttachProjectRequest() } : nil,
                 attachDisabled: runner.state(sessionID).isBusy || runner.isBeingRemoved(sessionID),
                 arrival: attachArrival,
                 showNote: { showRailNote($0) })
