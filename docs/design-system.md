@@ -60,7 +60,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | `projectTint(for:)` | A project's own colour. The same one wherever the project shows up. |
 | `agentClaudeCode`, `agentCodex`, `agentCopilot`, `agentKiro`, `agentOpenCode` | An agent's own colour, as the tile behind its symbol wherever it speaks (`ReviewAvatar`, `LineupTiles`). The rest of a lineup sits on the second opinion's plum. On the header rail the lineup stays grey until pointed at. |
 | `crown`, `crownEdge`, `figureInk`, `figurePaper` | The parts of a bobblehead that are not its agent's colour: the coordinator's crown, the dark of a cap's peak, and the paper edge round the picture. They are the same in light and dark, since they are a drawing of a thing and not a state. |
-| `RailTint.coordinator`, `RailTint.workers`, `RailTint.verifier` | Identify a member by role and join order throughout the plan, Timeline, Team map and Activity. Agent choice keeps its provider colour. |
+| `RailTint.coordinator`, `RailTint.workers`, `RailTint.verifier` | Identify a member by role and join order throughout the plan, Timeline and Activity. Agent choice keeps its provider colour. |
 | `RailTint.swarm` | A swarm: its seat, its mark and the task that started it. The olive a workspace wears, since both are a group. |
 | `swarmFloor`, `swarmStrip`, `swarmPlate`, `swarmRail`, `swarmEdge` | The swarm uses an olive wash on the band, a deeper shade on the board timeline and the deepest shade behind the selected member. The rail and rules mark the edges. |
 | `RailTint` | Which tool this is, while it is pointed at. Each header rail shortcut has one, set by its `RailTool`, and it shows only under the pointer or keyboard focus, as a wash behind the seat, the glyph's ink and a square dot in the tooltip. The colour follows the tool into the panel it opens: the glyph at the head of that panel takes `RailTool.mark`. An open seat keeps the accent, since green means chosen. |
@@ -165,7 +165,7 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `UnfoldingMenuMetrics` supplies the sizes of an `UnfoldingMenu`: its width when it does not take its control's, a row at rest and open, the heading an open row keeps, the mark on a row and the chip on a tile, the two boxes that say a row splits, how far the words travel, how much accent a tile under the pointer takes, and what a press adds.
 
-`SwarmCanvasMetrics` sets the widths at which the expanded board stacks, the timeline lanes and ruler, the plan stages, and the spacing and zoom range of Team map.
+`SwarmCanvasMetrics` sets the widths at which the expanded board stacks, the timeline lanes and ruler, and the plan stages.
 
 `WorkRibbon` draws a stage or interval of work in a member's colour. It keeps the full accessible name when only a symbol or a short mark fits. Hatching marks work in progress and a stronger outline marks the selected action.
 

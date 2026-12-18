@@ -33,10 +33,7 @@ struct SwarmCanvas: View {
     @Environment(MenuPresenter.self) private var menus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var portraits
-    @Namespace private var modes
     @State private var playback = SwarmPlayback()
-    @State private var map = false
-    @State private var returningToMap = false
     @State private var planning = false
     @State private var next: SwarmDraft?
     @State private var creating = false
@@ -54,20 +51,19 @@ struct SwarmCanvas: View {
                 if setup {
                     if let lead = store.session(membership?.swarm.id ?? session.id),
                        let draft = planning ? next : swarms.openDraft(for: session.id) {
-                        SwarmPlanner(session: lead, draft: binding(draft), map: map, namespace: portraits,
+                        SwarmPlanner(session: lead, draft: binding(draft), namespace: portraits,
                                      separate: planning, creating: creating, start: { start(lead) })
                             .transition(.headerPage(reduceMotion: reduceMotion))
                     }
                 } else if let (swarm, viewer) = membership {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: swarms, model: model,
-                             playback: playback, namespace: portraits, map: map, new: new)
+                             playback: playback, namespace: portraits, new: new)
                         .transition(.headerPage(reduceMotion: reduceMotion))
                 }
             }
             .disabled(creating)
             .background(Theme.background)
             .clipped()
-            .motion(Motion.arrive, value: map)
             .motion(Motion.reveal, value: setup)
         }
         .accessibilityElement(children: .contain)
@@ -107,18 +103,7 @@ struct SwarmCanvas: View {
             if !narrow {
                 RailGlyph(tool: .swarm, colour: RailTool.swarm.mark)
                 Text("Swarm").font(Typography.body.weight(.semibold))
-                Spacer(minLength: 0)
             }
-            HStack(spacing: Space.xxs) {
-                ChoicePill(title: "Timeline", selected: !map, thumb: modes, icon: narrow ? nil : "chart.bar.xaxis",
-                           height: ControlHeight.md) { changeView(false) }
-                ChoicePill(title: "Team map", selected: map, thumb: modes, icon: narrow ? nil : "point.3.connected.trianglepath.dotted",
-                           height: ControlHeight.md) { changeView(true) }
-            }
-            .padding(Space.xxs)
-            .fieldSurface()
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Swarm view")
             Spacer(minLength: 0)
             if setup {
                 if !planning {
@@ -147,13 +132,6 @@ struct SwarmCanvas: View {
         .accessibilityHidden(playback.panel != nil)
     }
 
-    private func changeView(_ value: Bool) {
-        guard value != map else { return }
-        playback.playing = false
-        playback.flight = nil
-        map = value
-    }
-
     private func escape() {
         guard !creating else { return }
         if playback.panel != nil { playback.panel = nil }
@@ -177,15 +155,12 @@ struct SwarmCanvas: View {
         playback.playing = false
         playback.flight = nil
         if next == nil { next = SwarmDraft(lead: lead.agent, installed: runner.catalog.availableAgents) }
-        returningToMap = map
         planning = true
-        map = false
     }
 
     private func cancel() {
         if planning {
             planning = false
-            map = returningToMap
         } else {
             swarms.closeSetup(for: session.id)
         }

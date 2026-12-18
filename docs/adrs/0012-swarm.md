@@ -6,7 +6,7 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 ## Decision
 
-**Swarm opens from the Chat header.** Setup opens on Timeline, with a plan for splitting, checking and merging the work. Team map shows who will do it. Both views and the compact setup above chat share one draft. Closing setup keeps the brief and marks the header with a diamond. During a run the same seat tucks or restores the band, counts working members and flags anyone waiting for an answer.
+**Swarm opens from the Chat header.** Setup shows a plan for splitting, checking and merging the work, and who will do it. It shares one draft with the compact setup above chat. Closing setup keeps the brief and marks the header with a diamond. During a run the same seat tucks or restores the band, counts working members and flags anyone waiting for an answer.
 
 **Each run has its own coordinator session.** Starting from chat uses that session. Starting another swarm from an open board creates a separate session and worktrees only when the person starts the run. This keeps the current team's checkout free and lets the person switch between runs in the same project or workspace. The coordinator splits the task, adds named workers and verifiers, judges what comes back and reports to the person. It leaves technical work to the team so it stays free to answer in chat. The board has no composer.
 
@@ -30,7 +30,7 @@ Some tasks split cleanly: one change per file, package or repository, or several
 
 **A swarm shares the top of the chat.** The coordinator can add members as the work grows. The band under the tabs shows names and states together while they fit in one short row. A larger team keeps the compact summary as members join and stand down, so the chat stays in place. The person can tuck the band down to one line. That choice is kept for each session until the app closes. A finished swarm shows the merge result and keeps its board until the person ends it.
 
-**The expanded board shares the chat pane.** Timeline shows work from left to right. A post connects its sender to each recipient. Team map shows the same people and exchanges around the coordinator. Both use the same activity, selection and replay position. Picking a member filters the log while keeping the other members in view. Board history keeps the branch graph, with each member's lane running down the page from join to merge or departure. The band still opens Team and individual member cards over chat.
+**The expanded board shares the chat pane.** Timeline shows work from left to right. A post connects its sender to each recipient. The timeline and the activity log share one selection and replay position. Picking a member filters the log while keeping the other members in view. Board history keeps the branch graph, with each member's lane running down the page from join to merge or departure. The band still opens Team and individual member cards over chat.
 
 **Activity combines board history with work recorded in member sessions.** The board keeps posts and team events. Available conversations supply file reads, edits and commands, including diffs and results. A call with no start time uses the time of its turn. A missing duration stays unknown. Closing the board releases its hold on those conversations. Removing a member can remove its tool details, while posts and merge totals stay. Copying the board includes only its posts. Replay changes the view without running a tool or stopping a turn.
 

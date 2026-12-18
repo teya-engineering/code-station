@@ -479,7 +479,6 @@ struct SwarmBandRenderingTests {
         let viewer: Swarm.Member
         let store: SwarmStore
         let playback: SwarmPlayback
-        let map: Bool
         var draft: SwarmDraft?
         @Namespace private var portraits
         @State private var model = SwarmBandModel()
@@ -487,11 +486,11 @@ struct SwarmBandRenderingTests {
         var body: some View {
             Group {
                 if let draft {
-                    SwarmPlanner(session: lead, draft: .constant(draft), map: map, namespace: portraits,
+                    SwarmPlanner(session: lead, draft: .constant(draft), namespace: portraits,
                                  separate: true, creating: false, start: {})
                 } else {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: store, model: model, playback: playback,
-                             namespace: portraits, map: map, new: {})
+                             namespace: portraits, new: {})
                 }
             }
             .background(Theme.background)
@@ -499,7 +498,7 @@ struct SwarmBandRenderingTests {
     }
 
     @Test(arguments: [false, true])
-    func timelineAndMapShareSelectionAcrossPaneSizes(reduceMotion: Bool) async throws {
+    func timelineKeepsSelectionAcrossPaneSizes(reduceMotion: Bool) async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, lead) = try fixture.coordinator(agent: .codex)
@@ -529,13 +528,13 @@ struct SwarmBandRenderingTests {
         let player = SwarmPlayback()
         let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
                                    preferences: fixture.scratch.preferences.store)
-        func screen(map: Bool, draft: SwarmDraft? = nil) -> some View {
-            Canvas(lead: lead, swarm: swarm, viewer: viewer, store: store, playback: player, map: map, draft: draft)
+        func screen(draft: SwarmDraft? = nil) -> some View {
+            Canvas(lead: lead, swarm: swarm, viewer: viewer, store: store, playback: player, draft: draft)
                 .environment(fixture.store).environment(fixture.runner).environment(store).environment(settings)
                 .appOverlays()
                 .environment(\._accessibilityReduceMotion, reduceMotion)
         }
-        let host = NSHostingController(rootView: screen(map: false))
+        let host = NSHostingController(rootView: screen())
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1240, height: 740),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -570,10 +569,8 @@ struct SwarmBandRenderingTests {
         #expect(!player.playing)
         player.seek(log.events.count - 1, in: log)
         player.inspect(log.events[log.index(of: id)], in: log)
-        host.rootView = screen(map: true)
         await settle(host.view)
         #expect(player.selection == id && player.chosen(in: log)?.post == post)
-        try capture(host.view, name: "canvas-map", reduceMotion: reduceMotion)
         window.setContentSize(CGSize(width: 480, height: 660))
         player.pick("delivery")
         player.pick("tests")
@@ -583,12 +580,12 @@ struct SwarmBandRenderingTests {
         try capture(host.view, name: "canvas-member", reduceMotion: reduceMotion)
         var draft = SwarmDraft(lead: .codex, installed: [.codex, .claudeCode])
         draft.workers = 8
-        host.rootView = screen(map: true, draft: draft)
+        host.rootView = screen(draft: draft)
         await settle(host.view)
-        try capture(host.view, name: "canvas-map-plan", reduceMotion: reduceMotion)
+        try capture(host.view, name: "canvas-narrow-plan", reduceMotion: reduceMotion)
         window.setContentSize(CGSize(width: 1240, height: 740))
         draft.workers = nil
-        host.rootView = screen(map: false, draft: draft)
+        host.rootView = screen(draft: draft)
         await settle(host.view)
         try capture(host.view, name: "canvas-plan", reduceMotion: reduceMotion)
     }

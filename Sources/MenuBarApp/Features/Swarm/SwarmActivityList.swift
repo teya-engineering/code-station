@@ -4,7 +4,6 @@ import StationCore
 struct SwarmActivityList: View {
     let data: SwarmRunData
     let compact: Bool
-    let inline: Bool
     let inspect: (SwarmActivity.Event) -> Void
 
     @Namespace private var marker
@@ -69,11 +68,6 @@ struct SwarmActivityList: View {
                                 let open = selected == event.id
                                 VStack(alignment: .leading, spacing: Space.sm) {
                                     row(event, selected: open)
-                                    if inline && open && playback.selection != nil && event.request == nil {
-                                        SwarmEventDetail(data: data, event: event, inspect: inspect)
-                                            .padding([.horizontal, .bottom], Space.lg)
-                                            .transition(.fold)
-                                    }
                                     Hairline().padding(.horizontal, Space.lg)
                                 }
                                 .id(event.id)
@@ -97,21 +91,6 @@ struct SwarmActivityList: View {
                 .onChange(of: playback.member) { _, _ in
                     if let first = events.first { proxy.scrollTo(first.id, anchor: .top) }
                 }
-            }
-            if inline, let request = data.log.events.first(where: { $0.request != nil }) {
-                Hairline()
-                HStack(spacing: Space.md) {
-                    Image(systemName: "exclamationmark.shield").foregroundStyle(Theme.attentionText)
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text("@\(request.from) needs you").font(Typography.label)
-                        Text(request.label).lineLimit(2).font(Typography.detail)
-                    }
-                    Spacer(minLength: 0)
-                    ActionButton(title: "Review", tone: .attentionOutlined) { inspect(request) }
-                }
-                .padding(Space.lg)
-                .background(Theme.attentionWash)
-                .transition(.fold)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -178,11 +157,7 @@ struct SwarmActivityList: View {
         let colour = event.request == nil ? seat?.colour ?? Theme.accent : Theme.attention
         let fill = event.request == nil ? seat?.tint.wash ?? Theme.field : Theme.attentionWash
         return Button {
-            if inline && selected && playback.selection == event.id {
-                playback.selection = nil
-            } else {
-                inspect(event)
-            }
+            inspect(event)
         } label: {
             Group {
                 if compact {

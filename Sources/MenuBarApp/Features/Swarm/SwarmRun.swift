@@ -8,7 +8,6 @@ struct SwarmRun: View {
     let model: SwarmBandModel
     let playback: SwarmPlayback
     let namespace: Namespace.ID
-    let map: Bool
     let new: () -> Void
 
     @Environment(ProjectStore.self) private var store
@@ -35,41 +34,21 @@ struct SwarmRun: View {
             let data = SwarmRunData(swarm: swarm, members: members, seats: seats, log: log, playback: playback)
             let wide = geo.size.width > Metrics.stacked
             let panel = playback.panel
-            Group {
-                if map && wide {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            banner(data)
-                            teamMap(data)
-                        }
+            VStack(spacing: 0) {
+                banner(data)
+                let height = min(Metrics.trackMax, geo.size.height * Metrics.trackShare)
+                SwarmTimeline(log: log, seats: seats, playback: playback, namespace: namespace,
+                              status: data.liveLabel, pick: { pick($0, stacked: !wide) },
+                              inspect: { inspect($0, in: data.log, stacked: !wide) })
+                    .frame(height: max(Theme.headerHeight * 2, height))
+                HStack(spacing: 0) {
+                    activity(data, compact: !wide || geo.size.width < Metrics.planner + Metrics.inspector,
+                             stacked: !wide)
+                    if wide {
                         Hairline(axis: .vertical)
-                        activity(data, compact: true, stacked: false)
-                            .frame(width: min(Metrics.side, max(Metrics.inspector, geo.size.width / 3)))
+                        SwarmInspector(data: data, inspect: { inspect($0, in: data.log, stacked: false) })
+                            .frame(width: max(Metrics.inspector, geo.size.width * Metrics.inspectorShare))
                     }
-                    .transition(.headerPage(reduceMotion: reduceMotion))
-                } else {
-                    VStack(spacing: 0) {
-                        banner(data)
-                        let height = min(Metrics.trackMax, geo.size.height * Metrics.trackShare)
-                        if map {
-                            teamMap(data, stacked: true).frame(height: max(height, Metrics.mapMin))
-                        } else {
-                            SwarmTimeline(log: log, seats: seats, playback: playback, namespace: namespace,
-                                          status: data.liveLabel, pick: { pick($0, stacked: !wide) },
-                                          inspect: { inspect($0, in: data.log, stacked: !wide) })
-                                .frame(height: max(Theme.headerHeight * 2, height))
-                        }
-                        HStack(spacing: 0) {
-                            activity(data, compact: !wide || geo.size.width < Metrics.planner + Metrics.inspector,
-                                     stacked: !wide)
-                            if wide {
-                                Hairline(axis: .vertical)
-                                SwarmInspector(data: data, inspect: { inspect($0, in: data.log, stacked: false) })
-                                    .frame(width: max(Metrics.inspector, geo.size.width * Metrics.inspectorShare))
-                            }
-                        }
-                    }
-                    .transition(.headerPage(reduceMotion: reduceMotion))
                 }
             }
             .disabled(panel != nil)
@@ -125,18 +104,8 @@ struct SwarmRun: View {
         }
     }
 
-    private func teamMap(_ data: SwarmRunData, stacked: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            SwarmTeamMap(seats: data.seats, namespace: namespace, playback: playback,
-                         routes: data.log.routes.filter { data.log.index(of: $0.id) <= data.index },
-                         chosen: data.selection?.id, pick: { pick($0, stacked: stacked) },
-                         inspect: { inspect($0, in: data.log, stacked: stacked) })
-            SwarmMapTransport(log: data.log, playback: playback, seats: data.seats, status: data.liveLabel)
-        }
-    }
-
     private func activity(_ data: SwarmRunData, compact: Bool, stacked: Bool) -> some View {
-        SwarmActivityList(data: data, compact: compact, inline: map && !stacked,
+        SwarmActivityList(data: data, compact: compact,
                           inspect: { inspect($0, in: data.log, stacked: stacked) })
     }
 
@@ -148,7 +117,7 @@ struct SwarmRun: View {
 
     private func inspect(_ event: SwarmActivity.Event, in log: SwarmActivity, stacked: Bool) {
         playback.inspect(event, in: log)
-        playback.panel = stacked || (map && event.request != nil) ? .inspect : nil
+        playback.panel = stacked ? .inspect : nil
     }
 
     private func banner(_ data: SwarmRunData) -> some View {

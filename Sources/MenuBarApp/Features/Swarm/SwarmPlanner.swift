@@ -4,7 +4,6 @@ import StationCore
 struct SwarmPlanner: View {
     let session: ChatSession
     @Binding var draft: SwarmDraft
-    let map: Bool
     let namespace: Namespace.ID
     let separate: Bool
     let creating: Bool
@@ -43,34 +42,10 @@ struct SwarmPlanner: View {
     var body: some View {
         let seats = preview
         GeometryReader { geo in
-            let wide = geo.size.width > Metrics.stacked
-            if map && wide {
-                HStack(spacing: 0) {
-                    teamMap(seats)
-                    Hairline(axis: .vertical)
-                    VStack(spacing: 0) {
-                        ScrollView {
-                            plan(seats, width: Metrics.side, pinned: true)
-                        }
-                        Hairline()
-                        startBar.padding(Space.pane)
-                    }
-                    .frame(width: min(Metrics.side, max(Metrics.inspector, geo.size.width / 3)))
-                    .background(Theme.card)
-                }
-                .transition(.headerPage(reduceMotion: reduceMotion))
-            } else {
-                ScrollView {
-                    if map {
-                        teamMap(seats)
-                            .frame(height: max(Metrics.mapMin, CGFloat(seats.count / 2) * Metrics.mapRow + Theme.headerHeight + Space.pane * 2))
-                        Hairline()
-                    }
-                    plan(seats, width: geo.size.width)
-                        .frame(maxWidth: Metrics.planner)
-                        .frame(maxWidth: .infinity)
-                }
-                .transition(.headerPage(reduceMotion: reduceMotion))
+            ScrollView {
+                plan(seats, width: geo.size.width)
+                    .frame(maxWidth: Metrics.planner)
+                    .frame(maxWidth: .infinity)
             }
         }
         .onAppear { focused = true }
@@ -79,20 +54,7 @@ struct SwarmPlanner: View {
         .accessibilityIdentifier("swarm-planner")
     }
 
-    private func teamMap(_ seats: [SwarmCanvasSeat]) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Text("Team preview").font(Typography.display)
-            Text(draft.workers == nil ? "The coordinator will choose the team size." :
-                    "\(seats.count) members in separate sessions")
-                .font(Typography.detail).foregroundStyle(.secondary)
-                .contentTransition(.numericText())
-            SwarmTeamMap(seats: seats, namespace: namespace)
-        }
-        .padding(Space.pane)
-        .motion(Motion.control, value: seats.count)
-    }
-
-    private func plan(_ seats: [SwarmCanvasSeat], width: CGFloat, pinned: Bool = false) -> some View {
+    private func plan(_ seats: [SwarmCanvasSeat], width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Space.xxxl) {
             VStack(alignment: .leading, spacing: Space.md) {
                 Text("New swarm").font(Typography.display).accessibilityAddTraits(.isHeader)
@@ -113,20 +75,15 @@ struct SwarmPlanner: View {
                     }
                 }
                 SwarmBriefField(draft: draft, focused: $focused, font: .systemFont(ofSize: Typography.Size.body),
-                                height: map ? Theme.headerHeight : Theme.subHeaderHeight,
+                                height: Theme.subHeaderHeight,
                                 start: submit, edit: { change in change(&draft) }, expanded: true)
                     .modifier(BriefRefusal(refusals: refusals))
             }
             .disabled(locked)
-            if map {
-                configuration(seats)
-                    .disabled(locked)
-            } else {
-                patterns(width: width)
-                    .disabled(locked)
-                blueprint(seats, narrow: width < Metrics.compact)
-            }
-            if !pinned { startBar }
+            patterns(width: width)
+                .disabled(locked)
+            blueprint(seats, narrow: width < Metrics.compact)
+            startBar
         }
         .padding(Space.pane)
         .motion(Motion.reveal, value: draft.queued)
@@ -191,7 +148,7 @@ struct SwarmPlanner: View {
                             }
                         }
                     }
-                    .frame(width: narrow ? Metrics.mapSlot : Metrics.planKey, alignment: .leading)
+                    .frame(width: narrow ? Metrics.planKeyNarrow : Metrics.planKey, alignment: .leading)
                     GeometryReader { geo in
                         let width = geo.size.width
                         ZStack(alignment: .leading) {
@@ -245,9 +202,7 @@ struct SwarmPlanner: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.fadeIn)
             }
-            let layout = map ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.lg))
-                : AnyLayout(HStackLayout(spacing: Space.lg))
-            layout {
+            HStack(spacing: Space.lg) {
                 Label(text + " Usage adds up across sessions.", systemImage: "info.circle")
                     .font(Typography.detail).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +215,7 @@ struct SwarmPlanner: View {
                 ActionButton(title: creating ? "Preparing worktree" : draft.queued ? "Starts after this turn" :
                                 later ? "Start when this turn ends" : "Start swarm",
                              tone: .green, height: ControlHeight.xl, icon: "point.3.connected.trianglepath.dotted",
-                             fills: map, keyboardShortcut: KeyboardShortcut(.return, modifiers: .command),
+                             keyboardShortcut: KeyboardShortcut(.return, modifiers: .command),
                              action: submit)
                     .disabled(locked || draft.task.isBlank || blocked != nil)
                     .accessibilityHint(draft.task.isBlank ? "Say what the team should do." : "")

@@ -309,19 +309,7 @@ enum SwarmCanvasMetrics {
     static let planWork: CGFloat = 0.21
     static let planCheck: CGFloat = 0.57
     static let planMerge: CGFloat = 0.82
-    static let mapMin: CGFloat = 280
-    static let mapHead: CGFloat = 118
-    static let mapRow: CGFloat = 80
-    static let mapPortrait: CGFloat = 0.625
-    static let mapPair: CGFloat = 0.7
-    static let mapBend: CGFloat = 0.19
-    static let mapArrow: CGFloat = 0.7
-    static let mapSlot: CGFloat = 132
-    static let mapStep: CGFloat = 0.1
-    static let mapZoom: ClosedRange<CGFloat> = 0.6...1.8
-    static let mapSpread: CGFloat = 0.305
-    static let mapRise: CGFloat = 0.275
-    static let mapScale: CGFloat = 1.23
+    static let planKeyNarrow: CGFloat = 132
     static let muted: Double = 0.42
 }
 
