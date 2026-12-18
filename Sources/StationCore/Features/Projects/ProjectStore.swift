@@ -1137,59 +1137,107 @@ package final class ProjectStore {
     package func newSession(in projectID: UUID, worktreePath: String? = nil,
                     worktreeBranch: String? = nil,
                     seed: SessionSeed = SessionSeed()) -> ChatSession {
-        var session = made(from: seed, in: projectID)
-        session.worktreePath = worktreePath
-        session.worktreeBranch = worktreeBranch
-        return adopt(session)
+        let session = makeSession(from: seed, in: projectID, worktreePath: worktreePath,
+                                  worktreeBranch: worktreeBranch)
+        adopt(session)
+        saveIndex()
+        return session
     }
 
     @discardableResult
     package func newSession(in workspaceID: UUID, projects: [SessionProject],
                     copyingLayout: Bool = false,
                     seed: SessionSeed = SessionSeed()) -> ChatSession? {
+        guard let session = makeSession(from: seed, in: workspaceID, projects: projects,
+                                        copyingLayout: copyingLayout) else { return nil }
+        adopt(session)
+        saveIndex()
+        return session
+    }
+
+    package func insertSession(in projectID: UUID, worktreePath: String? = nil,
+                       worktreeBranch: String? = nil,
+                       seed: SessionSeed = SessionSeed())
+        -> Result<ChatSession, PersistenceFailure> {
+        let session = makeSession(from: seed, in: projectID, worktreePath: worktreePath,
+                                  worktreeBranch: worktreeBranch)
+        return insertSession(session)
+    }
+
+    package func insertSession(in workspaceID: UUID, projects: [SessionProject],
+                       copyingLayout: Bool = false,
+                       seed: SessionSeed = SessionSeed())
+        -> Result<ChatSession, PersistenceFailure> {
+        guard let session = makeSession(from: seed, in: workspaceID, projects: projects,
+                                        copyingLayout: copyingLayout) else {
+            return .failure(PersistenceFailure(
+                message: "The session could not start. The workspace's projects changed, or its own folder could not be made."))
+        }
+        return insertSession(session)
+    }
+
+    // The caller may remove the worktree on failure. Only open the session once
+    // the pending transcripts and the index that names the worktree are on disk.
+    private func insertSession(_ session: ChatSession) -> Result<ChatSession, PersistenceFailure> {
+        markIndexDirty()
+        writeNow(inserting: session)
+        guard everythingIsSaved else {
+            return .failure(persistenceFailure("The session could not be saved."))
+        }
+        adopt(session)
+        return .success(session)
+    }
+
+    private func adopt(_ session: ChatSession) {
+        transcript(for: session.id).isLoaded = true
+        sessions.append(session)
+        publishSidebarSessions()
+        selectedProjectID = session.projectID
+        selection = .session(session.id)
+        navigation.arrived()
+    }
+
+    private func makeSession(from seed: SessionSeed, in projectID: UUID,
+                             worktreePath: String? = nil, worktreeBranch: String? = nil) -> ChatSession {
+        var session = ChatSession(id: seed.id, projectID: projectID, agent: seed.agent)
+        session.worktreePath = worktreePath
+        session.worktreeBranch = worktreeBranch
+        session.mode = seed.mode
+        session.designPhase = seed.mode == .design ? .designing : nil
+        session.settings = SessionSettings(model: ModelChoice.valid(seed.model, for: seed.agent))
+        session.agentAvatarName = seed.agentAvatarName
+        session.isTroubleshooting = seed.isTroubleshooting
+        session.troubleshootEnvironment = seed.isTroubleshooting ? seed.troubleshootEnvironment : nil
+        return session
+    }
+
+    private func makeSession(from seed: SessionSeed, in workspaceID: UUID,
+                             projects: [SessionProject], copyingLayout: Bool) -> ChatSession? {
         guard let workspace = workspace(workspaceID),
               Set(projects.map(\.projectID)).count == projects.count,
               projects.allSatisfy({ project($0.projectID) != nil }) else { return nil }
-        // With no project to lead, the session works in the workspace's own folder.
-        guard let lead = projects.first else {
+        // A copied session keeps its layout even if the workspace has since changed.
+        guard let lead = projects.first, copyingLayout || !workspace.worksInOwnFolder else {
             guard let home = homeProject(forWorkspace: workspaceID) else { return nil }
-            var session = made(from: seed, in: home.id)
+            var session = makeSession(from: seed, in: home.id)
             session.workspaceID = workspaceID
-            return adopt(session)
-        }
-        // A session copied from another keeps that session's layout, whatever the
-        // workspace's lead has become since.
-        if copyingLayout {
-            var session = made(from: seed, in: lead.projectID)
-            session.workspaceID = workspaceID
-            session.sessionProjects = projects
-            if project(lead.projectID)?.kind != .workspaceHome {
-                session.worktreePath = lead.worktreePath
-                session.worktreeBranch = lead.worktreeBranch
+            if !projects.isEmpty {
+                session.sessionProjects = [SessionProject(projectID: home.id)] + projects
             }
-            return adopt(session)
-        }
-        // No member leads, so the session works in the workspace's own folder and every
-        // project it was given is attached.
-        if workspace.worksInOwnFolder {
-            guard let home = homeProject(forWorkspace: workspaceID) else { return nil }
-            var session = made(from: seed, in: home.id)
-            session.workspaceID = workspaceID
-            session.sessionProjects = [SessionProject(projectID: home.id)] + projects
-            return adopt(session)
+            return session
         }
         // A workspace with no member has no lead to hold the session to, so a project
         // attached to this session alone leads it.
-        guard workspace.leadProjectID == nil || lead.projectID == workspace.leadProjectID else {
-            return nil
-        }
+        if !copyingLayout, let expected = workspace.leadProjectID, lead.projectID != expected { return nil }
 
-        var session = made(from: seed, in: lead.projectID)
+        var session = makeSession(from: seed, in: lead.projectID)
         session.workspaceID = workspaceID
         session.sessionProjects = projects
-        session.worktreePath = projects.first?.worktreePath
-        session.worktreeBranch = projects.first?.worktreeBranch
-        return adopt(session)
+        if !copyingLayout || project(lead.projectID)?.kind != .workspaceHome {
+            session.worktreePath = lead.worktreePath
+            session.worktreeBranch = lead.worktreeBranch
+        }
+        return session
     }
 
     // The workspace's own folder for something that needs it on disk now, such as a
@@ -1229,65 +1277,6 @@ package final class ProjectStore {
         folders.append(home)
         workspaces[w].homeProjectID = home.id
         return home
-    }
-
-    private func made(from seed: SessionSeed, in projectID: UUID) -> ChatSession {
-        var session = ChatSession(id: seed.id, projectID: projectID, agent: seed.agent)
-        session.mode = seed.mode
-        session.designPhase = seed.mode == .design ? .designing : nil
-        session.settings = SessionSettings(model: ModelChoice.valid(seed.model, for: seed.agent))
-        session.agentAvatarName = seed.agentAvatarName
-        session.isTroubleshooting = seed.isTroubleshooting
-        session.troubleshootEnvironment = seed.isTroubleshooting ? seed.troubleshootEnvironment : nil
-        // Nothing has been said yet, and there is no file to go looking for.
-        transcript(for: session.id).isLoaded = true
-        return session
-    }
-
-    // Takes the finished session into the app and opens it, which is the same whichever
-    // kind it is.
-    private func adopt(_ session: ChatSession) -> ChatSession {
-        sessions.append(session)
-        publishSidebarSessions()
-        selectedProjectID = session.projectID
-        selection = .session(session.id)
-        navigation.arrived()
-        saveIndex()
-        return session
-    }
-
-    // The same as newSession, except the session only counts if it reached disk. Anything
-    // that goes on to do work in the session's name - cutting a worktree, starting a turn -
-    // uses this, so it cannot build on a session a later launch would not find.
-    package func insertSession(in projectID: UUID, worktreePath: String? = nil,
-                       worktreeBranch: String? = nil,
-                       seed: SessionSeed = SessionSeed())
-        -> Result<ChatSession, PersistenceFailure> {
-        let previousSelection = selection
-        let previousProjectID = selectedProjectID
-        let session = newSession(in: projectID, worktreePath: worktreePath,
-                                 worktreeBranch: worktreeBranch, seed: seed)
-        return saveOrRollBack(session, failure: "The session could not be saved.") {
-            rollBackSessionInsertion(session.id, selection: previousSelection,
-                                     projectID: previousProjectID)
-        }
-    }
-
-    package func insertSession(in workspaceID: UUID, projects: [SessionProject],
-                       copyingLayout: Bool = false,
-                       seed: SessionSeed = SessionSeed())
-        -> Result<ChatSession, PersistenceFailure> {
-        let previousSelection = selection
-        let previousProjectID = selectedProjectID
-        guard let session = newSession(in: workspaceID, projects: projects,
-                                       copyingLayout: copyingLayout, seed: seed) else {
-            return .failure(PersistenceFailure(
-                message: "The session could not start. The workspace's projects changed, or its own folder could not be made."))
-        }
-        return saveOrRollBack(session, failure: "The session could not be saved.") {
-            rollBackSessionInsertion(session.id, selection: previousSelection,
-                                     projectID: previousProjectID)
-        }
     }
 
     // A session that has no workspace yet moves into a new one, which removes itself
@@ -1336,17 +1325,6 @@ package final class ProjectStore {
             workspaces = workspacesBefore
             publishSidebarSessions()
         }
-    }
-
-    private func rollBackSessionInsertion(_ sessionID: UUID, selection: SidebarSelection?,
-                                          projectID: UUID?) {
-        sessions.removeAll { $0.id == sessionID }
-        publishSidebarSessions()
-        clearSessionMemory(sessionID)
-        self.selection = selection
-        selectedProjectID = projectID
-        navigation.arrived()
-        markIndexDirty()
     }
 
     // The folder a session's agent runs in: its own worktree when it has one,
@@ -2462,9 +2440,7 @@ package final class ProjectStore {
     // stop to encode every reply in flight.
     private func saveIndex() {
         markIndexDirty()
-        if canSave(), let batch = nextBatch(indexOnly: true) {
-            finishWrite(persistence.writeAndWait(batch), asynchronous: false)
-        }
+        writeNow(indexOnly: true)
         if !dirtyTranscripts.isEmpty { scheduleSave() }
     }
 
@@ -2486,10 +2462,14 @@ package final class ProjectStore {
     // dropping a transcript from memory relies on, debounce or no debounce.
     @discardableResult
     package func save() -> Bool {
-        if canSave(), let batch = nextBatch() {
+        writeNow()
+        return everythingIsSaved
+    }
+
+    private func writeNow(indexOnly: Bool = false, inserting session: ChatSession? = nil) {
+        if canSave(), let batch = nextBatch(indexOnly: indexOnly, inserting: session) {
             finishWrite(persistence.writeAndWait(batch), asynchronous: false)
         }
-        return everythingIsSaved
     }
 
     // Starts a write off the main thread and returns before it lands. Asked again while
@@ -2536,7 +2516,8 @@ package final class ProjectStore {
     }
 
     // What has changed since the last write, or nil when none of it can be written.
-    private func nextBatch(indexOnly: Bool = false) -> ProjectPersistence.Batch? {
+    private func nextBatch(indexOnly: Bool = false, inserting session: ChatSession? = nil)
+        -> ProjectPersistence.Batch? {
         var transcripts: [ProjectPersistence.PendingTranscript] = []
         var blockedFailures: [String] = []
         for sessionID in dirtyTranscripts {
@@ -2559,11 +2540,11 @@ package final class ProjectStore {
         var persisted: ProjectPersistence.PendingIndex?
         if indexDirty, blockedFailures.isEmpty {
             navigation.persistSelection()
-            persisted = ProjectPersistence.PendingIndex(
-                revision: indexRevision,
-                value: ProjectPersistence.Index(projects: projects, sessions: sessions,
-                                               workspaces: workspaces,
-                                               folders: folders.isEmpty ? nil : folders))
+            var index = ProjectPersistence.Index(projects: projects, sessions: sessions,
+                                                 workspaces: workspaces,
+                                                 folders: folders.isEmpty ? nil : folders)
+            if let session { index.sessions.append(session) }
+            persisted = ProjectPersistence.PendingIndex(revision: indexRevision, value: index)
         }
         guard !transcripts.isEmpty || persisted != nil else {
             saveError = blockedFailures.isEmpty ? nil : blockedFailures.joined(separator: "\n")
@@ -2676,12 +2657,7 @@ package final class ProjectStore {
         PersistenceFailure(message: saveError ?? fallback)
     }
 
-    // Writes a change that has already been made in memory, and puts it back if the write
-    // does not land. Everything the app must not appear to have done unless it reached disk
-    // goes through here: the undo is the part that is easy to forget, and a change that
-    // survived a failed write is one the reader would go on seeing until the next launch
-    // quietly dropped it. The index is marked again afterwards because the undo is itself a
-    // change that still owes a write.
+    // For edits already made in memory, the undo is itself a change to the index.
     private func saveOrRollBack<Value>(_ value: Value, failure message: String,
                                        undo: () -> Void) -> Result<Value, PersistenceFailure> {
         guard save() else {
