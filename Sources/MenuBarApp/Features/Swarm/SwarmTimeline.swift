@@ -49,16 +49,20 @@ struct SwarmTimeline: View {
                 return WeaveLine(kind: .merge, from: CGPoint(x: x - WeaveMetrics.bend, y: y(from)),
                                  to: CGPoint(x: x, y: edge(to, toward: from)))
             }
-            return WeaveLine(kind: .route(lanes: abs(to - from)), from: CGPoint(x: x, y: edge(from, toward: to)),
-                             to: CGPoint(x: x, y: edge(to, toward: from)))
+            // A post runs lane line to lane line. Ending at a ribbon's edge leaves the landing
+            // dot floating when the lane has no ribbon there, and a post to members on both
+            // sides of its author cannot leave from one edge.
+            return WeaveLine(kind: .route(lanes: abs(to - from)), from: CGPoint(x: x, y: y(from)),
+                             to: CGPoint(x: x, y: y(to)))
         }
 
-        // Where an event's mark stands: a post where it leaves its author, a merge where
+        // Where an event's mark stands: a brief where it leaves its author, a merge where
         // it lands, and anything else on its member's own lane.
         func mark(_ event: SwarmActivity.Event) -> CGPoint? {
             guard let lane = lanes[event.from] else { return nil }
             let x = x(event.date)
-            guard event.isRoute, let first = event.to.first.flatMap({ lanes[$0] }), first != lane else {
+            guard event.isRoute, event.post == nil || event.post?.kind == .brief,
+                  let first = event.to.first.flatMap({ lanes[$0] }), first != lane else {
                 return CGPoint(x: x, y: y(lane))
             }
             return event.post == nil ? CGPoint(x: x, y: edge(first, toward: lane))
