@@ -54,17 +54,7 @@ extension PermissionRequest {
     // `cd` targets come first: in a compound command the folder it moves into is the one
     // the rest of the command works in, which makes it the folder worth adding.
     private static func pathsIn(_ command: String) -> [String] {
-        let tokens = command
-            .split(whereSeparator: { $0.isWhitespace || "|;&()".contains($0) })
-            .map { token -> String in
-                // A redirect keeps its target in the same token as the operator, so
-                // "2>/dev/null" would otherwise read as a path of its own.
-                var text = String(token)
-                if let operatorIndex = text.lastIndex(where: { $0 == ">" || $0 == "<" }) {
-                    text = String(text[text.index(after: operatorIndex)...])
-                }
-                return text.trimmingCharacters(in: CharacterSet(charactersIn: "\"'`"))
-            }
+        let tokens = ShellLine.words(command)
 
         var moves: [String] = []
         var others: [String] = []
