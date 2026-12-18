@@ -152,7 +152,7 @@ struct SessionRecapRunnerTests {
         else
             printf '%s\n' '{"type":"item.completed","item":{"id":"answer-2","item_type":"agent_message","text":"The change is complete. Review it next."}}'
             : > "$folder/recap-streamed"
-            while [ ! -f "$folder/release-recap" ]; do sleep 0.01; done
+            wait_for "$folder/release-recap"
         fi
         printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
         """)
@@ -195,7 +195,7 @@ struct SessionRecapRunnerTests {
         if [ "$count" -eq 1 ]; then
             printf '%s\n' '{"type":"item.completed","item":{"id":"answer-1","item_type":"agent_message","text":"Initial response"}}'
         else
-            while [ ! -f "$folder/release-recap" ]; do sleep 0.01; done
+            wait_for "$folder/release-recap"
             printf '%s\n' '{"type":"item.completed","item":{"id":"answer-2","item_type":"agent_message","text":"All done."}}'
         fi
         printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
