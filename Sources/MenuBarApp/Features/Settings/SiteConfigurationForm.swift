@@ -1,15 +1,37 @@
 import Foundation
 import StationCore
 
-enum SiteConfigurationForm {
+enum SiteConfigurationForm: Identifiable {
+    case editor(Section)
+    case mcp
+
+    enum Section {
+        case environments
+        case apiAccess
+
+        var aspect: SiteConfigurationAspect {
+            switch self {
+            case .environments: .environments
+            case .apiAccess: .apiAccess
+            }
+        }
+    }
+
+    var id: SiteConfigurationAspect {
+        switch self {
+        case .editor(let section): section.aspect
+        case .mcp: .mcp
+        }
+    }
+
     static func cleaned(_ defaults: SiteDefaults,
-                        aspect: SiteConfigurationAspect) throws -> SiteDefaults {
+                        aspect: SiteConfigurationForm) throws -> SiteDefaults {
         var result = defaults
         result.loadFailure = nil
         result.sourceURL = nil
 
         switch aspect {
-        case .environments:
+        case .editor(.environments):
             result.environments = (result.environments ?? []).map {
                 SiteDefaults.Environment(name: $0.name.trimmed,
                                          title: optional($0.title),
@@ -26,7 +48,7 @@ enum SiteConfigurationForm {
                 throw ImportError("Environment names must be unique.")
             }
 
-        case .apiAccess:
+        case .editor(.apiAccess):
             if var oauth = result.dispatch?.oauth {
                 oauth.authURL = optional(oauth.authURL)
                 oauth.tokenURL = optional(oauth.tokenURL)
@@ -42,19 +64,6 @@ enum SiteConfigurationForm {
             }
             removeEmptyDispatch(from: &result)
 
-        case .requests:
-            let requests = (result.dispatch?.requests ?? []).map {
-                SiteDefaults.DispatchConfig.Request(name: $0.name.trimmed,
-                                                    method: $0.method ?? .get,
-                                                    url: $0.url.trimmed)
-            }
-            guard requests.allSatisfy({ !$0.name.isEmpty && !$0.url.isEmpty }) else {
-                throw ImportError("Every starter request needs a name and URL.")
-            }
-            var dispatch = result.dispatch ?? SiteDefaults.DispatchConfig()
-            dispatch.requests = requests
-            result.dispatch = dispatch
-
         case .mcp:
             let presets = (result.mcp?.presets ?? []).map(cleanedPreset)
             guard presets.allSatisfy({ !$0.name.isEmpty && $0.hasConnection }) else {
@@ -69,30 +78,6 @@ enum SiteConfigurationForm {
                 try validateValues(preset.headers, in: preset.name)
             }
             result.mcp = SiteDefaults.MCP(presets: presets)
-
-        case .skills:
-            if let skills = result.skills {
-                let cleaned = SiteDefaults.Skills(name: skills.name.trimmed,
-                                                  marketplace: skills.marketplace.trimmed,
-                                                  repository: skills.repository.trimmed,
-                                                  sourceKind: skills.sourceKind)
-                guard !cleaned.name.isEmpty,
-                      !cleaned.marketplace.isEmpty,
-                      !cleaned.repository.isEmpty else {
-                    throw ImportError("The marketplace needs a display name, marketplace name, and repository.")
-                }
-                result.skills = cleaned
-            }
-
-        case .shortcuts:
-            let shortcuts = (result.shortcuts ?? []).map {
-                SiteDefaults.ShortcutEntry(name: $0.name.trimmed, command: $0.command.trimmed,
-                                           icon: Shortcut.drawableIcon($0.icon))
-            }
-            guard shortcuts.allSatisfy({ !$0.name.isEmpty && !$0.command.isEmpty }) else {
-                throw ImportError("Every shortcut needs a name and a command.")
-            }
-            result.shortcuts = shortcuts
         }
 
         return result
