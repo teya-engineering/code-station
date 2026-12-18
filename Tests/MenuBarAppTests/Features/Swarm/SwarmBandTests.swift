@@ -443,12 +443,6 @@ struct SwarmBandRenderingTests {
         await settle(host.view)
         #expect(swarms.openDraft(for: lead.id)?.task == "Add retries.\nTest timeouts.")
         #expect(fixture.begun.isEmpty)
-        // A brief with no name goes no further, since the name is what the rail shows.
-        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        await settle(host.view)
-        #expect(model.step == .brief)
-        swarms.editDraft(lead.id) { $0.name = "Retries" }
-        await settle(host.view)
         try capture(host.view, name: "wizard-brief", reduceMotion: false)
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         await settle(host.view)
@@ -467,7 +461,7 @@ struct SwarmBandRenderingTests {
         #expect(await waitUntil { swarms.hosted(by: lead.id).count == 1 })
         #expect(fixture.begun.count == 1 && swarms.openDraft(for: lead.id) == nil)
         let started = try #require(swarms.hosted(by: lead.id).first)
-        #expect(started.label == "Retries" && started.task == "Add retries.\nTest timeouts.")
+        #expect(started.label == "Swarm 1" && started.task == "Add retries.\nTest timeouts.")
         #expect(swarms.membership(of: lead.id) == nil && swarms.openRoom(of: lead.id)?.id == started.id)
     }
 

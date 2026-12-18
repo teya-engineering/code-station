@@ -75,9 +75,6 @@ struct SwarmSetupTests {
         draft.task = "  \n"
         #expect(SwarmWizardStep.brief.next(for: draft) == nil)
         draft.task = "Split the parser work"
-        // A swarm needs a name too, since the name is what tells it from the others.
-        #expect(SwarmWizardStep.brief.next(for: draft) == nil)
-        draft.name = "Parser split"
         #expect(SwarmWizardStep.brief.next(for: draft) == .team)
         #expect(SwarmWizardStep.team.next(for: draft) == .review)
         // The last step starts the swarm rather than moving on.

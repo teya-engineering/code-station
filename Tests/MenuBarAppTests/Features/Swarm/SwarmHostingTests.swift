@@ -13,13 +13,10 @@ struct SwarmHostingTests {
     }
 
     @discardableResult
-    private func start(_ name: String, task: String = "Move payment retries onto the outbox",
+    private func start(task: String = "Move payment retries onto the outbox",
                        for host: UUID, in fixture: SwarmFixture) async throws -> Swarm {
         fixture.swarms.openSetup(for: host)
-        fixture.swarms.editDraft(host) {
-            $0.name = name
-            $0.task = task
-        }
+        fixture.swarms.editDraft(host) { $0.task = task }
         let started = await fixture.swarms.startHosted(host)
         try #require(started, "\(fixture.swarms.drafts[host]?.refusal ?? "no reason given")")
         return try #require(fixture.swarms.hosted(by: host).last)
@@ -35,17 +32,17 @@ struct SwarmHostingTests {
         let (_, host) = try host(in: fixture)
         fixture.store.selection = .session(host.id)
 
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
 
         #expect(swarm.host == host.id && swarm.id != host.id)
-        #expect(swarm.label == "Outbox relay")
+        #expect(swarm.label == "Swarm 1")
         let lead = try #require(fixture.store.session(swarm.id))
-        #expect(lead.title == "Coordinator · Outbox relay")
+        #expect(lead.title == "Coordinator · Swarm 1")
         #expect(lead.worktreePath != nil)
         // The host leads nothing itself: it only owns the swarm.
         #expect(fixture.swarms.membership(of: host.id) == nil)
         #expect(fixture.swarms.owner(of: lead.id) == host.id)
-        #expect(lines(of: host.id, in: fixture) == [SwarmLine(swarm: swarm.id, name: "Outbox relay", kind: .started)])
+        #expect(lines(of: host.id, in: fixture) == [SwarmLine(swarm: swarm.id, name: "Swarm 1", kind: .started)])
         #expect(fixture.swarms.openRoom(of: host.id)?.id == swarm.id)
         // The person stays on the session they started from.
         #expect(fixture.store.selection == .session(host.id))
@@ -60,7 +57,7 @@ struct SwarmHostingTests {
         let (_, host) = try host(in: fixture)
         fixture.store.selection = .session(host.id)
 
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
         #expect(fixture.store.isTranscriptLoaded(host.id))
 
         let member = try await fixture.add("relay", to: swarm.id)
@@ -76,8 +73,8 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let first = try await start("Outbox relay", for: host.id, in: fixture)
-        let second = try await start("Flaky checkout test", for: host.id, in: fixture)
+        let first = try await start(for: host.id, in: fixture)
+        let second = try await start(for: host.id, in: fixture)
         _ = try await fixture.add("relay", to: first.id)
 
         #expect(fixture.swarms.hosted(by: host.id).map(\.id) == [first.id, second.id])
@@ -89,27 +86,34 @@ struct SwarmHostingTests {
         #expect(cards.selectedCardID == host.id)
     }
 
-    @Test func aSwarmNeedsANameNoOtherSwarmOfTheSessionHas() async throws {
+    @Test func swarmsAreNumberedAndANumberIsNeverGivenTwice() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        try await start("Outbox relay", for: host.id, in: fixture)
+        let first = try await start(for: host.id, in: fixture)
+        let second = try await start(for: host.id, in: fixture)
+        #expect([first.label, second.label] == ["Swarm 1", "Swarm 2"])
 
-        for (name, reason) in [("  ", "Give the swarm a short name."),
-                               ("outbox RELAY", "Another swarm in this session is called Outbox relay. Pick another name."),
-                               (String(repeating: "n", count: 41), "Keep the name to 40 characters or fewer.")] {
-            fixture.swarms.openSetup(for: host.id)
-            fixture.swarms.editDraft(host.id) {
-                $0.name = name
-                $0.task = "Fix the flaky test"
-            }
-            let started = await fixture.swarms.startHosted(host.id)
-            #expect(!started)
-            #expect(fixture.swarms.drafts[host.id]?.refusal == reason)
-        }
-        #expect(fixture.swarms.hosted(by: host.id).count == 1)
-        // A refused start leaves no coordinator behind.
-        #expect(fixture.store.sessions.count == 2)
+        // Swarm 1 still has its line in the chat, so the next swarm does not take its number.
+        try await fixture.swarms.end(first.id).get()
+        let third = try await start(for: host.id, in: fixture)
+
+        #expect(third.label == "Swarm 3")
+        #expect(fixture.store.session(third.id)?.title == "Coordinator · Swarm 3")
+        #expect(lines(of: host.id, in: fixture).map(\.name) == ["Swarm 1", "Swarm 2", "Swarm 3"])
+    }
+
+    @Test func numberingSkipsANameAnOlderSwarmAlreadyHas() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        fixture.store.append(ChatMessage(role: .system, text: "Started the swarm Swarm 2",
+                                         swarmLine: SwarmLine(swarm: UUID(), name: "Swarm 2", kind: .started)),
+                             to: host.id)
+
+        let swarm = try await start(for: host.id, in: fixture)
+
+        #expect(swarm.label == "Swarm 3")
     }
 
     @Test func aSessionOwnsFiveSwarmsAtMost() async throws {
@@ -118,15 +122,12 @@ struct SwarmHostingTests {
         let (_, host) = try host(in: fixture)
         for number in 1...Swarm.sessionLimit {
             #expect(fixture.swarms.startBlocker(for: host.id) == nil)
-            try await start("Swarm \(number)", for: host.id, in: fixture)
+            try await start(for: host.id, in: fixture)
         }
         #expect(fixture.swarms.startBlocker(for: host.id)?.message
                 == "A session leads up to 5 swarms. End one to start another.")
         fixture.swarms.openSetup(for: host.id)
-        fixture.swarms.editDraft(host.id) {
-            $0.name = "One too many"
-            $0.task = "Anything"
-        }
+        fixture.swarms.editDraft(host.id) { $0.task = "Anything" }
         let started = await fixture.swarms.startHosted(host.id)
         #expect(!started)
         #expect(fixture.swarms.hosted(by: host.id).count == Swarm.sessionLimit)
@@ -136,7 +137,7 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
         _ = try await fixture.add("relay", to: swarm.id)
         let before = fixture.store.transcript(of: host.id)
 
@@ -152,8 +153,8 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let first = try await start("Outbox relay", for: host.id, in: fixture)
-        let second = try await start("Flaky checkout test", for: host.id, in: fixture)
+        let first = try await start(for: host.id, in: fixture)
+        let second = try await start(for: host.id, in: fixture)
         let worker = try await fixture.add("relay", to: second.id)
         fixture.swarms.setOpenRoom(first.id, for: host.id)
 
@@ -174,7 +175,7 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (repo, host) = try host(in: fixture)
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
         let lead = try #require(fixture.store.session(swarm.id))
         let checkout = URL(fileURLWithPath: try #require(lead.worktreePath))
         try "relay\n".write(to: checkout.appendingPathComponent("relay.txt"), atomically: true, encoding: .utf8)
@@ -194,11 +195,11 @@ struct SwarmHostingTests {
         let summary = try await fixture.swarms.shareResult(swarm.id).get()
 
         #expect(repo.read("relay.txt") == "relay\n")
-        #expect(summary.hasPrefix("Shared the result of Outbox relay"))
+        #expect(summary.hasPrefix("Shared the result of Swarm 1"))
         #expect(lines(of: host.id, in: fixture).map(\.kind) == [.started, .shared])
         #expect(!(await fixture.swarms.unshared(swarm.id)))
         let note = try #require(fixture.swarms.takeStopNote(for: host.id))
-        #expect(note.contains("\"Outbox relay\"") && note.contains("merged into your checkout"))
+        #expect(note.contains("\"Swarm 1\"") && note.contains("merged into your checkout"))
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
     }
 
@@ -206,11 +207,11 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
         _ = try await fixture.swarms.shareResult(swarm.id).get()
         try await fixture.swarms.end(swarm.id).get()
 
-        #expect(fixture.swarms.takeStopNote(for: host.id)?.contains("\"Outbox relay\"") == true)
+        #expect(fixture.swarms.takeStopNote(for: host.id)?.contains("\"Swarm 1\"") == true)
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
     }
 
@@ -218,7 +219,7 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
         let worker = try await fixture.add("relay", to: swarm.id)
 
         fixture.busy = [swarm.id]
@@ -238,8 +239,8 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let first = try await start("Outbox relay", for: host.id, in: fixture)
-        let second = try await start("Flaky checkout test", for: host.id, in: fixture)
+        let first = try await start(for: host.id, in: fixture)
+        let second = try await start(for: host.id, in: fixture)
         #expect(fixture.swarms.openRoom(of: host.id)?.id == second.id)
 
         fixture.swarms.stepRoom(of: host.id, by: 1)
@@ -261,7 +262,7 @@ struct SwarmHostingTests {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
-        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
         _ = fixture.store.removeSession(host.id)
         // Any call into the board notices the sessions that have gone.
         fixture.swarms.post(from: "coordinator", in: swarm.id, text: "anyone there?")

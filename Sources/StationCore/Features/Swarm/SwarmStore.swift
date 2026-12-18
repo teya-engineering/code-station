@@ -391,9 +391,6 @@ package final class SwarmStore {
         }
         drafts[hostID]?.refusal = nil
         if draft.task.isBlank { return refuse("Say what the team should do.") }
-        if let failure = Swarm.validate(label: draft.name, taken: hosted(by: hostID).map(\.label)) {
-            return refuse(failure.message)
-        }
         if let blocker = startBlocker(for: hostID) { return refuse(blocker.message) }
         guard let host = store.session(hostID) else { return refuse("This session is no longer in the app.") }
 
@@ -404,7 +401,8 @@ package final class SwarmStore {
         case .failure(let failure): return refuse(failure.message)
         case .success(let made): lead = made
         }
-        store.renameSession(lead.id, to: "Coordinator · \(draft.name.trimmed)")
+        let name = nextSwarmName(for: hostID)
+        store.renameSession(lead.id, to: "Coordinator · \(name)")
         if var settings = host.settings {
             settings.model = store.session(lead.id)?.settings?.model
             store.setSettings(settings, for: lead.id)
@@ -412,6 +410,7 @@ package final class SwarmStore {
 
         var handed = drafts[hostID] ?? draft
         handed.host = hostID
+        handed.name = name
         handed.queued = false
         drafts[lead.id] = handed
         let started = startDraft(lead.id)
@@ -425,6 +424,18 @@ package final class SwarmStore {
         settingUp.remove(hostID)
         openRooms[hostID] = lead.id
         return true
+    }
+
+    // Swarms are numbered in the order the session started them. A number is never
+    // given twice, even once its swarm has ended, because the chat keeps a line for
+    // every swarm the session started and two lines with one name would read as one swarm.
+    private func nextSwarmName(for hostID: UUID) -> String {
+        let lines = store.transcript(of: hostID).compactMap(\.swarmLine).filter { $0.kind == .started }
+        let live = hosted(by: hostID)
+        let taken = Set((lines.map(\.name) + live.map(\.label)).map { $0.lowercased() })
+        var number = Set(lines.map(\.swarm) + live.map(\.id)).count + 1
+        while taken.contains("swarm \(number)") { number += 1 }
+        return "Swarm \(number)"
     }
 
     // A session with its own worktree of every repository the owning session works in,
@@ -492,7 +503,7 @@ package final class SwarmStore {
         // owns the swarm.
         if let host = drafts[sessionID]?.host, store.session(host) != nil {
             swarm.host = host
-            swarm.name = drafts[sessionID]?.name.trimmed
+            swarm.name = drafts[sessionID]?.name
             store.append(ChatMessage(role: .system, text: "Started the swarm \(swarm.label)",
                                      swarmLine: SwarmLine(swarm: sessionID, name: swarm.label, kind: .started)),
                          to: host)

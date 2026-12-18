@@ -73,10 +73,7 @@ struct SwarmRoomRenderingTests {
         let (_, project) = try fixture.repository(named: "app")
         let host = try fixture.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
         fixture.swarms.openSetup(for: host.id)
-        fixture.swarms.editDraft(host.id) {
-            $0.name = "Outbox relay"
-            $0.task = "Move payment retries onto the outbox"
-        }
+        fixture.swarms.editDraft(host.id) { $0.task = "Move payment retries onto the outbox" }
         let started = await fixture.swarms.startHosted(host.id)
         try #require(started)
         let swarm = try #require(fixture.swarms.hosted(by: host.id).first)

@@ -13,10 +13,10 @@ enum SwarmWizardStep: Int, CaseIterable {
         }
     }
 
-    // Where Next leads, or nil while this step cannot be left: a team needs a brief and
-    // a name, and the last step starts the swarm instead.
+    // Where Next leads, or nil while this step cannot be left: a team needs a brief, and
+    // the last step starts the swarm instead.
     func next(for draft: SwarmDraft) -> SwarmWizardStep? {
-        if self == .brief, draft.task.isBlank || draft.name.isBlank { return nil }
+        if self == .brief, draft.task.isBlank { return nil }
         return SwarmWizardStep(rawValue: rawValue + 1)
     }
 
@@ -102,9 +102,7 @@ struct SwarmWizard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var portraits
     @State private var focused = false
-    @FocusState private var nameFocused: Bool
     @State private var refusals = 0
-    @State private var nameRefusals = 0
     @State private var forward = true
     @State private var width = SwarmCanvasMetrics.wizardWidth
     @State private var pageHeight: CGFloat?
@@ -114,11 +112,7 @@ struct SwarmWizard: View {
     private var blocked: String? { swarms?.nonGitProjectName(for: session.id) }
     private var locked: Bool { draft.queued || creating || draft.briefedAt != nil }
     private static let blankBrief = "Say what the team should do."
-    private static let blankName = "Give the swarm a short name."
-    // What keeps the brief step from being left, the brief first.
-    private var missing: String? {
-        draft.task.isBlank ? Self.blankBrief : draft.name.isBlank ? Self.blankName : nil
-    }
+    private var missing: String? { draft.task.isBlank ? Self.blankBrief : nil }
 
     private var preview: [SwarmCanvasSeat] {
         let avatars = settings.agentAvatars
@@ -218,28 +212,6 @@ struct SwarmWizard: View {
                     .font(Typography.detail).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: Space.md) {
-                Text("Name").font(Typography.body.weight(.semibold))
-                TextField("Such as Outbox relay", text: $draft.name)
-                    .textFieldStyle(.plain)
-                    .font(Typography.body)
-                    .focused($nameFocused)
-                    .padding(.horizontal, Space.lg)
-                    .frame(height: ControlHeight.lg)
-                    .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.field))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.border))
-                    .modifier(BriefRefusal(refusals: nameRefusals))
-                    .onChange(of: draft.name) { _, name in
-                        if name.count > Swarm.labelLimit { draft.name = String(name.prefix(Swarm.labelLimit)) }
-                        draft.refusal = nil
-                    }
-                    .onSubmit(advance)
-                    .accessibilityLabel("Swarm name")
-                    .accessibilityIdentifier("swarm-name")
-                Text("It tells this swarm from the others on the rail and the sidebar card.")
-                    .font(Typography.detail).foregroundStyle(.secondary)
-            }
-            .disabled(locked)
             VStack(spacing: Space.md) {
                 HStack {
                     Text("What should the team do?").font(Typography.body.weight(.semibold))
@@ -530,19 +502,15 @@ struct SwarmWizard: View {
         go(to: next)
     }
 
-    // A blank brief or name is refused where the answer goes: that field shakes once and
-    // takes the caret.
+    // A blank brief is refused where the answer goes: the field shakes once and takes
+    // the caret.
     private func refuse() {
-        let brief = draft.task.isBlank
-        draft.refusal = brief ? Self.blankBrief : Self.blankName
+        draft.refusal = Self.blankBrief
         if !reduceMotion {
-            withAnimation(Motion.shake) {
-                if brief { refusals += 1 } else { nameRefusals += 1 }
-            }
+            withAnimation(Motion.shake) { refusals += 1 }
         }
         go(to: .brief)
-        focused = brief
-        nameFocused = !brief
+        focused = true
     }
 
     private func submit() {

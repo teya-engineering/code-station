@@ -285,7 +285,6 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // How many swarms one session can lead at once. Each one runs a coordinator and a
     // team on the same machine, so the count is kept small.
     package static let sessionLimit = 5
-    package static let labelLimit = 40
 
     // The coordinator's session id, which is also how a session finds the swarm it leads.
     package var id: UUID
@@ -294,8 +293,8 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // then a hidden session of its own. Nil where the coordinator is the session the
     // person sees.
     package var host: UUID?
-    // The short name the person gave the swarm, which tells it from the others its
-    // session leads.
+    // The numbered name the swarm took when it started, which tells it from the others
+    // its session leads.
     package var name: String?
     // When its merged work was brought into the owning session's checkout.
     package var sharedAt: Date?
@@ -342,19 +341,6 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
 
     // The session whose page and sidebar card show the swarm.
     package var owner: UUID { host ?? id }
-
-    // Why a name cannot be given to a new swarm, or nil when it can.
-    package static func validate(label: String, taken: [String]) -> Failure? {
-        let label = label.trimmed
-        guard !label.isEmpty else { return Failure("Give the swarm a short name.") }
-        guard label.count <= labelLimit else {
-            return Failure("Keep the name to \(labelLimit) characters or fewer.")
-        }
-        if let other = taken.first(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
-            return Failure("Another swarm in this session is called \(other). Pick another name.")
-        }
-        return nil
-    }
 
     package var coordinator: Member? { members.first { $0.role == .coordinator } }
 
