@@ -6,7 +6,7 @@ struct SwarmActivityList: View {
     let compact: Bool
     let inspect: (SwarmActivity.Event) -> Void
 
-    @Namespace private var marker
+    @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @FocusState private var searching: Bool
     @FocusState private var rowFocus: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,6 +33,19 @@ struct SwarmActivityList: View {
                 }
                 .padding(.horizontal, Space.lg)
                 .padding(.vertical, Space.sm)
+                .transition(.fold)
+            }
+            if playback.noticesOpen, let notices = data.swarm.notices, !notices.isEmpty {
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    SwarmNotices(notices: notices, faces: data.members.heads.mapValues(\.face),
+                                 isWorking: { data.members.heads[$0]?.standing == .working },
+                                 takeDown: { swarms?.takeDownNotice($0, in: data.swarm.id) })
+                    Text("Notices stay visible to everyone without starting a turn.")
+                        .font(Typography.caption).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.md)
+                .overlay(alignment: .bottom) { Hairline() }
                 .transition(.fold)
             }
             if let seat = data.seats.first(where: { $0.id == playback.member }) {
@@ -63,15 +76,11 @@ struct SwarmActivityList: View {
                             InlineLink(title: "Show all activity") { playback.clear() }
                         }
                     } else {
-                        LazyVStack(spacing: 0) {
+                        LazyVStack(spacing: Space.xs) {
                             ForEach(events) { event in
-                                let open = selected == event.id
-                                VStack(alignment: .leading, spacing: Space.sm) {
-                                    row(event, selected: open)
-                                    Hairline().padding(.horizontal, Space.lg)
-                                }
-                                .id(event.id)
-                                .transition(.opacity)
+                                row(event, selected: selected == event.id)
+                                    .id(event.id)
+                                    .transition(.opacity)
                             }
                         }
                         .padding(.horizontal, Space.md)
@@ -97,6 +106,7 @@ struct SwarmActivityList: View {
         .background(Theme.statusBand)
         .motion(Motion.reveal, value: playback.searching)
         .motion(Motion.reveal, value: playback.member)
+        .motion(playback.noticesOpen ? Motion.reveal : Motion.leave, value: playback.noticesOpen)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Activity")
     }
@@ -124,8 +134,12 @@ struct SwarmActivityList: View {
                 if !compact { tabs }
                 Spacer(minLength: Space.xs)
                 if let notices = data.swarm.notices, !notices.isEmpty {
-                    GlyphButton(icon: "pin.fill", tint: Theme.accent) { playback.panel = .notices }
-                        .appTooltip("Pinned notices").accessibilityLabel(counted(notices.count, "pinned notice"))
+                    GlyphButton(icon: "pin.fill", active: playback.noticesOpen, tint: Theme.accent) {
+                        playback.noticesOpen.toggle()
+                    }
+                        .appTooltip(playback.noticesOpen ? "Hide pinned notices" : "Show pinned notices")
+                        .accessibilityLabel(counted(notices.count, "pinned notice"))
+                        .accessibilityValue(playback.noticesOpen ? "Shown" : "Hidden")
                         .transition(.fadeIn)
                 }
                 GlyphButton(icon: "magnifyingglass", active: playback.searching) {
@@ -152,10 +166,17 @@ struct SwarmActivityList: View {
         playback.searching = false
     }
 
+    // A post, and a request that waits on the person, are what a run turns on, so each
+    // is a card in its owner's colour. Everything else is one quiet line between them.
     private func row(_ event: SwarmActivity.Event, selected: Bool) -> some View {
         let seat = data.seats.first { $0.id == event.from }
-        let colour = event.request == nil ? seat?.colour ?? Theme.accent : Theme.attention
-        let fill = event.request == nil ? seat?.tint.wash ?? Theme.field : Theme.attentionWash
+        let waiting = event.request != nil
+        let weighted = waiting || event.post != nil
+        let colour = waiting ? Theme.attention : seat?.colour ?? Theme.accent
+        let wash = waiting ? Theme.attentionWash : seat?.tint.wash ?? Theme.field
+        let edge = waiting ? Theme.attentionEdge : seat?.tint.edge ?? Theme.border
+        let lit = playback.hovered == event.id
+        let shape = RoundedRectangle(cornerRadius: Radius.control)
         return Button {
             inspect(event)
         } label: {
@@ -163,38 +184,56 @@ struct SwarmActivityList: View {
                 if compact {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         HStack(spacing: Space.md) {
-                            SwarmByline(event: event, seat: seat)
+                            SwarmByline(event: event, seat: seat, quiet: !weighted)
                             Spacer(minLength: 0)
                             stamp(event)
                         }
-                        payload(event).padding(.leading, ControlHeight.lg)
+                        HStack(spacing: Space.md) {
+                            payload(event)
+                            Spacer(minLength: 0)
+                            mark(event)
+                        }
+                        .padding(.leading, ControlHeight.lg)
                     }
                 } else {
                     HStack(spacing: Space.lg) {
                         stamp(event).frame(width: SwarmCanvasMetrics.stamp)
-                        SwarmByline(event: event, seat: seat)
+                        SwarmByline(event: event, seat: seat, quiet: !weighted)
                             .frame(width: SwarmCanvasMetrics.author, alignment: .leading)
                         payload(event)
+                        Spacer(minLength: 0)
+                        mark(event)
                     }
                 }
             }
             .padding(.horizontal, Space.lg)
-            .padding(.vertical, compact ? Space.md : Space.sm)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? fill : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+            .padding(.vertical, compact ? Space.md : 0)
+            .frame(maxWidth: .infinity,
+                   minHeight: weighted ? SwarmCanvasMetrics.postRow : SwarmCanvasMetrics.actionRow, alignment: .leading)
+            .background(weighted || selected ? wash : .clear, in: shape)
             .overlay(alignment: .leading) {
-                if selected {
-                    Capsule().fill(colour).frame(width: Space.xxs)
-                        .matchedGeometryEffect(id: "event", in: marker)
-                        .transition(.opacity)
+                if weighted || selected {
+                    colour.frame(width: SwarmMetrics.postRail).transition(.opacity)
+                }
+            }
+            .clipShape(shape)
+            .overlay {
+                if weighted || selected {
+                    shape.strokeBorder(selected || lit ? colour : edge,
+                                       lineWidth: selected ? WeaveMetrics.route : SwarmMetrics.tieLine)
                 }
             }
             .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
+            .motion(Motion.hover, value: lit)
         }
         .buttonStyle(.plain)
         .focused($rowFocus, equals: event.id)
         .overlay(FocusRingStroke(focused: rowFocus == event.id))
-        .hoverFill()
+        .hoverFill(active: !weighted && !selected)
+        .onPointerHover { inside in
+            if inside { playback.hovered = event.id } else if playback.hovered == event.id { playback.hovered = nil }
+        }
         .accessibilityLabel(event.description)
         .accessibilityValue(event.date.formatted(date: .omitted, time: .standard))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -213,22 +252,49 @@ struct SwarmActivityList: View {
             if event.post == nil { Image(systemName: event.icon) }
             Text(event.label).lineLimit(compact ? 2 : 1).truncationMode(.tail)
             if let counts = event.counts { DiffPair(added: counts.added, removed: counts.removed) }
-            if case .tool(let tool, _) = event.content, tool.isError {
-                Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warningText)
-            }
         }
         .font(Typography.detail)
         .foregroundStyle(event.request != nil ? Theme.attentionText : event.post == nil ? Color.secondary : Color.primary)
+    }
+
+    // What closes a row: a post's number on the board, or how an action or a request stands.
+    @ViewBuilder private func mark(_ event: SwarmActivity.Event) -> some View {
+        switch event.content {
+        case .message(let post):
+            Text("#\(post.number)").font(Typography.data).foregroundStyle(.secondary)
+        case .request:
+            MonoChip(text: "Waiting for you", tint: Theme.attentionText, mono: false).fixedSize()
+        case .decision(let decision):
+            MonoChip(text: decision.allowed ? "Allowed" : "Denied",
+                     tint: decision.allowed ? Theme.dotOnText : Theme.deletion, mono: false).fixedSize()
+        case .tool(let tool, _):
+            if event.failed {
+                Image(systemName: "xmark.circle").font(Typography.caption).foregroundStyle(Theme.deletion)
+                    .accessibilityLabel("Failed")
+            } else if tool.isRunning {
+                if playback.live && data.members.heads[event.from]?.standing == .working {
+                    PulsingDot(colour: Theme.accent, size: SwarmMetrics.stateDot).accessibilityLabel("Running")
+                }
+            } else {
+                Image(systemName: "checkmark").font(Typography.caption).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        default:
+            EmptyView()
+        }
     }
 }
 
 struct SwarmByline: View {
     let event: SwarmActivity.Event
     let seat: SwarmCanvasSeat?
+    // An action's author is said plainly, so a post's stands out beside it.
+    var quiet = false
     var body: some View {
         HStack(spacing: Space.sm) {
             seat?.head(ControlHeight.sm)
-            Text(seat?.name ?? event.from).font(Typography.label)
+            Text(seat?.name ?? event.from).font(quiet ? Typography.detail : Typography.label)
+                .foregroundStyle(quiet ? Color.secondary : Color.primary)
             if event.isRoute {
                 Image(systemName: "arrow.right").font(Typography.caption).foregroundStyle(.secondary)
                 Text(event.to.joined(separator: ", ")).font(Typography.detail).foregroundStyle(.secondary)

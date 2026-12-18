@@ -12,6 +12,10 @@ struct SwarmCanvasSeat: Identifiable {
     let index: Int
     var standing: MemberTile.Standing?
     var status: String
+    // When its lane starts, and where it bends back into the trunk or ends.
+    var joined: Date? = nil
+    var merged: Date? = nil
+    var left: Date? = nil
     var matchID: String { "\(role.rawValue)-\(index)" }
     var tint: Theme.RailTint {
         switch role {
@@ -64,7 +68,9 @@ struct SwarmCanvasSeat: Identifiable {
             }
             return Self(id: name, name: name.prefix(1).uppercased() + name.dropFirst(),
                         role: member.role, agent: member.agent, image: head.face.image,
-                        index: index, standing: state, status: status)
+                        index: index, standing: state, status: status,
+                        joined: member.role == .coordinator ? swarm.createdAt : member.joinedAt,
+                        merged: member.merged?.date, left: member.removedAt)
         }
     }
 
@@ -100,8 +106,13 @@ struct SwarmSeatPortrait: View {
     let namespace: Namespace.ID
     var picked = false
     var hovering = false
+    // Changes each time a post sets off from this member or lands on it.
+    var act: UUID? = nil
+    // The post that landed was a problem, which shakes the head instead of hopping it.
+    var shaken = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hops = 0
+    @State private var shakes = 0
 
     var body: some View {
         Group {
@@ -110,7 +121,7 @@ struct SwarmSeatPortrait: View {
             } else {
                 seat.head(size)
                     .matchedGeometryEffect(id: seat.matchID, in: namespace)
-                    .headActs(hops: hops)
+                    .headActs(hops: hops, shakes: shakes)
                     .landingRings(picked ? hops : nil, colour: seat.colour, cornerRadius: size / 2,
                                   reach: SwarmMetrics.headRingReach)
                     .offset(y: hovering || picked ? -Space.xxs : 0)
@@ -120,65 +131,122 @@ struct SwarmSeatPortrait: View {
         .onChange(of: picked) { _, active in
             if active && !reduceMotion { hops += 1 }
         }
+        .onChange(of: act) { _, flight in
+            guard flight != nil, !reduceMotion else { return }
+            if shaken { shakes += 1 } else { hops += 1 }
+        }
     }
 }
 
+// A moment on the timeline that can be opened: a post where it leaves its author, a
+// merge where it lands on the trunk, and a request or its answer on the lane of the
+// member that asked. The shape says the kind, so it never rests on colour: a merge is a
+// diamond, a request is larger and breathes until it is answered.
 struct SwarmRouteMark: View {
     let event: SwarmActivity.Event
     let colour: Color
     let selected: Bool
+    var lit = false
+    var point: (Bool) -> Void = { _ in }
     let open: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     @State private var hovered = false
+    @State private var landed = false
 
     var body: some View {
-        let side = event.request == nil ? SwarmCanvasMetrics.marker : ControlHeight.lg
-        let ink = event.request != nil ? Theme.attentionText :
-            event.post?.kind == .problem ? Theme.deletion : colour
+        let waiting = event.request != nil
+        let merge = event.merge != nil
+        let side = waiting ? ControlHeight.lg : merge ? SwarmCanvasMetrics.marker + Space.md : SwarmCanvasMetrics.marker
+        let ink = waiting ? Theme.attentionText :
+            event.decision.map { $0.allowed ? Theme.dotOnText : Theme.deletion } ??
+            (event.post?.kind == .problem ? Theme.deletion : merge ? Theme.dotOn : colour)
+        let shape = merge ? AnyShape(SwarmDiamond()) : AnyShape(Circle())
+        let fill = merge ? Theme.dotOn : selected ? Theme.accentFill : waiting ? Theme.attentionWash : Theme.card
         Button(action: open) {
-            Image(systemName: event.icon)
-                .font(Typography.label)
-                .foregroundStyle(selected ? Theme.onFill : ink)
+            Image(systemName: event.decision.map { $0.allowed ? "checkmark" : "xmark" } ?? event.icon)
+                .font(waiting ? Typography.body : Typography.caption.weight(.semibold))
+                .foregroundStyle(merge || selected ? Theme.onFill : ink)
                 .frame(width: side, height: side)
-                .background(selected ? Theme.accentFill : Theme.card, in: Circle())
-                .overlay(Circle().strokeBorder(ink, lineWidth: SwarmMetrics.threadLine))
-                .background(Circle().fill(ink.opacity(selected || hovered ? 0.2 : 0)).padding(-Space.xs))
+                .background(fill, in: shape)
+                .background(Theme.card, in: shape)
+                .overlay(shape.stroke(merge ? Theme.background : ink,
+                                      lineWidth: merge ? Space.xxs : SwarmMetrics.threadLine))
+                .background(shape.fill(ink.opacity(selected || hovered || lit ? 0.22 : 0)).padding(-Space.xs))
                 .contentShape(Circle())
                 .motion(Motion.control, value: selected)
-                .motion(Motion.hover, value: hovered)
+                .motion(Motion.hover, value: hovered || lit)
         }
         .buttonStyle(.plain)
         .focused($focused)
         .overlay(FocusRingStroke(focused: focused, cornerRadius: side))
         .hoverLift(hovered)
-        .onPointerHover { hovered = $0 }
+        .onPointerHover {
+            hovered = $0
+            point($0)
+        }
+        .onChange(of: focused) { _, inside in point(inside) }
+        .background {
+            if waiting {
+                BreathingCircle(colour: Theme.attention, restingScale: 0.6, fullScale: 1,
+                                restingOpacity: 0.5, fullOpacity: 0)
+                    .frame(width: side * 1.7, height: side * 1.7)
+            }
+        }
+        .opacity(landed || reduceMotion ? 1 : 0)
+        .onAppear {
+            guard !landed else { return }
+            withAnimation(reduceMotion ? nil : Motion.pop) { landed = true }
+        }
         .accessibilityLabel(event.description)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .appTooltip(String(event.description.prefix(180)), isFocused: focused)
     }
 }
 
-// Only a plain drawing travels. Changing the selected event removes it immediately.
+// A post on its way along its route: a bead with a short comet tail, and two rings where
+// it lands. Only a plain drawing travels. Changing the selected event removes it at once.
 struct SwarmHandoff: View {
-    let path: Path
+    let line: WeaveLine
     let colour: Color
+    // The rings take the bead's colour unless the landing says something else.
+    var ring: Color? = nil
     @State private var progress: CGFloat = 0
+    @State private var landed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if !reduceMotion {
-            Tweened(progress: progress) { share in
-                let position = path.trimmedPath(from: 0, to: share).currentPoint
-                Image(systemName: "envelope.fill")
-                    .font(Typography.body)
-                    .foregroundStyle(Theme.onFill)
-                    .frame(width: ControlHeight.sm, height: ControlHeight.sm)
-                    .background(colour, in: Circle())
-                    .position(position ?? .zero)
-                    .opacity(share > 0 && share < 1 ? 1 : 0)
+            let path = line.path(in: .zero)
+            let start = line.from
+            ZStack {
+                if !landed {
+                    Tweened(progress: progress) { share in
+                        ZStack {
+                            path.trimmedPath(from: max(0, share - PostFlightMetrics.tailShare), to: share)
+                                .stroke(colour, style: StrokeStyle(lineWidth: PostFlightMetrics.comet, lineCap: .round))
+                            Circle().fill(colour)
+                                .frame(width: PostFlightMetrics.bead, height: PostFlightMetrics.bead)
+                                .position(path.trimmedPath(from: 0, to: max(share, 0.001)).currentPoint ?? start)
+                        }
+                        .opacity(share > 0 ? 1 : 0)
+                    }
+                }
+                Color.clear
+                    .frame(width: PostFlightMetrics.ring, height: PostFlightMetrics.ring)
+                    .landingRings(landed ? 1 : nil, colour: ring ?? colour,
+                                  cornerRadius: PostFlightMetrics.ring / 2, reach: PostFlightMetrics.ringReach)
+                    .position(line.to)
             }
-            .onAppear { withAnimation(Motion.ring) { progress = 1 } }
+            .onAppear {
+                let distance = hypot(line.to.x - line.from.x, line.to.y - line.from.y) + WeaveMetrics.bulge * 2
+                withAnimation(Motion.postFlight(over: distance)) {
+                    progress = 1
+                } completion: {
+                    landed = true
+                }
+            }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }

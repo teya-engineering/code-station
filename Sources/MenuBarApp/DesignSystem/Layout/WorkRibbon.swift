@@ -2,12 +2,14 @@ import SwiftUI
 
 // A stretch of work on a time axis. Short intervals keep their colour even when
 // there is no room for the symbol. The full title stays available to VoiceOver.
+// Work that failed closes on a red edge, so its end reads apart from one that passed.
 struct WorkRibbon: View {
     let title: String
     let icon: String
     let tint: Theme.RailTint
     var selected = false
     var running = false
+    var failed = false
 
     var body: some View {
         let colour = tint.colour ?? tint.ink
@@ -28,7 +30,9 @@ struct WorkRibbon: View {
         }
         .overlay(alignment: .leading) { colour.frame(width: SwarmMetrics.postRail) }
         .overlay(alignment: .trailing) {
-            if running {
+            if failed {
+                Theme.deletion.frame(width: SwarmMetrics.postRail)
+            } else if running {
                 Canvas { context, size in
                     let step = Space.sm
                     for y in stride(from: -step, through: size.height, by: step) {
@@ -46,6 +50,6 @@ struct WorkRibbon: View {
                                     lineWidth: selected ? Space.xxs : SwarmMetrics.tieLine))
         .motion(Motion.control, value: selected)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(failed ? "\(title), failed" : title)
     }
 }

@@ -167,7 +167,13 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `SwarmCanvasMetrics` sets the widths at which the expanded board stacks, the timeline lanes and ruler, and the plan stages.
 
-`WorkRibbon` draws a stage or interval of work in a member's colour. It keeps the full accessible name when only a symbol or a short mark fits. Hatching marks work in progress and a stronger outline marks the selected action.
+`WorkRibbon` draws a stage or interval of work in a member's colour. It keeps the full accessible name when only a symbol or a short mark fits. Hatching marks work in progress and a stronger outline marks the selected action. Pass `failed` for work that ended in an error: it takes a red trailing edge and says so to a screen reader.
+
+`WeaveLine` (`Layout/Weave.swift`) is one connector of a branch graph laid on a time axis, where each member has a lane and the lead's lane is the trunk. Pick the kind by what the line says: `.lane` for a lane itself, `.fork` for a brief that leaves the trunk and bends into a worker's lane, `.merge` for a branch that bends back into the trunk, `.route(lanes:)` for a post between two lanes at one moment, and `.step(turn:)` for a plan whose stages stand side by side. Draw it with `WeaveStroke`, which takes the owner's colour, thickens while `lit`, fades with `opacity` and draws itself once when it arrives. Under Reduce Motion it is simply there. A commit on a lane is a `WeaveBead`. Sizes come from `WeaveMetrics`. Do not draw a connector by hand with a `Path` in a feature view.
+
+`BranchTracker` (`Layout/BranchTracker.swift`) is one branch as a chip: a head, a name, the stage written out, and one bar for each step with the steps behind it filled in. The step it is on breathes until the last one is done. `compact` keeps the head and the bars and leaves the words to the tooltip and the screen reader. Sizes come from `BranchTrackerMetrics`.
+
+`DecisionStrip` (`Layout/DecisionStrip.swift`) says the one thing that waits on the person across the full width of a pane: who asks, what for, the command it is about, and the buttons that answer it. It is the only part of a run that wears the attention amber as a surface. It drops the note and then the command before it pushes a button out. Show one strip at a time and count the rest in its detail. Sizes come from `DecisionStripMetrics`.
 
 `SwarmMetrics` sets the heights for setup, the running summary, the row of names, the finished result and the tucked line. It sets the seat widths and count limit, the width of Team, the member and question cards, the board and its timeline. It also sizes the heads, motion, sidebar crew, graph lanes, posts and event rows. The graph has a maximum span so the posts still have room on a large team.
 

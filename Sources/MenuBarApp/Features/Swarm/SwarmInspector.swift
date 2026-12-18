@@ -14,12 +14,12 @@ struct SwarmInspector: View {
 
     private var title: String {
         switch panel {
-        case .notices: return "Pinned notices"
         case .result: return "Swarm result"
         case .brief: return "Swarm brief"
         case .changes: return "File changes"
         case .team, .history: return "Board"
         case .inspect:
+            if data.resultInPlace { return "Swarm result" }
             switch data.selection?.content {
             case .message: return "Board message"
             case .request(let request): return request.isQuestion ? "Question" : "Approval required"
@@ -31,8 +31,8 @@ struct SwarmInspector: View {
     }
 
     var body: some View {
-        let event = data.selection
-        let subject = event?.id ?? data.playback.member
+        let event = data.resultInPlace ? nil : data.selection
+        let subject = data.resultInPlace ? "result" : event?.id ?? data.playback.member
         VStack(spacing: 0) {
             HStack(spacing: Space.sm) {
                 Text(title).font(Typography.title).accessibilityAddTraits(.isHeader)
@@ -62,7 +62,9 @@ struct SwarmInspector: View {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     switch panel {
                     case .inspect:
-                        if let event {
+                        if data.resultInPlace {
+                            result
+                        } else if let event {
                             HStack(spacing: Space.sm) {
                                 SwarmByline(event: event, seat: data.seats.first { $0.id == event.from })
                                 Spacer(minLength: 0)
@@ -76,17 +78,8 @@ struct SwarmInspector: View {
                                 ActionButton(title: "View activity", tone: .green, action: close)
                             }
                         } else {
-                            Text("Select an event to see its details.").foregroundStyle(.secondary)
-                        }
-                    case .notices:
-                        if let notices = data.swarm.notices, !notices.isEmpty {
-                            SwarmNotices(notices: notices, faces: data.members.heads.mapValues(\.face),
-                                         isWorking: { data.members.heads[$0]?.standing == .working },
-                                         takeDown: { swarms?.takeDownNotice($0, in: data.swarm.id) })
-                            Text("Notices stay visible to everyone without starting a turn.")
-                                .font(Typography.detail).foregroundStyle(.secondary)
-                        } else {
-                            Text("No pinned notices.")
+                            PaneMessage(icon: "hand.point.up.left", title: "Nothing picked",
+                                        detail: "Pick a ribbon, a post or a member to see it here.")
                         }
                     case .brief:
                         Text(data.swarm.task).textSelection(.enabled)
@@ -210,11 +203,14 @@ struct SwarmInspector: View {
                 }
             }
             Text("The board stays available until you end the swarm.").foregroundStyle(.secondary)
-            HStack {
+            FlowRow(spacing: Space.md) {
                 if data.members.showsCommands, let end {
                     ActionButton(title: "End swarm…", tone: .caution(marked: true), action: end)
                 }
-                Spacer(minLength: 0)
+                ActionButton(title: "Replay the run", tone: .outlined, icon: "backward.end") {
+                    data.playback.panel = nil
+                    data.playback.seek(0, in: data.log, automatic: true)
+                }
                 ActionButton(title: "View changes", tone: .green) { data.playback.panel = .changes }
             }
         }
@@ -268,6 +264,12 @@ struct SwarmEventDetail: View {
                     .id(request.instanceID)
                 } else {
                     Text("Go live to review pending requests.").foregroundStyle(.secondary)
+                    if !data.playback.live {
+                        ActionButton(title: "Go live", tone: .outlined, icon: "dot.radiowaves.left.and.right") {
+                            data.playback.playing = false
+                            data.playback.cursor = nil
+                        }
+                    }
                 }
             case .decision(let decision):
                 if !decision.allowed && data.swarm.mergesHeld == true {
@@ -276,7 +278,22 @@ struct SwarmEventDetail: View {
                 }
             case .change(let change):
                 if let merge = change.merge {
-                    DiffPair(added: merge.added, removed: merge.removed)
+                    Grid(alignment: .leading, horizontalSpacing: Space.lg, verticalSpacing: Space.md) {
+                        GridRow { Text("Branch").foregroundStyle(.secondary); Text("@\(event.from)") }
+                        GridRow { Text("Commits").foregroundStyle(.secondary); Text("\(merge.commits)").font(Typography.data) }
+                        GridRow {
+                            Text("Changes").foregroundStyle(.secondary)
+                            DiffPair(added: merge.added, removed: merge.removed)
+                        }
+                    }
+                    .padding(Space.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: Radius.control))
+                    if let signOff = data.log.events.prefix(data.log.index(of: event.id)).last(where: {
+                        $0.post?.kind == .signOff && $0.involves(event.from)
+                    }), let number = signOff.post?.number {
+                        InlineLink(title: "Sign-off from @\(signOff.from) · #\(number)") { inspect(signOff) }
+                    }
                 }
             }
         }

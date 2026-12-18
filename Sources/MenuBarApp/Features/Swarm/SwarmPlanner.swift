@@ -42,19 +42,45 @@ struct SwarmPlanner: View {
     var body: some View {
         let seats = preview
         GeometryReader { geo in
-            ScrollView {
-                plan(seats, width: geo.size.width)
-                    .frame(maxWidth: Metrics.planner)
-                    .frame(maxWidth: .infinity)
+            let split = geo.size.width >= Metrics.planSplit
+            if split {
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        ScrollView { form(seats, across: true).padding(Space.pane) }
+                        startBar
+                    }
+                    .frame(width: Metrics.planForm)
+                    Hairline(axis: .vertical)
+                    ScrollView { outline(seats, narrow: false).padding(Space.pane) }
+                        .background(Theme.statusBand)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Space.xxxl) {
+                            form(seats, across: geo.size.width > Metrics.stacked)
+                            outline(seats, narrow: geo.size.width < Metrics.compact)
+                        }
+                        .padding(Space.pane)
+                        .frame(maxWidth: Metrics.planner)
+                        .frame(maxWidth: .infinity)
+                    }
+                    startBar
+                }
             }
         }
+        .motion(Motion.reveal, value: draft.queued)
+        .motion(Motion.control, value: draft.pattern)
+        .motion(Motion.control, value: draft.shownWorkers)
+        .motion(Motion.control, value: draft.workers == nil)
+        .motion(Motion.control, value: draft.verifies)
         .onAppear { focused = true }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("New swarm")
         .accessibilityIdentifier("swarm-planner")
     }
 
-    private func plan(_ seats: [SwarmCanvasSeat], width: CGFloat) -> some View {
+    private func form(_ seats: [SwarmCanvasSeat], across: Bool) -> some View {
         VStack(alignment: .leading, spacing: Space.xxxl) {
             VStack(alignment: .leading, spacing: Space.md) {
                 Text("New swarm").font(Typography.display).accessibilityAddTraits(.isHeader)
@@ -80,20 +106,20 @@ struct SwarmPlanner: View {
                     .modifier(BriefRefusal(refusals: refusals))
             }
             .disabled(locked)
-            patterns(width: width)
+            patterns(across: across)
                 .disabled(locked)
-            blueprint(seats, narrow: width < Metrics.compact)
-            startBar
+            VStack(alignment: .leading, spacing: Space.md) {
+                Text("Team").font(Typography.body.weight(.semibold))
+                SwarmConfiguration(draft: $draft, lead: session.agent, installed: installed, seats: seats)
+                    .padding(Space.lg)
+                    .cardSurface()
+            }
+            .disabled(locked)
         }
-        .padding(Space.pane)
-        .motion(Motion.reveal, value: draft.queued)
-        .motion(Motion.control, value: draft.pattern)
-        .motion(Motion.control, value: draft.shownWorkers)
-        .motion(Motion.control, value: draft.verifies)
     }
 
-    private func patterns(width: CGFloat) -> some View {
-        let layout = width > Metrics.stacked ? AnyLayout(HStackLayout(spacing: Space.md))
+    private func patterns(across: Bool) -> some View {
+        let layout = across ? AnyLayout(HStackLayout(spacing: Space.md))
             : AnyLayout(VStackLayout(spacing: Space.md))
         return VStack(alignment: .leading, spacing: Space.md) {
             Text("How should the team work?").font(Typography.body.weight(.semibold))
@@ -119,77 +145,193 @@ struct SwarmPlanner: View {
         }
     }
 
-    private func blueprint(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Run plan").font(Typography.title)
-                Spacer(minLength: Space.sm)
-                ActionButton(title: "Configure team", tone: .outlined, icon: "person.2") {
-                    dialogs.show(Dialog(title: "Configure team",
-                                        content: AnyView(configuration(seats)),
-                                        actions: [.init(label: "Done", kind: .primary)],
-                                        width: Metrics.side))
-                }
-                .disabled(locked)
-            }
-            .padding(Space.lg)
-            ForEach(seats) { seat in
-                Hairline()
-                let worker = seat.role == .worker
-                let first = seat.index == 0
-                let label = worker ? draft.workers.map { counted($0, "worker") } ?? "Auto workers" : seat.name
-                HStack(spacing: Space.md) {
-                    HStack(spacing: Space.md) {
-                        if first {
-                            SwarmSeatPortrait(seat: seat, size: SwarmMetrics.seatHead, namespace: namespace)
-                            VStack(alignment: .leading, spacing: Space.xxs) {
-                                Text(label).font(Typography.label).contentTransition(.numericText())
-                                seat.detail
-                            }
-                        }
+    // What the choices on the form come to: the plan as the weave the run will draw, the
+    // three numbers it costs, and what the coordinator does once it starts.
+    private func outline(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.lg) {
+            blueprint(seats, narrow: narrow)
+            facts(narrow: narrow)
+            let steps = ["The coordinator reads the code and splits the task.",
+                         "It briefs the team on one shared board. Nobody messages in private.",
+                         "It merges what they finish. You keep talking to it in chat."]
+            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.md))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: Space.lg))
+            layout {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: Space.md) {
+                        Text("\(index + 1)").font(Typography.micro).foregroundStyle(Theme.accent)
+                            .frame(width: ControlHeight.xs, height: ControlHeight.xs)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Radius.tag))
+                            .accessibilityHidden(true)
+                        Text(step).font(Typography.detail).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(width: narrow ? Metrics.planKeyNarrow : Metrics.planKey, alignment: .leading)
-                    GeometryReader { geo in
-                        let width = geo.size.width
-                        ZStack(alignment: .leading) {
-                            Hairline()
-                            switch seat.role {
-                            case .coordinator:
-                                WorkRibbon(title: "Brief", icon: "arrow.triangle.branch", tint: seat.tint)
-                                    .frame(width: width * Metrics.planWork)
-                                WorkRibbon(title: "Merge", icon: "arrow.triangle.merge", tint: seat.tint)
-                                    .frame(width: width * (1 - Metrics.planMerge))
-                                    .offset(x: width * Metrics.planMerge)
-                            case .worker:
-                                let end = draft.verifies ? Metrics.planCheck : Metrics.planMerge
-                                WorkRibbon(title: draft.workers == nil ? "Worktree" : "Worktree \(seat.index + 1)",
-                                           icon: "chevron.left.forwardslash.chevron.right", tint: seat.tint)
-                                    .frame(width: width * (end - Metrics.planWork))
-                                    .offset(x: width * Metrics.planWork)
-                                    .opacity(draft.workers == nil && !first ? Metrics.muted : 1)
-                            case .verifier:
-                                WorkRibbon(title: "Verify", icon: "checkmark.shield", tint: seat.tint)
-                                    .frame(width: width * (Metrics.planMerge - Metrics.planCheck))
-                                    .offset(x: width * Metrics.planCheck)
-                            }
-                        }
-                        .frame(height: ControlHeight.md)
-                    }
-                    .frame(height: ControlHeight.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: Theme.subHeaderHeight)
-                .padding(.horizontal, Space.lg)
-                .transition(.fold)
-                .accessibilityElement(children: .combine)
             }
+            .padding(.top, Space.md)
         }
-        .cardSurface()
-        .motion(Motion.draw, value: draft.verifies)
     }
 
-    private func configuration(_ seats: [SwarmCanvasSeat]) -> some View {
-        SwarmConfiguration(draft: $draft, lead: session.agent, installed: installed,
-                           seats: seats)
+    private func facts(narrow: Bool) -> some View {
+        let sessions = draft.hints.sessions
+        let layout = narrow ? AnyLayout(VStackLayout(spacing: Space.md)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.md))
+        return layout {
+            fact("Sessions", figure: sessions.map(String.init) ?? "Auto", unit: sessions == nil ? nil : "at once",
+                 note: sessions.map { "Spends about as much as \($0) sessions together." }
+                    ?? "The coordinator picks the team. Usage adds up across sessions.")
+            fact("Worktrees", figure: draft.workers.map(String.init) ?? "Auto", unit: nil,
+                 note: "Each worker gets a branch and a worktree of its own.")
+            fact("Check", figure: draft.verifies ? draft.verifierAgent.title : "Coordinator", unit: nil,
+                 note: !draft.verifies ? "Workers report straight to the coordinator." :
+                    draft.verifierRepeatsWorkers ? "The same agent as the workers checks each branch before merge."
+                    : "A different agent checks each branch before merge.")
+        }
+    }
+
+    private func fact(_ title: String, figure: String, unit: String?, note: String) -> some View {
+        VStack(alignment: .leading, spacing: Space.sm) {
+            Text(title).font(Typography.detail).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+                Text(figure).font(Typography.display).lineLimit(1)
+                    .contentTransition(.numericText())
+                if let unit { Text(unit).font(Typography.detail).foregroundStyle(.secondary) }
+            }
+            Text(note).font(Typography.detail).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+        }
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .cardSurface()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func blueprint(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
+        let key = narrow ? Metrics.planKeyNarrow : Metrics.planKey
+        let sessions = draft.hints.sessions
+        let stages: [(String, CGFloat)] = [("Brief", 0), (narrow ? "Work" : "Work in worktrees", Metrics.planWork)]
+            + (draft.verifies ? [("Check", Metrics.planCheck)] : []) + [("Merge", Metrics.planMerge)]
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Run plan").font(Typography.title).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Space.sm)
+                Text(sessions.map { "\(counted($0, "session")), \(counted(draft.shownWorkers, "worktree"))" }
+                        ?? "The coordinator picks the team")
+                    .font(Typography.detail).foregroundStyle(.secondary).lineLimit(1)
+                    .contentTransition(.opacity)
+            }
+            .padding(.bottom, Space.lg)
+            HStack(spacing: Space.md) {
+                Color.clear.frame(width: key, height: Metrics.planStages)
+                GeometryReader { geo in
+                    ForEach(stages, id: \.0) { stage in
+                        Text(stage.0).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                            .frame(height: Metrics.planStages)
+                            .offset(x: geo.size.width * stage.1 + (stage.1 > 0 ? geo.size.width * Metrics.planGap : 0))
+                    }
+                }
+                .frame(height: Metrics.planStages)
+                .overlay(alignment: .top) { Hairline() }
+                .overlay(alignment: .bottom) { Hairline() }
+            }
+            .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: Space.md) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(seats) { seat in
+                        let open = seat.role == .worker && draft.workers == nil
+                        HStack(spacing: Space.md) {
+                            if open {
+                                GhostHead(colour: seat.colour, role: seat.role.tile, width: SwarmMetrics.seatHead)
+                                    .accessibilityHidden(true)
+                            } else {
+                                SwarmSeatPortrait(seat: seat, size: SwarmMetrics.seatHead, namespace: namespace)
+                            }
+                            VStack(alignment: .leading, spacing: Space.xxs) {
+                                Text(seat.name).font(Typography.label).lineLimit(1)
+                                    .foregroundStyle(open ? Color.secondary : Color.primary)
+                                if open {
+                                    Text("If needed").font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
+                                } else {
+                                    seat.detail
+                                }
+                            }
+                        }
+                        .frame(width: key, height: Metrics.planRow, alignment: .leading)
+                        .transition(.fold)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                GeometryReader { geo in
+                    weave(seats, width: geo.size.width)
+                }
+                .frame(height: Metrics.planRow * CGFloat(seats.count))
+            }
+        }
+        .padding(Space.xl)
+        .cardSurface()
+        .motion(Motion.draw, value: draft.verifies)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Run plan")
+    }
+
+    // The plan's stages stand side by side, so a wire leaves the end of one ribbon, turns
+    // in the gap between two stages and arrives at the start of the next.
+    private func weave(_ seats: [SwarmCanvasSeat], width: CGFloat) -> some View {
+        let gap = width * Metrics.planGap
+        let work = width * Metrics.planWork, check = width * Metrics.planCheck, merge = width * Metrics.planMerge
+        let rows = Array(seats.enumerated())
+        let checker = seats.firstIndex { $0.role == .verifier }
+        let open = draft.workers == nil
+        func y(_ row: Int) -> CGFloat { (CGFloat(row) + 0.5) * Metrics.planRow }
+        func wire(_ seat: SwarmCanvasSeat, turn: CGFloat, from: Int, to: Int) -> some View {
+            WeaveStroke(line: WeaveLine(kind: .step(turn: turn), from: CGPoint(x: turn - gap, y: y(from)),
+                                        to: CGPoint(x: turn + gap, y: y(to))),
+                        colour: seat.colour, width: WeaveMetrics.lane,
+                        opacity: open && seat.role == .worker ? WeaveMetrics.ghost * 2 : 1)
+        }
+        func ribbon(_ title: String, _ icon: String, seat: SwarmCanvasSeat, row: Int,
+                    from: CGFloat, to: CGFloat) -> some View {
+            WorkRibbon(title: title, icon: icon, tint: seat.tint)
+                .frame(width: max(0, to - from), height: ControlHeight.md)
+                .offset(x: from, y: y(row) - ControlHeight.md / 2)
+        }
+        return ZStack(alignment: .topLeading) {
+            ForEach(rows, id: \.element.id) { row, _ in
+                Hairline().offset(y: y(row))
+            }
+            ForEach(rows, id: \.element.id) { row, seat in
+                switch seat.role {
+                case .coordinator:
+                    EmptyView()
+                case .worker:
+                    wire(seat, turn: work, from: 0, to: row)
+                    if let checker {
+                        wire(seat, turn: check, from: row, to: checker)
+                    } else {
+                        wire(seat, turn: merge, from: row, to: 0)
+                    }
+                case .verifier:
+                    wire(seat, turn: merge, from: row, to: 0)
+                }
+            }
+            ForEach(rows, id: \.element.id) { row, seat in
+                switch seat.role {
+                case .coordinator:
+                    ribbon("Brief", "arrow.triangle.branch", seat: seat, row: row, from: 0, to: work - gap)
+                    ribbon("Merge", "arrow.triangle.merge", seat: seat, row: row, from: merge + gap, to: width)
+                case .worker:
+                    ribbon(open ? "Worktree" : "Worktree \(seat.index + 1)", "chevron.left.forwardslash.chevron.right",
+                           seat: seat, row: row, from: work + gap, to: (draft.verifies ? check : merge) - gap)
+                        .opacity(open ? Metrics.muted : 1)
+                case .verifier:
+                    ribbon("Verify", "checkmark.shield", seat: seat, row: row, from: check + gap, to: merge - gap)
+                }
+            }
+            .transition(.fold)
+        }
+        .frame(width: width, height: Metrics.planRow * CGFloat(seats.count), alignment: .topLeading)
+        .accessibilityHidden(true)
     }
 
     private var startBar: some View {
@@ -222,6 +364,10 @@ struct SwarmPlanner: View {
                     .accessibilityIdentifier("swarm-start")
             }
         }
+        .padding(.horizontal, Space.pane)
+        .padding(.vertical, Space.lg)
+        .background(Theme.statusBand)
+        .overlay(alignment: .top) { Hairline(Theme.border) }
     }
 
     private func submit() {
@@ -251,7 +397,6 @@ private struct SwarmConfiguration: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            Hairline()
             HStack(spacing: Space.md) {
                 role(.coordinator, "Splits the task and merges branches.")
                 Label(lead.title, systemImage: "lock").font(Typography.detail).foregroundStyle(.secondary)

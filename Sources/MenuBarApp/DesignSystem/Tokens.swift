@@ -306,11 +306,22 @@ enum SwarmCanvasMetrics {
     static let trackShare: CGFloat = 0.4
     static let ribbonShare: CGFloat = 0.57
     static let marker: CGFloat = 22
-    static let planWork: CGFloat = 0.21
-    static let planCheck: CGFloat = 0.57
+    // Where a plan's wires turn between two stages, as shares of its width, and the
+    // room a ribbon leaves on each side of a turn.
+    static let planWork: CGFloat = 0.22
+    static let planCheck: CGFloat = 0.58
     static let planMerge: CGFloat = 0.82
+    static let planGap: CGFloat = 0.02
     static let planKeyNarrow: CGFloat = 132
+    static let planRow: CGFloat = 52
+    static let planStages: CGFloat = 30
+    // The form beside the plan, and the width from which the two stand side by side.
+    static let planForm: CGFloat = 548
+    static let planSplit: CGFloat = 1080
     static let muted: Double = 0.42
+    // A post and an action in the activity list.
+    static let postRow: CGFloat = 40
+    static let actionRow: CGFloat = 32
 }
 
 enum SwarmMetrics {
@@ -469,6 +480,44 @@ enum PostFlightMetrics {
     static let threadOpacity: Double = 0.45
     static let ring: CGFloat = 8
     static let ringReach: CGFloat = 3.4
+}
+
+// A branch graph on a time axis: how far from a lane a fork or a merge starts to bend, the
+// trunk, a lane and a route, a connector that is lit, how far a route bulges and how much
+// further for each lane it crosses, the bead of a commit and its rim, and how faint a
+// part is drawn while it is not the one being read.
+enum WeaveMetrics {
+    static let bend: CGFloat = 14
+    static let trunk: CGFloat = 3
+    static let lane: CGFloat = 2
+    static let route: CGFloat = 1.5
+    static let lit: CGFloat = 2.5
+    static let bulge: CGFloat = 16
+    static let bulgeStep: CGFloat = 3
+    static let bead: CGFloat = 14
+    static let beadRim: CGFloat = 3
+    static let trunkOpacity: Double = 0.62
+    static let laneOpacity: Double = 0.5
+    static let ghost: Double = 0.24
+    static let ghostSaturation: Double = 0.3
+}
+
+// A `BranchTracker` chip: its width with a name and without one, its height, and the
+// bar that stands for one step.
+enum BranchTrackerMetrics {
+    static let width: CGFloat = 166
+    static let compactWidth: CGFloat = 76
+    static let height: CGFloat = 44
+    static let segment: CGFloat = 3
+}
+
+// A `DecisionStrip`: its height, the rail down its leading edge, the round behind its
+// mark, and the widest a command may run before it loses its middle.
+enum DecisionStripMetrics {
+    static let height: CGFloat = 52
+    static let rail: CGFloat = 3
+    static let mark = ControlHeight.lg
+    static let code: CGFloat = 280
 }
 
 // The bars that stand in for content still being read, and the rule that runs while it is.

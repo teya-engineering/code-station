@@ -34,6 +34,27 @@ struct SwarmActivity {
             return nil
         }
 
+        var decision: Swarm.Decision? {
+            if case .decision(let decision) = content { return decision }
+            return nil
+        }
+
+        var merge: Swarm.Merge? {
+            if case .change(let event) = content, event.kind == .merged { return event.merge ?? Swarm.Merge(date: date) }
+            return nil
+        }
+
+        // A commit is a moment on a lane, not a stretch of work.
+        var isCommit: Bool {
+            guard case .tool(let call, _) = content, call.name == "Bash" else { return false }
+            return ToolPresentation.shellCommand(in: call.input)?.contains("git commit") == true
+        }
+
+        var failed: Bool {
+            if case .tool(let call, _) = content { return call.isError && !call.isRunning }
+            return false
+        }
+
         var isRoute: Bool {
             if case .change(let event) = content { return event.kind == .merged }
             return post != nil
@@ -80,6 +101,25 @@ struct SwarmActivity {
     let positions: [String: Int]
     let work: [Event]
     let routes: [Event]
+    // Answered requests, which keep a mark on the lane of the member that asked.
+    let answers: [Event]
+    // Who a worker reports to before its branch is merged.
+    let checkers: Set<String>
+
+    // How far a worker's branch has got. The number is how many steps are behind it.
+    enum Stage: Int, CaseIterable {
+        case notJoined, briefed, working, inCheck, merged
+
+        var title: String {
+            switch self {
+            case .notJoined: "Not joined"
+            case .briefed: "Briefed"
+            case .working: "Working"
+            case .inCheck: "In check"
+            case .merged: "Merged"
+            }
+        }
+    }
 
     init(_ swarm: Swarm, messages: (UUID) -> [ChatMessage] = { _ in [] },
          path: (UUID) -> String = { _ in "" }, question: (UUID) -> PermissionRequest? = { _ in nil },
@@ -157,8 +197,24 @@ struct SwarmActivity {
         positions = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1.id, $0) })
         work = rows.filter { if case .tool = $0.content { return true }; return false }
         routes = rows.filter { $0.isRoute || $0.request != nil }
+        answers = rows.filter { $0.decision != nil }
+        let verifiers = swarm.members.filter { $0.role == .verifier }.map(\.name)
+        checkers = Set(verifiers.isEmpty ? [lead] : verifiers)
         recordedThrough = max(recordedThrough, rows.last?.date ?? swarm.createdAt)
         record = SwarmRecord(swarm, now: swarm.coordinator?.stoppedAt == nil ? max(recordedThrough, now) : recordedThrough)
+    }
+
+    // A branch is in check once its worker has reported to whoever checks it. A problem
+    // sent the other way does not move it back, since the branch is still being checked.
+    func stage(of member: Swarm.Member, through index: Int) -> Stage {
+        let live = index >= events.count - 1
+        let date = events[min(max(0, index), events.count - 1)].date
+        if !live && member.joinedAt > date { return .notJoined }
+        if let merge = member.merged, live || merge.date <= date { return .merged }
+        let seen = events.prefix(index + 1).filter { $0.from == member.name }
+        if seen.contains(where: { $0.post != nil && !checkers.isDisjoint(with: $0.to) }) { return .inCheck }
+        if seen.contains(where: { if case .tool = $0.content { true } else { false } }) { return .working }
+        return .briefed
     }
 
     func index(of id: String?) -> Int { id.flatMap { positions[$0] } ?? (events.count - 1) }
@@ -227,7 +283,7 @@ struct SwarmActivity {
 @MainActor
 @Observable
 final class SwarmPlayback {
-    enum Panel: Equatable { case inspect, notices, history, result, changes, brief, team }
+    enum Panel: Equatable { case inspect, history, result, changes, brief, team }
     // Changing the view does not advance the scale. New work advances it with
     // the dates from the board and member sessions.
     let openedAt = Date()
@@ -240,6 +296,9 @@ final class SwarmPlayback {
     var searching = false
     var playing = false
     var flight: UUID?
+    // The event under the pointer, whose routes light on the timeline.
+    var hovered: String?
+    var noticesOpen = true
     var dragPosition: CGFloat?
     var dragging: Bool { dragPosition != nil }
 

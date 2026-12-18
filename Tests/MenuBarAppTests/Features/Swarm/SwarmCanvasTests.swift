@@ -109,6 +109,82 @@ struct SwarmCanvasTests {
         #expect(finished.totals(through: finished.index(of: nil))?.removed == 2)
     }
 
+    @Test func aBranchMovesThroughItsStagesAsTheRunIsReplayed() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        func at(_ seconds: Int) -> Date { start.addingTimeInterval(Double(seconds)) }
+        let lead = Swarm.Member(name: "coordinator", role: .coordinator, sessionID: UUID(), agent: .codex,
+                                token: "lead", joinedAt: start)
+        let worker = Swarm.Member(name: "delivery", role: .worker, sessionID: UUID(), agent: .codex,
+                                  token: "worker", joinedAt: at(5))
+        var swarm = Swarm(id: lead.sessionID, task: "Retry", coordinator: lead, createdAt: start)
+        swarm.add(worker)
+        swarm.add(.init(name: "verifier", role: .verifier, sessionID: UUID(), agent: .codex,
+                        token: "verifier", joinedAt: at(5)))
+        _ = try swarm.post(from: "coordinator", text: "Add the backoff", to: ["delivery"], kind: .brief, at: at(10)).get()
+        let test = ToolUse(id: "test", name: "Bash", input: #"{"command":"swift test"}"#, result: "ok",
+                           startedAt: at(20), finishedAt: at(25))
+        let commit = ToolUse(id: "commit", name: "Bash", input: #"{"command":"git commit -m \"Add backoff\""}"#,
+                             result: "ok", startedAt: at(30), finishedAt: at(31))
+        let messages = [ChatMessage(role: .assistant, tools: [test, commit], date: at(20))]
+        _ = try swarm.post(from: "delivery", text: "Ready to check", to: ["verifier"], at: at(40)).get()
+        _ = try swarm.post(from: "verifier", text: "Timeouts are not covered", to: ["delivery"],
+                           kind: .problem, at: at(50)).get()
+        swarm.recordMerge(of: "delivery", commits: 1, added: 6, removed: 2, at: at(60))
+        let log = SwarmActivity(swarm, messages: { $0 == worker.sessionID ? messages : [] }, now: at(90))
+        let member = try #require(swarm.member(named: "delivery"))
+        func stage(_ seconds: Int) -> SwarmActivity.Stage {
+            let index = log.events.lastIndex { $0.date <= at(seconds) } ?? 0
+            return log.stage(of: member, through: index)
+        }
+
+        #expect(log.checkers == ["verifier"])
+        #expect(log.work.map(\.isCommit) == [false, true])
+        #expect(stage(0) == .notJoined)
+        #expect(stage(10) == .briefed)
+        #expect(stage(20) == .working)
+        #expect(stage(40) == .inCheck)
+        // A problem sent back does not take the branch out of the check.
+        #expect(stage(50) == .inCheck)
+        #expect(log.stage(of: member, through: log.events.count - 1) == .merged)
+        #expect(SwarmActivity.Stage.merged.rawValue == 4)
+    }
+
+    @Test func workersReportToTheCoordinatorWhenNobodyVerifies() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        let lead = Swarm.Member(name: "coordinator", role: .coordinator, sessionID: UUID(), agent: .codex,
+                                token: "lead", joinedAt: start)
+        var swarm = Swarm(id: lead.sessionID, task: "Retry", coordinator: lead, createdAt: start)
+        swarm.add(.init(name: "delivery", role: .worker, sessionID: UUID(), agent: .codex,
+                        token: "worker", joinedAt: start))
+        _ = try swarm.post(from: "delivery", text: "Done", to: ["coordinator"],
+                           at: start.addingTimeInterval(5)).get()
+        let log = SwarmActivity(swarm, now: start.addingTimeInterval(30))
+        let member = try #require(swarm.member(named: "delivery"))
+        #expect(log.checkers == [Swarm.coordinatorName])
+        #expect(log.stage(of: member, through: log.events.count - 1) == .inCheck)
+    }
+
+    @Test func aForkStartsAtItsBriefAndAMergeEndsOnTheTrunk() {
+        let brief = CGPoint(x: 100, y: 30), trunk = CGPoint(x: 300, y: 30)
+        let fork = WeaveLine(kind: .fork, from: brief, to: CGPoint(x: 100 + WeaveMetrics.bend, y: 150)).path(in: .zero)
+        #expect(fork.trimmedPath(from: 0, to: 0.001).boundingRect.origin.x == brief.x)
+        #expect(fork.currentPoint == CGPoint(x: 100 + WeaveMetrics.bend, y: 150))
+        // It leaves the brief straight down, so it never runs along the trunk.
+        #expect(fork.boundingRect.minX == brief.x && fork.boundingRect.minY == brief.y)
+
+        let merge = WeaveLine(kind: .merge, from: CGPoint(x: 300 - WeaveMetrics.bend, y: 150), to: trunk).path(in: .zero)
+        #expect(merge.currentPoint == trunk)
+        #expect(merge.boundingRect.maxX == trunk.x)
+
+        let near = WeaveLine(kind: .route(lanes: 1), from: brief, to: CGPoint(x: 100, y: 90)).path(in: .zero)
+        let far = WeaveLine(kind: .route(lanes: 3), from: brief, to: CGPoint(x: 100, y: 210)).path(in: .zero)
+        #expect(near.currentPoint?.x == brief.x && far.boundingRect.maxX > near.boundingRect.maxX)
+
+        // A step never doubles back when its two ends are closer than a full bend.
+        let step = WeaveLine(kind: .step(turn: 50), from: CGPoint(x: 46, y: 10), to: CGPoint(x: 54, y: 110)).path(in: .zero)
+        #expect(step.boundingRect.minX == 46 && step.boundingRect.maxX == 54)
+    }
+
     @Test(arguments: [true, false])
     func aDecisionReplacesTheRequestAndOnlyDenialHoldsMerges(allowed: Bool) async throws {
         let fixture = SwarmFixture()
