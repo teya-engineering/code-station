@@ -627,6 +627,7 @@ struct AppSidebar: View {
             sessionCount: sessions.count,
             runningCount: running,
             needsYouCount: needsYouCount(sessions),
+            swarms: swarmTally(sessions),
             isRenaming: renamingID == workspace.id,
             checked: checked(workspace.id),
             roster: roster(for: workspace),
@@ -729,6 +730,7 @@ struct AppSidebar: View {
             runningCount: running,
             unreadCount: store.unreadCount(in: project.id),
             needsYouCount: needsYouCount(sessions),
+            swarms: swarmTally(sessions),
             // A project can hold sessions from either agent, so the total only counts
             // the ones whose agent is set to show what it spends.
             cost: sessions.reduce(0) { total, session in
@@ -814,6 +816,7 @@ struct AppSidebar: View {
                                                finished: finished),
                            threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
                 let crew = crew(of: session, among: sessions)
+                let crewFinished = crewFinished(of: session)
                 SessionCard(session: session,
                             worktrees: store.worktreeCoverage(for: session),
                             selected: selected,
@@ -835,8 +838,9 @@ struct AppSidebar: View {
                             connected: mobileAccess.isConnected(session: session.id),
                             isRenaming: renamingID == session.id,
                             checked: checked(session.id),
-                            foot: crew.isEmpty ? nil : AnyView(
+                            foot: crew.isEmpty && crewFinished == nil ? nil : AnyView(
                                 SidebarCrew(rows: crew,
+                                            finished: crewFinished,
                                             lifted: selected || snooze != nil,
                                             pulse: crewPulse(of: session),
                                             doing: { [runner, store] id in
@@ -1032,6 +1036,33 @@ struct AppSidebar: View {
                                                      asking: runner.question(member.sessionID) != nil),
                             selected: store.selection == .session(member.sessionID))
         }
+    }
+
+    // A finished swarm keeps its strip, so its coordinator's card still reads as a swarm
+    // run once the team has gone.
+    private func crewFinished(of session: ChatSession) -> SidebarCrew.Finished? {
+        guard !isFiltering, let swarm = swarms?.led(by: session.id), swarm.isFinished else { return nil }
+        return SidebarCrew.Finished(merged: swarm.team.count { $0.merged != nil })
+    }
+
+    private func swarmTally(_ sessions: [ChatSession]) -> SidebarSwarmTally {
+        Self.swarmTally(sessions, swarms: swarms) { [runner] in runner.question($0) != nil }
+    }
+
+    // A swarm waits on the person when its coordinator or any member still on the team
+    // has a question open.
+    static func swarmTally(_ sessions: [ChatSession], swarms: SwarmStore?,
+                           asking: (UUID) -> Bool) -> SidebarSwarmTally {
+        guard let swarms, !swarms.swarms.isEmpty else { return .none }
+        var tally = SidebarSwarmTally()
+        for session in sessions {
+            guard let swarm = swarms.led(by: session.id), !swarm.isFinished else { continue }
+            tally.live += 1
+            if asking(session.id) || swarm.team.contains(where: { !$0.removed && asking($0.sessionID) }) {
+                tally.asking += 1
+            }
+        }
+        return tally
     }
 
     private func crewPulse(of session: ChatSession) -> FormationPulse? {

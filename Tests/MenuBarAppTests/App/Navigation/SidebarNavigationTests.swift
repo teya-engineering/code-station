@@ -194,6 +194,30 @@ struct SidebarNavigationTests {
         #expect(separate.selectedCardID == worker.id)
     }
 
+    @Test func theHeadingCountsLiveSwarmsAndThoseWaitingOnThePerson() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, first) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: first.id)
+        let second = try fixture.store.insertSession(in: first.projectID, seed: .init(agent: .claudeCode)).get()
+        _ = try fixture.swarms.start(task: "Second run", coordinator: second.id).get()
+        let plain = fixture.store.newSession(in: first.projectID)
+        let sessions = [first, worker, second, plain]
+
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { _ in false }
+                == SidebarSwarmTally(live: 2, asking: 0))
+        // A member asking flags its swarm, even when the member has no card of its own.
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == worker.id }
+                == SidebarSwarmTally(live: 2, asking: 1))
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == second.id || $0 == worker.id }
+                == SidebarSwarmTally(live: 2, asking: 2))
+        // A session outside every swarm asking is not a swarm waiting.
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == plain.id }.asking == 0)
+        // Only the swarms led from this list are counted.
+        #expect(AppSidebar.swarmTally([plain], swarms: fixture.swarms) { _ in true } == .none)
+        #expect(AppSidebar.swarmTally(sessions, swarms: nil) { _ in true } == .none)
+    }
+
     @Test(arguments: [false, true])
     func groupedWorkerRevealsItsCoordinatorBelowTheSessionLimit(reduceMotion: Bool) async throws {
         let expansion = Preferences.sidebarExpansion()

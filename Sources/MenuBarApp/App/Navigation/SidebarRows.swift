@@ -12,6 +12,7 @@ struct WorkspaceHeaderRow: View {
     let sessionCount: Int
     let runningCount: Int
     let needsYouCount: Int
+    var swarms: SidebarSwarmTally = .none
     let isRenaming: Bool
     let checked: Bool?
     // Shown in place of the session count while a project is carried or landing.
@@ -104,6 +105,10 @@ struct WorkspaceHeaderRow: View {
                                                   removal: .opacity))
                 } else if sessionCount > 0 || runningCount > 0 {
                     HStack(spacing: Space.sm) {
+                        if swarms.live > 0 {
+                            SidebarSwarmChip(tally: swarms)
+                                .transition(.opacity)
+                        }
                         if !isExpanded, needsYouCount > 0 { NeedsYouChip(count: needsYouCount) }
                         if runningCount > 0 { RunningDot() }
                         if sessionCount > 0 {
@@ -112,6 +117,7 @@ struct WorkspaceHeaderRow: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .motion(swarms.live > 0 ? Motion.reveal : Motion.leave, value: swarms.live > 0)
                 } else if let countdown {
                     WorkspaceCountdown(
                         text: countdown,
@@ -347,6 +353,7 @@ struct ProjectHeaderRow: View {
     let runningCount: Int
     let unreadCount: Int
     let needsYouCount: Int
+    var swarms: SidebarSwarmTally = .none
     let cost: Double
     let canRunTask: Bool
     let isRenaming: Bool
@@ -466,7 +473,7 @@ struct ProjectHeaderRow: View {
                 // name gives way while the pointer is here, so the wider label does not
                 // make the row grow. A project's New covers its end instead.
                 if isTask {
-                    if !selected || hovering || runningCount > 0 || showsNeedsYou {
+                    if !selected || hovering || runningCount > 0 || showsNeedsYou || swarms.live > 0 {
                         ZStack(alignment: .trailing) {
                             status
                                 .opacity(hovering ? 0 : 1)
@@ -482,7 +489,7 @@ struct ProjectHeaderRow: View {
                         }
                         .frame(minWidth: selected ? 0 : 30, alignment: .trailing)
                     }
-                } else if runningCount > 0 || showsNeedsYou {
+                } else if runningCount > 0 || showsNeedsYou || swarms.live > 0 {
                     status
                 }
             }
@@ -503,9 +510,14 @@ struct ProjectHeaderRow: View {
 
     private var status: some View {
         HStack(spacing: Space.sm) {
+            if swarms.live > 0 {
+                SidebarSwarmChip(tally: swarms)
+                    .transition(.opacity)
+            }
             if showsNeedsYou { NeedsYouChip(count: needsYouCount) }
             if runningCount > 0 { RunningDot() }
         }
+        .motion(swarms.live > 0 ? Motion.reveal : Motion.leave, value: swarms.live > 0)
     }
 
     // The path is the only thing that tells two projects of the same name apart, so it
@@ -514,6 +526,9 @@ struct ProjectHeaderRow: View {
         var rows = [Tooltip.Row(label: isTask ? "Runs" : "Sessions", value: "\(sessionCount)")]
         if runningCount > 0 {
             rows.append(Tooltip.Row(label: "Running", value: "\(runningCount)"))
+        }
+        if swarms.live > 0 {
+            rows.append(Tooltip.Row(label: "Swarms", value: "\(swarms.live)"))
         }
         if unreadCount > 0 {
             rows.append(Tooltip.Row(label: "Unread", value: "\(unreadCount)"))

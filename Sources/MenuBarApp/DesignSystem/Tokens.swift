@@ -453,7 +453,7 @@ enum SwarmMetrics {
     static let crewStep: CGFloat = 26
     // The most places the strip has. A larger team ends in a tile that counts the others.
     static let crewPlaces = 9
-    // The room the strip's count needs before it is shown.
+    // The room the strip always keeps at its end for the run's state.
     static let crewCountRoom: CGFloat = 78
 }
 
