@@ -159,6 +159,30 @@ extension AnyTransition {
 }
 
 extension View {
+    // An action that keeps its place in a row but shows only while the pointer is over
+    // the row, such as a row's overflow button. It also stays while the menu it opened is
+    // on screen: an open menu covers the window, so the row reads as left and the menu
+    // would hang from nothing. Put it before `.appMenu`, where the open state is known.
+    func revealedOnHover(_ hovering: Bool) -> some View {
+        modifier(HoverRevealed(hovering: hovering))
+    }
+}
+
+private struct HoverRevealed: ViewModifier {
+    let hovering: Bool
+
+    @Environment(\.menuIsOpen) private var menuIsOpen
+
+    private var shown: Bool { hovering || menuIsOpen }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .motion(Motion.hover, value: shown)
+    }
+}
+
+extension View {
     // Supplies the animation transaction that lets conditional content change the layout
     // around it. Keeping this shared makes cards, dialogs and menus resize at one pace.
     func smoothlyResizes<Value: Equatable>(when value: Value) -> some View {
