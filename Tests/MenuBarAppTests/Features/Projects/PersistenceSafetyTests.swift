@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import MenuBarApp
 @testable import StationCore
@@ -462,6 +463,13 @@ struct PersistenceSafetyTests {
         let store = ProjectStore(preferences: testPreferences.store, storeURL: index, files: failures.client)
         let project = try #require(store.addProject(at: scratch.path("project")))
         failures.failWrites(to: index)
+        withObservationTracking {
+            _ = store.sessions
+            _ = store.sidebarSessions
+            _ = store.selection
+        } onChange: {
+            Issue.record("A failed insertion should not publish or select a session")
+        }
 
         let result = store.insertSession(in: project.id)
 
@@ -472,6 +480,53 @@ struct PersistenceSafetyTests {
         #expect(failure.message.contains("could not be saved"))
         #expect(store.sessions.isEmpty)
         #expect(ProjectStore(preferences: testPreferences.store, storeURL: index).sessions.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func failedTranscriptWriteKeepsANewSessionOutOfTheIndex(inWorkspace: Bool) throws {
+        let index = scratch.path("projects.json")
+        let failures = FileFailureController()
+        let store = ProjectStore(preferences: testPreferences.store, storeURL: index, files: failures.client)
+        let project = try #require(store.addProject(at: scratch.path("project")))
+        let workspace = try #require(store.addWorkspace(
+            name: "Checkout", projectIDs: [project.id], leadProjectID: project.id))
+        let other = try #require(store.addProject(at: scratch.path("other")))
+        let current = store.newSession(in: other.id)
+        let history = store.history
+        let transcript = store.transcriptsURL.appendingPathComponent("\(current.id).json")
+        failures.failWrites(to: transcript)
+        store.append(ChatMessage(role: .assistant, text: "Pending reply"), to: current.id)
+
+        let seed = ProjectStore.SessionSeed()
+        let result: Result<ChatSession, PersistenceFailure>
+        if inWorkspace {
+            result = store.insertSession(in: workspace.id, projects: [SessionProject(projectID: project.id)],
+                                         seed: seed)
+        } else {
+            result = store.insertSession(in: project.id, seed: seed)
+        }
+
+        guard case .failure(let failure) = result else {
+            Issue.record("Expected insertion to fail")
+            return
+        }
+        #expect(failure.message.contains(transcript.path))
+        #expect(store.sessions.map(\.id) == [current.id])
+        #expect(store.sidebarSession(seed.id) == nil)
+        #expect(store.loadedTranscript(of: seed.id) == nil)
+        #expect(store.history == history)
+        #expect(store.selectedProjectID == other.id)
+        #expect(store.selection == .session(current.id))
+
+        let reopened = ProjectStore(preferences: testPreferences.store, storeURL: index)
+        #expect(reopened.sessions.map(\.id) == [current.id])
+        #expect(reopened.selection == .session(current.id))
+
+        failures.allowWrites(to: transcript)
+        #expect(store.save())
+        let retried = ProjectStore(preferences: testPreferences.store, storeURL: index)
+        #expect(retried.sessions.map(\.id) == [current.id])
+        #expect(retried.transcript(of: current.id).last?.text == "Pending reply")
     }
 
     @Test func pendingRemovalPreventsADeletedSessionFromReappearing() throws {
