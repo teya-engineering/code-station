@@ -161,24 +161,22 @@ struct ChangesLayoutTests {
             return navigator().map { $0.documentView!.frame.height > 1000 } ?? false
         })
         let scrollView = try #require(navigator())
-        func bottom() -> CGFloat { scrollView.documentView!.frame.height - scrollView.contentView.bounds.height }
-        #expect(bottom() > 200)
-        let wheelEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-                                              wheelCount: 1, wheel1: -200, wheel2: 0, wheel3: 0))
-        let wheel = try #require(NSEvent(cgEvent: wheelEvent))
-        // The list is lazy, so rows get their real height only as they come into view and the
-        // end moves while the list is scrolled down. It moves further with the always-shown
-        // scroll bars a Mac without a trackpad uses, because they make the rows narrower.
-        var lastBottom = -1.0
-        #expect(await waitUntil(timeout: .seconds(3)) {
-            for _ in 0..<20 { scrollView.scrollWheel(with: wheel) }
+        let clip = scrollView.contentView
+        func bottom() -> CGFloat { scrollView.documentView!.frame.height - clip.bounds.height }
+        try #require(bottom() > 200)
+        // A hidden window can ignore wheel events. Scroll the clip view directly and
+        // check the end again after the lazy list has measured the rows in view.
+        var lastBottom: CGFloat?
+        try #require(await waitUntil(timeout: .seconds(3)) {
             hosting.view.layoutSubtreeIfNeeded()
-            let settled = bottom() == lastBottom && abs(scrollView.contentView.bounds.origin.y - bottom()) < 1
-            lastBottom = bottom()
-            return settled
+            let end = bottom()
+            if end == lastBottom && abs(clip.bounds.minY - end) < 1 { return true }
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: end))
+            scrollView.reflectScrolledClipView(clip)
+            lastBottom = end
+            return false
         })
-        // At the end of the list, where the other project's file is in view.
-        let offset = scrollView.contentView.bounds.origin.y
+        let offset = clip.bounds.minY
 
         switcher.request = ChangesNavigatorItem(root: second.path, path: "README.md")
         switcher.root = second.path
