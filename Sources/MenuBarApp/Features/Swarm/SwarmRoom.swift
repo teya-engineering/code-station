@@ -16,6 +16,7 @@ struct SwarmRoom: View {
         if let swarms, let session = store.session(swarm.id) {
             SwarmCanvas(session: session, swarms: swarms, model: model, close: close) {
                 Hairline()
+                SwarmRoomReplies(swarm: swarm)
                 SwarmRoomComposer(swarm: swarm, composerFocused: $composerFocused)
             }
             // A member picked on the sidebar card is lit on the board once the room is here.
@@ -23,6 +24,118 @@ struct SwarmRoom: View {
                 guard let pending, pending.swarm == swarm.id else { return }
                 swarms.pendingMember = nil
                 model.openBoard(member: pending.name)
+            }
+        }
+    }
+}
+
+// What the coordinator has said back, in a short panel over the composer. It keeps to a
+// few lines' height so the board stays the room, and folds away when not wanted. Only
+// the replies show: what the person wrote is already in their head, and the brief the
+// coordinator started from is on the board.
+struct SwarmRoomReplies: View {
+    let swarm: Swarm
+
+    @Environment(ProjectStore.self) private var store
+    @Environment(SessionRunner.self) private var runner
+    @Environment(AppSettings.self) private var appSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var open = true
+    @State private var pinned = true
+    @State private var drawn = false
+    @State private var contentHeight: CGFloat = 0
+
+    private static let bottom = "swarm-replies-bottom"
+    private var sessionID: UUID { swarm.id }
+
+    private struct Shape: Equatable {
+        var replies: Int
+        var characters: Int
+        var tools: Int
+        var busy: Bool
+    }
+
+    var body: some View {
+        let replies = store.messages(of: sessionID).filter { $0.role == .assistant }
+        if let session = store.session(sessionID), !replies.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                header(count: replies.count)
+                if open {
+                    thread(replies, session: session)
+                        .transition(.fold)
+                }
+            }
+            .motion(open ? Motion.reveal : Motion.leave, value: open)
+            .transition(.unfold(reduceMotion: reduceMotion))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Replies from the coordinator")
+            .accessibilityIdentifier("swarm-room-replies")
+        }
+    }
+
+    private func header(count: Int) -> some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: Space.sm) {
+                Image(systemName: open ? "chevron.down" : "chevron.right")
+                    .font(Typography.detail)
+                    .contentTransition(.symbolEffect(.replace))
+                Text("Coordinator").font(Typography.label)
+                Text(count == 1 ? "1 reply" : "\(count) replies")
+                    .font(Typography.detail)
+                    .contentTransition(.numericText())
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Theme.secondaryText)
+            .padding(.horizontal, Space.pane)
+            .padding(.vertical, Space.sm)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverFill()
+        .accessibilityLabel(open ? "Hide replies" : "Show replies")
+    }
+
+    private func thread(_ replies: [ChatMessage], session: ChatSession) -> some View {
+        let projectPath = store.workingDirectory(for: session) ?? ""
+        let busy = runner.state(sessionID).isBusy
+        let shape = Shape(replies: replies.count, characters: replies.last?.text.count ?? 0,
+                          tools: replies.last?.tools.count ?? 0, busy: busy)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.lg) {
+                    ForEach(replies) { message in
+                        MessageView(message: message,
+                                    projectPath: projectPath,
+                                    textScale: appSettings.textSize.scale,
+                                    timestamps: appSettings.transcriptTimestamps,
+                                    showsFileReferences: !(busy && message.id == replies.last?.id))
+                            .equatable()
+                            .environment(\.runningAgents, runner.runningAgents(sessionID))
+                            .environment(\.activeTranscriptTools, runner.runningTools(sessionID))
+                            .transition(.fadeIn)
+                    }
+                    Color.clear.frame(height: 1).id(Self.bottom)
+                }
+                .padding(.horizontal, Space.pane)
+                .padding(.bottom, Space.md)
+                .background {
+                    TranscriptScrollObserver(pinnedToBottom: pinned) { pinned = $0 }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                .motion(Motion.reveal, value: shape.replies)
+            }
+            .defaultScrollAnchor(.bottom)
+            .frame(height: min(contentHeight, SwarmMetrics.roomReplies))
+            .opacity(drawn ? 1 : 0)
+            .task(id: sessionID) {
+                await store.transcriptReady(sessionID)
+                await Task.yield()
+                proxy.scrollTo(Self.bottom, anchor: .bottom)
+                withAnimation(reduceMotion ? nil : Motion.reveal) { drawn = true }
+            }
+            .onChange(of: shape) { _, _ in
+                guard pinned else { return }
+                proxy.scrollTo(Self.bottom, anchor: .bottom)
             }
         }
     }

@@ -467,6 +467,9 @@ enum SwarmMetrics {
     static let rail: CGFloat = 46
     static let stopName: CGFloat = 192
     static let stopNameTight: CGFloat = 96
+    // The tallest the coordinator's replies stand over a room's composer, so the board
+    // keeps most of the pane.
+    static let roomReplies: CGFloat = 220
 }
 
 // A post thrown from one head to another: how high its arc rises over the heads (a share
