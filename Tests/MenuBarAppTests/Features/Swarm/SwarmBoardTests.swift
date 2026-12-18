@@ -150,4 +150,74 @@ struct SwarmBoardTests {
         member.removed = true
         #expect(member.state(busy: true) == .killed)
     }
+
+    // MARK: - Notices
+
+    @Test func aNoticeWakesNobodyAndNumbersAreNeverReused() throws {
+        var swarm = board(["parser", "api"])
+        let first = try swarm.pin(from: "parser", text: "Running the full suite").get()
+        try swarm.unpin(first.number, by: "parser").get()
+        let second = try swarm.pin(from: "api", text: "Port 8080 is mine").get()
+        #expect(second.number == first.number + 1)
+        #expect(swarm.posts.isEmpty)
+        #expect(swarm.unread(for: "api").isEmpty && swarm.unread(for: "coordinator").isEmpty)
+        let again = swarm.unpin(first.number, by: "parser")
+        #expect(throws: Swarm.Failure.self) { try again.get() }
+    }
+
+    @Test func onlyTheAuthorOrTheCoordinatorTakesANoticeDown() throws {
+        var swarm = board(["parser", "api"])
+        let notice = try swarm.pin(from: "parser", text: "Running the full suite").get()
+        let refused = swarm.unpin(notice.number, by: "api")
+        #expect(throws: Swarm.Failure.self) { try refused.get() }
+        try swarm.unpin(notice.number, by: "coordinator").get()
+        #expect(swarm.notices?.isEmpty == true)
+    }
+
+    @Test func aNoticeNeedsTextAndALiveAuthor() {
+        var swarm = board(["parser"])
+        let blank = swarm.pin(from: "parser", text: "  ")
+        #expect(throws: Swarm.Failure.self) { try blank.get() }
+        swarm.remove("parser")
+        let gone = swarm.pin(from: "parser", text: "hello")
+        #expect(throws: Swarm.Failure.self) { try gone.get() }
+    }
+
+    @Test func aTurnClaimComesDownAtTheTurnsEndAndAFactStays() throws {
+        var swarm = board(["parser"])
+        try swarm.pin(from: "parser", text: "Running the full suite", untilTurnEnds: true).get()
+        try swarm.pin(from: "parser", text: "Token is now Lexeme").get()
+        let cleared = swarm.clearNotices(of: "parser", onlyTurnClaims: true)
+        #expect(cleared)
+        #expect(swarm.notices?.map(\.text) == ["Token is now Lexeme"])
+        let clearedAgain = swarm.clearNotices(of: "parser", onlyTurnClaims: true)
+        #expect(!clearedAgain)
+    }
+
+    @Test func aRemovedMembersNoticesGoWithIt() throws {
+        var swarm = board(["parser", "api"])
+        try swarm.pin(from: "parser", text: "Port 8080 is mine").get()
+        try swarm.pin(from: "api", text: "Port 9090 is mine").get()
+        swarm.remove("parser")
+        #expect(swarm.notices?.map(\.from) == ["api"])
+    }
+
+    @Test func theNoticeboardSaysWhoIsStillWorking() throws {
+        var swarm = board(["parser", "api"])
+        #expect(swarm.noticeboard(isWorking: { _ in true }) == nil)
+        let start = Date(timeIntervalSince1970: 1000)
+        try swarm.pin(from: "parser", text: "Running the full suite", at: start).get()
+        try swarm.pin(from: "api", text: "Port 9090 is mine", at: start).get()
+        let text = try #require(swarm.noticeboard(isWorking: { $0 == "parser" }, now: start.addingTimeInterval(600)))
+        #expect(text.contains("#1 @parser (working, pinned 10 min ago)\nRunning the full suite"))
+        #expect(text.contains("#2 @api (not working, pinned 10 min ago)"))
+    }
+
+    @Test func aBoardSavedBeforeNoticesStillLoads() throws {
+        var swarm = board(["parser"])
+        swarm.notices = nil
+        swarm.lastNotice = nil
+        let decoded = try JSONDecoder().decode(Swarm.self, from: JSONEncoder().encode(swarm))
+        #expect(decoded.notices == nil)
+    }
 }

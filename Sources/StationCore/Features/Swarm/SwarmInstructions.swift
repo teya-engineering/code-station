@@ -30,7 +30,18 @@ package enum SwarmInstructions {
         - The person approved commits on your own swarm branch when they started the swarm. Commit there \
         without asking. Never push, and never commit on any other branch.
         - When you have nothing left to do, end your turn. You use nothing while you wait, and the app wakes you \
-        with the new posts the next time someone mentions you.\(scratchRule)
+        with the new posts the next time someone mentions you.
+        - The board also has pinned notices. A notice wakes nobody, and every member sees all of them each time \
+        it reads the board or is woken. Pin one with board_pin for anything the whole team should know while it \
+        holds, such as a shared port or service you took, a file everyone depends on that you are changing, or \
+        a problem outside the swarm that breaks everyone's build. Take it down with board_unpin as soon as it \
+        stops being true.
+        - Every member runs on the same machine, so heavy jobs slow each other down and can run it out of \
+        memory. Before you start something heavy, such as a full test suite, a large build or a big container \
+        run, call board_read and look at the notices. If another member has claimed a heavy job and is still \
+        working, wait: do your lighter work first, or sleep a minute or two in the shell and read again. Then \
+        claim it yourself with board_pin, saying what you are running, with until_turn_ends set to true, and \
+        take the notice down with board_unpin the moment the job ends.\(scratchRule)
         """
         switch member.role {
         case .coordinator:
@@ -40,7 +51,8 @@ package enum SwarmInstructions {
             Every worker and verifier gets its own Git worktree of every project in this session, on a branch of its \
             own, so nothing they do reaches your checkout until you merge it. Every check is a full turn and often a \
             full build, so ask for each one once: workers run the checks closest to their change, the verifier runs \
-            the wider ones, and you only check again when a merge brought several branches together.
+            the wider ones, and you only check again when a merge brought several branches together. You can take \
+            down any member's notice, so take down one that has gone stale and is holding the team up.
             """
         case .worker:
             return common + "\n\n" + """
@@ -126,12 +138,13 @@ package enum SwarmInstructions {
     }
 
     // What a member is sent when posts that mention it arrive while it waits.
-    package static func wake(_ member: Swarm.Member, posts: [Swarm.Post], stopNote: String? = nil) -> String {
+    package static func wake(_ member: Swarm.Member, posts: [Swarm.Post], notices: String? = nil,
+                             stopNote: String? = nil) -> String {
         (stopNote.map { $0 + "\n\n" } ?? "") + """
         New posts on the swarm board for @\(member.name):
 
         \(Swarm.transcript(of: posts))
-
+        \(notices.map { "\n" + $0 + "\n" } ?? "")
         Act on them. Post anything another member needs with board_post, then end your turn. If nothing \
         here needs you to act, end your turn without posting.
         """
@@ -150,6 +163,8 @@ package struct SwarmToolCall: Equatable, Sendable {
         case add = "swarm_add_member"
         case remove = "swarm_remove_member"
         case merge = "swarm_merge"
+        case pin = "board_pin"
+        case unpin = "board_unpin"
 
         package var title: String {
             switch self {
@@ -159,6 +174,8 @@ package struct SwarmToolCall: Equatable, Sendable {
             case .add: "Add member"
             case .remove: "Remove member"
             case .merge: "Merge"
+            case .pin: "Pin"
+            case .unpin: "Unpin"
             }
         }
     }
@@ -195,6 +212,10 @@ package struct SwarmToolCall: Equatable, Sendable {
             subject = parts.isEmpty ? nil : parts.joined(separator: " · ")
         case .add, .remove, .merge:
             subject = (input["name"] as? String).map { "@" + $0 }
+        case .pin:
+            subject = (input["text"] as? String)?.trimmed.split(separator: "\n").first.map(String.init)
+        case .unpin:
+            subject = (input["number"] as? Int).map { "#\($0)" } ?? (input["number"] as? String).map { "#" + $0 }
         case .read, .members:
             subject = nil
         }

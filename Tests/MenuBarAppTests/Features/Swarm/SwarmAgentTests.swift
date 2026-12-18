@@ -26,6 +26,14 @@ struct SwarmAgentStreamTests {
         #expect(presentation.label == "Board · Post · @verifier · Parser done")
     }
 
+    @Test func aPinAndAnUnpinSayWhatTheyName() throws {
+        let pin = ToolUse(id: "1", name: "mcp__\(Self.board)__board_pin",
+                          input: #"{"text":"Running the full suite\nabout 5 min","until_turn_ends":true}"#)
+        #expect(try #require(SwarmToolCall(tool: pin)).argument == "Pin · Running the full suite")
+        let unpin = ToolUse(id: "2", name: "mcp__\(Self.board)__board_unpin", input: #"{"number":3}"#)
+        #expect(try #require(SwarmToolCall(tool: unpin)).argument == "Unpin · #3")
+    }
+
     @Test func codexsBoardCallIsRead() throws {
         let events = StreamEvent.parseCodex("""
         {"type":"item.started","item":{"id":"item_7","item_type":"mcp_tool_call",\

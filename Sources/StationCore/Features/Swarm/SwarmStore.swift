@@ -470,6 +470,14 @@ package final class SwarmStore {
         return result
     }
 
+    // The person takes a notice down from the board, as the coordinator could. It wakes
+    // nobody, the same as a member taking one down.
+    package func takeDownNotice(_ number: Int, in swarmID: UUID) {
+        var taken = false
+        update(swarmID) { taken = (try? $0.unpin(number, by: Swarm.coordinatorName).get()) != nil }
+        if taken { save() }
+    }
+
     // A member's turn has ended, so anything posted to it meanwhile can go to it now. The
     // runner reports the end before it lets the session go, so the delivery waits a beat.
     //
@@ -484,6 +492,9 @@ package final class SwarmStore {
             return
         }
         guard let (swarm, member) = membership(of: sessionID) else { return }
+        var cleared = false
+        update(swarm.id) { cleared = $0.clearNotices(of: member.name, onlyTurnClaims: true) }
+        if cleared { save() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             deliverUnread(to: member.name, in: swarm.id)
@@ -507,7 +518,8 @@ package final class SwarmStore {
         // Posts count as read only once they are on their way, so a dropped delivery
         // leaves them for the member's next wake.
         let note = swarm.stopNote(for: name)
-        guard hands.deliver(member.sessionID, SwarmInstructions.wake(member, posts: posts, stopNote: note)) else { return }
+        let wake = SwarmInstructions.wake(member, posts: posts, notices: noticeboard(of: swarm), stopNote: note)
+        guard hands.deliver(member.sessionID, wake) else { return }
         update(swarmID) {
             $0.markRead(name, through: last.number)
             $0.clearStop(of: name)
@@ -803,14 +815,38 @@ package final class SwarmStore {
                 .map { "Posted #\($0.number) to \($0.to.map { "@" + $0 }.joined(separator: ", "))." }
         case .read:
             guard let swarm = swarm(swarmID) else { return .failure(Swarm.Failure("The swarm is gone.")) }
+            // The notices come first on every read, so a member about to start something
+            // heavy sees who holds the machine without asking separately.
+            let notices = noticeboard(of: swarm).map { $0 + "\n\n" } ?? ""
             if input["all"] as? Bool == true {
-                return .success(swarm.posts.isEmpty ? "The board is empty." : Swarm.transcript(of: swarm.posts))
+                return .success(notices + (swarm.posts.isEmpty ? "No posts yet." : Swarm.transcript(of: swarm.posts)))
             }
             let unread = swarm.unread(for: name)
-            guard let last = unread.last else { return .success("No new posts for you.") }
+            guard let last = unread.last else { return .success(notices + "No new posts for you.") }
             update(swarmID) { $0.markRead(name, through: last.number) }
             save()
-            return .success(Swarm.transcript(of: unread))
+            return .success(notices + Swarm.transcript(of: unread))
+        case .pin:
+            var result: Result<Swarm.Notice, Swarm.Failure> = .failure(Swarm.Failure("The swarm is gone."))
+            update(swarmID) {
+                result = $0.pin(from: name, text: input["text"] as? String ?? "",
+                                untilTurnEnds: input["until_turn_ends"] as? Bool ?? false)
+            }
+            guard case .success(let notice) = result else { return result.map { _ in "" } }
+            save()
+            let lasts = notice.untilTurnEnds
+                ? "It comes down by itself when your turn ends."
+                : "It stays up until you take it down with board_unpin."
+            return .success("Pinned notice #\(notice.number). Nobody was woken. \(lasts)")
+        case .unpin:
+            guard let number = (input["number"] as? Int) ?? (input["number"] as? String).flatMap({ Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))) }) else {
+                return .failure(Swarm.Failure("Say which notice to take down by its number."))
+            }
+            var result: Result<Swarm.Notice, Swarm.Failure> = .failure(Swarm.Failure("The swarm is gone."))
+            update(swarmID) { result = $0.unpin(number, by: name) }
+            guard case .success = result else { return result.map { _ in "" } }
+            save()
+            return .success("Took down notice #\(number).")
         case .members:
             return .success(membersText(swarmID))
         case .add:
@@ -837,6 +873,12 @@ package final class SwarmStore {
         case .merge:
             return await merge((input["name"] as? String ?? "").lowercased(), in: swarmID)
         }
+    }
+
+    private func noticeboard(of swarm: Swarm) -> String? {
+        swarm.noticeboard(isWorking: { name in
+            swarm.member(named: name).map { store.session($0.sessionID) != nil && hands.isBusy($0.sessionID) } ?? false
+        })
     }
 
     private func membersText(_ swarmID: UUID) -> String {
@@ -990,6 +1032,13 @@ package enum SwarmTools {
             tool(.read, "Read the posts addressed to you that you have not seen, or the whole board with all set to true.",
                  ["all": ["type": "boolean"]]),
             tool(.members, "List the swarm's members with their role, agent, state and where they work."),
+            tool(.pin, "Pin a notice for the whole team. Unlike a post it wakes nobody; every member sees it each time it reads the board or is woken. Use it to claim something everyone shares, such as a heavy test run, or for a fact the team should keep in mind.",
+                 ["text": string,
+                  "until_turn_ends": ["type": "boolean",
+                                      "description": "Take the notice down by itself when your current turn ends. Set it for a claim that only holds while you work, such as a test run."]],
+                 required: ["text"]),
+            tool(.unpin, "Take down a notice by its number, once it no longer holds. You can take down your own notices; the coordinator can take down anyone's.",
+                 ["number": ["type": "integer"]], required: ["number"]),
         ]
         if role == .coordinator {
             tools += [

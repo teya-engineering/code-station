@@ -109,6 +109,29 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
         package var id: Int { number }
     }
 
+    // Something a member pins for the whole team, such as a claim on a heavy test run
+    // or a fact everyone should keep in mind. Unlike a post it wakes nobody: members see
+    // it whenever they read the board or are woken, and it stays up until it is taken down.
+    package struct Notice: Identifiable, Codable, Equatable, Sendable {
+        package var number: Int
+        package var from: String
+        package var text: String
+        package var date: Date
+        // A claim that only holds while its author works, so it comes down by itself
+        // when the author's turn ends, even if the author forgets or is stopped.
+        package var untilTurnEnds: Bool
+
+        package init(number: Int, from: String, text: String, date: Date, untilTurnEnds: Bool = false) {
+            self.number = number
+            self.from = from
+            self.text = text
+            self.date = date
+            self.untilTurnEnds = untilTurnEnds
+        }
+
+        package var id: Int { number }
+    }
+
     // The person stopping every turn the swarm had running, and whose turns those were.
     package struct Stop: Codable, Equatable, Sendable {
         package var date: Date
@@ -271,6 +294,11 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     package var wish: Wish?
     // Optional so a board saved before stops were kept still loads.
     package var stops: [Stop]?
+    // Optional so a board saved before notices were kept still loads.
+    package var notices: [Notice]?
+    // The last number given to a notice. Numbers are never reused, so taking down an old
+    // number never takes down a newer notice.
+    package var lastNotice: Int?
 
     package init(id: UUID, task: String, coordinator: Member, createdAt: Date = Date()) {
         self.id = id
@@ -571,6 +599,59 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
         members[index].stoppedAt = nil
     }
 
+    // MARK: - Notices
+
+    @discardableResult
+    package mutating func pin(from sender: String, text: String, untilTurnEnds: Bool = false,
+                              at date: Date = Date()) -> Result<Notice, Failure> {
+        guard let author = member(named: sender), !author.removed else {
+            return .failure(Failure("@\(sender) is not on this board."))
+        }
+        let body = text.trimmed
+        guard !body.isEmpty else { return .failure(Failure("A notice needs some text.")) }
+        let number = (lastNotice ?? 0) + 1
+        let notice = Notice(number: number, from: sender, text: body, date: date, untilTurnEnds: untilTurnEnds)
+        lastNotice = number
+        notices = (notices ?? []) + [notice]
+        return .success(notice)
+    }
+
+    // A member takes down its own notices. The coordinator can take down anyone's, so a
+    // notice left by a member that moved on does not hold the team up.
+    @discardableResult
+    package mutating func unpin(_ number: Int, by name: String) -> Result<Notice, Failure> {
+        guard let notice = notices?.first(where: { $0.number == number }) else {
+            return .failure(Failure("There is no notice #\(number) up on the board."))
+        }
+        guard notice.from == name || member(named: name)?.role == .coordinator else {
+            return .failure(Failure("Notice #\(number) is @\(notice.from)'s. Only it or @\(Self.coordinatorName) can take it down."))
+        }
+        notices?.removeAll { $0.number == number }
+        return .success(notice)
+    }
+
+    // Takes down a member's notices: only the ones meant to last its turn, or all of them.
+    // Says whether any came down.
+    @discardableResult
+    package mutating func clearNotices(of name: String, onlyTurnClaims: Bool) -> Bool {
+        let before = notices?.count ?? 0
+        notices?.removeAll { $0.from == name && (!onlyTurnClaims || $0.untilTurnEnds) }
+        return (notices?.count ?? 0) != before
+    }
+
+    // How the notices are read out to an agent. Whether the author has a turn running is
+    // said too, since a claim on a test run from a member that is not working is stale.
+    package func noticeboard(isWorking: (String) -> Bool, now: Date = Date()) -> String? {
+        guard let notices, !notices.isEmpty else { return nil }
+        let lines = notices.map { notice in
+            let minutes = Int(now.timeIntervalSince(notice.date) / 60)
+            let age = minutes < 1 ? "just now" : "\(minutes) min ago"
+            let state = isWorking(notice.from) ? "working" : "not working"
+            return "#\(notice.number) @\(notice.from) (\(state), pinned \(age))\n\(notice.text)"
+        }
+        return "Pinned notices:\n\n" + lines.joined(separator: "\n\n")
+    }
+
     package mutating func add(_ member: Member) {
         members.append(member)
     }
@@ -579,6 +660,7 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
         guard let index = members.firstIndex(where: { $0.name == name }), !members[index].removed else { return }
         members[index].removed = true
         members[index].removedAt = date
+        clearNotices(of: name, onlyTurnClaims: false)
     }
 
     // Records what a merge brought in. A member merged twice keeps the sum.

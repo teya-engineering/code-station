@@ -33,6 +33,7 @@ struct SwarmBoard: View {
     @State private var atBottom = true
     @State private var missed = 0
     @State private var feedHeight: CGFloat = 0
+    @State private var noticesHeight: CGFloat = 0
     // How many times each post has been asked for by a tick or the latest post.
     @State private var shown: [String: Int] = [:]
     // The board has just been copied, which its copy button shows as a tick.
@@ -48,6 +49,14 @@ struct SwarmBoard: View {
             let shape = RoundedRectangle(cornerRadius: Radius.floating)
             VStack(spacing: 0) {
                 header(swarm, picked: picked)
+                if let notices = swarm.notices, !notices.isEmpty {
+                    SwarmNotices(notices: notices, faces: heads.mapValues(\.face),
+                                 isWorking: { heads[$0]?.standing == .working || heads[$0]?.standing == .needsYou },
+                                 takeDown: { swarms.takeDownNotice($0, in: swarm.id) })
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticesHeight = $0 }
+                        .onDisappear { noticesHeight = 0 }
+                        .transition(.fold)
+                }
                 feed(swarm, loom: loom, layout: layout, heads: heads, viewer: member,
                      focus: loom.focus(hovered: hovered, picked: picked),
                      lit: picked.map(loom.rows(with:)), swarms: swarms)
@@ -56,6 +65,7 @@ struct SwarmBoard: View {
             .clipShape(shape)
             .overlay(shape.strokeBorder(Theme.border))
             .elevation(.floating)
+            .motion(Motion.reveal, value: swarm.notices?.isEmpty ?? true)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Board")
             .accessibilityIdentifier("swarm-board")
@@ -180,7 +190,7 @@ struct SwarmBoard: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { feedHeight = $0 }
             }
             // The panel is as tall as what it holds, up to the room under the band.
-            .frame(height: max(0, min(feedHeight, maxHeight - Theme.subHeaderHeight)))
+            .frame(height: max(0, min(feedHeight, maxHeight - Theme.subHeaderHeight - noticesHeight)))
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.containerSize.height
                     >= geometry.contentSize.height - ControlHeight.xl
