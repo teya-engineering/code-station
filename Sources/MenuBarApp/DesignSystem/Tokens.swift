@@ -289,21 +289,24 @@ enum ReviewMetrics {
 // A swarm as a session shows it: the band under the tab deck, the board that hangs from
 // it, the crew strip in the sidebar and the panel one is started from.
 enum SwarmCanvasMetrics {
-    static let stacked: CGFloat = 760
+    // The width under which the header and the rows of Activity fold onto two lines.
     static let compact: CGFloat = 600
-    static let planner: CGFloat = 840
     static let planKey: CGFloat = 160
     static let column: CGFloat = 192
-    static let inspector: CGFloat = 344
-    static let inspectorShare: CGFloat = 0.36
-    static let side: CGFloat = 456
-    static let author: CGFloat = 240
-    static let stamp: CGFloat = 54
+    // The coordinator's column beside Activity, and the pane width under which it goes
+    // back under Activity.
+    static let coordinator: CGFloat = 404
+    static let split: CGFloat = 900
+    // The columns of a row in Activity: its run time, and who it is from.
+    static let author: CGFloat = 168
+    static let stamp: CGFloat = 40
     static let ruler: CGFloat = 64
     static let lane: CGFloat = 44
+    // How many lanes the weave shows before it scrolls, and the most of a short pane
+    // it takes.
+    static let lanesShown = 5
+    static let weaveShare: CGFloat = 0.45
     static let trackMin: CGFloat = 440
-    static let trackMax: CGFloat = 470
-    static let trackShare: CGFloat = 0.4
     static let ribbonShare: CGFloat = 0.57
     static let marker: CGFloat = 22
     // Where a plan's wires turn between two stages, as shares of its width, and the
@@ -320,9 +323,10 @@ enum SwarmCanvasMetrics {
     static let wizardHeight: CGFloat = 640
     static let wizardBrief: CGFloat = 168
     static let muted: Double = 0.42
-    // A post and an action in the activity list.
-    static let postRow: CGFloat = 40
-    static let actionRow: CGFloat = 32
+    // A row in the activity list, and how far its opened part stands in: under the text
+    // column in a wide pane, under the head in a narrow one.
+    static let row: CGFloat = 32
+    static let rowInset = Space.lg + stamp + Space.md + ControlHeight.xs + Space.md
 }
 
 enum SwarmMetrics {
@@ -467,8 +471,8 @@ enum SwarmMetrics {
     static let rail: CGFloat = 46
     static let stopName: CGFloat = 192
     static let stopNameTight: CGFloat = 96
-    // The tallest the coordinator's replies stand over a room's composer, so the board
-    // keeps most of the pane.
+    // The tallest the coordinator's thread stands over a room's composer in a pane too
+    // narrow for a column of its own, so the board keeps most of the pane.
     static let roomReplies: CGFloat = 220
 }
 
@@ -510,13 +514,16 @@ enum WeaveMetrics {
     static let ghostSaturation: Double = 0.3
 }
 
-// A `BranchTracker` chip: its width with a name and without one, its height, and the
-// bar that stands for one step.
+// An `OpeningRow`: the rail down the leading edge of a row that carries weight, and how
+// far a row fades while something else is picked.
+enum OpeningRowMetrics {
+    static let rail: CGFloat = 3
+    static let dimmed: Double = 0.3
+}
+
+// A `BranchTracker`: the bar that stands for one step.
 enum BranchTrackerMetrics {
-    static let width: CGFloat = 166
-    static let compactWidth: CGFloat = 76
-    static let height: CGFloat = 44
-    static let segment: CGFloat = 3
+    static let segment = CGSize(width: 11, height: 3)
 }
 
 // A `DecisionStrip`: its height, the rail down its leading edge, the round behind its

@@ -22,38 +22,42 @@ struct SwarmLocation: View {
 }
 
 // The board of a swarm. It floats over a member's chat, and it is the whole of a swarm's
-// room on the page of the session that owns it, where the footer holds the composer.
-struct SwarmCanvas<Footer: View>: View {
+// room on the page of the session that owns it, where the coordinator stands beside it.
+struct SwarmCanvas<Side: View>: View {
     let session: ChatSession
     let swarms: SwarmStore
     let model: SwarmBandModel
     let close: () -> Void
-    // The room leaves the header out, since the rail above it already goes back to the
-    // chat and starts another swarm.
-    var showsHeader = true
-    @ViewBuilder let footer: Footer
+    // A room leaves the header and the banner out, since the rail above it names the
+    // swarm, holds its commands and goes back to the chat.
+    var isRoom = false
+    // A room's replay state is held outside it, so the rail's commands can drive it.
+    var shared: SwarmPlayback? = nil
+    var typing = false
+    @ViewBuilder let side: (_ column: Bool) -> Side
 
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
     @Namespace private var portraits
-    @State private var playback = SwarmPlayback()
+    @State private var own = SwarmPlayback()
     @State private var held: Set<UUID> = []
     @State private var holder = UUID()
 
+    private var playback: SwarmPlayback { shared ?? own }
     private var membership: (swarm: Swarm, member: Swarm.Member)? { swarms.membership(of: session.id) }
 
     var body: some View {
         let ids = Set(membership?.swarm.live.map(\.sessionID) ?? [])
         GeometryReader { geo in
             VStack(spacing: 0) {
-                if showsHeader { header(width: geo.size.width) }
+                if !isRoom { header(width: geo.size.width) }
                 if let (swarm, viewer) = membership {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: swarms, model: model,
-                             playback: playback, namespace: portraits)
+                             playback: playback, namespace: portraits, showsBanner: !isRoom,
+                             typing: typing, side: side)
                 }
-                footer
             }
             .background(Theme.background)
             .clipped()
@@ -120,7 +124,9 @@ struct SwarmCanvas<Footer: View>: View {
     private func escape() {
         if playback.panel != nil { playback.panel = nil }
         else if playback.searching { playback.query = ""; playback.searching = false }
-        else if playback.member != nil || playback.selection != nil { playback.clear() }
+        // The open row closes first, then the picked member is let go.
+        else if playback.selection != nil { playback.selection = nil; playback.flight = nil }
+        else if playback.member != nil { playback.clear() }
         else if !playback.live { playback.clear(); playback.cursor = nil }
         else { close() }
     }
@@ -139,8 +145,8 @@ struct SwarmCanvas<Footer: View>: View {
     }
 }
 
-extension SwarmCanvas where Footer == EmptyView {
+extension SwarmCanvas where Side == EmptyView {
     init(session: ChatSession, swarms: SwarmStore, model: SwarmBandModel, close: @escaping () -> Void) {
-        self.init(session: session, swarms: swarms, model: model, close: close) { EmptyView() }
+        self.init(session: session, swarms: swarms, model: model, close: close) { _ in EmptyView() }
     }
 }

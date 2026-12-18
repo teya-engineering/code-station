@@ -143,7 +143,8 @@ struct SwarmTimeline: View {
         let total = height * CGFloat(seats.count)
         let bar = min(SwarmMetrics.stageHead, max(ControlHeight.md, height * Metrics.ribbonShare))
         let offset = Metrics.column + Space.pane
-        let chosen = playback.chosen(in: log)
+        // The open row is ringed. In replay with nothing open, the moment on show is.
+        let chosen = playback.opened(in: log) ?? (playback.live ? nil : playback.chosen(in: log))
         let cursor = log.index(of: playback.cursor)
         let date = playback.live ? log.record.end : log.events[cursor].date
         let plot = Plot(log: log, track: track, height: height, bar: bar,
@@ -410,14 +411,19 @@ struct SwarmTimeline: View {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(seat.name).font(Typography.body.weight(.semibold)).lineLimit(1)
                         .foregroundStyle(selected ? seat.tint.ink : Color.primary)
-                    seat.detail
+                    seat.lane
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Space.pane)
+            .padding(.leading, Space.xl)
+            .padding(.trailing, Space.md)
             .frame(width: Metrics.column, height: height)
+            // A lane fades while another member is picked, or while its member has not
+            // joined yet at the moment on show.
+            .opacity(seat.stage == .notJoined || (playback.member != nil && !selected) ? Metrics.muted : 1)
             .overlay(alignment: .trailing) { Hairline(axis: .vertical) }
             .contentShape(Rectangle())
+            .motion(Motion.control, value: playback.member)
         }
         .buttonStyle(.plain)
         .focused($focused, equals: seat.id)
@@ -426,7 +432,8 @@ struct SwarmTimeline: View {
         .onPointerHover { inside in
             if inside { hovered = seat.id } else if hovered == seat.id { hovered = nil }
         }
-        .accessibilityLabel("\(seat.name), \(seat.role.rawValue), \(seat.status)")
+        .accessibilityLabel("\(seat.name), \(seat.role.rawValue), \(seat.hold ?? seat.doing)")
+        .accessibilityHint(selected ? "Shows everyone" : "Shows only what involves \(seat.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("swarm-lane-\(seat.id)")
     }

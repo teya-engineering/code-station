@@ -16,6 +16,12 @@ struct SwarmCanvasSeat: Identifiable {
     var joined: Date? = nil
     var merged: Date? = nil
     var left: Date? = nil
+    // The line under its name on its lane: the step a worker's branch has reached, or
+    // what a coordinator or verifier is doing.
+    var stage: SwarmActivity.Stage? = nil
+    var doing = ""
+    // What outranks that line while it is true: it waits on the person, or was stopped.
+    var hold: String? = nil
     var matchID: String { "\(role.rawValue)-\(index)" }
     var tint: Theme.RailTint {
         switch role {
@@ -66,11 +72,17 @@ struct SwarmCanvasSeat: Identifiable {
             } else if member.stoppedAt != nil && !member.removed {
                 status = "Stopped"
             }
+            let through = log.index(of: cursor)
+            let live = date == nil && !member.removed
             return Self(id: name, name: name.prefix(1).uppercased() + name.dropFirst(),
                         role: member.role, agent: member.agent, image: head.face.image,
                         index: index, standing: state, status: status,
                         joined: member.role == .coordinator ? swarm.createdAt : member.joinedAt,
-                        merged: member.merged?.date, left: member.removedAt)
+                        merged: member.merged?.date, left: member.removedAt,
+                        stage: member.role == .worker ? log.stage(of: member, through: through) : nil,
+                        doing: log.doing(of: member, through: through, finished: swarm.isFinished),
+                        hold: live && head.standing == .needsYou ? status
+                            : live && member.stoppedAt != nil ? "Stopped" : nil)
         }
     }
 
@@ -78,6 +90,21 @@ struct SwarmCanvasSeat: Identifiable {
     func head(_ side: CGFloat) -> some View {
         BobbleHead(image: image, colour: colour, role: role.tile, standing: standing, width: side)
             .accessibilityHidden(true)
+    }
+
+    // The line under the member's name on its lane.
+    @MainActor
+    @ViewBuilder var lane: some View {
+        if let hold {
+            Text(hold).font(Typography.caption).lineLimit(1)
+                .foregroundStyle(standing == .needsYou ? Theme.attentionText : Theme.secondaryText)
+                .contentTransition(.numericText())
+        } else if let stage {
+            BranchTracker(stage: stage.title, reached: stage.rawValue, tint: tint)
+        } else {
+            Text(doing).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
+                .contentTransition(.numericText())
+        }
     }
 
     @MainActor

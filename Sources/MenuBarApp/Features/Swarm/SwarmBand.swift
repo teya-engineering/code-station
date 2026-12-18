@@ -40,6 +40,9 @@ final class SwarmBandModel {
     private(set) var owesEndNote = false
     // The step the New swarm dialog is on.
     var step: SwarmWizardStep = .brief
+    // The replay state of the room this model belongs to. It lives here and not in the
+    // room, so the commands on the rail above the room can open its panels and replay it.
+    let roomPlayback = SwarmPlayback()
     // Counts each time something comes back to the Swarm seat, so its glyph can answer.
     private(set) var seatHops = 0
     private var serial = 0

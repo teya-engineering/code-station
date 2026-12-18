@@ -1,56 +1,38 @@
 import SwiftUI
 import StationCore
 
+// A panel over the run for what does not belong to one row of the log: the brief, the
+// file changes, the result, or one member's card.
 struct SwarmInspector: View {
     let data: SwarmRunData
     var panel: SwarmPlayback.Panel = .inspect
     var close: (() -> Void)? = nil
     var end: (() -> Void)? = nil
+    // Opens a row of the log in place.
     let inspect: (SwarmActivity.Event) -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var seat: SwarmCanvasSeat? { data.seats.first { $0.id == data.playback.member } }
+
     private var title: String {
         switch panel {
-        case .result: return "Swarm result"
-        case .brief: return "Swarm brief"
-        case .changes: return "File changes"
-        case .team, .history: return "Board"
-        case .inspect:
-            if data.resultInPlace { return "Swarm result" }
-            switch data.selection?.content {
-            case .message: return "Board message"
-            case .request(let request): return request.isQuestion ? "Question" : "Approval required"
-            case .change(let change) where change.kind == .merged: return "Merge details"
-            case nil: return data.playback.member == nil ? "Activity" : "Team member"
-            default: return "Action details"
-            }
+        case .result: "Swarm result"
+        case .brief: "Swarm brief"
+        case .changes: "File changes"
+        case .team, .history: "Board"
+        case .inspect: seat != nil ? "Team member" : data.swarm.isFinished ? "Swarm result" : "Activity"
         }
     }
 
     var body: some View {
-        let event = data.resultInPlace ? nil : data.selection
-        let subject = data.resultInPlace ? "result" : event?.id ?? data.playback.member
         VStack(spacing: 0) {
             HStack(spacing: Space.sm) {
                 Text(title).font(Typography.title).accessibilityAddTraits(.isHeader)
                     .contentTransition(.opacity)
                 Spacer(minLength: Space.sm)
-                if panel == .inspect, let event {
-                    let index = data.log.index(of: event.id)
-                    GlyphButton(icon: "backward.end", side: ControlHeight.sm) {
-                        if index > 0 { inspect(data.log.events[index - 1]) }
-                    }
-                    .disabled(index == 0)
-                    .appTooltip("Earlier event").accessibilityLabel("Earlier event")
-                    GlyphButton(icon: "forward.end", side: ControlHeight.sm) {
-                        if index < data.index { inspect(data.log.events[index + 1]) }
-                    }
-                    .disabled(index >= data.index)
-                    .appTooltip("Later event").accessibilityLabel("Later event")
-                }
                 if let close {
                     GlyphButton(icon: "xmark", action: close)
                         .appTooltip("Close").accessibilityLabel("Close")
@@ -62,24 +44,16 @@ struct SwarmInspector: View {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     switch panel {
                     case .inspect:
-                        if data.resultInPlace {
-                            result
-                        } else if let event {
-                            HStack(spacing: Space.sm) {
-                                SwarmByline(event: event, seat: data.seats.first { $0.id == event.from })
-                                Spacer(minLength: 0)
-                                Text(event.date, format: .dateTime.hour().minute().second())
-                                    .font(Typography.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            SwarmEventDetail(data: data, event: event, inspect: inspect)
-                        } else if let seat = data.seats.first(where: { $0.id == data.playback.member }) {
+                        if let seat {
                             profile(seat)
                             if let close {
                                 ActionButton(title: "View activity", tone: .green, action: close)
                             }
+                        } else if data.swarm.isFinished {
+                            result
                         } else {
                             PaneMessage(icon: "hand.point.up.left", title: "Nothing picked",
-                                        detail: "Pick a ribbon, a post or a member to see it here.")
+                                        detail: "Pick a member to see it here.")
                         }
                     case .brief:
                         Text(data.swarm.task).textSelection(.enabled)
@@ -98,10 +72,10 @@ struct SwarmInspector: View {
                 .font(Typography.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Space.pane)
-                .id(subject)
+                .id(seat?.id)
                 .transition(.headerPage(reduceMotion: reduceMotion))
             }
-            .motion(Motion.reveal, value: subject)
+            .motion(Motion.reveal, value: seat?.id)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.card)
@@ -217,32 +191,24 @@ struct SwarmInspector: View {
     }
 }
 
+// What an open row of the log holds: the whole post, a command and what it printed, or
+// what a merge came to, and under it when it happened on the wall clock.
 struct SwarmEventDetail: View {
     let data: SwarmRunData
     let event: SwarmActivity.Event
     let inspect: (SwarmActivity.Event) -> Void
     @Environment(SessionRunner.self) private var runner
     @Environment(ProjectStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.lg) {
-            if event.request == nil {
-                Text(event.label).font(Typography.body)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
             switch event.content {
             case .start:
-                Text(data.swarm.task).textSelection(.enabled)
+                Text(data.swarm.task).font(Typography.body)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             case .message(let post):
                 message(post)
             case .tool(let tool, let path):
-                if tool.startedAt == nil {
-                    Text("Only the turn time was recorded.").foregroundStyle(.secondary)
-                } else if let duration = tool.duration {
-                    Text(Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds])))
-                        .foregroundStyle(.secondary)
-                }
                 if tool.isError {
                     Label("Failed", systemImage: "exclamationmark.circle").foregroundStyle(Theme.warningText)
                 } else if tool.isRunning && data.members.heads[event.from]?.standing != .working {
@@ -296,16 +262,50 @@ struct SwarmEventDetail: View {
                     }
                 }
             }
+            footnote
         }
         .font(Typography.detail)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // The wall clock, which the row itself leaves to the run's clock, and what can be
+    // taken away from the row.
+    private var footnote: some View {
+        let time = event.date.formatted(date: .omitted, time: .standard)
+        return HStack(spacing: Space.lg) {
+            switch event.content {
+            case .message(let post):
+                Text("Posted at \(time)")
+                CopyButton("Copy post") { post.text }
+                if post.kind == .problem, let name = post.to.first, data.playback.member != name {
+                    InlineLink(title: "Show only \(name)", size: Typography.Size.caption) { data.playback.pick(name) }
+                }
+            case .tool(let tool, _):
+                if tool.startedAt == nil {
+                    Text("Only the turn time was recorded, \(time)")
+                } else if let duration = tool.duration {
+                    Text("Ran at \(time) for \(SwarmActivity.span(duration))")
+                } else {
+                    Text("Started at \(time)")
+                }
+                if let result = tool.result, !result.isBlank {
+                    CopyButton("Copy output") { result }
+                }
+            case .change(let change) where change.kind == .merged:
+                Text("Merged at \(time)")
+            default:
+                Text("At \(time)")
+            }
+        }
+        .font(Typography.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+
     @ViewBuilder private func message(_ post: Swarm.Post) -> some View {
         let following = data.log.following(post, through: data.index)
-        Text("Post #\(post.number) on the shared board").foregroundStyle(.secondary)
-        Text("@\(post.from) → \(post.to.map { "@" + $0 }.joined(separator: ", "))").font(Typography.data)
-            .textSelection(.enabled)
+        Text(post.text).font(Typography.body)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         FlowRow(spacing: Space.md) {
             if let reply = following.message, let number = reply.post?.number {
                 InlineLink(title: "Next post from @\(reply.from) · #\(number)") { inspect(reply) }

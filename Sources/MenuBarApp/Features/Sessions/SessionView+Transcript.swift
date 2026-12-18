@@ -44,7 +44,7 @@ extension SessionView {
         let showsRail = !hosted.isEmpty && swarms?.isBandTucked(sessionID) != true
         return VStack(spacing: 0) {
             if showsRail {
-                swarmRail(hosted, open: room?.id)
+                swarmRail(hosted, open: room)
                     .transition(.fold)
                     .zIndex(1)
             }
@@ -79,7 +79,7 @@ extension SessionView {
         }
     }
 
-    private func swarmRail(_ hosted: [Swarm], open: UUID?) -> some View {
+    private func swarmRail(_ hosted: [Swarm], open: Swarm?) -> some View {
         let blocked = swarms?.startBlocker(for: sessionID)?.message
         return SwarmRail(
             stops: hosted.map { swarm in
@@ -87,7 +87,7 @@ extension SessionView {
                           standing: SwarmRunSummary(swarm, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
                                                     question: runner.question).standing())
             },
-            selected: open,
+            selected: open?.id,
             addBlocked: blocked,
             select: openRoom,
             add: {
@@ -95,7 +95,12 @@ extension SessionView {
                 secondOpinion.close()
                 swarms?.openSetup(for: sessionID)
             },
-            tuck: toggleSwarm)
+            tuck: toggleSwarm) {
+                if let open {
+                    SwarmCommands(swarm: open, sessionID: open.id, playback: roomBand.roomPlayback,
+                                  model: roomBand) { text, icon in showRailNote(text, icon: icon) }
+                }
+            }
     }
 
     // Opens a swarm's room, or the chat for nil, and notes which way along the rail it lies.

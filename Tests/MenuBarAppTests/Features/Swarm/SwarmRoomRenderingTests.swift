@@ -45,7 +45,11 @@ struct SwarmRoomRenderingTests {
             VStack(spacing: 0) {
                 SwarmRail(stops: stops, selected: selected,
                           addBlocked: stops.count == 5 ? "A session leads up to 5 swarms. End one to start another." : nil,
-                          select: { _ in }, add: {}, tuck: {})
+                          select: { _ in }, add: {}, tuck: {}) {
+                    // The open swarm's commands take their room from the stops.
+                    ActionButton(title: "Stop", tone: .outlined, height: ControlHeight.md, icon: "stop.fill") {}
+                    GlyphButton(icon: "ellipsis", side: ControlHeight.md) {}
+                }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
                 Theme.background
             }
@@ -65,9 +69,10 @@ struct SwarmRoomRenderingTests {
         }
     }
 
-    // The room keeps to the pane at any width, with the board over the composer.
+    // The room keeps to the pane at any width: the weave, then Activity with the
+    // coordinator beside it, or under it in a narrow pane. A row opens in place.
     @Test(arguments: [false, true])
-    func aRoomShowsTheBoardOverTheComposer(reduceMotion: Bool) async throws {
+    func aRoomShowsTheWeaveOverActivityAndTheCoordinator(reduceMotion: Bool) async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
@@ -80,6 +85,17 @@ struct SwarmRoomRenderingTests {
         let worker = try await fixture.add("relay", to: swarm.id)
         _ = try await fixture.add("verifier", role: .verifier, to: swarm.id)
         fixture.busy = [worker.id]
+        let brief = try fixture.swarms.post(from: "coordinator", in: swarm.id, text: "Move the retries onto the "
+            + "outbox, commit, then report to @verifier.", to: ["relay"], kind: .brief).get()
+        try fixture.swarms.post(from: "relay", in: swarm.id, text: "Ready for check. One commit on my branch.",
+                                to: ["verifier"]).get()
+        try fixture.swarms.post(from: "verifier", in: swarm.id, text: "The build fails in `OutboxRelay.swift:41`.",
+                                to: ["relay"], kind: .problem).get()
+        let command = ToolUse(id: "build", name: "Bash", input: #"{"command":"swift build"}"#, result: "Build complete!",
+                              startedAt: Date().addingTimeInterval(-40), finishedAt: Date().addingTimeInterval(-2))
+        fixture.store.append(ChatMessage(role: .assistant, tools: [command]), to: worker.id)
+        fixture.store.append(ChatMessage(role: .user, text: "Keep the old retry path until the relay is proven."),
+                             to: swarm.id)
         fixture.store.append(ChatMessage(role: .assistant, text: "I split the work in two and briefed @relay."),
                              to: swarm.id)
         let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
@@ -87,7 +103,8 @@ struct SwarmRoomRenderingTests {
         let focus = Focus()
         let model = SwarmBandModel()
         let frame = Frame()
-        let room = SwarmRoom(swarm: swarm, model: model, composerFocused: Bindable(focus).on, close: {})
+        let live = try #require(fixture.swarms.swarm(swarm.id))
+        let room = SwarmRoom(swarm: live, model: model, composerFocused: Bindable(focus).on, close: {})
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
             .environment(settings)
@@ -96,12 +113,38 @@ struct SwarmRoomRenderingTests {
         let (window, view) = window(room, size: CGSize(width: 1060, height: 720), dark: reduceMotion)
         defer { window.close() }
 
-        for width in [1060.0, 520.0] {
+        for width in [1144.0, 520.0] {
             window.setContentSize(CGSize(width: width, height: 720))
             await settle(view)
             #expect(abs(frame.size.width - width) < 1, "width \(width)")
+            #expect(abs(frame.size.height - 720) < 1, "width \(width)")
             try capture(view, name: "room-\(Int(width))", reduceMotion: reduceMotion)
         }
+
+        // The rail's commands and the room read one replay state, and a picked row opens
+        // without pushing the room out of the pane.
+        window.setContentSize(CGSize(width: 1144, height: 720))
+        let log = SwarmActivity(live, messages: { fixture.store.messages(of: $0) })
+        let event = log.events[log.index(of: Swarm.FeedItem.postID(brief.number))]
+        model.roomPlayback.toggle(event, in: log)
+        await settle(view)
+        #expect(model.roomPlayback.opened(in: log)?.post == brief)
+        #expect(abs(frame.size.height - 720) < 1)
+        try capture(view, name: "room-row-open", reduceMotion: reduceMotion)
+        model.roomPlayback.pick("relay")
+        await settle(view)
+        #expect(model.roomPlayback.member == "relay" && model.roomPlayback.selection == nil)
+        try capture(view, name: "room-member", reduceMotion: reduceMotion)
+    }
+
+    // With five lanes on show, a room in a 1440 by 900 window keeps at least ten rows of
+    // Activity under the weave.
+    @Test func fiveLanesLeaveRoomForTenRows() {
+        let pane = 900 - Theme.headerHeight - Theme.subHeaderHeight - SwarmMetrics.rail
+        let weave = Theme.subHeaderHeight + SwarmCanvasMetrics.lane * CGFloat(SwarmCanvasMetrics.lanesShown)
+        let rows = (pane - weave - Theme.subHeaderHeight) / (SwarmCanvasMetrics.row + Space.xxs)
+        #expect(rows >= 10)
+        #expect(weave <= pane * SwarmCanvasMetrics.weaveShare)
     }
 
     // Five swarms on a card: three lines, then one row for the rest, at one height each.

@@ -149,6 +149,91 @@ struct SwarmCanvasTests {
         #expect(SwarmActivity.Stage.merged.rawValue == 4)
     }
 
+    @Test func eachLaneSaysWhatItsMemberIsDoing() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        func at(_ seconds: Int) -> Date { start.addingTimeInterval(Double(seconds)) }
+        let lead = Swarm.Member(name: "coordinator", role: .coordinator, sessionID: UUID(), agent: .codex,
+                                token: "lead", joinedAt: start)
+        var swarm = Swarm(id: lead.sessionID, task: "Tokens", coordinator: lead, createdAt: start)
+        for (name, role) in [("panes-1", Swarm.Role.worker), ("panes-2", .worker), ("verify", .verifier)] {
+            swarm.add(.init(name: name, role: role, sessionID: UUID(), agent: .codex, token: name, joinedAt: at(5)))
+        }
+        let before = SwarmActivity(swarm, now: at(8))
+        #expect(before.doing(of: lead, through: 0, finished: false) == "Splitting the task")
+        _ = try swarm.post(from: "coordinator", text: "General pane", to: ["panes-1"], kind: .brief, at: at(10)).get()
+        _ = try swarm.post(from: "coordinator", text: "Agents pane", to: ["panes-2"], kind: .brief, at: at(12)).get()
+        _ = try swarm.post(from: "coordinator", text: "Build each branch", to: ["verify"], kind: .brief, at: at(14)).get()
+        _ = try swarm.post(from: "panes-1", text: "Ready for check", to: ["verify"], at: at(20)).get()
+        _ = try swarm.post(from: "panes-2", text: "Ready for check", to: ["verify"], at: at(25)).get()
+        _ = try swarm.post(from: "verify", text: "The build fails", to: ["panes-1"], kind: .problem, at: at(30)).get()
+        _ = try swarm.post(from: "verify", text: "panes-2 passes", to: ["coordinator"], kind: .signOff, at: at(40)).get()
+        swarm.recordMerge(of: "panes-2", commits: 1, added: 4, removed: 1, at: at(45))
+        _ = try swarm.post(from: "panes-1", text: "Fixed", to: ["verify"], at: at(50)).get()
+        swarm.recordMerge(of: "panes-1", commits: 2, added: 9, removed: 3, at: at(60))
+        let log = SwarmActivity(swarm, now: at(90))
+        let verifier = try #require(swarm.member(named: "verify"))
+        let worker = try #require(swarm.member(named: "panes-1"))
+        func doing(_ member: Swarm.Member, _ seconds: Int) -> String {
+            log.doing(of: member, through: log.events.lastIndex { $0.date <= at(seconds) } ?? 0, finished: false)
+        }
+
+        #expect(doing(verifier, 2) == "Not joined")
+        #expect(doing(verifier, 15) == "Waiting for a report")
+        #expect(doing(verifier, 20) == "Checking panes-1")
+        // The oldest report is checked first, and a problem hands the branch back.
+        #expect(doing(verifier, 25) == "Checking panes-1")
+        #expect(doing(verifier, 30) == "Checking panes-2")
+        #expect(doing(verifier, 40) == "Waiting for a report")
+        #expect(doing(verifier, 50) == "Checking panes-1")
+        #expect(doing(verifier, 60) == "Waiting for a report")
+        // A worker's line is the step its branch has reached.
+        #expect(doing(worker, 12) == "Briefed" && doing(worker, 20) == "In check" && doing(worker, 60) == "Merged")
+        #expect(doing(lead, 30) == "Waiting for reports")
+        #expect(doing(lead, 45) == "Waiting for reports")
+        #expect(doing(lead, 60) == "All merged")
+        #expect(log.doing(of: lead, through: log.events.count - 1, finished: true) == "Reported to you")
+    }
+
+    @Test func aRowOpensWhenPickedAndClosesWhenPickedAgain() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        let lead = Swarm.Member(name: "coordinator", role: .coordinator, sessionID: UUID(), agent: .codex,
+                                token: "lead", joinedAt: start)
+        var swarm = Swarm(id: lead.sessionID, task: "Retry", coordinator: lead, createdAt: start)
+        swarm.add(.init(name: "delivery", role: .worker, sessionID: UUID(), agent: .codex,
+                        token: "worker", joinedAt: start))
+        let brief = try swarm.post(from: "coordinator", text: "Add the backoff", to: ["delivery"], kind: .brief,
+                                   at: start.addingTimeInterval(5)).get()
+        let report = try swarm.post(from: "delivery", text: "Done", to: ["coordinator"],
+                                    at: start.addingTimeInterval(9)).get()
+        let log = SwarmActivity(swarm, now: start.addingTimeInterval(30))
+        let player = SwarmPlayback()
+        // Nothing stands open until the person picks a row.
+        #expect(player.opened(in: log) == nil)
+        let first = log.events[log.index(of: Swarm.FeedItem.postID(brief.number))]
+        let second = log.events[log.index(of: Swarm.FeedItem.postID(report.number))]
+        player.toggle(first, in: log)
+        #expect(player.opened(in: log)?.post == brief)
+        player.toggle(second, in: log)
+        #expect(player.opened(in: log)?.post == report)
+        // A row that lies ahead of the moment on show is not open.
+        player.cursor = first.id
+        #expect(player.opened(in: log) == nil)
+        player.cursor = nil
+        player.toggle(second, in: log)
+        #expect(player.opened(in: log) == nil && player.flight == nil)
+
+        player.pick("delivery")
+        player.toggle(first, in: log)
+        player.replay()
+        #expect(player.cursor == SwarmActivity.startID && player.playing && player.member == nil)
+        #expect(log.index(of: player.cursor) == 0)
+
+        #expect(SwarmActivity.span(0.42) == "0.4s")
+        #expect(SwarmActivity.span(38) == "38s")
+        #expect(SwarmActivity.span(125) == "2m 05s")
+        #expect(SwarmActivity.elapsed(start.addingTimeInterval(172), since: start) == "02:52")
+    }
+
     @Test func workersReportToTheCoordinatorWhenNobodyVerifies() throws {
         let start = Date(timeIntervalSince1970: 1000)
         let lead = Swarm.Member(name: "coordinator", role: .coordinator, sessionID: UUID(), agent: .codex,

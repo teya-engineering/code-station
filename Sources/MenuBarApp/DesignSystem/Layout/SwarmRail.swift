@@ -58,8 +58,9 @@ struct SwarmStop: Identifiable, Equatable {
 
 // The rail under a session's tabs once it leads a swarm: Chat first, then a stop for each
 // swarm, then New swarm. A plate slides to the stop that is open. With more stops than
-// fit, the ones not open drop their words, then shorten their names.
-struct SwarmRail: View {
+// fit, the ones not open drop their words, then shorten their names. The far end holds
+// what the open swarm can be told to do, and is empty while Chat is open.
+struct SwarmRail<Actions: View>: View {
     let stops: [SwarmStop]
     // The open stop, or nil for Chat.
     let selected: UUID?
@@ -68,6 +69,9 @@ struct SwarmRail: View {
     let select: (UUID?) -> Void
     let add: () -> Void
     let tuck: () -> Void
+    // The commands of the open swarm. They belong to that swarm alone, so the rail
+    // leaves them out while Chat is open.
+    @ViewBuilder let actions: Actions
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var plates
@@ -83,6 +87,14 @@ struct SwarmRail: View {
                 HStack(spacing: Space.md) {
                     row(density)
                     Spacer(minLength: 0)
+                    if selected != nil {
+                        HStack(spacing: Space.sm) {
+                            actions
+                            Rectangle().fill(Theme.border).frame(width: 1, height: Space.xl)
+                                .accessibilityHidden(true)
+                        }
+                        .transition(.fold)
+                    }
                     GlyphButton(icon: "chevron.up", side: ControlHeight.sm, action: tuck)
                         .appTooltip("Tuck the swarms away")
                         .accessibilityLabel("Tuck the swarms away")
@@ -90,6 +102,7 @@ struct SwarmRail: View {
                 }
             }
         }
+        .motion(selected == nil ? Motion.leave : Motion.reveal, value: selected == nil)
         .padding(.leading, Space.xl)
         .padding(.trailing, Space.lg)
         .frame(height: SwarmMetrics.rail)
@@ -119,19 +132,19 @@ struct SwarmRail: View {
 
     private func row(_ density: Density) -> some View {
         HStack(spacing: Space.xs) {
-            Stop(name: "Chat", icon: "bubble.left.fill", standing: nil, selected: selected == nil,
-                 showsName: density != .marks || selected == nil, showsWords: true, nameLimit: nil,
-                 shrinks: false, plate: plates, plateID: density.rawValue) { select(nil) }
+            SwarmRailStop(name: "Chat", icon: "bubble.left.fill", standing: nil, selected: selected == nil,
+                          showsName: density != .marks || selected == nil, showsWords: true, nameLimit: nil,
+                          shrinks: false, plate: plates, plateID: density.rawValue) { select(nil) }
                 .accessibilityIdentifier("swarm-stop-chat")
             ForEach(stops) { stop in
                 let open = stop.id == selected
-                Stop(name: stop.name, icon: nil, standing: stop.standing, selected: open,
-                     showsName: density != .marks || open,
-                     showsWords: density == .full || (open && density != .marks),
-                     nameLimit: density == .marks || (density == .tighter && !open)
-                         ? SwarmMetrics.stopNameTight : SwarmMetrics.stopName,
-                     shrinks: density == .marks,
-                     plate: plates, plateID: density.rawValue) { select(stop.id) }
+                SwarmRailStop(name: stop.name, icon: nil, standing: stop.standing, selected: open,
+                              showsName: density != .marks || open,
+                              showsWords: density == .full || (open && density != .marks),
+                              nameLimit: density == .marks || (density == .tighter && !open)
+                                  ? SwarmMetrics.stopNameTight : SwarmMetrics.stopName,
+                              shrinks: density == .marks,
+                              plate: plates, plateID: density.rawValue) { select(stop.id) }
                     .accessibilityIdentifier("swarm-stop-\(stop.name)")
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: Space.xs)))
             }
@@ -157,79 +170,89 @@ struct SwarmRail: View {
         guard order.count > 1, let current = order.firstIndex(of: selected) else { return }
         select(order[((current + by) % order.count + order.count) % order.count])
     }
+}
 
-    private struct Stop: View {
-        let name: String
-        let icon: String?
-        let standing: SwarmStanding?
-        let selected: Bool
-        let showsName: Bool
-        let showsWords: Bool
-        let nameLimit: CGFloat?
-        // Whether the name gives way when the rail has no room left.
-        let shrinks: Bool
-        let plate: Namespace.ID
-        let plateID: Int
-        let choose: () -> Void
-
-        @State private var hovering = false
-        @State private var asks = 0
-
-        var body: some View {
-            Button(action: choose) {
-                HStack(spacing: Space.sm) {
-                    if let icon {
-                        Image(systemName: icon).font(Typography.caption).foregroundStyle(Theme.accent)
-                    } else {
-                        SwarmMark(colour: RailTool.swarm.mark, side: SwarmMetrics.crewMark - Space.xxs)
-                    }
-                    if showsName {
-                        Text(name)
-                            .font(Typography.label)
-                            .foregroundStyle(selected ? Color.primary : Theme.secondaryTextOnWash)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            // A name takes its own width up to the limit, and no more.
-                            .frame(maxWidth: nameLimit)
-                            .fixedSize(horizontal: !shrinks, vertical: false)
-                    }
-                    if let standing {
-                        if showsWords {
-                            Rectangle().fill(Theme.border).frame(width: 1, height: Space.lg)
-                                .transition(.opacity)
-                        }
-                        SwarmStandingLabel(standing: standing, showsWords: showsWords)
-                    }
-                }
-                .padding(.horizontal, Space.md)
-                .frame(height: ControlHeight.lg)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: Radius.control)
-                            .fill(Theme.card)
-                            .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.border))
-                            .elevation(.raised)
-                            .matchedGeometryEffect(id: plateID, in: plate)
-                    } else if hovering {
-                        RoundedRectangle(cornerRadius: Radius.control).fill(Theme.swarmStrip)
-                    }
-                }
-                .landingRings(asks > 0 ? asks : nil, colour: Theme.attention, cornerRadius: Radius.control, reach: 1.15)
-                .contentShape(Rectangle())
-                .motion(Motion.control, value: selected)
-                .motion(Motion.control, value: showsWords)
-                .motion(Motion.hover, value: hovering)
-            }
-            .buttonStyle(.plain)
-            .hoverLift(hovering && !selected)
-            .onPointerHover { hovering = $0 }
-            .onChange(of: standing?.tone) { _, tone in
-                if tone == .needsYou { asks += 1 }
-            }
-            .appTooltip(standing.map { "\(name). \($0.words)" })
-            .accessibilityLabel(standing.map { "\(name), \($0.words)" } ?? name)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+extension SwarmRail where Actions == EmptyView {
+    init(stops: [SwarmStop], selected: UUID?, addBlocked: String? = nil, select: @escaping (UUID?) -> Void,
+         add: @escaping () -> Void, tuck: @escaping () -> Void) {
+        self.init(stops: stops, selected: selected, addBlocked: addBlocked, select: select, add: add, tuck: tuck) {
+            EmptyView()
         }
+    }
+}
+
+// One stop on the rail: Chat, or a swarm with its mark, name and standing.
+private struct SwarmRailStop: View {
+    let name: String
+    let icon: String?
+    let standing: SwarmStanding?
+    let selected: Bool
+    let showsName: Bool
+    let showsWords: Bool
+    let nameLimit: CGFloat?
+    // Whether the name gives way when the rail has no room left.
+    let shrinks: Bool
+    let plate: Namespace.ID
+    let plateID: Int
+    let choose: () -> Void
+
+    @State private var hovering = false
+    @State private var asks = 0
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: Space.sm) {
+                if let icon {
+                    Image(systemName: icon).font(Typography.caption).foregroundStyle(Theme.accent)
+                } else {
+                    SwarmMark(colour: RailTool.swarm.mark, side: SwarmMetrics.crewMark - Space.xxs)
+                }
+                if showsName {
+                    Text(name)
+                        .font(Typography.label)
+                        .foregroundStyle(selected ? Color.primary : Theme.secondaryTextOnWash)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        // A name takes its own width up to the limit, and no more.
+                        .frame(maxWidth: nameLimit)
+                        .fixedSize(horizontal: !shrinks, vertical: false)
+                }
+                if let standing {
+                    if showsWords {
+                        Rectangle().fill(Theme.border).frame(width: 1, height: Space.lg)
+                            .transition(.opacity)
+                    }
+                    SwarmStandingLabel(standing: standing, showsWords: showsWords)
+                }
+            }
+            .padding(.horizontal, Space.md)
+            .frame(height: ControlHeight.lg)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: Radius.control)
+                        .fill(Theme.card)
+                        .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.border))
+                        .elevation(.raised)
+                        .matchedGeometryEffect(id: plateID, in: plate)
+                } else if hovering {
+                    RoundedRectangle(cornerRadius: Radius.control).fill(Theme.swarmStrip)
+                }
+            }
+            .landingRings(asks > 0 ? asks : nil, colour: Theme.attention, cornerRadius: Radius.control, reach: 1.15)
+            .contentShape(Rectangle())
+            .motion(Motion.control, value: selected)
+            .motion(Motion.control, value: showsWords)
+            .motion(Motion.hover, value: hovering)
+        }
+        .buttonStyle(.plain)
+        .hoverLift(hovering && !selected)
+        .onPointerHover { hovering = $0 }
+        .onChange(of: standing?.tone) { _, tone in
+            if tone == .needsYou { asks += 1 }
+        }
+        .appTooltip(standing.map { "\(name). \($0.words)" })
+        .accessibilityLabel(standing.map { "\(name), \($0.words)" } ?? name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

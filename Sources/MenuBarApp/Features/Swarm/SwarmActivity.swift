@@ -4,7 +4,7 @@ import StationCore
 // Board entries keep their original ids so a link from a member card still selects
 // the same post when a transcript arrives. Calls only live in their own transcripts.
 struct SwarmActivity {
-    enum Filter: String, CaseIterable { case all = "All", messages = "Messages", actions = "Actions" }
+    enum Filter: String, CaseIterable { case all = "All", messages = "Posts", actions = "Actions" }
 
     struct Event: Identifiable {
         enum Content {
@@ -96,6 +96,8 @@ struct SwarmActivity {
         }
     }
 
+    static let startID = "start"
+
     let record: SwarmRecord
     let events: [Event]
     let positions: [String: Int]
@@ -126,7 +128,7 @@ struct SwarmActivity {
          now: Date = Date()) {
         let lead = Swarm.coordinatorName
         var recordedThrough = swarm.createdAt
-        var rows = [Event(id: "start", date: swarm.createdAt, from: lead, content: .start,
+        var rows = [Event(id: Self.startID, date: swarm.createdAt, from: lead, content: .start,
                           label: "Started the swarm", icon: "point.3.connected.trianglepath.dotted")]
         for item in swarm.feed {
             switch item {
@@ -217,6 +219,52 @@ struct SwarmActivity {
         return .briefed
     }
 
+    // What a member is doing, in a few words, for the line under its name. A worker's
+    // line is the step its branch has reached. A verifier names the branch it is
+    // checking, and the coordinator says what it waits for.
+    func doing(of member: Swarm.Member, through index: Int, finished: Bool) -> String {
+        let live = index >= events.count - 1
+        let date = events[min(max(0, index), events.count - 1)].date
+        switch member.role {
+        case .worker:
+            return stage(of: member, through: index).title
+        case .verifier:
+            if !live && member.joinedAt > date { return Stage.notJoined.title }
+            guard let branch = checking(by: member.name, through: index) else { return "Waiting for a report" }
+            return "Checking \(branch)"
+        case .coordinator:
+            if finished && live { return "Reported to you" }
+            let branches = events.prefix(index + 1).reduce(into: (briefed: Set<String>(), merged: Set<String>())) { sets, event in
+                if event.post?.kind == .brief { sets.briefed.formUnion(event.to.filter { !checkers.contains($0) }) }
+                if event.merge != nil { sets.merged.insert(event.from) }
+            }
+            if branches.briefed.isEmpty { return "Splitting the task" }
+            return branches.briefed.isSubset(of: branches.merged) ? "All merged" : "Waiting for reports"
+        }
+    }
+
+    // The branch a verifier has been asked to check and has not answered yet, oldest
+    // first. A report puts a branch in line. A problem sends it back to its worker, and a
+    // sign-off or its merge takes it out. A sign-off names no branch of its own, so it
+    // clears the one its words name, or the oldest in line.
+    private func checking(by verifier: String, through index: Int) -> String? {
+        var line: [String] = []
+        for event in events.prefix(index + 1) {
+            if event.merge != nil {
+                line.removeAll { $0 == event.from }
+            } else if let post = event.post {
+                if post.to.contains(verifier), post.from != verifier, post.from != Swarm.coordinatorName {
+                    if !line.contains(post.from) { line.append(post.from) }
+                } else if post.from == verifier, post.kind == .problem {
+                    line.removeAll(where: post.to.contains)
+                } else if post.from == verifier, post.kind == .signOff, !line.isEmpty {
+                    line.remove(at: line.firstIndex { post.text.contains($0) } ?? 0)
+                }
+            }
+        }
+        return line.first
+    }
+
     func index(of id: String?) -> Int { id.flatMap { positions[$0] } ?? (events.count - 1) }
 
     func nearest(to fraction: CGFloat) -> Int {
@@ -233,9 +281,19 @@ struct SwarmActivity {
         return target.timeIntervalSince(events[low - 1].date) < events[low].date.timeIntervalSince(target) ? low - 1 : low
     }
 
-    func elapsed(_ date: Date) -> String {
-        let seconds = max(0, Int(date.timeIntervalSince(record.start)))
+    func elapsed(_ date: Date) -> String { Self.elapsed(date, since: record.start) }
+
+    // A moment on the run's clock: how long after the start it came.
+    static func elapsed(_ date: Date, since start: Date) -> String {
+        let seconds = max(0, Int(date.timeIntervalSince(start)))
         return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    // How long something took, as short as it can be said.
+    static func span(_ seconds: TimeInterval) -> String {
+        if seconds < 10 { return String(format: "%.1fs", seconds) }
+        let whole = Int(seconds.rounded())
+        return whole < 60 ? "\(whole)s" : String(format: "%dm %02ds", whole / 60, whole % 60)
     }
 
     // Each merge already includes that member's earlier edits. Count only work
@@ -288,6 +346,8 @@ final class SwarmPlayback {
     // the dates from the board and member sessions.
     let openedAt = Date()
     var panel: Panel?
+    // What Board history was opened on.
+    var history = SwarmBandModel.Board()
     var member: String?
     var selection: String?
     var cursor: String?
@@ -312,6 +372,23 @@ final class SwarmPlayback {
         }
         if live, let pending = log.events.first(where: { $0.request != nil }) { return pending }
         return log.events[log.index(of: cursor)]
+    }
+
+    // The row the person opened, which stands open in the log and is ringed on the
+    // weave. Nothing is open until they pick something.
+    func opened(in log: SwarmActivity) -> SwarmActivity.Event? {
+        guard let selection, let index = log.positions[selection], index <= log.index(of: cursor) else { return nil }
+        return log.events[index]
+    }
+
+    // Opens a row, or closes it when it is the one already open.
+    func toggle(_ event: SwarmActivity.Event, in log: SwarmActivity) {
+        if selection == event.id {
+            selection = nil
+            flight = nil
+        } else {
+            inspect(event, in: log)
+        }
     }
 
     func clear() {
@@ -342,6 +419,20 @@ final class SwarmPlayback {
         if !event.matches(query.trimmed) { query = "" }
         selection = event.id
         flight = event.post == nil ? nil : UUID()
+    }
+
+    // Plays the run again from its first moment. The start of a run is always its first
+    // event, so this needs no log to find it.
+    func replay() {
+        clear()
+        panel = nil
+        cursor = SwarmActivity.startID
+        playing = true
+    }
+
+    func showHistory() {
+        history = .init(row: selection, member: member)
+        panel = .history
     }
 
     func seek(_ index: Int, in log: SwarmActivity, automatic: Bool = false) {
