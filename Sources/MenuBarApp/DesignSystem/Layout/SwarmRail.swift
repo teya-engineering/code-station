@@ -83,14 +83,6 @@ struct SwarmRail: View {
                 HStack(spacing: Space.md) {
                     row(density)
                     Spacer(minLength: 0)
-                    if density != .marks {
-                        HStack(spacing: Space.xs) {
-                            Keycap("[")
-                            Keycap("]")
-                        }
-                        .appTooltip("Step through the chat and the swarms. Option Command Left and Right work from anywhere.")
-                        .accessibilityHidden(true)
-                    }
                     GlyphButton(icon: "chevron.up", side: ControlHeight.sm, action: tuck)
                         .appTooltip("Tuck the swarms away")
                         .accessibilityLabel("Tuck the swarms away")
