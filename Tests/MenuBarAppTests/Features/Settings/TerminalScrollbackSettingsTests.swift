@@ -85,31 +85,53 @@ struct TerminalScrollbackSettingsTests {
     @Test func arrowsAndButtonsApplyOnlyTheSteppedLimit() async throws {
         var writes: [Int] = []
         let limit = Binding(get: { writes.last ?? 5_000 }, set: { writes.append($0) })
+        let frame = NSRect(x: 0, y: 0, width: 240, height: 80)
         let view = NumberField(value: limit, range: TerminalScrollback.range, step: TerminalScrollback.step,
                                unit: ("line", "lines"), width: NumberFieldMetrics.wideWidth,
                                accessibilityLabel: "Terminal scrollback in lines", validatesEntry: true)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            // Leave room below the field so the correction never moves the click targets.
+            .frame(height: frame.height, alignment: .top)
+            .environment(\.accessibilityEnabled, true)
         let hosting = NSHostingController(rootView: view)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = hosting
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
-        #expect(await waitUntil { field(in: hosting.view) != nil })
+        try #require(await waitUntil { field(in: hosting.view) != nil })
         let input = try #require(field(in: hosting.view))
-        func enter(_ text: String) async throws {
+
+        func stepButton(up: Bool) -> AnyObject? {
+            let suffix = up ? "more lines" : "fewer lines"
+            return hosting.view.accessibilityChildren()?.map { $0 as AnyObject }.first {
+                $0.accessibilityRole?() == .button && $0.accessibilityLabel?()?.hasSuffix(suffix) == true
+            }
+        }
+
+        func enter(_ text: String, upEnabled: Bool = true, downEnabled: Bool = true) async throws {
             input.selectText(nil)
-            try await type(text, in: try #require(input.currentEditor() as? NSTextView))
+            let editor = try #require(input.currentEditor() as? NSTextView)
+            editor.insertText(String(text.prefix(1)), replacementRange: editor.selectedRange())
+            try #require(await waitUntil {
+                stepButton(up: true)?.isAccessibilityEnabled?() == false &&
+                stepButton(up: false)?.isAccessibilityEnabled?() == false
+            })
+            for digit in text.dropFirst() {
+                editor.insertText(String(digit), replacementRange: editor.selectedRange())
+            }
+            try #require(await waitUntil {
+                input.stringValue == text &&
+                stepButton(up: true)?.isAccessibilityEnabled?() == upEnabled &&
+                stepButton(up: false)?.isAccessibilityEnabled?() == downEnabled
+            })
         }
 
         func clickStep(up: Bool) throws {
-            let field = input.convert(input.bounds, to: nil)
-            let right = hosting.view.convert(hosting.view.bounds, to: nil).maxX
-            let point = CGPoint(x: right - Space.xs - ControlHeight.xs / 2,
-                                y: field.midY + (up ? Space.sm : -Space.sm))
+            let screenFrame = try #require(stepButton(up: up)?.accessibilityFrame?())
+            let button = window.convertFromScreen(screenFrame)
+            let point = CGPoint(x: button.midX, y: button.midY)
             let mouse = TestMouse()
             try mouse.send(.leftMouseDown, at: point, in: window)
             try mouse.send(.leftMouseUp, at: point, in: window)
@@ -124,14 +146,14 @@ struct TerminalScrollbackSettingsTests {
         #expect(writes == [9_500, 100_000])
 
         // A saved limit at one end must not disable a step from the other end.
-        try await enter("500")
+        try await enter("500", downEnabled: false)
         try pressArrow(up: false, in: window)
         try clickStep(up: true)
         #expect(await waitUntil { input.stringValue == "1000" })
         try await enter("501")
         try pressArrow(up: false, in: window)
         #expect(await waitUntil { input.stringValue == "500" })
-        try await enter("100000")
+        try await enter("100000", upEnabled: false)
         try pressArrow(up: true, in: window)
         try clickStep(up: false)
         #expect(await waitUntil { input.stringValue == "99500" })
