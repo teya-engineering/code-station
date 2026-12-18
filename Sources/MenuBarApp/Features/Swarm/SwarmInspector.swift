@@ -306,15 +306,8 @@ struct SwarmEventDetail: View {
         let following = data.log.following(post, through: data.index)
         Text(post.text).font(Typography.body)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        FlowRow(spacing: Space.md) {
-            if let reply = following.message, let number = reply.post?.number {
-                InlineLink(title: "Next post from @\(reply.from) · #\(number)") { inspect(reply) }
-            }
-            InlineLink(title: "Replay handoff", icon: "play.fill") {
-                data.playback.inspect(event, in: data.log)
-                data.playback.panel = nil
-                AccessibilityNotification.Announcement(event.description).post()
-            }
+        if let reply = following.message, let number = reply.post?.number {
+            InlineLink(title: "Next post from @\(reply.from) · #\(number)") { inspect(reply) }
         }
         if let action = following.action {
             Button { inspect(action) } label: {
