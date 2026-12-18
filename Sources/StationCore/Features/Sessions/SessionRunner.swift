@@ -257,7 +257,9 @@ package final class SessionRunner {
         refreshCodexContext(threadID: threadID, sessionID: sessionID)
     }
 
-    private func endTurn(_ ending: TurnEnding, for sessionID: UUID) {
+    private func recordEnding(_ outcome: TurnEnding.Outcome, of turn: Turn, sessionID: UUID) {
+        let ending = TurnEnding(started: turn.startedAt, ended: Date(),
+                                outcome: outcome, startHeads: turn.startHeads)
         records[sessionID]?.lastEnding = ending
         onTurnRecorded(sessionID, ending)
     }
@@ -2849,154 +2851,115 @@ package final class SessionRunner {
                         session: sessionID)
     }
 
-    // The exit status and the last bytes of output arrive on different queues, so a turn
-    // only ends once both pipes are at EOF and the process is gone. Otherwise the tail of
-    // a reply, or the stderr that explains a failure, can be dropped. Dropping the turn
-    // before doing anything else means the events the CLI still writes after its result
-    // cannot end the same turn twice.
+    // Exit and output arrive on different queues. Wait for both pipes or we can lose
+    // the end of the reply or the error that explains why the process failed.
     private func finishIfDone(_ sessionID: UUID) {
-        guard let turn = records[sessionID]?.turn, !turn.stdoutOpen, !turn.stderrOpen,
-              let status = turn.exitStatus else { return }
-        for var record in Array(turn.agentTasks.values) where record.state == .running {
-            record.state = .interrupted
-            record.finishedAt = Date()
-            recordAgentTask(record, turn: turn, sessionID: sessionID)
-        }
-        // A steer the agent never got to has nowhere to go once the turn is over, so its
-        // prompt waits as the next turn instead of being lost with the one that died.
-        for steer in turn.steersInFlight.values where !steer.answered {
-            takeBack(steer, turn: turn, sessionID: sessionID)
-        }
-        turn.steersInFlight = [:]
-        // Only the active turn's memory guard knows which groups survived the CLI.
-        let carried = startedGroups(sessionID)
-        records[sessionID]?.startedGroups = carried
-        records[sessionID]?.turn = nil
-        records[sessionID]?.hasFinishedResponse = false
-        records[sessionID]?.runningTools = []
-        records[sessionID]?.agentsAtWork = []
-        records[sessionID]?.wait = nil
-        // The process that parked them is gone, so nothing is listening for an answer.
-        records[sessionID]?.asked = []
-        cleanUp(turn)
-        // Only a turn the person started speaks up: a title or recap run mirrors the
-        // same advisor and would say the same thing again.
+        guard let record = records[sessionID], let turn = record.turn,
+              !turn.stdoutOpen, !turn.stderrOpen, let status = turn.exitStatus else { return }
+
+        cleanUp(turn, record: record, sessionID: sessionID)
         if turn.summary == nil, turn.agent.takesAdvisor {
             noteUnusedAdvisor(in: turn.stderr, sessionID: sessionID)
         }
         restorePreviousConversation(turn, status: status, sessionID: sessionID)
         onTurnEnded(sessionID)
-        // A review sent to the session is judged against the files as this turn left them,
-        // and what the agent wrote is split into answers to its comments.
         if turn.summary == nil {
             let prompt = turn.prompt
             let reply = ReviewAnswers.reply(to: prompt, in: store.transcript(of: sessionID))
             Task { await reviews.turnEnded(sessionID, prompt: prompt, reply: reply) }
         }
 
-        // The steps every ending shares, in one place so that none can be left out. Each
-        // ending says only what it does differently.
-        func close(endedOnItsOwn: Bool = false, titleQueued: Bool = false,
-                   notifies: Bool = true, failure: String? = nil, recaps: Bool = true) {
-            // Given back before the queue runs: the next turn takes the transcript for
-            // itself, and releasing after it started would take that hold away.
-            store.release(sessionID, for: .running)
-            // Only a turn that ended on its own pulls the next one in. After a failure or a
-            // stop the queue waits to be sent by hand, so the reason it stopped stays on
-            // screen long enough to read.
-            if endedOnItsOwn { runQueue(sessionID) }
-            // A Design or Build partner parked behind this turn runs in its own process,
-            // so it is free to start as soon as the folder is.
-            resumeDesignWorkflowQueues(after: sessionID)
-            // A queued prompt starting straight away means the session has not stopped
-            // working, and there is nothing to come back to yet.
-            if endedOnItsOwn, state(sessionID).isBusy || titleQueued { return }
-            if swarmTurnEndsQuietly(sessionID, failed: failure != nil) { return }
-            let unseen = store.noteTurnEnded(for: sessionID)
-            if notifies, let session = store.session(sessionID) {
-                notifier.turnEnded(
-                    sessionID: store.userFacingSessionID(for: sessionID),
-                    sessionTitle: session.title, failure: failure)
-            }
-            // Before the recap, which would otherwise hold the session busy and leave the
-            // turn with nothing to offer.
-            if endedOnItsOwn { requestPromptSuggestion(sessionID) }
-            if recaps { requestAutomaticRecap(sessionID, unseen: unseen) }
+        // A broken stream can exit with status zero. Only Claude Code can finish
+        // without sending a completion event.
+        let missingCompletion = turn.agent != .claudeCode && !turn.receivedCompletion
+        let violation = turn.memoryGuard?.violation
+        let completedNormally = violation == nil && !turn.stopRequested && turn.failure == nil
+            && status == 0 && !missingCompletion
+
+        // A fallback summary after a memory stop could repeat the same spike.
+        if let summary = turn.summary, violation == nil {
+            finishSummary(turn, attempt: summary, status: status,
+                          completedNormally: completedNormally, sessionID: sessionID)
+            return
         }
 
-        // Even a recap must stay stopped after exceeding the limit. Starting queued
-        // work or a fallback summary here can immediately repeat the memory spike.
-        if let violation = turn.memoryGuard?.violation {
-            removeReplyIfEmpty(turn, sessionID: sessionID)
-            if let noticeID = records[sessionID]?.compactNoticeID {
-                records[sessionID]?.compactNoticeID = nil
-                store.removeMessage(noticeID, from: sessionID)
-            }
-            if turn.compacted { store.recordCompaction(for: sessionID) }
+        removeReplyIfEmpty(turn, sessionID: sessionID)
+        // An unfinished compaction would leave "Compacting…" in the transcript.
+        if let noticeID = record.compactNoticeID {
+            record.compactNoticeID = nil
+            store.removeMessage(noticeID, from: sessionID)
+        }
+        if turn.compacted { store.recordCompaction(for: sessionID) }
+
+        var reportedFailure: String?
+        if let violation {
             store.append(ChatMessage(role: .system, text: violation.message), to: sessionID)
             setState(.failed(violation.message), for: sessionID)
             if store.session(sessionID)?.hasAgentConversation == true {
-                records[sessionID]?.continuable = .failedTurn
+                record.continuable = .failedTurn
             }
-            close(failure: violation.message, recaps: false)
-            return
-        }
-
-        if let summary = turn.summary {
-            finishSummary(turn, attempt: summary, status: status,
-                          sessionID: sessionID)
-            return
-        }
-
-        // A turn that produced nothing at all would otherwise leave a blank assistant
-        // bubble sitting under the failure.
-        removeReplyIfEmpty(turn, sessionID: sessionID)
-
-        // A compaction that ended without saying it had happened did not happen: the
-        // conversation was too short for one, or the turn failed. Either way the agent's
-        // own words are the explanation, and "Compacting…" would sit there for good.
-        if let noticeID = records[sessionID]?.compactNoticeID {
-            records[sessionID]?.compactNoticeID = nil
-            store.removeMessage(noticeID, from: sessionID)
-        }
-        // Last, so that nothing the turn reported on its way out can put the retired
-        // reading back on the row.
-        if turn.compacted { store.recordCompaction(for: sessionID) }
-
-        if let stop = turn.stop {
-            if case .forRetry = stop {
+            reportedFailure = violation.message
+        } else if let stop = turn.stop {
+            switch stop {
+            case .forRetry:
                 setState(.idle, for: sessionID)
                 store.release(sessionID, for: .running)
                 resume(sessionID, after: .stalledTurn)
                 return
-            }
-            if case .failed(let failure) = stop {
-                endTurn(TurnEnding(started: turn.startedAt, ended: Date(),
-                                   outcome: .failed, startHeads: turn.startHeads), for: sessionID)
-                setState(.failed(failure), for: sessionID)
-            } else {
-                endTurn(TurnEnding(started: turn.startedAt, ended: Date(),
-                                   outcome: .stopped, startHeads: turn.startHeads), for: sessionID)
+            case .byHand:
+                recordEnding(.stopped, of: turn, sessionID: sessionID)
                 setState(.idle, for: sessionID)
                 noteStop(sessionID)
+            case .failed(let reason):
+                recordEnding(.failed, of: turn, sessionID: sessionID)
+                setState(.failed(reason), for: sessionID)
             }
-            close(notifies: false)
-            return
+        } else if completedNormally {
+            SessionLog.note("turn finished", session: sessionID)
+            recordEnding(.finished, of: turn, sessionID: sessionID)
+            setState(.idle, for: sessionID)
+        } else {
+            SessionLog.note(
+                "turn failed status=\(status) failure=\(turn.failure != nil) stderrBytes=\(turn.stderr.utf8.count)",
+                session: sessionID)
+            let (message, refusal) = failureDetails(turn, status: status, missingCompletion: missingCompletion)
+            if retryIfPossible(turn, message: message, advisorRefusal: refusal, sessionID: sessionID) {
+                return
+            }
+            if store.session(sessionID)?.hasAgentConversation == true {
+                record.continuable = .failedTurn
+            }
+            recordEnding(.failed, of: turn, sessionID: sessionID)
+            setState(.failed(message), for: sessionID)
+            reportedFailure = message
         }
 
-        // Warnings on stderr are common and harmless. Codex and Copilot must also report
-        // their terminal event, since an exit code of zero after a broken stream does not
-        // prove the turn reached completion.
-        let missingCompletion = turn.agent != .claudeCode && !turn.receivedCompletion
-        guard turn.failure != nil || status != 0 || missingCompletion else {
-            SessionLog.note("turn finished", session: sessionID)
-            endTurn(TurnEnding(started: turn.startedAt, ended: Date(),
-                               outcome: .finished, startHeads: turn.startHeads), for: sessionID)
-            setState(.idle, for: sessionID)
-            let titleQueued = queueAutomaticTitle(isFirstTurn: turn.isFirstTurn, sessionID: sessionID)
-            close(endedOnItsOwn: true, titleQueued: titleQueued)
-            return
+        let titleQueued = completedNormally && queueAutomaticTitle(isFirstTurn: turn.isFirstTurn,
+                                                                    sessionID: sessionID)
+        // The next turn takes its own hold on the transcript. Releasing ours after
+        // starting it would clear that hold too.
+        store.release(sessionID, for: .running)
+        if completedNormally { runQueue(sessionID) }
+        resumeDesignWorkflowQueues(after: sessionID)
+
+        // A title already announced the end, and a new prompt is still work in progress.
+        if completedNormally, titleQueued || record.state.isBusy { return }
+        if swarmTurnEndsQuietly(sessionID, failed: reportedFailure != nil) { return }
+        let unseen = store.noteTurnEnded(for: sessionID)
+        if completedNormally || reportedFailure != nil, let session = store.session(sessionID) {
+            notifier.turnEnded(sessionID: store.userFacingSessionID(for: sessionID),
+                               sessionTitle: session.title, failure: reportedFailure)
         }
+        // A recap makes the session busy, so ask for the suggestion first.
+        if completedNormally { requestPromptSuggestion(sessionID) }
+        // A recap starts the queue. It must never send a prompt paused by a stop or failure.
+        if violation == nil, completedNormally || record.queue.isEmpty {
+            requestAutomaticRecap(sessionID, unseen: unseen)
+        }
+    }
+
+    private func failureDetails(_ turn: Turn, status: Int32, missingCompletion: Bool)
+        -> (message: String, advisorRefusal: AdvisorChoice.Refusal?) {
         var parts: [String] = []
         if let failure = turn.failure { parts.append(failure) }
         if turn.failure == nil, missingCompletion, let streamError = turn.lastStreamError {
@@ -3009,22 +2972,23 @@ package final class SessionRunner {
                 ? "\(turn.agent.title) ended before completing the turn."
                 : "\(turn.agent.title) exited with code \(status).")
         }
-        let advisorRefusal = turn.advisor == nil ? nil
-            : AdvisorChoice.Refusal(in: parts.joined(separator: "\n"))
+        let details = parts.joined(separator: "\n")
+        let advisorRefusal = turn.advisor == nil ? nil : AdvisorChoice.Refusal(in: details)
         if advisorRefusal != nil {
             parts.append("\(turn.agent.title) did not accept the advisor. The advisor needs version \(AgentKind.advisorMinimumVersion) or newer, and a model it can use, so updating the CLI or picking another advisor may fix this.")
-        } else if Self.rejectedArguments(parts.joined(separator: "\n")) {
+        } else if Self.rejectedArguments(details) {
             parts.append("\(turn.agent.title) did not accept what the app passed to it. The app needs version \(turn.agent.minimumVersion) or newer, so updating the CLI may fix this.")
         }
-        let message = parts.joined(separator: "\n\n")
-        SessionLog.note(
-            "turn failed status=\(status) failure=\(turn.failure != nil) stderrBytes=\(turn.stderr.utf8.count)",
-            session: sessionID)
+        return (parts.joined(separator: "\n\n"), advisorRefusal)
+    }
 
-        // Claude Code refused the advisor before it did anything, so the prompt runs once
-        // more without it. A turn that had already started work is never run again, since
-        // whatever it did would be done twice. The refusal is remembered so later launches
-        // leave the advisor off from the start.
+    private func retryIfPossible(_ turn: Turn, message: String, advisorRefusal: AdvisorChoice.Refusal?,
+                                 sessionID: UUID) -> Bool {
+        let prompt: String
+        let withoutAdvisor: Bool
+        let canRetryWithoutResume: Bool
+
+        // Retrying after the agent has done any work could do it twice.
         if let refusal = advisorRefusal, let advisor = turn.advisor, !turn.answered {
             catalog.noteAdvisorRefused(refusal, advisor: advisor, mainModel: turn.mainModel,
                                        configFolder: turn.configFolder, agent: turn.agent)
@@ -3036,54 +3000,35 @@ package final class SessionRunner {
                                                                           agent: turn.agent),
                                sessionID: sessionID)
             SessionLog.note("advisor refused, running the turn again without it", session: sessionID)
-            store.release(sessionID, for: .running)
-            launch(turn.promptAsWritten ?? turn.prompt, attachments: turn.attachments, sessionID: sessionID,
-                   avatarSequence: turn.avatarSequence,
-                   canRetryWithoutResume: turn.canRetryWithoutResume, isFirstTurn: turn.isFirstTurn,
-                   withoutAdvisor: true)
-            if records[sessionID]?.turn == nil {
-                resumeDesignWorkflowQueues(after: sessionID)
-            }
-            return
-        }
-
-        // The CLI no longer holds the conversation we asked it to resume, usually
-        // because its own history was pruned. The prompt is still good, so run it once
-        // more as a new conversation instead of leaving the session stuck for good.
-        if turn.canRetryWithoutResume, turn.resumed,
-           let lost = Self.lostConversation(turn.agent), message.contains(lost) {
+            prompt = turn.promptAsWritten ?? turn.prompt
+            withoutAdvisor = true
+            canRetryWithoutResume = turn.canRetryWithoutResume
+        } else if turn.canRetryWithoutResume, turn.resumed,
+                  let lost = Self.lostConversation(turn.agent), message.contains(lost) {
             store.clearAgentSessionID(agent: turn.agent, for: sessionID)
             store.append(
                 ChatMessage(role: .system,
                             text: "The earlier conversation could not be resumed, so this reply starts a fresh one without the previous context."),
                 to: sessionID)
-            // The new turn takes its own hold. Giving this one back first means a retry
-            // that cannot start does not keep the transcript held for good.
-            store.release(sessionID, for: .running)
-            launch(turn.prompt, attachments: turn.attachments, sessionID: sessionID, avatarSequence: turn.avatarSequence,
-                   canRetryWithoutResume: false, isFirstTurn: turn.isFirstTurn,
-                   withoutAdvisor: turn.withoutAdvisor)
-            if records[sessionID]?.turn == nil {
-                resumeDesignWorkflowQueues(after: sessionID)
-            }
-            return
+            prompt = turn.prompt
+            withoutAdvisor = turn.withoutAdvisor
+            canRetryWithoutResume = false
+        } else {
+            return false
         }
 
-        if store.session(sessionID)?.hasAgentConversation == true {
-            records[sessionID]?.continuable = .failedTurn
+        store.release(sessionID, for: .running)
+        launch(prompt, attachments: turn.attachments, sessionID: sessionID,
+               avatarSequence: turn.avatarSequence, canRetryWithoutResume: canRetryWithoutResume,
+               isFirstTurn: turn.isFirstTurn, withoutAdvisor: withoutAdvisor)
+        if records[sessionID]?.turn == nil {
+            resumeDesignWorkflowQueues(after: sessionID)
         }
-        endTurn(TurnEnding(started: turn.startedAt, ended: Date(),
-                           outcome: .failed, startHeads: turn.startHeads), for: sessionID)
-        setState(.failed(message), for: sessionID)
-        close(failure: message)
+        return true
     }
 
     private func finishSummary(_ turn: Turn, attempt: SummaryAttempt, status: Int32,
-                               sessionID: UUID) {
-        // A title runs before the turn that earned a suggestion has settled, so the ask
-        // is made here instead. It stands down on its own if one has already been made,
-        // or if another summary is still to run.
-        defer { requestPromptSuggestion(sessionID) }
+                               completedNormally: Bool, sessionID: UUID) {
         // A title or recap runs with the session's advisor, so it can be the first launch
         // to be refused one. It is not run again, but the next turn knows to go without.
         if let advisor = turn.advisor, !turn.answered, status != 0,
@@ -3095,8 +3040,6 @@ package final class SessionRunner {
         let streamed = turn.summaryText
         store.release(sessionID, for: .running)
 
-        let completedNormally = !turn.stopRequested && turn.failure == nil && status == 0
-            && (turn.agent == .claudeCode || turn.receivedCompletion)
         let text: String? = if completedNormally {
             switch attempt.mode {
             case .claudeRecap:
@@ -3111,15 +3054,7 @@ package final class SessionRunner {
             nil
         }
 
-        // How every summary ends: the session goes back to the state it rested in, and
-        // whatever waited behind the summary is free to run.
-        func settle(_ outcome: String, runsQueue: Bool = true) {
-            setState(attempt.restingState.sessionState, for: sessionID)
-            SessionLog.note(outcome, session: sessionID)
-            if runsQueue { runQueue(sessionID) }
-            resumeDesignWorkflowQueues(after: sessionID)
-        }
-
+        let outcome: String
         if case .title(let request) = attempt.mode {
             if text == nil, completedNormally {
                 let raw = (streamed.isBlank ? turn.resultMessage ?? "" : streamed).trimmed
@@ -3143,37 +3078,37 @@ package final class SessionRunner {
                                             reason: Self.dialogExcerpt(reason))
             }
             if let text { store.setGeneratedTitle(text, for: request) }
-            settle(text != nil ? "session title finished" : "session title unchanged",
-                   runsQueue: !turn.stopRequested)
-            if attempt.recapAfterTitle, !turn.stopRequested,
-               store.hasFinished(request.sessionID) {
-                requestAutomaticRecap(sessionID, unseen: true)
-            }
-            return
-        }
-
-        if let text {
+            outcome = text != nil ? "session title finished" : "session title unchanged"
+        } else if let text {
             let source: SessionRecap.Source = attempt.mode == .claudeRecap
                 ? .claudeCode : .prompt
             store.setRecap(SessionRecap(text: text, generatedAt: Date(), source: source),
                            for: sessionID)
-            settle("session recap finished")
-            return
-        }
-
-        if attempt.mode == .claudeRecap, !turn.stopRequested {
-            recordAddingIfMissing(sessionID).queue.insert(QueuedPrompt(
+            outcome = "session recap finished"
+        } else if attempt.mode == .claudeRecap, !turn.stopRequested {
+            enqueueSummary(QueuedPrompt(
                 text: Self.recapPrompt,
                 attachments: [],
                 customInstructions: nil,
                 isAppCommand: true,
                 summary: SummaryAttempt(mode: .promptRecap, restingState: attempt.restingState)),
-                at: 0)
-            settle("native recap unavailable; using summary prompt")
-            return
+                sessionID: sessionID, atFront: true, start: false)
+            outcome = "native recap unavailable, using summary prompt"
+        } else {
+            outcome = turn.stopRequested ? "session recap stopped" : "session recap failed"
         }
 
-        settle(turn.stopRequested ? "session recap stopped" : "session recap failed")
+        setState(attempt.restingState.sessionState, for: sessionID)
+        SessionLog.note(outcome, session: sessionID)
+        let stoppedTitle = attempt.mode.isTitle && turn.stopRequested
+        if !stoppedTitle { runQueue(sessionID) }
+        resumeDesignWorkflowQueues(after: sessionID)
+        if case .title(let request) = attempt.mode, attempt.recapAfterTitle,
+           !turn.stopRequested, store.hasFinished(request.sessionID) {
+            requestAutomaticRecap(sessionID, unseen: true)
+        }
+        // A title can run before the turn that earned a suggestion has settled.
+        requestPromptSuggestion(sessionID)
     }
 
     private func resumeDesignWorkflowQueues(after sessionID: UUID) {
@@ -3186,7 +3121,29 @@ package final class SessionRunner {
         }
     }
 
-    private func cleanUp(_ turn: Turn) {
+    private func cleanUp(_ turn: Turn, record: SessionRecord, sessionID: UUID) {
+        for var task in Array(turn.agentTasks.values) where task.state == .running {
+            task.state = .interrupted
+            task.finishedAt = Date()
+            recordAgentTask(task, turn: turn, sessionID: sessionID)
+        }
+        // A steer the agent never got to has nowhere to go once the turn is over, so its
+        // prompt waits as the next turn instead of being lost with the one that died.
+        for steer in turn.steersInFlight.values where !steer.answered {
+            takeBack(steer, turn: turn, sessionID: sessionID)
+        }
+        turn.steersInFlight = [:]
+
+        // Read the groups while the turn still owns its guard. The local record
+        // avoids taking exclusive access to records while startedGroups reads it.
+        record.startedGroups = startedGroups(sessionID)
+        record.turn = nil
+        record.hasFinishedResponse = false
+        record.runningTools = []
+        record.agentsAtWork = []
+        record.asked = []
+        endHold(turn, sessionID: sessionID)
+
         turn.memoryGuard?.stop()
         turn.taskRefresh?.cancel()
         turn.taskRefresh = nil

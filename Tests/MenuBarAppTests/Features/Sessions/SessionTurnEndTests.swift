@@ -33,6 +33,62 @@ struct SessionTurnEndTests {
         #expect(await waitUntil { ended == [session.id] })
     }
 
+    @Test(arguments: [TurnEnding.Outcome.stopped, .failed])
+    func automaticRecapLeavesAPausedQueueAlone(_ outcome: TurnEnding.Outcome) async throws {
+        let harness = try RunnerHarness(agent: .codex, script: """
+        input=$(cat)
+        printf '%s\\n' '{"type":"thread.started","thread_id":"thread-1"}'
+        wait_for "$folder/fail"
+        exit 1
+        """, automaticRecapsEnabled: { true })
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        let runner = harness.runner
+        harness.store.selection = .home
+
+        runner.send("Check the changes", sessionID: id)
+        try #require(await waitUntil { harness.store.session(id)?.codexSessionID == "thread-1" })
+        runner.send("Run the tests", delivery: .afterTurn, sessionID: id)
+        if outcome == .stopped {
+            runner.stop(id)
+        } else {
+            try Data().write(to: harness.scratch.path("fail"))
+        }
+
+        try #require(await waitUntil { harness.store.hasFinished(id) })
+        #expect(runner.lastTurnEnding(id)?.outcome == outcome)
+        #expect(runner.canContinueAfterStop(id) == (outcome == .stopped))
+        #expect(runner.canContinueAfterFailure(id) == (outcome == .failed))
+        #expect(!runner.isRecapping(id))
+        #expect(runner.queued(id).map(\.text) == ["Run the tests"])
+        let prompts = harness.store.transcript(of: id).filter { $0.role == .user }
+        #expect(prompts.map(\.text) == ["Check the changes"])
+    }
+
+    @Test func unseenFailureWithAnEmptyQueueStillGetsARecap() async throws {
+        let harness = try RunnerHarness(agent: .codex, script: """
+        input=$(cat)
+        printf '%s\\n' '{"type":"thread.started","thread_id":"thread-1"}'
+        if [ ! -f "$folder/failed" ]; then
+            : > "$folder/failed"
+            printf '%s\\n' '{"type":"turn.failed","error":{"message":"Connection failed"}}'
+            exit 1
+        fi
+        printf '%s\\n' '{"type":"item.completed","item":{"id":"summary","item_type":"agent_message","text":"Check interrupted."}}'
+        printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
+        """, automaticRecapsEnabled: { true })
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        harness.store.selection = .home
+
+        harness.runner.send("Check the changes", sessionID: id)
+
+        try #require(await waitUntil { harness.store.recap(for: id) != nil })
+        #expect(harness.store.recap(for: id)?.text == "Check interrupted.")
+        #expect(harness.runner.state(id) == .failed("Connection failed"))
+        #expect(harness.runner.canContinueAfterFailure(id))
+    }
+
     @Test func reportsFinishingOnlyAfterTheResultAndKeepsReadingUntilExit() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: """
         printf '%s\\n' '{"type":"system","subtype":"init","session_id":"abc"}'
