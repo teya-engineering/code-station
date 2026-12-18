@@ -9,8 +9,7 @@ import StationCore
 struct SessionFacts: Equatable {
     var branch: String?
     var changes: Changes?
-    var pullRequests: [PullRequest] = []
-    var pullRequestStatuses: [String: PullRequestStatus] = [:]
+    var pullRequests = PullRequests()
     var model: String?
     // Left out when the agent reports no cost. Codex reports none, and a $0.00 there reads
     // as free rather than as unknown.
@@ -86,90 +85,8 @@ struct SessionFacts: Equatable {
 
     // Nothing to open the card for.
     var isEmpty: Bool {
-        namedBranch == nil && changes == nil && pullRequests.isEmpty && model == nil
+        namedBranch == nil && changes == nil && pullRequests.linked.isEmpty && model == nil
             && cost == nil && credits == nil && context == nil
-    }
-
-    var pullRequestCount: Int {
-        pullRequests.count { pullRequestStatuses[$0.url]?.state == .open }
-    }
-
-    var pullRequestCountKnown: Bool {
-        pullRequests.allSatisfy { pullRequestStatuses[$0.url] != nil }
-    }
-
-    var pullRequestCountLabel: String {
-        return pullRequestCountKnown ? "\(pullRequestCount) open" : "\(pullRequests.count) linked"
-    }
-
-    func pullRequestTone(_ pullRequest: PullRequest) -> PullRequestTone {
-        PullRequestTone(pullRequestStatuses[pullRequest.url])
-    }
-
-    // The pull request the chip names: the one that most needs the person, and of two that
-    // need them as much, the one the card lists first.
-    var leadPullRequest: PullRequest? {
-        orderedPullRequests.map { ($0, pullRequestTone($0).urgency) }.min { $0.1 < $1.1 }?.0
-    }
-
-    // How many more the chip counts beside its lead. It counts what the card's heading
-    // counts, so the two never disagree: the open ones once every state is known, and
-    // every linked one until then. A merged or closed lead means none are open.
-    var pullRequestsBesideLead: Int {
-        max((pullRequestCountKnown ? pullRequestCount : pullRequests.count) - 1, 0)
-    }
-
-    // "1 changes requested, 2 in review", most pressing first, so VoiceOver hears the mix
-    // the card holds without opening it.
-    var spokenPullRequestStates: String {
-        Dictionary(grouping: pullRequests.map(pullRequestTone), by: { $0 })
-            .sorted { $0.key.urgency < $1.key.urgency }
-            .map { "\($0.value.count) \($0.key.word.lowercased())" }
-            .joined(separator: ", ")
-    }
-
-    // The pull requests that may still need the person come first, right under the count
-    // that counts them, and the merged and closed ones follow. Each group runs newest
-    // first. One whose state is not known yet might still need them, so it waits with the
-    // open ones rather than being filed away. The badge on every row is what the order
-    // follows, so the order explains itself.
-    //
-    // Newest means when GitHub says it was opened. The stored list is not in that order:
-    // one found for the checkout's branch is kept behind the ones read from the
-    // transcript, however old it is. One with no date has not been read from GitHub yet,
-    // which mostly means it was only just linked, so it counts as the newest.
-    var orderedPullRequests: [PullRequest] {
-        let newestFirst = Array(pullRequests.reversed()).enumerated().sorted { a, b in
-            switch (pullRequestStatuses[a.element.url]?.createdAt, pullRequestStatuses[b.element.url]?.createdAt) {
-            case let (first?, second?) where first != second: first > second
-            case (nil, _?): true
-            case (_?, nil): false
-            default: a.offset < b.offset
-            }
-        }.map(\.element)
-        return newestFirst.filter { !isSettled($0) } + newestFirst.filter(isSettled)
-    }
-
-    // The order a card opened with, kept while it stays open, so a state that arrives
-    // meanwhile does not move a row out from under the pointer. A pull request linked
-    // since joins the rows that have not moved where its group belongs: on top if it may
-    // still need the person, at the bottom if it is already merged or closed. One that
-    // has gone is simply left out.
-    func pullRequests(holding held: [String]) -> [PullRequest] {
-        let place = Dictionary(held.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        let current = orderedPullRequests
-        let arrived = current.filter { place[$0.url] == nil }
-        let kept = current.compactMap { pullRequest in place[pullRequest.url].map { ($0, pullRequest) } }
-            .sorted { $0.0 < $1.0 }
-            .map(\.1)
-        return arrived.filter { !isSettled($0) } + kept + arrived.filter(isSettled)
-    }
-
-    private func isSettled(_ pullRequest: PullRequest) -> Bool {
-        switch pullRequestStatuses[pullRequest.url]?.state {
-        case .merged?, .closed?: true
-        case .open?, nil: false
-        }
     }
 
     static func percent(_ fraction: Double) -> String {
@@ -184,6 +101,78 @@ struct SessionFacts: Equatable {
         case 85...: agent.asksPermissions ? Theme.deletion : Theme.attention
         case 70...: Theme.attention
         default: Theme.dotOn
+        }
+    }
+}
+
+extension SessionFacts {
+    struct PullRequests: Equatable {
+        struct Row: Equatable, Identifiable {
+            let request: PullRequest
+            let tone: PullRequestTone
+            let createdAt: Date?
+
+            var id: String { request.url }
+            var isSettled: Bool { tone.readiness == .merged || tone.readiness == .closed }
+
+            // A request with no date may have just been linked. Ties keep the last link first.
+            func isNewer(than other: Row) -> Bool {
+                switch (createdAt, other.createdAt) {
+                case let (first?, second?): first > second
+                case (nil, _?): true
+                default: false
+                }
+            }
+        }
+
+        let linked: [Row]
+        let countLabel: String
+        let besideLead: Int
+
+        init(_ requests: [PullRequest] = [], statuses: [String: PullRequestStatus] = [:]) {
+            linked = requests.map { request in
+                let status = statuses[request.url]
+                return Row(request: request, tone: PullRequestTone(status), createdAt: status?.createdAt)
+            }
+
+            // The chip and heading count all links until GitHub has answered for every one.
+            let known = linked.allSatisfy { $0.tone.readiness != nil }
+            let count = known ? linked.count { !$0.isSettled } : linked.count
+            countLabel = known ? "\(count) open" : "\(count) linked"
+            besideLead = max(count - 1, 0)
+        }
+
+        // For equal states, choose the first request the card would show without
+        // sorting the entire list on every update to the chip.
+        var lead: Row? {
+            linked.reversed().min { a, b in
+                if a.tone == b.tone { return a.isNewer(than: b) }
+                return a.tone.urgency < b.tone.urgency
+            }
+        }
+
+        var spokenStates: String {
+            var counts: [PullRequestTone: Int] = [:]
+            for row in linked { counts[row.tone, default: 0] += 1 }
+            return counts.sorted { $0.key.urgency < $1.key.urgency }
+                .map { "\($0.value) \($0.key.word.lowercased())" }
+                .joined(separator: ", ")
+        }
+
+        // Keep the rows the card opened with under the pointer. A new link joins
+        // above them if it may need attention, below if it is merged or closed.
+        func ordered(holding held: [String] = []) -> [Row] {
+            let places = Dictionary(zip(held, held.indices), uniquingKeysWith: { first, _ in first })
+            return linked.reversed().sorted { a, b in
+                switch (places[a.id], places[b.id]) {
+                case let (first?, second?): return first < second
+                case (nil, _?): return !a.isSettled
+                case (_?, nil): return b.isSettled
+                case (nil, nil):
+                    if a.isSettled != b.isSettled { return b.isSettled }
+                    return a.isNewer(than: b)
+                }
+            }
         }
     }
 }
@@ -257,15 +246,15 @@ extension SessionFacts {
          projects: [Checkout] = [], workspace: String? = nil) {
         let answered = snapshots.compactMap { $0 }
         let hasSnapshots = !snapshots.isEmpty && answered.count == snapshots.count
+        let statuses = Dictionary(reviews.map { ($0.pullRequest.url, $0.status) },
+                                  uniquingKeysWith: { first, _ in first })
         self.init(
             branch: (snapshots.first ?? nil)?.branch
                 ?? session.worktreeBranch
                 ?? session.sessionProjects?.compactMap(\.worktreeBranch).first,
             changes: Changes(snapshots: answered, summary: session.summary)
                 ?? (hasSnapshots ? .init(files: 0, added: 0, removed: 0) : nil),
-            pullRequests: session.pullRequests,
-            pullRequestStatuses: Dictionary(reviews.map { ($0.pullRequest.url, $0.status) },
-                                            uniquingKeysWith: { first, _ in first }),
+            pullRequests: PullRequests(session.pullRequests, statuses: statuses),
             model: session.usage?.model(for: session.agent).map(modelTitle),
             // Kiro counts in plan credits, so it shows those rather than a dollar figure.
             cost: showsCost && session.agent != .kiro ? session.usage?.costUSD : nil,
@@ -494,8 +483,8 @@ struct SessionFactsChip: View {
         if showsBranch, let branch = facts.namedBranch { parts.append("branch \(branch)") }
         if facts.projects.count > 1 { parts.append("\(facts.projects.count) projects") }
         parts.append("session details")
-        if !facts.pullRequests.isEmpty {
-            parts.append("pull requests: \(facts.spokenPullRequestStates)")
+        if !facts.pullRequests.linked.isEmpty {
+            parts.append("pull requests: \(facts.pullRequests.spokenStates)")
         }
         if let context = facts.context {
             let window = facts.agent.asksPermissions ? "context" : "window"
@@ -548,8 +537,8 @@ struct SessionFactsChip: View {
                     }
                 }
             }
-            if let lead = facts.leadPullRequest {
-                pullRequestLight(lead)
+            if let lead = facts.pullRequests.lead {
+                pullRequestLight(lead.tone)
             }
             // One project is already named by the title beside the chip, so the lineup
             // only appears once there is a second to tell apart.
@@ -578,9 +567,8 @@ struct SessionFactsChip: View {
     // more the card's heading counts. The pull glyph comes first, so the light is never
     // read as the session's own. A new state arrives from a background read, which the
     // person did not cause, so it takes its place without motion.
-    private func pullRequestLight(_ lead: PullRequest) -> some View {
-        let tone = facts.pullRequestTone(lead)
-        let more = facts.pullRequestsBesideLead
+    private func pullRequestLight(_ tone: PullRequestTone) -> some View {
+        let more = facts.pullRequests.besideLead
         return HStack(spacing: Space.xs) {
             PullRequestMark(symbol: .pull, size: Typography.Size.micro)
                 .foregroundStyle(.tertiary)
@@ -655,7 +643,7 @@ struct SessionFactsChip: View {
             changes: facts.changes,
             projects: facts.projects,
             attachHeld: attachDisabled,
-            pullRequests: facts.pullRequests.map { "\($0.url) \(facts.pullRequestTone($0).word)" },
+            pullRequests: facts.pullRequests.linked.map { "\($0.id) \($0.tone.word)" },
             hasContext: facts.context != nil,
             hasCost: facts.cost != nil,
             usageChecking: usage?.refreshing.contains(facts.agent) ?? false,
@@ -684,16 +672,15 @@ struct SessionFactsChip: View {
     // is still in view when the rows it counts are not. With none to list it is the
     // whole section, on one line.
     private var pullRequestsHeading: some View {
-        HStack(spacing: Space.sm) {
+        let count = facts.pullRequests.linked.count
+        return HStack(spacing: Space.sm) {
             Text("Pull requests").fontWeight(.semibold)
-            if !facts.pullRequests.isEmpty {
-                CountBadge(count: facts.pullRequests.count)
-            }
+            if count > 0 { CountBadge(count: count) }
             Spacer()
-            if facts.pullRequests.isEmpty {
+            if count == 0 {
                 Text("None yet").foregroundStyle(.tertiary)
             } else {
-                Text(facts.pullRequestCountLabel)
+                Text(facts.pullRequests.countLabel)
                     .foregroundStyle(.secondary)
                     .contentTransition(reduceMotion ? .opacity : .numericText())
             }
@@ -701,18 +688,18 @@ struct SessionFactsChip: View {
         .font(Typography.caption)
         .padding(.horizontal, Space.lg)
         .padding(.top, Space.md)
-        .padding(.bottom, facts.pullRequests.isEmpty ? Space.md : 0)
+        .padding(.bottom, count == 0 ? Space.md : 0)
         .overlay(alignment: .top) { rule }
     }
 
     @ViewBuilder private var pullRequestList: some View {
-        if facts.pullRequests.isEmpty {
+        if facts.pullRequests.linked.isEmpty {
             // Holds the list's place, so the layout still shares the room three ways.
             Color.clear.frame(height: 0)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    HeldPullRequestRows(facts: facts) { pullRequestRow($0) }
+                    HeldPullRequestRows(requests: facts.pullRequests, row: pullRequestRow)
                 }
                 .padding(.top, Space.xxs)
                 .padding(.bottom, Space.sm)
@@ -877,8 +864,9 @@ struct SessionFactsChip: View {
     // Pull requests are stacked one to a row and share the label, which is what keeps a
     // list of them reading as one fact about the session. The mark and the badge take the
     // state's colour, and the badge spells the state out.
-    private func pullRequestRow(_ pullRequest: PullRequest) -> some View {
-        let tone = facts.pullRequestTone(pullRequest)
+    private func pullRequestRow(_ row: SessionFacts.PullRequests.Row) -> some View {
+        let pullRequest = row.request
+        let tone = row.tone
         let repository = pullRequest.repository ?? "Repository unavailable"
         return CardLink(action: acting {
             guard let url = URL(string: pullRequest.url) else { return }
@@ -1214,20 +1202,20 @@ private struct LeftoverHeightStack: Layout {
 // own state, which is made when the card arrives and goes when the card has finished
 // leaving, so a state that lands while it is open, or while it fades out, does not move
 // a row. The next opening sorts afresh.
-private struct HeldPullRequestRows<Row: View>: View {
-    let facts: SessionFacts
-    @ViewBuilder let row: (PullRequest) -> Row
+private struct HeldPullRequestRows<Content: View>: View {
+    let requests: SessionFacts.PullRequests
+    let row: (SessionFacts.PullRequests.Row) -> Content
 
     @State private var held: [String]
 
-    init(facts: SessionFacts, @ViewBuilder row: @escaping (PullRequest) -> Row) {
-        self.facts = facts
+    init(requests: SessionFacts.PullRequests, row: @escaping (SessionFacts.PullRequests.Row) -> Content) {
+        self.requests = requests
         self.row = row
-        _held = State(initialValue: facts.orderedPullRequests.map(\.url))
+        _held = State(initialValue: requests.ordered().map(\.id))
     }
 
     var body: some View {
-        ForEach(facts.pullRequests(holding: held), id: \.url, content: row)
+        ForEach(requests.ordered(holding: held), content: row)
     }
 }
 
