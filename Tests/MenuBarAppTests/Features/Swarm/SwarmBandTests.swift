@@ -94,6 +94,57 @@ struct SwarmBandRulesTests {
                         standing: standing, lane: 0, isViewer: false)
     }
 
+    private func members(_ swarm: Swarm, viewer name: String = Swarm.coordinatorName,
+                         picked: String? = nil, busy: Set<String> = [],
+                         questions: [String: PermissionRequest] = [:]) throws -> SwarmBandMembers {
+        let viewer = try #require(swarm.member(named: name))
+        return SwarmBandMembers(swarm, viewer: viewer, picked: picked,
+                                state: { $0.state(busy: busy.contains($0.name)) },
+                                question: { id in swarm.member(session: id).flatMap { questions[$0.name] } },
+                                face: { SwarmFace($0, session: nil, avatars: []) })
+    }
+
+    @Test func questionsFollowJoinOrderAndOnlyActiveTurnsCanBeStopped() throws {
+        var swarm = board(["removed", "parser", "api"])
+        swarm.remove("removed")
+        let parser = PermissionRequest.question(id: "1", [["question": "Retry?"]])
+        let api = PermissionRequest.question(id: "2", [["question": "Proceed?"]])
+        let questions = ["api": api, "parser": parser, "removed": api]
+
+        let band = try members(swarm, picked: "api", busy: ["parser"], questions: questions)
+        #expect(band.questions.map { $0.head.member.name } == ["parser", "api"])
+        #expect(band.questions.map { $0.request } == [parser, api])
+        #expect(band.picked?.standing == .needsYou)
+        #expect(band.standings == [.standingBy, .stoodDown, .needsYou, .needsYou])
+        #expect(band.canStop && band.working == 0 && band.standingBy == 1)
+
+        let idle = try members(swarm, picked: "missing", questions: questions)
+        #expect(idle.picked == nil)
+        #expect(!idle.canStop)
+        let working = try members(swarm, busy: ["parser"])
+        #expect(working.working == 1 && working.standingBy == 2)
+        #expect(working.progressKey == band.progressKey)
+        #expect(working.progressKey != idle.progressKey)
+    }
+
+    @Test func onlyTheCoordinatorHasCommandsAndStopEndsWithTheTeam() throws {
+        var swarm = board(["parser"])
+        let running = try members(swarm, busy: [Swarm.coordinatorName])
+        #expect(running.showsCommands && running.canStop)
+        let worker = try members(swarm, viewer: "parser", picked: "parser", busy: [Swarm.coordinatorName])
+        #expect(!worker.showsCommands && !worker.canStop)
+        #expect(worker.picked?.isViewer == true)
+        swarm.recordMerge(of: "parser", commits: 2, added: 10, removed: 3)
+        let merged = try members(swarm)
+        #expect(merged.progressKey != running.progressKey)
+        swarm.remove("parser")
+        let finished = try members(swarm, picked: "parser", busy: [Swarm.coordinatorName])
+        #expect(finished.finished && finished.showsCommands && !finished.canStop)
+        #expect(finished.merged == ["parser"])
+        #expect(finished.mergedTotal?.commits == 2)
+        #expect(finished.picked?.standing == .stoodDown)
+    }
+
     @Test func aSeatAlwaysSaysItsStateInWords() {
         var merged = Self.member("parser")
         merged.merged = Swarm.Merge(date: .now)
@@ -189,7 +240,7 @@ struct SwarmBandRulesTests {
         model.openBoard(row: Swarm.FeedItem.postID(3))
         let first = model.board
         #expect(first?.row == "post-3")
-        model.picked = "parser"
+        model.toggleMember("parser")
         model.closeTop()
         #expect(model.picked == nil && model.board != nil)
         model.closeTop()
@@ -197,6 +248,21 @@ struct SwarmBandRulesTests {
         // Asking for the same line again is a new request.
         model.openBoard(row: Swarm.FeedItem.postID(3))
         #expect(model.board != first)
+    }
+
+    @Test func pickingAnotherMemberKeepsTheBoardUntilAskedForTheirPosts() {
+        let model = SwarmBandModel()
+        model.openBoard(row: Swarm.FeedItem.postID(2))
+        let board = model.board
+        model.toggleMember("parser")
+        model.toggleMember("api")
+        #expect(model.picked == "api" && model.board == board)
+        model.toggleMember("api")
+        #expect(model.picked == nil && model.board == board)
+        model.toggleMember("parser")
+        model.openBoard(member: "parser")
+        #expect(model.picked == nil && model.board?.member == "parser")
+        #expect(model.board?.row == nil)
     }
 }
 
@@ -265,7 +331,7 @@ struct SwarmBandRenderingTests {
         #expect(abs(room.chat.width - 1200) < 1)
         #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.band)) < 1)
         try capture(host.view, name: "band-board", reduceMotion: reduceMotion)
-        model.picked = "api-contract"
+        model.toggleMember("api-contract")
         await settle(host.view)
         #expect(abs(room.chat.width - 1200) < 1)
         try capture(host.view, name: "band-card", reduceMotion: reduceMotion)
