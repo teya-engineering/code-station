@@ -121,8 +121,7 @@ package final class ConfigStore {
             saveError = "Changes were not saved because the existing MCP config could not be loaded."
             return false
         }
-        guard let data = Self.mcpConfigurationData(
-            from: servers, allowing: servers.map(\.name)) else {
+        guard let data = Self.mcpConfigurationData(from: servers) else {
             saveError = "The MCP config could not be encoded."
             return false
         }
@@ -139,16 +138,11 @@ package final class ConfigStore {
         }
     }
 
-    // The environment tag is this app's own bookkeeping. It belongs in this app's file,
-    // where an empty value has to be written out so a deliberate "every environment" is
-    // not read back as a server nobody has tagged yet. It is left out of the copy handed
-    // to an agent, which should only ever see the keys its own loader expects.
-    package nonisolated static func mcpConfigurationData(from servers: [Server],
-                                                 allowing names: [String],
-                                                 taggingEnvironments: Bool = true) -> Data? {
-        let allowed = Set(names)
+    // The environment tag is this app's own bookkeeping. An empty value is written out so
+    // a deliberate "every environment" is not read back as a server nobody has tagged yet.
+    package nonisolated static func mcpConfigurationData(from servers: [Server]) -> Data? {
         var map: [String: ConfigFile.Entry] = [:]
-        for server in servers where allowed.contains(server.name) {
+        for server in servers {
             let env = EnvVar.values(server.env)
             let headers = EnvVar.values(server.headers)
             map[server.name] = ConfigFile.Entry(
@@ -160,7 +154,7 @@ package final class ConfigStore {
                 headers: headers.isEmpty ? nil : headers,
                 oauth: server.oauth,
                 disabled: server.disabled ? true : nil,
-                environment: taggingEnvironments ? server.environmentTag : nil
+                environment: server.environmentTag
             )
         }
 

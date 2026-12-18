@@ -1340,14 +1340,6 @@ package final class SessionRunner {
             return
         }
 
-        let mcpConfigURL: URL?
-        do {
-            mcpConfigURL = try temporaryMCPConfig(for: session, agent: agent)
-        } catch {
-            setState(.failed(error.localizedDescription), for: sessionID)
-            return
-        }
-
         // A turn writes into the conversation for as long as it runs, whether or not
         // anyone has it open, so the transcript is held until this turn is done with it.
         store.hold(sessionID, for: .running)
@@ -1369,10 +1361,9 @@ package final class SessionRunner {
         let reply = ChatMessage(role: .assistant)
         if summary == nil { store.append(reply, to: sessionID) }
 
-        // Takes back everything above: the config file, the empty reply and the hold on
-        // the transcript, then says why the turn did not run.
+        // Takes back everything above: the empty reply and the hold on the transcript,
+        // then says why the turn did not run.
         func fail(_ message: String) {
-            if let mcpConfigURL { try? FileManager.default.removeItem(at: mcpConfigURL) }
             if summary == nil { store.removeMessage(reply.id, from: sessionID) }
             store.release(sessionID, for: .running)
             setState(.failed(message), for: sessionID)
@@ -1382,7 +1373,6 @@ package final class SessionRunner {
         do {
             plan = try turnPlan(for: session, prompt: prompt, attachments: attachments,
                                 workingDirectories: workingDirectories,
-                                mcpConfigURL: mcpConfigURL,
                                 // A recap or a title is the app talking to itself, so
                                 // there is no next prompt for it to predict.
                                 suggestsPrompts: summary == nil && agent.predictsPrompts
@@ -1399,8 +1389,7 @@ package final class SessionRunner {
                              messageID: reply.id, attachments: attachments,
                              avatarSequence: avatarSequence,
                              canRetryWithoutResume: canRetryWithoutResume,
-                             mcpConfigURL: mcpConfigURL, summary: summary,
-                             sessionID: sessionID)
+                             summary: summary, sessionID: sessionID)
         } catch {
             SessionLog.note("could not start: \(error.localizedDescription)", session: sessionID)
             fail("Could not start \(agent.title): \(error.localizedDescription)")
@@ -1489,7 +1478,7 @@ package final class SessionRunner {
     }
 
     private func turnPlan(for session: ChatSession, prompt: String, attachments: [Attachment],
-                          workingDirectories: [String], mcpConfigURL: URL?,
+                          workingDirectories: [String],
                           suggestsPrompts: Bool, withoutAdvisor: Bool = false) throws -> TurnPlan {
         let agent = session.agent
         let resume = session.agentSessionID(for: agent).flatMap { $0.isEmpty ? nil : $0 }
@@ -1545,7 +1534,6 @@ package final class SessionRunner {
             resume: resume,
             newSessionID: presetSessionID,
             prompt: promptForAgent,
-            mcpConfigPath: mcpConfigURL?.path,
             additionalSystemPrompt: systemPrompt.isEmpty ? nil : systemPrompt.joined(separator: "\n\n"),
             suggestsPrompts: suggestsPrompts,
             discovered: catalog.discoveredModels[agent],
@@ -1771,8 +1759,7 @@ package final class SessionRunner {
     // pipes, batched onto the main actor, and the watch for its exit.
     private func spawn(_ plan: TurnPlan, agentPath: String, workingDirectory: String,
                        messageID: UUID, attachments: [Attachment], avatarSequence: Int,
-                       canRetryWithoutResume: Bool, mcpConfigURL: URL?,
-                       summary: SummaryAttempt?,
+                       canRetryWithoutResume: Bool, summary: SummaryAttempt?,
                        sessionID: UUID) throws -> Turn {
         var env = ProcessManager.environment()
         if let directory = plan.historyDirectory {
@@ -1831,7 +1818,7 @@ package final class SessionRunner {
                         attachments: attachments, resumedFrom: plan.resumeSessionID,
                         avatarSequence: avatarSequence,
                         canRetryWithoutResume: canRetryWithoutResume,
-                        mcpConfigURL: mcpConfigURL, summary: summary)
+                        summary: summary)
         let token = turn.token
         let runner = self
         let buffer = LineBuffer()
@@ -1986,30 +1973,6 @@ package final class SessionRunner {
                 "Could not start \(turn.agent.title): the prompt could not be handed over."))
             return
         }
-    }
-
-    private func temporaryMCPConfig(for session: ChatSession, agent: AgentKind) throws -> URL? {
-        guard agent == .claudeCode,
-              let allowedNames = session.settings?.allowedMCPServerNames else { return nil }
-        let claudeConfig = try? Data(contentsOf: FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".claude.json"))
-        guard let configs,
-              let managed = ConfigStore.mcpConfigurationData(
-                from: configs.servers, allowing: allowedNames,
-                taggingEnvironments: false),
-              let data = ClaudeCodeManager.addingOwnServers(
-                to: managed, from: claudeConfig,
-                managedNames: Set(configs.servers.map(\.name))) else {
-            throw Failure("Could not prepare the filtered MCP server configuration.")
-        }
-
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("code-station-mcp-\(UUID().uuidString).json")
-        guard FileManager.default.createFile(
-            atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw Failure("Could not prepare the filtered MCP server configuration.")
-        }
-        return url
     }
 
     // Additional roots grant access but do not make their repository instructions part
@@ -3154,7 +3117,6 @@ package final class SessionRunner {
         turn.exitMonitor?.cancel()
         turn.exitMonitor = nil
         turn.closeInput()
-        if let url = turn.mcpConfigURL { try? FileManager.default.removeItem(at: url) }
     }
 
     // What a steer added to the transcript, kept until the agent says the turn took it so
@@ -3200,7 +3162,6 @@ package final class SessionRunner {
         package let resumedFrom: String?
         package var resumed: Bool { resumedFrom != nil }
         package let canRetryWithoutResume: Bool
-        package let mcpConfigURL: URL?
         package let summary: SummaryAttempt?
         package var isFirstTurn = false
         // The prompt as it was handed to the launch, before a first turn wraps it with the
@@ -3302,7 +3263,7 @@ package final class SessionRunner {
         package init(processGroup: pid_t, agent: AgentKind, messageID: UUID, input: ProcessPipe,
              output: ProcessPipe, errorOutput: ProcessPipe, prompt: String, workingDirectory: String,
              attachments: [Attachment], resumedFrom: String?, avatarSequence: Int,
-             canRetryWithoutResume: Bool, mcpConfigURL: URL?, summary: SummaryAttempt?) {
+             canRetryWithoutResume: Bool, summary: SummaryAttempt?) {
             self.processGroup = processGroup
             self.agent = agent
             self.messageID = messageID
@@ -3315,7 +3276,6 @@ package final class SessionRunner {
             self.avatarSequence = avatarSequence
             self.resumedFrom = resumedFrom
             self.canRetryWithoutResume = canRetryWithoutResume
-            self.mcpConfigURL = mcpConfigURL
             self.summary = summary
         }
     }

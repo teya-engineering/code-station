@@ -321,7 +321,6 @@ final class SessionSecondOpinion {
     // The MCP servers the session's reviewers get, when the ask lets them use any.
     static func reviewerServers(_ session: ChatSession, usesServers: Bool) -> SecondOpinion.ServerAccess? {
         guard usesServers else { return nil }
-        return .session(session.settings, claudeServers: SecondOpinion.claudeServers(),
-                        codexServers: SecondOpinion.codexServers())
+        return .session(session.settings, codexServers: SecondOpinion.codexServers())
     }
 }

@@ -659,8 +659,6 @@ struct ACPMCPServerTests {
 
     @Test func followsTheSessionsChoices() {
         #expect(ACPMCPServer.handedTo(SessionSettings(mcpServersEnabled: false), from: Self.all).isEmpty)
-        #expect(ACPMCPServer.handedTo(SessionSettings(allowedMCPServerNames: ["docs"]), from: Self.all)
-            .map(\.name) == ["docs"])
         #expect(ACPMCPServer.handedTo(
             SessionSettings(disabledMCPServers: [DisabledMCPServer(name: "grafana", transport: .stdio)]),
             from: Self.all).map(\.name) == ["docs"])

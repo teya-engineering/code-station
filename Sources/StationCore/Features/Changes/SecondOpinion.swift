@@ -325,8 +325,6 @@ package enum SecondOpinion {
     // this a reviewer gets none. With it, a reviewer can only call the tools a server
     // marks read-only: each CLI refuses the rest, so a review still changes nothing.
     package struct ServerAccess: Equatable, Sendable {
-        // Claude Code's servers the session holds out, which its reviewers are kept from.
-        package var claudeHeld: [String] = []
         // Codex's servers from its own config. Codex refuses every MCP call when it may
         // not ask, so each of these is told to let its read-only tools through. A server
         // a plugin adds has no table to add that to, so its tools stay refused.
@@ -334,25 +332,19 @@ package enum SecondOpinion {
         // Servers the session keeps off, which stay off for its reviewers too.
         package var disabled: [DisabledMCPServer] = []
 
-        package init(claudeHeld: [String] = [], codexServers: [String] = [], disabled: [DisabledMCPServer] = []) {
-            self.claudeHeld = claudeHeld
+        package init(codexServers: [String] = [], disabled: [DisabledMCPServer] = []) {
             self.codexServers = codexServers
             self.disabled = disabled
         }
 
         // What a session's reviewers get. A session that runs without MCP keeps its
-        // reviewers without it too, and one held to some servers holds them to the same.
-        package static func session(_ settings: SessionSettings?, claudeServers: [String],
-                            codexServers: [String] = []) -> Self? {
+        // reviewers without it too.
+        package static func session(_ settings: SessionSettings?, codexServers: [String] = []) -> Self? {
             guard settings?.mcpServersEnabled != false else { return nil }
             let off = Set((settings?.disabledMCPServers ?? []).map(\.name))
-            let held = settings?.allowedMCPServerNames.map { allowed in
-                claudeServers.filter { !allowed.contains($0) }
-            } ?? []
-            return Self(claudeHeld: held,
-                        // Codex reads a dot in a -c key as a step into a table, and quotes
-                        // become part of the name, so only plain names can be set this way.
-                        codexServers: codexServers.filter { name in
+            // Codex reads a dot in a -c key as a step into a table, and quotes become part
+            // of the name, so only plain names can be set this way.
+            return Self(codexServers: codexServers.filter { name in
                             !off.contains(name) && ServerName.isValid(name)
                         },
                         disabled: settings?.disabledMCPServers ?? [])
@@ -372,7 +364,6 @@ package enum SecondOpinion {
         switch reviewer.agent {
         case .claudeCode:
             let denied = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
-                + (servers?.claudeHeld ?? []).map { "mcp__" + $0 }
             // Streamed like the others, so its lane can say what it is reading. With MCP,
             // plan mode is what keeps it to read-only tools: it runs a tool its server
             // marks read-only and refuses any other.
@@ -436,15 +427,6 @@ package enum SecondOpinion {
                           copilotServers: [String] = []) -> [String] {
         arguments(for: Reviewer(agent: agent), prompt: prompt, addDirectories: addDirectories,
                   codexServers: codexServers, copilotServers: copilotServers)
-    }
-
-    // The servers in Claude Code's own configuration, which a session there loads unless
-    // it picks its own.
-    package static func claudeServers(in url: URL = FileManager.default.homeDirectoryForCurrentUser
-                                .appendingPathComponent(".claude.json")) -> [String] {
-        guard let data = try? Data(contentsOf: url),
-              let entries = ClaudeCodeManager.configurationEntries(in: data) else { return [] }
-        return entries.keys.sorted()
     }
 
     // The servers Codex's own config.toml gives a table of their own. Plugin servers

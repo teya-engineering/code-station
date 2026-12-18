@@ -19,9 +19,6 @@ package struct SessionSettings: Codable, Equatable, Sendable {
     // Only read by Design turns. Nil follows the app's Design default.
     package var designAmbition: DesignAmbition?
     package var mcpServersEnabled: Bool?
-    // An allowlist of managed servers for sessions that need a filtered MCP config.
-    // Nil keeps using the agent's own configuration without filtering it.
-    package var allowedMCPServerNames: [String]?
     package var disabledMCPServers: [DisabledMCPServer]?
     // Kept so sessions written before disabled servers carried a transport still decode.
     // A name alone cannot form a valid Codex MCP override, so new sessions do not set it.
@@ -34,7 +31,6 @@ package struct SessionSettings: Codable, Equatable, Sendable {
          copilotAccessMode: CopilotAccessMode? = nil,
          designAmbition: DesignAmbition? = nil,
          mcpServersEnabled: Bool? = nil,
-         allowedMCPServerNames: [String]? = nil,
          disabledMCPServers: [DisabledMCPServer]? = nil,
          disabledMCPServerNames: [String]? = nil) {
         self.model = model
@@ -45,7 +41,6 @@ package struct SessionSettings: Codable, Equatable, Sendable {
         self.copilotAccessMode = copilotAccessMode
         self.designAmbition = designAmbition
         self.mcpServersEnabled = mcpServersEnabled
-        self.allowedMCPServerNames = allowedMCPServerNames
         self.disabledMCPServers = disabledMCPServers
         self.disabledMCPServerNames = disabledMCPServerNames
     }
@@ -64,7 +59,6 @@ package struct SessionSettings: Codable, Equatable, Sendable {
         designAmbition = try values.decodeIfPresent(String.self, forKey: .designAmbition)
             .flatMap(DesignAmbition.init(rawValue:))
         mcpServersEnabled = try values.decodeIfPresent(Bool.self, forKey: .mcpServersEnabled)
-        allowedMCPServerNames = try values.decodeIfPresent([String].self, forKey: .allowedMCPServerNames)
         disabledMCPServers = try values.decodeIfPresent([DisabledMCPServer].self, forKey: .disabledMCPServers)
         disabledMCPServerNames = try values.decodeIfPresent([String].self, forKey: .disabledMCPServerNames)
     }
@@ -72,7 +66,6 @@ package struct SessionSettings: Codable, Equatable, Sendable {
     // The lists hold servers by name, so a renamed server keeps its place in each. Left
     // alone, a server switched off for the session would come back under its new name.
     package mutating func renameMCPServer(_ oldName: String, to newName: String) {
-        allowedMCPServerNames = allowedMCPServerNames?.map { $0 == oldName ? newName : $0 }
         disabledMCPServerNames = disabledMCPServerNames?.map { $0 == oldName ? newName : $0 }
         disabledMCPServers = disabledMCPServers?.map {
             $0.name == oldName ? DisabledMCPServer(name: newName, transport: $0.transport) : $0

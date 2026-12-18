@@ -3,8 +3,7 @@ import Foundation
 // One of Code Station's MCP servers, as an ACP session (Kiro or OpenCode) is handed it
 // when it opens. Both take servers per session, alongside whatever their own
 // configuration loads, so nothing is written to their files and the session's own
-// choices hold: with MCP off it is handed none, and a session narrowed to some servers
-// gets only those.
+// choices hold: with MCP off it is handed none.
 package struct ACPMCPServer: Equatable, Sendable {
     package var name: String
     package var command: String?
@@ -20,12 +19,10 @@ package struct ACPMCPServer: Equatable, Sendable {
     package static func handedTo(_ settings: SessionSettings, from servers: [Server], agent: AgentKind = .kiro,
                          resolve: (String) -> String? = { _ in nil }) -> [ACPMCPServer] {
         guard settings.mcpServersEnabled != false else { return [] }
-        let allowed = settings.allowedMCPServerNames.map(Set.init)
         let switchedOff = Set((settings.disabledMCPServers ?? []).map(\.name)
             + (settings.disabledMCPServerNames ?? []))
         return servers.compactMap { server in
-            guard !server.disabled, !switchedOff.contains(server.name),
-                  allowed?.contains(server.name) ?? true else { return nil }
+            guard !server.disabled, !switchedOff.contains(server.name) else { return nil }
             return ACPMCPServer(server, agent: agent, resolve: resolve)
         }
     }

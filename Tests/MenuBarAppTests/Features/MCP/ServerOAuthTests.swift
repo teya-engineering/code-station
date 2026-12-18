@@ -52,7 +52,7 @@ struct ServerOAuthTests {
         #expect(ConfigStore(configURL: file).servers.first?.oauth == client)
     }
 
-    @Test func thePortIsWrittenAsANumberAndASessionCopyKeepsTheClient() throws {
+    @Test func thePortIsWrittenAsANumber() throws {
         let (configs, file) = try emptyStore()
         try configs.importJSON(snippet)
 
@@ -60,12 +60,6 @@ struct ServerOAuthTests {
         #expect(written["clientId"] as? String == "example-client-id")
         #expect(written["callbackPort"] is NSNumber)
         #expect(written["callbackPort"] as? Int == 3118)
-
-        let session = try #require(ConfigStore.mcpConfigurationData(
-            from: configs.servers, allowing: ["chat"], taggingEnvironments: false))
-        let copied = try #require(try oauthObject(in: session))
-        #expect(copied["clientId"] as? String == "example-client-id")
-        #expect(copied["callbackPort"] as? Int == 3118)
     }
 
     @Test func aServerWithoutAClientWritesNoOAuthKey() throws {
@@ -319,35 +313,6 @@ struct ServerOAuthTests {
         let args = try #require(ClaudeCodeManager.addArguments(for: remote(), executable: nil))
         #expect(!args.contains("--client-id"))
         #expect(!args.contains("--callback-port"))
-    }
-
-    // The session signs in with the client the server's page shows, so a client Claude
-    // Code holds for a server the app manages is not carried into the session's copy.
-    @Test func aSessionCopyTakesTheClientOnlyFromTheAppsOwnFile() throws {
-        let managed = Data("""
-        { "mcpServers": {
-            "chat": { "type": "http", "url": "https://mcp.example.com/mcp" },
-            "own": { "type": "http", "url": "https://mcp.example.com/own", "oauth": { "clientId": "own-client-id" } }
-        } }
-        """.utf8)
-        let claude = Data("""
-        { "mcpServers": {
-            "chat": { "type": "http", "url": "https://mcp.example.com/mcp",
-                      "oauth": { "clientId": "example-client-id", "callbackPort": 3118 } },
-            "own": { "type": "http", "url": "https://mcp.example.com/own",
-                     "oauth": { "clientId": "example-client-id" } },
-            "hand": { "type": "http", "url": "https://mcp.example.com/hand",
-                      "oauth": { "clientId": "hand-client-id" } }
-        } }
-        """.utf8)
-
-        let data = try #require(ClaudeCodeManager.addingOwnServers(
-            to: managed, from: claude, managedNames: ["chat", "own"]))
-
-        #expect(try oauthObject(in: data) == nil)
-        #expect(try oauthObject(in: data, server: "own")?["clientId"] as? String == "own-client-id")
-        // A server added to Claude Code by hand passes through as Claude Code keeps it.
-        #expect(try oauthObject(in: data, server: "hand")?["clientId"] as? String == "hand-client-id")
     }
 
     // A preset has no client, so adding it again over a server at the same address must

@@ -18,7 +18,6 @@ package struct AgentLaunchConfiguration: Sendable {
     package let resume: String?
     package let newSessionID: String?
     package let prompt: String?
-    package let mcpConfigPath: String?
     package let additionalSystemPrompt: String?
     package let suggestsPrompts: Bool
     // The app's MCP servers an ACP session is handed when it opens.
@@ -33,7 +32,7 @@ package struct AgentLaunchConfiguration: Sendable {
          settings: SessionSettings, defaults: SessionSettings,
          addDirectories: [String] = [], writableRoots: [String] = [],
          resume: String? = nil, newSessionID: String? = nil, prompt: String? = nil,
-         mcpConfigPath: String? = nil, additionalSystemPrompt: String? = nil,
+         additionalSystemPrompt: String? = nil,
          suggestsPrompts: Bool = false, discovered: [ModelChoice.Option]? = nil,
          acpMCPServers: [ACPMCPServer] = [], costBaseline: Double = 0,
          swarmBoardURL: String? = nil, withoutAdvisor: Bool = false) {
@@ -63,7 +62,6 @@ package struct AgentLaunchConfiguration: Sendable {
         self.resume = resume.flatMap { $0.isEmpty ? nil : $0 }
         self.newSessionID = newSessionID.flatMap { $0.isEmpty ? nil : $0 }
         self.prompt = prompt
-        self.mcpConfigPath = mcpConfigPath
         self.additionalSystemPrompt = additionalSystemPrompt
         self.suggestsPrompts = suggestsPrompts
         self.acpMCPServers = acpMCPServers
@@ -108,8 +106,6 @@ package struct AgentLaunchConfiguration: Sendable {
             let board = swarmBoardJSON(type: "http")
             if settings.mcpServersEnabled == false {
                 arguments += ["--strict-mcp-config", "--mcp-config", board ?? #"{"mcpServers":{}}"#]
-            } else if let mcpConfigPath {
-                arguments += ["--strict-mcp-config", "--mcp-config", mcpConfigPath] + (board.map { [$0] } ?? [])
             } else if let board {
                 arguments += ["--mcp-config", board]
             }

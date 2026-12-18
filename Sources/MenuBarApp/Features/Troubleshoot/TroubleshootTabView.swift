@@ -488,13 +488,12 @@ struct TroubleshootTabView: View {
             // Claude is told about the servers added to it by hand as well, since it loads
             // them alongside the app's and they may also be deferred.
             let managedNames = Set(managedServers.map(\.name))
-            let ownServerNames = session.agent == .claudeCode && !managedServers.isEmpty
+            let ownServerNames = session.agent == .claudeCode
                 ? claude.entries.keys.filter { !managedNames.contains($0) }
                 : []
 
             var settings = store.session(sessionID)?.settings ?? SessionSettings()
             settings.mcpServersEnabled = enableMCPServers
-            settings.allowedMCPServerNames = nil
             settings.disabledMCPServers = disabledServers.isEmpty ? nil : disabledServers
             settings.disabledMCPServerNames = nil
             store.setSettings(settings, for: sessionID)

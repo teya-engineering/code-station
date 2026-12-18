@@ -115,9 +115,9 @@ struct SecondOpinionDefaultsTests {
     }
 
     // Plan mode runs a tool its server marks read-only and refuses any other, so no
-    // server is allowed by name and a server the session holds out is denied.
+    // server is allowed by name.
     @Test func claudeGetsOnlyReadOnlyToolsFromTheSessionsServers() throws {
-        let access = SecondOpinion.ServerAccess(claudeHeld: ["browser"])
+        let access = SecondOpinion.ServerAccess()
         let arguments = SecondOpinion.arguments(for: SecondOpinion.Reviewer(agent: .claudeCode), prompt: "p", servers: access)
         #expect(!arguments.contains("--strict-mcp-config"))
         let mode = try #require(arguments.firstIndex(of: "--permission-mode"))
@@ -125,7 +125,7 @@ struct SecondOpinionDefaultsTests {
         let allowed = try #require(arguments.firstIndex(of: "--allowedTools"))
         #expect(arguments[allowed + 1] == "Read,Grep,Glob")
         let disallowed = try #require(arguments.firstIndex(of: "--disallowedTools"))
-        #expect(arguments[disallowed + 1] == "Edit,Write,MultiEdit,NotebookEdit,Bash,mcp__browser")
+        #expect(arguments[disallowed + 1] == "Edit,Write,MultiEdit,NotebookEdit,Bash")
         let plain = SecondOpinion.arguments(for: SecondOpinion.Reviewer(agent: .claudeCode), prompt: "p")
         #expect(plain[try #require(plain.firstIndex(of: "--permission-mode")) + 1] == "default")
     }
@@ -167,7 +167,7 @@ struct SecondOpinionDefaultsTests {
     @Test func codexServersTheSessionKeepsOffOrCannotNameAreLeftOut() {
         let access = SecondOpinion.ServerAccess.session(
             SessionSettings(disabledMCPServers: [DisabledMCPServer(name: "browser", transport: .stdio)]),
-            claudeServers: [], codexServers: ["browser", "grafana-edge", "team.docs", "my server"])
+            codexServers: ["browser", "grafana-edge", "team.docs", "my server"])
         #expect(access?.codexServers == ["grafana-edge"])
     }
 
@@ -190,20 +190,8 @@ struct SecondOpinionDefaultsTests {
     }
 
     @Test func aSessionWithoutMCPKeepsItsReviewersWithoutIt() {
-        #expect(SecondOpinion.ServerAccess.session(SessionSettings(mcpServersEnabled: false),
-                                                   claudeServers: ["files"]) == nil)
-        let held = SecondOpinion.ServerAccess.session(SessionSettings(allowedMCPServerNames: ["grafana"]),
-                                                      claudeServers: ["files", "grafana"])
-        #expect(held?.claudeHeld == ["files"])
-        #expect(SecondOpinion.ServerAccess.session(nil, claudeServers: ["files"])?.claudeHeld == [])
-    }
-
-    @Test func claudesServersAreReadFromItsOwnConfiguration() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("claude-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try Data(#"{"mcpServers": {"grafana": {"command": "g"}, "glean": {"url": "https://x"}}}"#.utf8).write(to: url)
-        #expect(SecondOpinion.claudeServers(in: url) == ["glean", "grafana"])
-        #expect(SecondOpinion.claudeServers(in: url.appendingPathExtension("missing")).isEmpty)
+        #expect(SecondOpinion.ServerAccess.session(SessionSettings(mcpServersEnabled: false)) == nil)
+        #expect(SecondOpinion.ServerAccess.session(nil) != nil)
     }
 
     @Test func theSafetyLineSaysWhatTheServersAreOpenFor() {
