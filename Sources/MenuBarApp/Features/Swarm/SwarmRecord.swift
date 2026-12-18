@@ -47,8 +47,9 @@ struct SwarmRecord: Equatable {
     // How far along the line a moment is, from 0 at the start to 1 at the end. A young
     // swarm is drawn over a stretch longer than its age, so its first posts sit near
     // the start instead of spread over the whole line.
+    var span: TimeInterval { max(end.timeIntervalSince(start), SwarmMetrics.recordMinSpan) }
+
     func share(of date: Date) -> CGFloat {
-        let span = max(end.timeIntervalSince(start), SwarmMetrics.recordMinSpan)
         return CGFloat(min(max(date.timeIntervalSince(start) / span, 0), 1))
     }
 }

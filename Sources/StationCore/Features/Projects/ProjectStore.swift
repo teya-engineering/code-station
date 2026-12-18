@@ -151,7 +151,7 @@ package final class ProjectStore {
     // and a session with a turn in flight is held whether or not anyone is watching it,
     // since the reply has to land somewhere. A session nobody holds gives its messages
     // back to disk.
-    package enum TranscriptHold: Hashable { case open, running, remote }
+    package enum TranscriptHold: Hashable { case open, running, remote, swarm(UUID) }
 
     @ObservationIgnored private var holds: [UUID: Set<TranscriptHold>] = [:]
     // Conversations being read in. One read at a time per session, and cancelled if the
@@ -1949,11 +1949,9 @@ package final class ProjectStore {
     // hold has to be given back, but the same reason twice is one hold: a turn that
     // starts while the session is already running does not add a second.
     //
-    // Opening a session is the one hold that can wait a moment for its messages, so it
-    // takes them off the main actor: a long conversation is tens of milliseconds of
-    // decoding, and paying that inside the click is what makes the click feel slow. A
-    // turn and the remote both write into the conversation as soon as they have it, so
-    // they read it in on the spot.
+    // Chat and the swarm board can wait for a background read. Watching the board
+    // leaves each chat's attention mark alone. A turn and the remote write immediately,
+    // so they need the messages in memory before this returns.
     package func hold(_ sessionID: UUID, for reason: TranscriptHold) {
         guard index(sessionID) != nil else { return }
         if reason == .open || reason == .remote {
@@ -1961,9 +1959,10 @@ package final class ProjectStore {
         }
         holds[sessionID, default: []].insert(reason)
         evictWhenWritten.remove(sessionID)
-        if reason == .open {
+        switch reason {
+        case .open, .swarm:
             startTranscriptLoad(sessionID)
-        } else {
+        case .running, .remote:
             loadTranscript(sessionID)
         }
     }

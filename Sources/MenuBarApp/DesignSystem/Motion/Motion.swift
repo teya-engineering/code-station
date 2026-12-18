@@ -92,6 +92,7 @@ enum Motion {
     static let smokeLife: TimeInterval = 1.1
     // How long a button keeps the words that say its work is done before its panel closes.
     static let doneHold: TimeInterval = 0.85
+    static let replayBeat: TimeInterval = 1.2
     // How long the ring round the target of a jump stays before it fades.
     static let jumpHold: TimeInterval = 0.6
 

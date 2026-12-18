@@ -60,6 +60,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | `projectTint(for:)` | A project's own colour. The same one wherever the project shows up. |
 | `agentClaudeCode`, `agentCodex`, `agentCopilot`, `agentKiro`, `agentOpenCode` | An agent's own colour, as the tile behind its symbol wherever it speaks (`ReviewAvatar`, `LineupTiles`). The rest of a lineup sits on the second opinion's plum. On the header rail the lineup stays grey until pointed at. |
 | `crown`, `crownEdge`, `figureInk`, `figurePaper` | The parts of a bobblehead that are not its agent's colour: the coordinator's crown, the dark of a cap's peak, and the paper edge round the picture. They are the same in light and dark, since they are a drawing of a thing and not a state. |
+| `RailTint.coordinator`, `RailTint.workers`, `RailTint.verifier` | Identify a member by role and join order throughout the plan, Timeline, Team map and Activity. Agent choice keeps its provider colour. |
 | `RailTint.swarm` | A swarm: its seat, its mark and the task that started it. The olive a workspace wears, since both are a group. |
 | `swarmFloor`, `swarmStrip`, `swarmPlate`, `swarmRail`, `swarmEdge` | The swarm uses an olive wash on the band, a deeper shade on the board timeline and the deepest shade behind the selected member. The rail and rules mark the edges. |
 | `RailTint` | Which tool this is, while it is pointed at. Each header rail shortcut has one, set by its `RailTool`, and it shows only under the pointer or keyboard focus, as a wash behind the seat, the glyph's ink and a square dot in the tooltip. The colour follows the tool into the panel it opens: the glyph at the head of that panel takes `RailTool.mark`. An open seat keeps the accent, since green means chosen. |
@@ -164,6 +165,10 @@ Controls that share a row share a step. Pass the step to `ActionButton(height:)`
 
 `UnfoldingMenuMetrics` supplies the sizes of an `UnfoldingMenu`: its width when it does not take its control's, a row at rest and open, the heading an open row keeps, the mark on a row and the chip on a tile, the two boxes that say a row splits, how far the words travel, how much accent a tile under the pointer takes, and what a press adds.
 
+`SwarmCanvasMetrics` sets the widths at which the expanded board stacks, the timeline lanes and ruler, the plan stages, and the spacing and zoom range of Team map.
+
+`WorkRibbon` draws a stage or interval of work in a member's colour. It keeps the full accessible name when only a symbol or a short mark fits. Hatching marks work in progress and a stronger outline marks the selected action.
+
 `SwarmMetrics` sets the heights for setup, the running summary, the row of names, the finished result and the tucked line. It sets the seat widths and count limit, the width of Team, the member and question cards, the board and its timeline. It also sizes the heads, motion, sidebar crew, graph lanes, posts and event rows. The graph has a maximum span so the posts still have room on a large team.
 
 `FindMetrics` supplies the sizes of the Find dialog: its width, the room its results take, a file's row and a line's row, the column a line's number sits in, the line that runs across the results when a filter changes, and the panel that lists every file type.
@@ -232,6 +237,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.confetti` | One burst of confetti, for work that is finished. Once, never a loop. |
 | `Motion.flowPeriod` | One step of the dashes that run down a line while its owner works. Core Animation plays it. |
 | `Motion.smokeSweepDuration`, `Motion.smokeLife` | A surface going up in smoke: how long the front takes to cross it, and how long a puff hangs in the air. |
+| `Motion.replayBeat` | How long replay holds a board post so the reader can follow it to its recipients. |
 | `Motion.doneHold` | How long a button keeps the words that say its work is done before its panel closes. |
 | `Motion.jumpHold` | How long the ring round the target of a jump stays before it fades. |
 | `Motion.wash`, `Motion.washDuration`, `Motion.drawCurve` | A wash fading off words just put into a field, or off a reading that has just changed. `wash` is the SwiftUI curve. `drawCurve` is `Motion.draw`'s curve for Core Animation. |

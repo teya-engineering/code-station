@@ -149,8 +149,6 @@ final class SwarmBandModel {
         if board == nil { openBoard() } else { board = nil }
     }
 
-    func closeBoard() { board = nil }
-
     // The top floating surface goes first, then the board.
     func closeTop() {
         if picked != nil { picked = nil } else { closeAll() }
@@ -189,6 +187,7 @@ struct SwarmBandHost<Content: View>: View {
     @State private var leaving: Task<Void, Never>?
     // How tall the band stood while the swarm was set up, which the running band opens from.
     @State private var setupHeight: CGFloat?
+    @State private var compactSetup = false
 
     // Room over the band for the smoke to rise into when a swarm is ended.
     private static var smokeRise: CGFloat { SwarmMetrics.band }
@@ -201,11 +200,12 @@ struct SwarmBandHost<Content: View>: View {
         // A draft that has started keeps the band for a moment to say the team is being
         // briefed, then gives way to the running band.
         let settingUp = draft.map { membership == nil || $0.isBriefing() } ?? false
+        let expanded = (open != nil && !compactSetup) || (membership != nil && model.board != nil)
         let seatX = seat.isEmpty ? nil : seat.midX - origin.x
         VStack(spacing: 0) {
-            if settingUp, let draft {
+            if settingUp, compactSetup, let draft {
                 SwarmSetupBand(sessionID: sessionID, draft: draft, room: room, seatX: seatX,
-                               leaving: open == nil, holdsBrief: model.briefAloft)
+                               leaving: open == nil, holdsBrief: model.briefAloft, expand: { compactSetup = false })
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { setupHeight = $0 }
                     // What hangs from the band is drawn over the chat under it.
                     .zIndex(1)
@@ -224,6 +224,26 @@ struct SwarmBandHost<Content: View>: View {
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             content
+        }
+        .disabled(expanded)
+        .accessibilityHidden(expanded)
+        .overlay {
+            if expanded, let swarms, let session = swarms.store.session(sessionID) {
+                SwarmCanvas(session: session, swarms: swarms, model: model, compact: { compactSetup = true })
+                    .transition(.popover(reduceMotion: reduceMotion))
+            }
+        }
+        .motion(expanded ? Motion.reveal : Motion.leave, value: expanded)
+        .onChange(of: swarms?.pendingBoard, initial: true) { _, target in
+            guard target == sessionID, membership != nil else { return }
+            swarms?.pendingBoard = nil
+            model.openBoard()
+        }
+        .onChange(of: open?.briefedAt) { _, began in
+            if began != nil && !compactSetup {
+                model.openBoard()
+                swarms?.finishSetup(for: sessionID)
+            }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .onGeometryChange(for: CGPoint.self) { [seatSpace] in $0.frame(in: .named(seatSpace)).origin } action: { origin = $0 }
@@ -248,7 +268,10 @@ struct SwarmBandHost<Content: View>: View {
         }
         .onChange(of: open != nil) { _, isOpen in
             guard membership == nil else { return }
-            if isOpen { bringBack(open) } else { putAway() }
+            if isOpen {
+                compactSetup = false
+                bringBack(open)
+            } else { putAway() }
         }
         .onChange(of: draft == nil) { _, closed in
             if closed, membership == nil { setupHeight = nil }
@@ -262,7 +285,7 @@ struct SwarmBandHost<Content: View>: View {
         }
         .background {
             // Escape closes what the band has open before it reaches the running turn.
-            if model.hasSurface, dialogs.current == nil, !menus.isOpen {
+            if model.hasSurface, !expanded, dialogs.current == nil, !menus.isOpen {
                 Button("") { model.closeTop() }
                     .keyboardShortcut(.escape, modifiers: [])
                     .opacity(0)
@@ -860,14 +883,6 @@ struct SwarmBand: View {
         let below = max(room.height - band, 0)
         let available = max(below - Space.xxl, 0)
         return ZStack(alignment: .topLeading) {
-            if let request = model.board {
-                let width = min(SwarmMetrics.boardWidth, max(room.width - Space.lg * 2, 0))
-                SwarmBoard(sessionID: sessionID, request: request, maxHeight: available,
-                           show: { model.openBoard(row: $0) }, close: model.closeBoard)
-                    .frame(width: width)
-                    .offset(x: room.width - width - Space.lg, y: band + Space.md)
-                    .transition(.popover(reduceMotion: reduceMotion))
-            }
             if model.teamOpen || members.picked != nil {
                 Color.clear
                     .contentShape(Rectangle())

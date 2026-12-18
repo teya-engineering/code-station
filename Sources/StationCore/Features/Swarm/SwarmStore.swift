@@ -94,6 +94,7 @@ package final class SwarmStore {
     package private(set) var drafts: [UUID: SwarmDraft] = [:]
     // Sessions whose band is open on its draft.
     package private(set) var settingUp: Set<UUID> = []
+    package var pendingBoard: UUID?
     package private(set) var loadError: String?
     package private(set) var saveError: String?
 
@@ -342,6 +343,38 @@ package final class SwarmStore {
         tuckedBands.remove(sessionID)
         save()
         return .success(SwarmInstructions.coordinatorBrief(task: task, agents: installed, hints: hints))
+    }
+
+    // A refusal in the member's own chat has the same effect as one on the board.
+    package func recordDecision(_ request: PermissionRequest, allowed: Bool, in sessionID: UUID) {
+        guard !request.isQuestion, !request.isPlanApproval,
+              let (swarm, member) = membership(of: sessionID),
+              swarm.decisions?.contains(where: { $0.id == request.instanceID }) != true else { return }
+        let decision = Swarm.Decision(id: request.instanceID, member: member.name, allowed: allowed, date: Date())
+        update(swarm.id) {
+            $0.decisions = ($0.decisions ?? []) + [decision]
+            if !allowed { $0.mergesHeld = true }
+        }
+        save()
+    }
+
+    // Resume starts a coordinator turn. It never sends an answer to a permission request.
+    package func resume(_ swarmID: UUID) -> Bool {
+        guard let swarm = swarm(swarmID), !swarm.isFinished, let lead = swarm.coordinator,
+              !lead.removed, store.session(lead.sessionID) != nil,
+              swarm.mergesHeld == true || lead.stoppedAt != nil else { return false }
+        var prompt = "Resume this swarm. Check where the team stopped and coordinate the remaining work."
+        if let note = swarm.stopNote(for: lead.name) { prompt += "\n\n" + note }
+        if swarm.mergesHeld == true {
+            prompt += "\nAccess was denied. Ask the member to request access again if needed. Verify the work before merging."
+        }
+        guard hands.deliver(lead.sessionID, prompt) else { return false }
+        update(swarmID) {
+            $0.clearStop(of: lead.name)
+            $0.mergesHeld = nil
+        }
+        save()
+        return true
     }
 
     // MARK: - Ending
@@ -632,6 +665,9 @@ package final class SwarmStore {
         guard member.role != .coordinator else {
             return .failure(Swarm.Failure("Merge a worker into your checkout, not yourself."))
         }
+        guard swarm.mergesHeld != true else {
+            return .failure(Swarm.Failure("Merges are on hold. Wait for the person to resume the swarm."))
+        }
         let pairs = pairs(worker: session, coordinator: coordinator)
         guard !pairs.isEmpty else {
             return .failure(Swarm.Failure("@\(name) has no worktree to merge."))
@@ -642,6 +678,13 @@ package final class SwarmStore {
         for pair in pairs {
             // Measured before the merge, since afterwards the branch is no longer ahead.
             let ahead = await SwarmGit.progress(pair)
+            // A member can be refused access while Git is measuring another branch.
+            guard let current = self.swarm(swarmID), current.createdAt == swarm.createdAt,
+                  current.mergesHeld != true else {
+                lines.append("Merges are on hold. Wait for the person to resume the swarm.")
+                failed = true
+                break
+            }
             switch await SwarmGit.merge(pair) {
             case .success(let line):
                 lines.append(line)

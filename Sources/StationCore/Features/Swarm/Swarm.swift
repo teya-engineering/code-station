@@ -294,6 +294,15 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     package var wish: Wish?
     // Optional so a board saved before stops were kept still loads.
     package var stops: [Stop]?
+    // Keep the outcome on the board, never the command or its output.
+    package struct Decision: Codable, Equatable, Sendable, Identifiable {
+        package let id: UUID
+        package let member: String
+        package let allowed: Bool
+        package let date: Date
+    }
+    package var decisions: [Decision]?
+    package var mergesHeld: Bool?
     // Optional so a board saved before notices were kept still loads.
     package var notices: [Notice]?
     // The last number given to a notice. Numbers are never reused, so taking down an old

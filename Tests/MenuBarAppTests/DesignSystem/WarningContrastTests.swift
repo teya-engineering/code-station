@@ -268,6 +268,21 @@ struct WarningContrastTests {
         }
     }
 
+    @Test func swarmWorkLabelsStayReadableAcrossEachRibbon() throws {
+        let tints = [Theme.RailTint.coordinator, .verifier] + Theme.RailTint.workers
+        for appearance in try appearances() {
+            let floor = try swatch(Theme.background, in: appearance)
+            for (i, tint) in tints.enumerated() {
+                let ink = try swatch(tint.ink, in: appearance)
+                for colour in [tint.ribbonWash, tint.wash] {
+                    let background = try swatch(colour, in: appearance).over(floor)
+                    #expect(ink.contrast(against: background) >= 4.5,
+                            "Swarm ribbon \(i) on \(appearance.name.rawValue)")
+                }
+            }
+        }
+    }
+
     // A post on a swarm's board lies on a wash of its author's colour, deeper under the
     // pointer. The recipients and the folded words on it are the quieter text, and must
     // still read on every agent's wash.

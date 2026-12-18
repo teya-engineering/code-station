@@ -19,6 +19,7 @@ struct SwarmSetupBand: View {
     // A kept brief is still on its way down from the seat, so its words are not written
     // out yet.
     var holdsBrief = false
+    var expand: (() -> Void)?
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
@@ -29,7 +30,6 @@ struct SwarmSetupBand: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var briefFocused = false
     @State private var briefHeight: CGFloat = 0
-    @State private var dropTargeted = false
     @State private var showsWhy = false
     @State private var refusals = 0
     @State private var opened = false
@@ -191,6 +191,11 @@ struct SwarmSetupBand: View {
                 briefField.offset(x: TurnMotion.shake(TurnMotion.stage(progress)))
             }
             HStack(spacing: Space.xxs) {
+                if let expand {
+                    GlyphButton(icon: "arrow.up.left.and.arrow.down.right", action: expand)
+                        .appTooltip("Expand run plan")
+                        .accessibilityLabel("Expand run plan")
+                }
                 WhyButton(label: "How a swarm works", isOpen: $showsWhy) { explanation }
                 GlyphButton(icon: "xmark") { swarms?.closeSetup(for: sessionID) }
                     .appTooltip("Put the swarm away. The brief is kept.")
@@ -207,112 +212,10 @@ struct SwarmSetupBand: View {
         .padding(.bottom, Space.md)
     }
 
-    // A text area, so a screenshot or file pasted or dropped on the brief joins it the
-    // way it would in the composer. Return starts and Shift-Return adds a line.
     private var briefField: some View {
-        HStack(alignment: .bottom, spacing: Space.sm) {
-            ZStack(alignment: .topLeading) {
-                TextArea(text: Binding(get: { draft.task }, set: { text in
-                             guard text != draft.task else { return }
-                             edit {
-                                 $0.task = text
-                                 $0.refusal = nil
-                             }
-                         }),
-                         isFocused: $briefFocused,
-                         isEnabled: true,
-                         font: Self.briefFont,
-                         onSubmit: start,
-                         onOversizedPaste: { text in
-                             if let attachment = Attachments.fromPastedText(text) { attach([attachment]) }
-                         },
-                         onRecallUp: nil, onRecallDown: nil,
-                         highlightsKeyword: false,
-                         onSuggestionKey: nil, onCommandKey: nil,
-                         onDropFiles: { attach(Attachments.fromDrop($0)) },
-                         onFileDragTargeted: { dropTargeted = $0 },
-                         onPasteAttachments: { attach($0) },
-                         readOnly: draft.queued || briefing,
-                         accessibilityLabel: "What should the team do?",
-                         animatesKeyword: false,
-                         onHeightChange: { briefHeight = $0 })
-                    .frame(height: briefText)
-                if draft.task.isEmpty {
-                    Text("What should the team do?")
-                        .font(Typography.title)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-                }
-            }
-            // A brief that is kept wipes away toward its first word as it leaves for the
-            // seat, and is written out again once it has come back down.
-            .writesOut(!(leaving && !draft.task.isBlank) && !holdsBrief)
-            .padding(.vertical, (ControlHeight.xl - Self.briefLine) / 2)
-            attachments
-                .frame(height: ControlHeight.xl)
-        }
-        .padding(.leading, Space.lg)
-        .padding(.trailing, Space.sm)
-        .surface(dropTargeted ? RailTool.swarm.tint.wash : Theme.field, cornerRadius: Radius.control,
-                 border: dropTargeted || briefFocused ? RailTool.swarm.tint.edge : Theme.border)
-        // The box goes once the brief is sent, and its words stay where the band's
-        // title will be.
-        .opacity(briefing ? 0.5 : 1)
-        .motion(Motion.hover, value: dropTargeted)
-        .motion(Motion.hover, value: briefFocused)
-        .motion(Motion.reveal, value: draft.attachments.map(\.id))
-        .dropDestination(for: URL.self) { urls, _ in
-            attach(Attachments.fromDrop(urls))
-            return true
-        } isTargeted: { dropTargeted = $0 }
-        .pasteAttachments(enabled: briefFocused) { attach($0) }
-    }
-
-    // The files that go with the brief sit inside its trailing end, with the paperclip
-    // that adds more.
-    private var attachments: some View {
-        HStack(spacing: Space.sm) {
-            if !draft.attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.sm) {
-                        ForEach(draft.attachments) { attachment in
-                            AttachmentChip(url: attachment.url) {
-                                edit { $0.attachments.removeAll { $0.id == attachment.id } }
-                            }
-                            .transition(.fold)
-                        }
-                    }
-                }
-                .frame(maxWidth: SwarmMetrics.setupHintWidth)
-                .fixedSize(horizontal: true, vertical: false)
-                .transition(.fadeIn)
-            }
-            GlyphButton(icon: "paperclip", side: ControlHeight.sm, action: chooseFiles)
-                .appTooltip("Attach files")
-                .accessibilityLabel("Attach files")
-        }
-        .disabled(draft.queued || briefing)
-    }
-
-    // The file chooser belongs to the system, so it is the one native surface here.
-    private func chooseFiles() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Attach"
-        guard panel.runModal() == .OK else { return }
-        attach(Attachments.fromDrop(panel.urls))
-    }
-
-    private func attach(_ found: [Attachment]) {
-        edit { draft in
-            for item in found where !draft.attachments.contains(where: { $0.url == item.url }) {
-                draft.attachments.append(item)
-            }
-        }
-        briefFocused = true
+        SwarmBriefField(draft: draft, focused: $briefFocused, font: Self.briefFont, height: briefText,
+                        inset: (ControlHeight.xl - Self.briefLine) / 2, onHeight: { briefHeight = $0 }, start: start, edit: edit,
+                        visible: !(leaving && !draft.task.isBlank) && !holdsBrief)
     }
 
     // Start stands on the line of the words it sends. While it cannot start it stays
@@ -673,7 +576,7 @@ private struct AgentSquare: View {
 }
 
 // A dropdown of the installed agents, led by a square in the agent's own colour.
-private struct AgentPickPill: View {
+struct AgentPickPill: View {
     let agent: AgentKind
     let installed: [AgentKind]
     let label: String
@@ -683,7 +586,7 @@ private struct AgentPickPill: View {
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: Space.sm + 1) {
+        HStack(spacing: Space.sm) {
             AgentSquare(colour: agent.tint)
             Text(agent.title)
                 .font(Typography.label)
@@ -709,5 +612,130 @@ private struct AgentPickPill: View {
         }
         .accessibilityLabel(label)
         .accessibilityValue(agent.title)
+    }
+}
+
+struct SwarmBriefField: View {
+    let draft: SwarmDraft
+    @Binding var focused: Bool
+    let font: NSFont
+    let height: CGFloat
+    var inset: CGFloat = Space.md
+    var onHeight: (CGFloat) -> Void = { _ in }
+    let start: () -> Void
+    let edit: ((inout SwarmDraft) -> Void) -> Void
+    var visible = true
+    var expanded = false
+    @State private var dropTargeted = false
+    private var briefing: Bool { draft.briefedAt != nil }
+
+    var body: some View {
+        let layout = expanded ? AnyLayout(VStackLayout(spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.sm))
+        layout {
+            ZStack(alignment: .topLeading) {
+                TextArea(text: Binding(get: { draft.task }, set: { text in
+                             guard text != draft.task else { return }
+                             edit {
+                                 $0.task = text
+                                 $0.refusal = nil
+                             }
+                         }),
+                         isFocused: $focused,
+                         isEnabled: true,
+                         font: font,
+                         onSubmit: start,
+                         onOversizedPaste: { text in
+                             if let attachment = Attachments.fromPastedText(text) { attach([attachment]) }
+                         },
+                         onRecallUp: nil, onRecallDown: nil,
+                         highlightsKeyword: false,
+                         onSuggestionKey: nil, onCommandKey: nil,
+                         onDropFiles: { attach(Attachments.fromDrop($0)) },
+                         onFileDragTargeted: { dropTargeted = $0 },
+                         onPasteAttachments: { attach($0) },
+                         readOnly: draft.queued || briefing,
+                         accessibilityLabel: "What should the team do?",
+                         animatesKeyword: false,
+                         onHeightChange: onHeight)
+                    .frame(height: height)
+                if draft.task.isEmpty {
+                    Text(expanded ? "Describe the task and how to check the result…" : "What should the team do?")
+                        .font(expanded ? Typography.body : Typography.title)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                }
+            }
+            // A brief that is kept wipes away toward its first word as it leaves for the
+            // seat, and is written out again once it has come back down.
+            .writesOut(visible)
+            .padding(.vertical, inset)
+            attachments
+                .frame(height: ControlHeight.xl)
+        }
+        .padding(.leading, Space.lg)
+        .padding(.trailing, Space.sm)
+        .surface(dropTargeted ? RailTool.swarm.tint.wash : Theme.field, cornerRadius: Radius.control,
+                 border: dropTargeted || focused ? RailTool.swarm.tint.edge : Theme.border)
+        // The box goes once the brief is sent, and its words stay where the band's
+        // title will be.
+        .opacity(briefing ? 0.5 : 1)
+        .motion(Motion.hover, value: dropTargeted)
+        .motion(Motion.hover, value: focused)
+        .motion(Motion.reveal, value: draft.attachments.map(\.id))
+        .dropDestination(for: URL.self) { urls, _ in
+            attach(Attachments.fromDrop(urls))
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .pasteAttachments(enabled: focused) { attach($0) }
+    }
+
+    // The files that go with the brief sit inside its trailing end, with the paperclip
+    // that adds more.
+    private var attachments: some View {
+        HStack(spacing: Space.sm) {
+            if expanded { Spacer(minLength: 0) }
+            if !draft.attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Space.sm) {
+                        ForEach(draft.attachments) { attachment in
+                            AttachmentChip(url: attachment.url) {
+                                edit { $0.attachments.removeAll { $0.id == attachment.id } }
+                            }
+                            .transition(.fold)
+                        }
+                    }
+                }
+                .frame(maxWidth: SwarmMetrics.setupHintWidth)
+                .fixedSize(horizontal: true, vertical: false)
+                .transition(.fadeIn)
+            }
+            GlyphButton(icon: "paperclip", side: ControlHeight.sm, action: chooseFiles)
+                .appTooltip("Attach files")
+                .accessibilityLabel("Attach files")
+        }
+        .disabled(draft.queued || briefing)
+    }
+
+    // The file chooser belongs to the system, so it is the one native surface here.
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Attach"
+        guard panel.runModal() == .OK else { return }
+        attach(Attachments.fromDrop(panel.urls))
+    }
+
+    private func attach(_ found: [Attachment]) {
+        guard !draft.queued, !briefing else { return }
+        edit { draft in
+            for item in found where !draft.attachments.contains(where: { $0.url == item.url }) {
+                draft.attachments.append(item)
+            }
+        }
+        focused = true
     }
 }

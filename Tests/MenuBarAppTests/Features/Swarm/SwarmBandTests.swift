@@ -429,6 +429,170 @@ struct SwarmBandRenderingTests {
         try capture(host.view, name: "band-finished", reduceMotion: reduceMotion)
     }
 
+
+    @Test func theBriefEditorRejectsBlankInputAndStartsOnlyOnReturn() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "delivery")
+        let lead = try fixture.store.insertSession(in: project.id, seed: .init(agent: .codex)).get()
+        let swarms = try #require(fixture.swarms)
+        let model = SwarmBandModel()
+        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
+                                   preferences: fixture.scratch.preferences.store)
+        swarms.openSetup(for: lead.id)
+        let host = NSHostingController(rootView:
+            SwarmBandHost(sessionID: lead.id, model: model, seat: .zero, seatSpace: "window") { Theme.background }
+                .environment(fixture.store).environment(fixture.runner).environment(swarms).environment(settings)
+                .appOverlays()
+        )
+        host.sizingOptions = []
+        let size = CGSize(width: 1060, height: 800)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = host
+        window.setContentSize(size)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        await settle(host.view)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        await settle(host.view)
+        #expect(fixture.begun.isEmpty && swarms.openDraft(for: lead.id)?.refusal != nil)
+        editor.insertText("Add retries.", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+        editor.insertText("Test timeouts.", replacementRange: editor.selectedRange())
+        await settle(host.view)
+        #expect(swarms.openDraft(for: lead.id)?.task == "Add retries.\nTest timeouts.")
+        #expect(fixture.begun.isEmpty)
+        try capture(host.view, name: "canvas-brief", reduceMotion: false)
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        await settle(host.view)
+        #expect(fixture.begun.count == 1 && swarms.openDraft(for: lead.id) == nil)
+        #expect(model.board != nil && swarms.swarm(lead.id)?.task == "Add retries.\nTest timeouts.")
+    }
+
+    private struct Canvas: View {
+        let lead: ChatSession
+        let swarm: Swarm
+        let viewer: Swarm.Member
+        let store: SwarmStore
+        let playback: SwarmPlayback
+        let map: Bool
+        var draft: SwarmDraft?
+        @Namespace private var portraits
+        @State private var model = SwarmBandModel()
+
+        var body: some View {
+            Group {
+                if let draft {
+                    SwarmPlanner(session: lead, draft: .constant(draft), map: map, namespace: portraits,
+                                 separate: true, creating: false, start: {})
+                } else {
+                    SwarmRun(swarm: swarm, viewer: viewer, swarms: store, model: model, playback: playback,
+                             namespace: portraits, map: map, new: {})
+                }
+            }
+            .background(Theme.background)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func timelineAndMapShareSelectionAcrossPaneSizes(reduceMotion: Bool) async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator(agent: .codex)
+        let store = try #require(fixture.swarms)
+        var swarm = try #require(store.swarm(lead.id))
+        let viewer = try #require(swarm.coordinator)
+        swarm.createdAt = Date().addingTimeInterval(-120)
+        let start = swarm.createdAt
+        let hold = ProjectStore.TranscriptHold.swarm(UUID())
+        defer { for member in swarm.team { fixture.store.release(member.sessionID, for: hold) } }
+        for (i, name) in ["delivery", "tests", "verifier"].enumerated() {
+            let session = try fixture.store.insertSession(in: lead.projectID, seed: .init(agent: .codex)).get()
+            swarm.add(.init(name: name, role: i == 2 ? .verifier : .worker, sessionID: session.id,
+                            agent: .codex, token: name, joinedAt: start.addingTimeInterval(1)))
+            let offset = Double(i) * 20
+            let tool = ToolUse(id: name, name: "Bash", input: #"{"command":"swift test"}"#, result: "All passed",
+                               startedAt: start.addingTimeInterval(15 + offset),
+                               finishedAt: start.addingTimeInterval(50 + offset))
+            fixture.store.hold(session.id, for: hold)
+            fixture.store.append(ChatMessage(role: .assistant, tools: [tool], date: start.addingTimeInterval(10)),
+                                 to: session.id)
+            _ = try swarm.post(from: "coordinator", text: "Check the retry policy.", to: [name],
+                               kind: .brief, at: start.addingTimeInterval(10 + offset)).get()
+        }
+        let post = try swarm.post(from: "tests", text: "Please check the timeout.", to: ["delivery"],
+                                  kind: .problem, at: start.addingTimeInterval(80)).get()
+        let player = SwarmPlayback()
+        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
+                                   preferences: fixture.scratch.preferences.store)
+        func screen(map: Bool, draft: SwarmDraft? = nil) -> some View {
+            Canvas(lead: lead, swarm: swarm, viewer: viewer, store: store, playback: player, map: map, draft: draft)
+                .environment(fixture.store).environment(fixture.runner).environment(store).environment(settings)
+                .appOverlays()
+                .environment(\._accessibilityReduceMotion, reduceMotion)
+        }
+        let host = NSHostingController(rootView: screen(map: false))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1240, height: 740),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: reduceMotion ? .darkAqua : .aqua)
+        window.contentViewController = host
+        window.setContentSize(CGSize(width: 1240, height: 740))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+
+        let log = SwarmActivity(swarm, messages: fixture.store.messages)
+        #expect(log.work.count == 3)
+        let id = Swarm.FeedItem.postID(post.number)
+        player.inspect(log.events[log.index(of: id)], in: log)
+        await settle(host.view)
+        try capture(host.view, name: "canvas-timeline", reduceMotion: reduceMotion)
+        func press(_ key: String, code: UInt16) throws {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                window.sendEvent(try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
+                    charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)))
+            }
+        }
+        try press("\u{f702}", code: 123)
+        #expect(player.cursor == log.events[log.events.count - 2].id)
+        try press("\u{f703}", code: 124)
+        #expect(player.live)
+        try press(" ", code: 49)
+        #expect(player.playing && !player.live)
+        try press(" ", code: 49)
+        #expect(!player.playing)
+        player.seek(log.events.count - 1, in: log)
+        player.inspect(log.events[log.index(of: id)], in: log)
+        host.rootView = screen(map: true)
+        await settle(host.view)
+        #expect(player.selection == id && player.chosen(in: log)?.post == post)
+        try capture(host.view, name: "canvas-map", reduceMotion: reduceMotion)
+        window.setContentSize(CGSize(width: 480, height: 660))
+        player.pick("delivery")
+        player.pick("tests")
+        player.pick("verifier")
+        await settle(host.view)
+        #expect(player.member == "verifier" && player.selection == nil && player.flight == nil)
+        try capture(host.view, name: "canvas-member", reduceMotion: reduceMotion)
+        var draft = SwarmDraft(lead: .codex, installed: [.codex, .claudeCode])
+        draft.workers = 8
+        host.rootView = screen(map: true, draft: draft)
+        await settle(host.view)
+        try capture(host.view, name: "canvas-map-plan", reduceMotion: reduceMotion)
+        window.setContentSize(CGSize(width: 1240, height: 740))
+        draft.workers = nil
+        host.rootView = screen(map: false, draft: draft)
+        await settle(host.view)
+        try capture(host.view, name: "canvas-plan", reduceMotion: reduceMotion)
+    }
+
     private func settle(_ view: NSView) async {
         for _ in 0..<40 {
             try? await Task.sleep(for: .milliseconds(20))

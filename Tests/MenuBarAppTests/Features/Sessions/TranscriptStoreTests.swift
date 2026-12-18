@@ -152,6 +152,25 @@ struct TranscriptStoreTests {
         #expect(!store.isTranscriptLoaded(session.id))
     }
 
+    @Test func swarmViewsShareAReadAndReleaseItIndependently() async throws {
+        let project = try project()
+        let member = store.newSession(in: project.id)
+        store.append(ChatMessage(role: .assistant, tools: [edit()]), to: member.id)
+        let lead = store.newSession(in: project.id)
+        #expect(store.save())
+        let first = ProjectStore.TranscriptHold.swarm(UUID())
+        let second = ProjectStore.TranscriptHold.swarm(UUID())
+        store.hold(member.id, for: first)
+        store.hold(member.id, for: second)
+        #expect(store.isTranscriptLoading(member.id))
+        await store.transcriptReady(member.id)
+        store.release(member.id, for: first)
+        #expect(store.selection == .session(lead.id))
+        #expect(store.messages(of: member.id).first?.tools.first?.name == "Edit")
+        store.release(member.id, for: second)
+        #expect(!store.isTranscriptLoaded(member.id))
+    }
+
     // Opening a session reads its conversation off the main actor, so the click that
     // opened it returns before the messages are there.
     @Test func readsAnOpenedConversationWithoutBlockingTheClick() async throws {

@@ -38,6 +38,36 @@ package struct SwarmDraft: Equatable {
     // would start from.
     package var shownWorkers: Int { workers ?? Self.autoWorkers }
 
+    package enum Pattern: String, CaseIterable {
+        case automatic = "Automatic"
+        case parallel = "Parallel work"
+        case review = "Independent review"
+    }
+
+    package var pattern: Pattern? {
+        guard verifies else { return nil }
+        switch workers {
+        case nil: return .automatic
+        case Self.autoWorkers: return .parallel
+        case 1: return .review
+        default: return nil
+        }
+    }
+
+    package mutating func choose(_ pattern: Pattern, installed: [AgentKind]) {
+        verifies = true
+        switch pattern {
+        case .automatic: workers = nil
+        case .parallel: workers = Self.autoWorkers
+        case .review:
+            workers = 1
+            if verifierRepeatsWorkers {
+                verifierAgent = SwarmDraft(lead: agent, installed: installed).verifierAgent
+            }
+        }
+        refusal = nil
+    }
+
     // Whether the band still holds this draft to say its team is being briefed.
     package func isBriefing(now: Date = Date()) -> Bool {
         briefedAt.map { now.timeIntervalSince($0) < Self.briefingHold } ?? false

@@ -393,6 +393,23 @@ enum Theme {
         // darker than the wheel's own, which falls just short of readable on its wash.
         static let swarm = wheel(0x8CA613, ink: 0x566808, dark: 0xA9C43A, darkInk: 0xC3DB5C)
 
+        var ribbonWash: Color {
+            Theme.wash(NSColor(colour ?? ink), light: 0.22, dark: 0.38)
+        }
+
+        // Lane colours identify members even when they all run on the same agent.
+        static let coordinator = wheel(0x2FA355, ink: 0x245835, dark: 0x45B775, darkInk: 0x9AE7AD)
+        static let verifier = wheel(0x8A55D9, ink: 0x5C3396, dark: 0xA26EF5, darkInk: 0xCBAAFF)
+        static let workers: [RailTint] = [
+            wheel(0x2F7FD9, ink: 0x1E5493, dark: 0x4594F0, darkInk: 0x96C9FF),
+            wheel(0xE06A1F, ink: 0x913D08, dark: 0xE8813D, darkInk: 0xFFB575),
+            wheel(0x12A0A8, ink: 0x0B6267, dark: 0x2BB8BF, darkInk: 0x69D7DA),
+            wheel(0x5661D9, ink: 0x363F99, dark: 0x6B7AF5, darkInk: 0xBDC5FF),
+            wheel(0xD93D77, ink: 0x99254F, dark: 0xEC5C8F, darkInk: 0xFFA6C7),
+            wheel(0xA46937, ink: 0x715334, dark: 0xBE8050, darkInk: 0xEFBB82),
+            .swarm, wheel(0xBC44BC, ink: 0x832F83, dark: 0xD259D1, darkInk: 0xF2ACF2)
+        ]
+
         // The terminal borrows the shell's own surface rather than a new hue: the seat
         // goes dark like the drawer it opens.
         static let terminal = RailTint(

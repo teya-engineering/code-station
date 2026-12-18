@@ -360,7 +360,9 @@ extension SessionView {
     // Closing keeps what was written.
     func toggleSwarm() {
         guard let swarms else { return }
-        if swarms.membership(of: sessionID) != nil {
+        if swarmBand.board != nil {
+            swarmBand.closeAll()
+        } else if swarms.membership(of: sessionID) != nil {
             swarms.setBandTucked(!swarms.isBandTucked(sessionID), for: sessionID)
         } else if swarms.openDraft(for: sessionID) != nil {
             swarms.closeSetup(for: sessionID)

@@ -288,6 +288,43 @@ enum ReviewMetrics {
 
 // A swarm as a session shows it: the band under the tab deck, the board that hangs from
 // it, the crew strip in the sidebar and the panel one is started from.
+enum SwarmCanvasMetrics {
+    static let stacked: CGFloat = 760
+    static let compact: CGFloat = 600
+    static let planner: CGFloat = 840
+    static let planKey: CGFloat = 160
+    static let column: CGFloat = 192
+    static let inspector: CGFloat = 344
+    static let inspectorShare: CGFloat = 0.36
+    static let side: CGFloat = 456
+    static let author: CGFloat = 240
+    static let stamp: CGFloat = 54
+    static let ruler: CGFloat = 64
+    static let lane: CGFloat = 44
+    static let trackMin: CGFloat = 440
+    static let trackMax: CGFloat = 470
+    static let trackShare: CGFloat = 0.4
+    static let ribbonShare: CGFloat = 0.57
+    static let marker: CGFloat = 22
+    static let planWork: CGFloat = 0.21
+    static let planCheck: CGFloat = 0.57
+    static let planMerge: CGFloat = 0.82
+    static let mapMin: CGFloat = 280
+    static let mapHead: CGFloat = 118
+    static let mapRow: CGFloat = 80
+    static let mapPortrait: CGFloat = 0.625
+    static let mapPair: CGFloat = 0.7
+    static let mapBend: CGFloat = 0.19
+    static let mapArrow: CGFloat = 0.7
+    static let mapSlot: CGFloat = 132
+    static let mapStep: CGFloat = 0.1
+    static let mapZoom: ClosedRange<CGFloat> = 0.6...1.8
+    static let mapSpread: CGFloat = 0.305
+    static let mapRise: CGFloat = 0.275
+    static let mapScale: CGFloat = 1.23
+    static let muted: Double = 0.42
+}
+
 enum SwarmMetrics {
     // A row of names only earns its space when each member can keep a readable label.
     static let bandCompactWidth: CGFloat = 560

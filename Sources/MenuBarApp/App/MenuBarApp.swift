@@ -205,6 +205,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 runner.startSwarm(task: task, attachments: attachments, hints: hints, sessionID: id)
             })
         swarms.dealMissingBots()
+        let afterAnswer = runner.onQuestionAnswered
+        runner.onQuestionAnswered = { [swarms] request, allowed, sessionID in
+            afterAnswer(request, allowed, sessionID)
+            swarms.recordDecision(request, allowed: allowed, in: sessionID)
+        }
         runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
         runner.isTeamMember = { [swarms] id in swarms.coordinator(of: id) != nil }
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
