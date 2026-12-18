@@ -178,7 +178,7 @@ struct MessageView: View, Equatable {
 
     private static let edgeWidth: CGFloat = 4
 
-    // The task of a swarm that has just started comes down from the band it was written
+    // The task of a swarm that has just started comes down from the dialog it was written
     // in, not up from the composer.
     private var startsSwarmNow: Bool {
         message.swarmTask == true && Date().timeIntervalSince(message.date) < SwarmDraft.briefingHold

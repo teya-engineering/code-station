@@ -4,8 +4,8 @@ import Testing
 @testable import MenuBarApp
 @testable import StationCore
 
-// A swarm is set up in the session's own band: the draft holds the brief and the team,
-// and the store keeps it while the band is closed.
+// A swarm is set up in the New swarm dialog: the draft holds the brief and the team,
+// and the store keeps it while the dialog is closed.
 @MainActor
 struct SwarmSetupTests {
     private func draft(lead: AgentKind = .claudeCode, installed: [AgentKind] = [.claudeCode, .codex]) -> SwarmDraft {
@@ -47,21 +47,13 @@ struct SwarmSetupTests {
         #expect(draft.hints.workers == nil)
     }
 
-    @Test func theNotesSayWhatTheTeamIs() {
+    @Test func aVerifierOnTheWorkersAgentIsNoIndependentCheck() {
         var draft = draft()
-        #expect(draft.workersNote == "the coordinator decides how many")
-        draft.workers = 1
-        #expect(draft.workersNote == "one worktree")
-        draft.workers = 4
-        #expect(draft.workersNote == "4 worktrees, one each")
-
         #expect(draft.verifierAgent == .codex)
-        #expect(draft.verifierNote == "checks before each merge")
+        #expect(!draft.verifierRepeatsWorkers)
         draft.verifierAgent = draft.agent
         #expect(draft.verifierRepeatsWorkers)
-        #expect(draft.verifierNote == "same agent as the workers")
         draft.verifies = false
-        #expect(draft.verifierNote == "off")
         #expect(!draft.verifierRepeatsWorkers)
         #expect(draft.hints.verifierAgent == nil)
     }
@@ -77,7 +69,62 @@ struct SwarmSetupTests {
         #expect(draft.hints.summary == "4 workers on \(AgentKind.codex.title)")
     }
 
-    @Test func closingTheBandKeepsTheDraft() throws {
+    @Test func theBriefMustSaySomethingBeforeTheTeamStep() {
+        var draft = draft()
+        #expect(SwarmWizardStep.brief.next(for: draft) == nil)
+        draft.task = "  \n"
+        #expect(SwarmWizardStep.brief.next(for: draft) == nil)
+        draft.task = "Split the parser work"
+        #expect(SwarmWizardStep.brief.next(for: draft) == .team)
+        #expect(SwarmWizardStep.team.next(for: draft) == .review)
+        // The last step starts the swarm rather than moving on.
+        #expect(SwarmWizardStep.review.next(for: draft) == nil)
+    }
+
+    @Test func backWalksTheStepsInOrder() {
+        #expect(SwarmWizardStep.review.previous == .team)
+        #expect(SwarmWizardStep.team.previous == .brief)
+        #expect(SwarmWizardStep.brief.previous == nil)
+        #expect(SwarmWizardStep.allCases.map(\.title) == ["Brief", "Team", "Review"])
+    }
+
+    // A further swarm planned from a running one keeps its draft when the dialog is
+    // closed, and lets it go once it has started.
+    @Test func aPlannedSwarmKeepsItsDraftUntilItStarts() {
+        let model = SwarmBandModel()
+        var first = draft()
+        first.task = "Split the parser work"
+        model.planNext(first)
+        #expect(model.planning && model.next?.task == "Split the parser work")
+        model.stopPlanning()
+        #expect(!model.planning && model.next?.task == "Split the parser work")
+        model.planNext(draft())
+        #expect(model.planning && model.next?.task == "Split the parser work")
+        model.finishPlanning()
+        #expect(!model.planning && model.next == nil)
+    }
+
+    @Test func theDialogStandsOverASessionOnlyWhileItSetsUpASwarm() throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let session = try fixture.store.insertSession(in: project.id, seed: .init()).get()
+        let model = SwarmBandModel()
+        #expect(!SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
+        fixture.swarms.openSetup(for: session.id)
+        #expect(SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
+        fixture.swarms.closeSetup(for: session.id)
+        #expect(!SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
+        // A draft that has just started its swarm gives way to the board.
+        fixture.swarms.openSetup(for: session.id)
+        fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
+        #expect(fixture.swarms.startDraft(session.id))
+        #expect(!SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
+        model.planNext(draft())
+        #expect(SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
+    }
+
+    @Test func closingTheDialogKeepsTheDraft() throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
@@ -93,20 +140,19 @@ struct SwarmSetupTests {
         #expect(draft.workers == 5)
     }
 
-    // The seat marks a brief only while it waits behind a closed band.
-    @Test func aBriefIsKeptOnlyWhileItsBandIsPutAway() throws {
+    // The seat marks a brief only while it waits behind a closed dialog.
+    @Test func aBriefIsKeptOnlyWhileItsDialogIsClosed() throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
         let session = try fixture.store.insertSession(in: project.id, seed: .init(agent: .codex)).get()
         #expect(!fixture.swarms.keepsBrief(for: session.id))
 
-        // A band put away with nothing written keeps nothing.
+        // A dialog closed with nothing written keeps nothing.
         fixture.swarms.openSetup(for: session.id)
         fixture.swarms.editDraft(session.id) { $0.task = "  \n" }
         fixture.swarms.closeSetup(for: session.id)
         #expect(!fixture.swarms.keepsBrief(for: session.id))
-        #expect(fixture.swarms.keptDraft(for: session.id) != nil)
 
         fixture.swarms.openSetup(for: session.id)
         fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
@@ -141,10 +187,7 @@ struct SwarmSetupTests {
         #expect(fixture.begun.map(\.task) == ["Split the parser work"])
         #expect(fixture.begun.first?.hints.workers == 2)
         #expect(fixture.swarms.membership(of: session.id) != nil)
-        // The band holds the draft a moment to say the team is being briefed.
-        let draft = try #require(fixture.swarms.openDraft(for: session.id))
-        #expect(draft.isBriefing())
-        #expect(!draft.isBriefing(now: Date().addingTimeInterval(SwarmDraft.briefingHold + 1)))
+        #expect(fixture.swarms.openDraft(for: session.id)?.briefedAt != nil)
         // A second press does not start a second swarm.
         #expect(!fixture.swarms.startDraft(session.id))
         #expect(fixture.begun.count == 1)
@@ -171,7 +214,7 @@ struct SwarmSetupTests {
         #expect(fixture.swarms.membership(of: session.id) != nil)
     }
 
-    @Test func closingTheBandCallsOffAWaitingStart() async throws {
+    @Test func closingTheDialogCallsOffAWaitingStart() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
@@ -194,37 +237,6 @@ struct SwarmSetupTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(done())
-    }
-
-    private func band(_ change: (inout SwarmDraft) -> Void = { _ in }, width: CGFloat = 1100,
-                      fixture: SwarmFixture) throws -> CGFloat {
-        let (_, project) = try fixture.repository(named: "app-\(UUID().uuidString.prefix(4))")
-        let session = try fixture.store.insertSession(in: project.id, seed: .init()).get()
-        fixture.swarms.openSetup(for: session.id)
-        fixture.swarms.editDraft(session.id, change)
-        let draft = try #require(fixture.swarms.openDraft(for: session.id))
-        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
-                                   preferences: fixture.scratch.preferences.store)
-        let host = NSHostingView(rootView: SwarmSetupBand(sessionID: session.id, draft: draft,
-                                                          room: CGSize(width: width, height: 700), seatX: 400)
-            .frame(width: width)
-            .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms)
-            .environment(settings)
-            .appOverlays()
-            .environment(\._accessibilityReduceMotion, true))
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize.height
-    }
-
-    // Shaping the team never moves the chat. Only the brief makes the band taller.
-    @Test func theBandKeepsItsHeightWhateverTheTeam() throws {
-        let fixture = SwarmFixture()
-        defer { fixture.tearDown() }
-        let resting = try band(fixture: fixture)
-        #expect(abs(resting - SwarmMetrics.bandSetup) < 1)
-        #expect(try band({ $0.workers = 8 }, fixture: fixture) == resting)
-        #expect(try band({ $0.verifies = false }, fixture: fixture) == resting)
-        #expect(try band({ $0.workers = 8 }, width: 620, fixture: fixture) == resting)
     }
 
     @Test func aWireRunsFromOneTileToTheNext() {

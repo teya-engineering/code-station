@@ -31,16 +31,6 @@ final class SwarmBandModel {
         var bursts: [SmokeAway.Burst]
     }
 
-    // A brief on its way between the band it was written in and the Swarm seat that keeps
-    // it, as a diamond. Both points are in the space the session's header and pages share.
-    struct BriefFlight: Equatable {
-        let id = UUID()
-        var from: CGPoint
-        var to: CGPoint
-        var duration: TimeInterval
-        var delay: TimeInterval = 0
-    }
-
     private(set) var teamOpen = false
     private(set) var picked: String?
     private(set) var board: Board?
@@ -48,14 +38,16 @@ final class SwarmBandModel {
     private(set) var smoke: Smoke?
     // The person ended the swarm from this band, so the band says so once it is gone.
     private(set) var owesEndNote = false
-    private(set) var briefFlight: BriefFlight?
-    // The brief is in the air, so neither the seat nor the band's field shows it yet.
-    private(set) var briefAloft = false
+    // The step the New swarm dialog is on.
+    var step: SwarmWizardStep = .brief
+    // A further swarm is being planned from a running one. Its draft is kept here when the
+    // dialog closes, so it opens again where it was left.
+    private(set) var planning = false
+    var next: SwarmDraft?
     // Counts each time something comes back to the Swarm seat, so its glyph can answer.
     private(set) var seatHops = 0
     private var serial = 0
     private var burning: Task<Void, Never>?
-    private var carrying: Task<Void, Never>?
 
     var hasSurface: Bool { teamOpen || picked != nil || board != nil }
 
@@ -89,38 +81,23 @@ final class SwarmBandModel {
     // The swarm is gone. Smoke still in the air is left to clear.
     func ended() {
         closeAll()
+        planning = false
         ending = nil
     }
 
     func endNoteShown() { owesEndNote = false }
 
-    // Carries the brief up to the seat when its band is put away, or back down from it.
-    // The landing is timed here and not by the drawing, so the seat gets its mark even
-    // when nothing is on screen to draw the flight. A brief already in the air is dropped
-    // where it was going, so a second click starts from a settled band.
-    func carryBrief(from: CGPoint, to: CGPoint, toSeat: Bool, delay: TimeInterval = 0) {
-        carrying?.cancel()
-        let flight = BriefFlight(from: from, to: to,
-                                 duration: toSeat ? Motion.flightHomeDuration : Motion.flightDuration,
-                                 delay: delay)
-        briefFlight = flight
-        briefAloft = true
-        carrying = Task {
-            try? await Task.sleep(for: .seconds(flight.delay + flight.duration))
-            guard !Task.isCancelled else { return }
-            briefAloft = false
-            if toSeat { seatHops += 1 }
-            // The rings where it landed are left to spread.
-            try? await Task.sleep(for: .seconds(Motion.ringDuration + Motion.ringGap))
-            guard !Task.isCancelled else { return }
-            briefFlight = nil
-        }
+    func planNext(_ draft: @autoclosure () -> SwarmDraft) {
+        if next == nil { next = draft() }
+        planning = true
     }
 
-    func dropBrief() {
-        carrying?.cancel()
-        briefFlight = nil
-        briefAloft = false
+    func stopPlanning() { planning = false }
+
+    // The planned swarm has started, so its draft has done its work.
+    func finishPlanning() {
+        planning = false
+        next = nil
     }
 
     func hopSeat() { seatHops += 1 }
@@ -161,8 +138,8 @@ final class SwarmBandModel {
     }
 }
 
-// A session's chat under its swarm band. With no swarm the band is where one is set up.
-// In a swarm it shows the team. The band takes a strip across the top and never a column,
+// A session's chat under its swarm band. In a swarm the band shows the team, and with no
+// swarm the New swarm dialog stands over the chat while one is set up. The band takes a strip across the top and never a column,
 // so a swarm does not narrow the chat. Everything the band opens floats over the chat
 // from it.
 struct SwarmBandHost<Content: View>: View {
@@ -182,12 +159,6 @@ struct SwarmBandHost<Content: View>: View {
     @State private var room = CGSize.zero
     // Where this view starts, in the space the seat is told in.
     @State private var origin = CGPoint.zero
-    // The setup band has been closed and is still on its way out.
-    @State private var puttingAway = false
-    @State private var leaving: Task<Void, Never>?
-    // How tall the band stood while the swarm was set up, which the running band opens from.
-    @State private var setupHeight: CGFloat?
-    @State private var compactSetup = false
 
     // Room over the band for the smoke to rise into when a swarm is ended.
     private static var smokeRise: CGFloat { SwarmMetrics.band }
@@ -195,25 +166,13 @@ struct SwarmBandHost<Content: View>: View {
     var body: some View {
         let membership = swarms?.membership(of: sessionID)
         let open = swarms?.openDraft(for: sessionID)
-        // A band that is being put away keeps its draft on show until it has gone.
-        let draft = open ?? (puttingAway && membership == nil ? swarms?.keptDraft(for: sessionID) : nil)
-        // A draft that has started keeps the band for a moment to say the team is being
-        // briefed, then gives way to the running band.
-        let settingUp = draft.map { membership == nil || $0.isBriefing() } ?? false
-        let expanded = (open != nil && !compactSetup) || (membership != nil && model.board != nil)
+        let wizard = SwarmWizardHost.shows(sessionID, swarms: swarms, model: model)
+        let expanded = membership != nil && model.board != nil
         let seatX = seat.isEmpty ? nil : seat.midX - origin.x
         VStack(spacing: 0) {
-            if settingUp, compactSetup, let draft {
-                SwarmSetupBand(sessionID: sessionID, draft: draft, room: room, seatX: seatX,
-                               leaving: open == nil, holdsBrief: model.briefAloft, expand: { compactSetup = false })
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { setupHeight = $0 }
-                    // What hangs from the band is drawn over the chat under it.
-                    .zIndex(1)
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
-            } else if let (swarm, member) = membership {
+            if let (swarm, member) = membership {
                 let folded = model.ending == .folded
-                SwarmBand(swarm: swarm, viewer: member, sessionID: sessionID, model: model, room: room,
-                          opensFrom: setupHeight, seatX: seatX)
+                SwarmBand(swarm: swarm, viewer: member, sessionID: sessionID, model: model, room: room, seatX: seatX)
                     // A band going up in smoke is hidden at once and only its picture
                     // burns. It keeps its room until the picture is gone.
                     .opacity(model.ending == nil ? 1 : 0)
@@ -225,30 +184,32 @@ struct SwarmBandHost<Content: View>: View {
             }
             content
         }
-        .disabled(expanded)
-        .accessibilityHidden(expanded)
+        .disabled(expanded || wizard)
+        .accessibilityHidden(expanded || wizard)
         .overlay {
             if expanded, let swarms, let session = swarms.store.session(sessionID) {
-                SwarmCanvas(session: session, swarms: swarms, model: model, compact: { compactSetup = true })
+                SwarmCanvas(session: session, swarms: swarms, model: model)
                     .transition(.popover(reduceMotion: reduceMotion))
             }
         }
         .motion(expanded ? Motion.reveal : Motion.leave, value: expanded)
+        .overlay { SwarmWizardHost(sessionID: sessionID, model: model) }
         .onChange(of: swarms?.pendingBoard, initial: true) { _, target in
             guard target == sessionID, membership != nil else { return }
             swarms?.pendingBoard = nil
             model.openBoard()
         }
+        // A start opens the board on the team being briefed.
         .onChange(of: open?.briefedAt) { _, began in
-            if began != nil && !compactSetup {
-                model.openBoard()
-                swarms?.finishSetup(for: sessionID)
-            }
+            if began != nil { model.openBoard() }
+        }
+        // Once a draft has started its swarm it has done its work, even a start nobody watched.
+        .onChange(of: open?.briefedAt != nil, initial: true) { _, began in
+            if began { swarms?.finishSetup(for: sessionID) }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .onGeometryChange(for: CGPoint.self) { [seatSpace] in $0.frame(in: .named(seatSpace)).origin } action: { origin = $0 }
         .motion(Motion.leave, value: membership != nil)
-        .motion(Motion.leave, value: settingUp)
         .motion(Motion.arrive, value: model.ending)
         .overlay(alignment: .topLeading) {
             if let smoke = model.smoke {
@@ -262,19 +223,11 @@ struct SwarmBandHost<Content: View>: View {
                     .transition(.opacity.animation(Motion.reveal))
             }
         }
-        // A draft left behind by a start nobody watched has done its work.
-        .onChange(of: open?.briefedAt != nil && !settingUp, initial: true) { _, stale in
-            if stale { swarms?.finishSetup(for: sessionID) }
-        }
+        // A brief kept behind a closed dialog waits on the Swarm seat, and the seat answers.
         .onChange(of: open != nil) { _, isOpen in
-            guard membership == nil else { return }
-            if isOpen {
-                compactSetup = false
-                bringBack(open)
-            } else { putAway() }
-        }
-        .onChange(of: draft == nil) { _, closed in
-            if closed, membership == nil { setupHeight = nil }
+            guard !isOpen, membership == nil, swarms?.keepsBrief(for: sessionID) == true else { return }
+            AccessibilityNotification.Announcement("Swarm put away. The brief is kept.").post()
+            if !reduceMotion { model.hopSeat() }
         }
         // The click that ended the swarm did its work outside the band, which is gone,
         // so a note says it once the smoke has cleared.
@@ -285,7 +238,7 @@ struct SwarmBandHost<Content: View>: View {
         }
         .background {
             // Escape closes what the band has open before it reaches the running turn.
-            if model.hasSurface, !expanded, dialogs.current == nil, !menus.isOpen {
+            if model.hasSurface, !expanded, !wizard, dialogs.current == nil, !menus.isOpen {
                 Button("") { model.closeTop() }
                     .keyboardShortcut(.escape, modifiers: [])
                     .opacity(0)
@@ -295,51 +248,6 @@ struct SwarmBandHost<Content: View>: View {
         .onChange(of: membership == nil) { _, ended in
             if ended { model.ended() }
         }
-    }
-}
-
-extension SwarmBandHost {
-    // The glyph of the closed Swarm seat, which is where a kept brief waits.
-    private var seatPoint: CGPoint? {
-        seat.isEmpty ? nil : CGPoint(x: seat.maxX - HeaderDockSeat.closedWidth / 2, y: seat.midY)
-    }
-
-    private var briefPoint: CGPoint {
-        CGPoint(x: origin.x + SwarmSetupBand.briefStart.x, y: origin.y + SwarmSetupBand.briefStart.y)
-    }
-
-    // The setup was closed with the brief kept. The band stays long enough to be seen
-    // going back into the seat it came from, and a brief flies up to it as a diamond.
-    private func putAway() {
-        leaving?.cancel()
-        // A draft that started a swarm is not put away: the running band takes over.
-        guard let swarms, swarms.keptDraft(for: sessionID) != nil else { return }
-        let keeps = swarms.keepsBrief(for: sessionID)
-        AccessibilityNotification.Announcement(keeps ? "Swarm put away. The brief is kept." : "Swarm put away.")
-            .post()
-        guard !reduceMotion else { return model.dropBrief() }
-        puttingAway = true
-        if keeps, let seatPoint {
-            model.carryBrief(from: briefPoint, to: seatPoint, toSeat: true)
-        } else {
-            model.dropBrief()
-        }
-        leaving = Task {
-            try? await Task.sleep(for: .seconds(Motion.popDuration))
-            guard !Task.isCancelled else { return }
-            puttingAway = false
-        }
-    }
-
-    // The setup was opened again. A brief that was kept comes back down from the seat.
-    private func bringBack(_ draft: SwarmDraft?) {
-        leaving?.cancel()
-        puttingAway = false
-        guard let draft, !draft.task.isBlank, draft.briefedAt == nil else { return model.dropBrief() }
-        AccessibilityNotification.Announcement("Your brief is back.").post()
-        guard !reduceMotion, let seatPoint else { return model.dropBrief() }
-        // The diamond sets off once the band has begun to unfold under it.
-        model.carryBrief(from: seatPoint, to: briefPoint, toSeat: false, delay: Motion.hoverDuration)
     }
 }
 
@@ -406,9 +314,6 @@ struct SwarmBand: View {
     let model: SwarmBandModel
     // The room the band and what hangs from it may take: the whole conversation page.
     let room: CGSize
-    // How tall the band stood while this swarm was set up in it. A band that has just
-    // started opens from there, so the chat barely moves.
-    let opensFrom: CGFloat?
     // The middle of the Swarm seat over the band, which the floor floods out from.
     let seatX: CGFloat?
 
@@ -421,7 +326,6 @@ struct SwarmBand: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var plays: [String: HeadPlays] = [:]
     @State private var beads: [Bead] = []
-    @State private var leadFlight: Flight?
     @State private var bursts = 0
     @State private var teamX: CGFloat = 0
     @State private var questionX: CGFloat = 0
@@ -430,8 +334,8 @@ struct SwarmBand: View {
     @State private var note = TransientNote()
     // False only for a band that has just been started, until it has opened.
     @State private var arrived: Bool
-    // False only for a band that opens on its own, until its floor has flooded out and
-    // its rail has drawn. One that opens from setup takes over a floor that is there.
+    // False only for a band that has just been started, until its floor has flooded out
+    // and its rail has drawn.
     @State private var surfaced: Bool
     @State private var picture = SurfacePicture()
     @FocusState private var focusedSeat: String?
@@ -450,7 +354,7 @@ struct SwarmBand: View {
     }
 
     init(swarm: Swarm, viewer: Swarm.Member, sessionID: UUID, model: SwarmBandModel, room: CGSize,
-         opensFrom: CGFloat? = nil, seatX: CGFloat? = nil) {
+         seatX: CGFloat? = nil) {
         self.swarm = swarm
         self.viewer = viewer
         self.sessionID = sessionID
@@ -458,9 +362,8 @@ struct SwarmBand: View {
         self.room = room
         self.seatX = seatX
         let fresh = Date().timeIntervalSince(swarm.createdAt) < SwarmBoard.fresh
-        self.opensFrom = fresh ? opensFrom : nil
         _arrived = State(initialValue: !fresh)
-        _surfaced = State(initialValue: !(fresh && opensFrom == nil))
+        _surfaced = State(initialValue: !fresh)
     }
 
     private var tucked: Bool { swarms?.isBandTucked(sessionID) == true }
@@ -486,7 +389,7 @@ struct SwarmBand: View {
         }
         // The last measured seat widths must never set a minimum for the next resize.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .frame(height: arrived ? layout.height : opensFrom ?? 0, alignment: .top)
+        .frame(height: arrived ? layout.height : 0, alignment: .top)
         .background(SwarmBandFloor(seatX: seatX, flooded: surfaced))
         .background(SurfacePictureProbe(source: picture))
         .overlay { SwarmBandEdges(drawn: surfaced) }
@@ -505,9 +408,6 @@ struct SwarmBand: View {
             surfaced = true
             guard !arrived else { return }
             withAnimation(reduceMotion ? nil : Motion.arrive) { arrived = true }
-            if opensFrom != nil, !reduceMotion, layout.showsSeats {
-                leadFlight = Flight(from: SwarmSetupBand.leadHead, to: layout.headFrame(0))
-            }
         }
         .onChange(of: swarm.posts.count) { old, new in
             guard new > old, let post = swarm.posts.last else { return }
@@ -520,10 +420,7 @@ struct SwarmBand: View {
             if finished { bursts += 1 }
         }
         .onChange(of: layout.showsSeats) { _, visible in
-            if !visible {
-                leadFlight = nil
-                beads.removeAll()
-            }
+            if !visible { beads.removeAll() }
         }
         .onChange(of: tucked) { _, tucked in
             model.closeMember()
@@ -724,8 +621,7 @@ struct SwarmBand: View {
                 Group {
                     if let name = seat.member, let head = members.heads[name] {
                         SwarmBandSeat(head: head, isPicked: model.picked == name, plays: plays[name] ?? HeadPlays(),
-                                      drops: Date().timeIntervalSince(head.member.joinedAt) < SwarmBoard.fresh,
-                                      hidesHead: leadFlight != nil && head.member.role == .coordinator) {
+                                      drops: Date().timeIntervalSince(head.member.joinedAt) < SwarmBoard.fresh) {
                             model.toggleMember(name)
                         }
                         .focused($focusedSeat, equals: name)
@@ -914,15 +810,6 @@ struct SwarmBand: View {
                 }
                 .id(head.member.name)
                 .transition(.popover(reduceMotion: reduceMotion))
-            }
-            if let flight = leadFlight, let lead = swarm.coordinator, let head = members.heads[lead.name] {
-                HeadFlight(flight: flight, streak: head.face.colour) {
-                    leadFlight = nil
-                    plays[lead.name, default: HeadPlays()].bobbles += 1
-                } content: {
-                    BobbleHead(image: head.face.image, colour: head.face.colour, role: head.face.role,
-                               standing: head.tileStanding, width: flight.from.width)
-                }
             }
             if bursts > 0, !reduceMotion {
                 Confetti(origin: CGPoint(x: Space.pane + ControlHeight.md / 2, y: band / 2))

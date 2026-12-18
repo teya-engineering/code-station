@@ -42,7 +42,7 @@ extension SessionView {
             chatColumn(session: session, project: project)
         }
         // The brief takes the keys while a swarm is set up, and the composer has them
-        // back when the band is put away.
+        // back when the New swarm dialog closes.
         .onChange(of: swarms?.openDraft(for: sessionID) != nil || swarmBand.board != nil) { _, showing in
             composerFocused = !showing
         }

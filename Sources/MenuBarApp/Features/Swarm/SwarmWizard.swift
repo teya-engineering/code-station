@@ -1,26 +1,155 @@
 import SwiftUI
 import StationCore
 
-struct SwarmPlanner: View {
+// The steps of the New swarm dialog, in the order they are filled in.
+enum SwarmWizardStep: Int, CaseIterable {
+    case brief, team, review
+
+    var title: String {
+        switch self {
+        case .brief: "Brief"
+        case .team: "Team"
+        case .review: "Review"
+        }
+    }
+
+    // Where Next leads, or nil while this step cannot be left: a team needs a brief, and
+    // the last step starts the swarm instead.
+    func next(for draft: SwarmDraft) -> SwarmWizardStep? {
+        if self == .brief, draft.task.isBlank { return nil }
+        return SwarmWizardStep(rawValue: rawValue + 1)
+    }
+
+    var previous: SwarmWizardStep? { SwarmWizardStep(rawValue: rawValue - 1) }
+}
+
+// The New swarm dialog over a session's page. It sets up the session's own first swarm,
+// whose draft the store keeps, or a further swarm planned from a running one, whose
+// draft the band's model keeps. Closing it keeps the draft either way.
+struct SwarmWizardHost: View {
+    let sessionID: UUID
+    let model: SwarmBandModel
+
+    @Environment(SwarmStore.self) private var swarms: SwarmStore?
+    @Environment(ProjectStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var creating = false
+
+    // Whether the dialog stands over this session. A draft that has just started a swarm
+    // gives way to its board at once.
+    static func shows(_ sessionID: UUID, swarms: SwarmStore?, model: SwarmBandModel) -> Bool {
+        model.planning || (swarms?.openDraft(for: sessionID) != nil && swarms?.membership(of: sessionID) == nil)
+    }
+
+    private var shown: Bool { Self.shows(sessionID, swarms: swarms, model: model) }
+    private var lead: ChatSession? { store.session(swarms?.membership(of: sessionID)?.swarm.id ?? sessionID) }
+
+    var body: some View {
+        let shown = shown
+        // The backdrop and the card come and go as separate layers, the way a dialog
+        // does, so the dimming fades while only the card rises into place.
+        ZStack {
+            if shown {
+                Theme.scrim
+                    .contentShape(Rectangle())
+                    .transition(.dialogBackdrop(reduceMotion: reduceMotion))
+                    .accessibilityHidden(true)
+            }
+            if shown, let swarms, let lead, let draft = binding(swarms) {
+                GeometryReader { geo in
+                    SwarmWizard(session: lead, draft: draft, step: Bindable(model).step,
+                                separate: model.planning, creating: creating,
+                                start: { start(lead, swarms: swarms) }, cancel: { cancel(swarms) })
+                        .frame(width: min(SwarmCanvasMetrics.wizardWidth, max(0, geo.size.width - Space.xxxl * 2)),
+                               height: min(SwarmCanvasMetrics.wizardHeight, max(0, geo.size.height - Space.xxxl * 2)))
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                        .floatingCard(cornerRadius: Radius.floating)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .transition(.dialogCard(reduceMotion: reduceMotion))
+            }
+        }
+        // A closed dialog stays in the tree while it fades, and takes no clicks meanwhile.
+        .allowsHitTesting(shown)
+        .onChange(of: shown) { _, shown in
+            if shown { model.step = .brief }
+        }
+    }
+
+    private func binding(_ swarms: SwarmStore) -> Binding<SwarmDraft>? {
+        if model.planning {
+            guard let draft = model.next else { return nil }
+            return Binding(get: { model.next ?? draft }, set: { model.next = $0 })
+        }
+        guard let draft = swarms.openDraft(for: sessionID) else { return nil }
+        return Binding(get: { swarms.openDraft(for: sessionID) ?? draft },
+                       set: { value in swarms.editDraft(sessionID) { $0 = value } })
+    }
+
+    private func cancel(_ swarms: SwarmStore) {
+        guard !creating else { return }
+        if model.planning {
+            model.stopPlanning()
+        } else {
+            swarms.closeSetup(for: sessionID)
+        }
+    }
+
+    // A first swarm starts in this session. A further one needs a session of its own
+    // with its own worktree, so the coordinator is made first and the draft moves to it.
+    private func start(_ lead: ChatSession, swarms: SwarmStore) {
+        guard !creating else { return }
+        guard model.planning, let draft = model.next else {
+            swarms.startDraft(sessionID)
+            return
+        }
+        creating = true
+        Task { @MainActor in
+            defer { creating = false }
+            switch await SwarmActions.createCoordinator(from: lead, store: store) {
+            case .failure(let failure):
+                model.next?.refusal = failure.message
+            case .success(let created):
+                model.finishPlanning()
+                swarms.openSetup(for: created.id)
+                swarms.editDraft(created.id) { $0 = draft }
+                if swarms.startDraft(created.id) {
+                    swarms.finishSetup(for: created.id)
+                    swarms.pendingBoard = created.id
+                }
+                store.selectSession(created.id)
+            }
+        }
+    }
+}
+
+// The card itself: a header with the step track, one step at a time in the middle, and
+// Back, Next or Start and Cancel along the bottom.
+struct SwarmWizard: View {
     let session: ChatSession
     @Binding var draft: SwarmDraft
-    let namespace: Namespace.ID
+    @Binding var step: SwarmWizardStep
+    // A further swarm, which starts in a session of its own.
     let separate: Bool
     let creating: Bool
     let start: () -> Void
+    let cancel: () -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var settings
     @Environment(DialogPresenter.self) private var dialogs
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var portraits
     @State private var focused = false
     @State private var refusals = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var forward = true
     private typealias Metrics = SwarmCanvasMetrics
 
     private var installed: [AgentKind] { runner.catalog.availableAgents }
     private var blocked: String? { swarms?.nonGitProjectName(for: session.id) }
     private var locked: Bool { draft.queued || creating || draft.briefedAt != nil }
+    private static let blankBrief = "Say what the team should do."
 
     private var preview: [SwarmCanvasSeat] {
         let avatars = settings.agentAvatars
@@ -42,48 +171,72 @@ struct SwarmPlanner: View {
     var body: some View {
         let seats = preview
         GeometryReader { geo in
-            let split = geo.size.width >= Metrics.planSplit
-            if split {
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        ScrollView { form(seats, across: true).padding(Space.pane) }
-                        startBar
-                    }
-                    .frame(width: Metrics.planForm)
-                    Hairline(axis: .vertical)
-                    ScrollView { outline(seats, narrow: false).padding(Space.pane) }
-                        .background(Theme.statusBand)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Space.xxxl) {
-                            form(seats, across: geo.size.width > Metrics.stacked)
-                            outline(seats, narrow: geo.size.width < Metrics.compact)
-                        }
+            let narrow = geo.size.width < Metrics.compact
+            VStack(spacing: 0) {
+                header
+                ScrollView {
+                    page(seats, narrow: narrow)
                         .padding(Space.pane)
-                        .frame(maxWidth: Metrics.planner)
-                        .frame(maxWidth: .infinity)
-                    }
-                    startBar
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .id(step)
+                        .transition(.stepPage(forward: forward, reduceMotion: reduceMotion))
                 }
+                footer
             }
         }
+        .background(Theme.background)
+        .focusBoundary()
         .motion(Motion.reveal, value: draft.queued)
+        .motion(Motion.reveal, value: draft.refusal)
         .motion(Motion.control, value: draft.pattern)
         .motion(Motion.control, value: draft.shownWorkers)
         .motion(Motion.control, value: draft.workers == nil)
         .motion(Motion.control, value: draft.verifies)
-        .onAppear { focused = true }
+        .onAppear { focused = step == .brief }
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
         .accessibilityLabel("New swarm")
-        .accessibilityIdentifier("swarm-planner")
+        .accessibilityIdentifier("swarm-wizard")
     }
 
-    private func form(_ seats: [SwarmCanvasSeat], across: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxxl) {
+    private var header: some View {
+        let track = StepTrack(steps: SwarmWizardStep.allCases.map(\.title), current: step.rawValue)
+        let title = HStack(spacing: Space.md) {
+            RailGlyph(tool: .swarm, colour: RailTool.swarm.mark)
+            Text("New swarm").font(Typography.title).accessibilityAddTraits(.isHeader)
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.lg) {
+                title
+                Spacer(minLength: Space.lg)
+                track
+            }
+            .padding(.horizontal, Space.pane)
+            .headerBand()
             VStack(alignment: .leading, spacing: Space.md) {
-                Text("New swarm").font(Typography.display).accessibilityAddTraits(.isHeader)
+                title
+                track
+            }
+            .padding(Space.pane)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .overlay(alignment: .bottom) { Hairline() }
+        }
+    }
+
+    @ViewBuilder private func page(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
+        switch step {
+        case .brief: briefPage
+        case .team: teamPage(seats, narrow: narrow)
+        case .review: reviewPage(seats, narrow: narrow)
+        }
+    }
+
+    // MARK: - Steps
+
+    private var briefPage: some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.sm) {
                 SwarmLocation(session: session)
                 if separate {
                     Text("The coordinator will start in a new session with its own worktree.")
@@ -101,20 +254,50 @@ struct SwarmPlanner: View {
                     }
                 }
                 SwarmBriefField(draft: draft, focused: $focused, font: .systemFont(ofSize: Typography.Size.body),
-                                height: Theme.subHeaderHeight,
-                                start: submit, edit: { change in change(&draft) }, expanded: true)
+                                height: Metrics.wizardBrief,
+                                start: advance, edit: { change in change(&draft) })
                     .modifier(BriefRefusal(refusals: refusals))
             }
             .disabled(locked)
-            patterns(across: across)
-                .disabled(locked)
+        }
+        .onAppear { focused = true }
+    }
+
+    private func teamPage(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.xxxl) {
+            patterns(across: !narrow)
             VStack(alignment: .leading, spacing: Space.md) {
                 Text("Team").font(Typography.body.weight(.semibold))
                 SwarmConfiguration(draft: $draft, lead: session.agent, installed: installed, seats: seats)
                     .padding(Space.lg)
                     .cardSurface()
             }
-            .disabled(locked)
+        }
+        .disabled(locked)
+    }
+
+    private func reviewPage(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.sm) {
+                HStack {
+                    Text("Brief").font(Typography.detail).foregroundStyle(.secondary)
+                    Spacer(minLength: Space.sm)
+                    InlineLink(title: "Edit") { go(to: .brief) }
+                        .disabled(locked)
+                }
+                Text(draft.task.trimmed).font(Typography.body)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if !draft.attachments.isEmpty {
+                    Label(counted(draft.attachments.count, "file") + " attached", systemImage: "paperclip")
+                        .font(Typography.detail).foregroundStyle(.secondary)
+                }
+            }
+            .padding(Space.card)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface()
+            outline(seats, narrow: narrow)
         }
     }
 
@@ -245,7 +428,7 @@ struct SwarmPlanner: View {
                                 GhostHead(colour: seat.colour, role: seat.role.tile, width: SwarmMetrics.seatHead)
                                     .accessibilityHidden(true)
                             } else {
-                                SwarmSeatPortrait(seat: seat, size: SwarmMetrics.seatHead, namespace: namespace)
+                                SwarmSeatPortrait(seat: seat, size: SwarmMetrics.seatHead, namespace: portraits)
                             }
                             VStack(alignment: .leading, spacing: Space.xxs) {
                                 Text(seat.name).font(Typography.label).lineLimit(1)
@@ -334,50 +517,91 @@ struct SwarmPlanner: View {
         .accessibilityHidden(true)
     }
 
-    private var startBar: some View {
+    // MARK: - Footer
+
+    private var footer: some View {
+        SheetFooter(primary: primary, secondary: back, dismissTitle: "Cancel", dismiss: cancel) {
+            footnote
+        }
+    }
+
+    private var back: SheetAction? {
+        guard let previous = step.previous else { return nil }
+        return SheetAction(title: "Back", icon: "chevron.left", enabled: !locked) { go(to: previous) }
+    }
+
+    private var primary: SheetAction {
+        let shortcut = KeyboardShortcut(.return, modifiers: .command)
+        guard step == .review else {
+            let blank = step == .brief && draft.task.isBlank
+            return SheetAction(title: "Next", icon: "chevron.right", enabled: !locked && !blank, shortcut: shortcut,
+                               hint: "⌘↩", blockedReason: blank ? Self.blankBrief : nil,
+                               onBlockedClick: refuse, action: advance)
+        }
         let later = !separate && swarms?.startsLater(session.id) == true
-        let text = draft.hints.sessions.map { "Plan for \($0) sessions. The coordinator can adjust the team." }
-            ?? "Each member runs in a separate session."
-        return VStack(alignment: .leading, spacing: Space.md) {
-            if let problem = blocked.map({ "\($0) is not a Git repository. Run git init there before starting." }) ?? draft.refusal {
+        let title = creating ? "Preparing worktree" : draft.queued ? "Starts after this turn"
+            : later ? "Start when this turn ends" : "Start swarm"
+        return SheetAction(title: title, icon: "point.3.connected.trianglepath.dotted",
+                           enabled: !locked && !draft.task.isBlank && blocked == nil, shortcut: shortcut, hint: "⌘↩",
+                           blockedReason: blocked.map { "\($0) is not a Git repository." }, action: submit)
+    }
+
+    // What is in the way, or on the last step what the team will cost.
+    @ViewBuilder private var footnote: some View {
+        HStack(spacing: Space.md) {
+            if let problem = blocked.map({ "\($0) is not a Git repository. Run git init there before starting." })
+                ?? draft.refusal {
                 Text(problem).font(Typography.detail).foregroundStyle(Theme.warningText)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.fadeIn)
-            }
-            HStack(spacing: Space.lg) {
-                Label(text + " Usage adds up across sessions.", systemImage: "info.circle")
+            } else if step == .review {
+                Text((draft.hints.sessions.map { "Plan for \($0) sessions." } ?? "Each member runs in a separate session.")
+                     + " Usage adds up across sessions.")
                     .font(Typography.detail).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentTransition(.opacity)
-                if draft.queued {
-                    InlineLink(title: "Don't start") { draft.queued = false }
-                        .accessibilityIdentifier("swarm-unqueue")
-                }
-                ActionButton(title: creating ? "Preparing worktree" : draft.queued ? "Starts after this turn" :
-                                later ? "Start when this turn ends" : "Start swarm",
-                             tone: .green, height: ControlHeight.xl, icon: "point.3.connected.trianglepath.dotted",
-                             keyboardShortcut: KeyboardShortcut(.return, modifiers: .command),
-                             action: submit)
-                    .disabled(locked || draft.task.isBlank || blocked != nil)
-                    .accessibilityHint(draft.task.isBlank ? "Say what the team should do." : "")
-                    .accessibilityIdentifier("swarm-start")
+                    .transition(.fadeIn)
+            }
+            if draft.queued {
+                InlineLink(title: "Don't start") { draft.queued = false }
+                    .accessibilityIdentifier("swarm-unqueue")
+                    .transition(.fadeIn)
             }
         }
-        .padding(.horizontal, Space.pane)
-        .padding(.vertical, Space.lg)
-        .background(Theme.statusBand)
-        .overlay(alignment: .top) { Hairline(Theme.border) }
+        .accessibilityIdentifier("swarm-wizard-note")
+    }
+
+    // MARK: - Moving between steps
+
+    private func go(to target: SwarmWizardStep) {
+        guard target != step else { return }
+        forward = target.rawValue > step.rawValue
+        draft.refusal = nil
+        step = target
+    }
+
+    // Next from the brief or the team. A brief with nothing in it is refused where the
+    // answer goes: the field shakes once and takes the caret.
+    private func advance() {
+        guard !locked, dialogs.current == nil else { return }
+        guard let next = step.next(for: draft) else {
+            if step == .review { submit() } else { refuse() }
+            return
+        }
+        go(to: next)
+    }
+
+    private func refuse() {
+        draft.refusal = Self.blankBrief
+        if !reduceMotion { withAnimation(Motion.shake) { refusals += 1 } }
+        go(to: .brief)
+        focused = true
     }
 
     private func submit() {
         guard !locked, dialogs.current == nil else { return }
-        guard !draft.task.isBlank, blocked == nil else {
-            if draft.task.isBlank { draft.refusal = "Say what the team should do." }
-            if !reduceMotion { withAnimation(Motion.shake) { refusals += 1 } }
-            focused = true
-            return
-        }
+        guard !draft.task.isBlank else { return refuse() }
+        guard blocked == nil else { return }
         start()
     }
 }

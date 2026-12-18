@@ -313,7 +313,6 @@ struct SessionView: View {
             }
             .background(Theme.background)
             .overlay(alignment: .topLeading) { opinionLayer(session) }
-            .overlay(alignment: .topLeading) { briefFlightLayer }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })
             .environment(\.secondOpinionLineup, SecondOpinionLineup.reviewers(
@@ -321,7 +320,7 @@ struct SessionView: View {
             .onChange(of: tab) {
                 if tab != .explorer { fileReferenceReturn = false }
                 secondOpinion.close()
-                // The band a swarm is set up in lives on the conversation. The draft is kept.
+                // The New swarm dialog lives on the conversation. The draft is kept.
                 swarms?.closeSetup(for: sessionID)
                 // Choosing a tab asks to see it, so a maximized terminal gives the room back.
                 terminals.setMaximized(false, for: terminalScope)

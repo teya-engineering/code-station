@@ -240,32 +240,6 @@ struct SwarmBandRulesTests {
         #expect(course.centre(at: 2) == course.centre(at: 1))
     }
 
-    // The seat takes its mark when the brief lands on it, not when it sets off, and a
-    // second flight replaces the first.
-    @Test func aBriefIsInTheAirUntilItLands() async throws {
-        let model = SwarmBandModel()
-        model.carryBrief(from: CGPoint(x: 80, y: 200), to: CGPoint(x: 900, y: 40), toSeat: true)
-        let up = try #require(model.briefFlight)
-        #expect(model.briefAloft)
-        #expect(up.duration == Motion.flightHomeDuration)
-        #expect(model.seatHops == 0)
-        // Other suites keep the main actor busy, so the landing is waited for, not timed.
-        for _ in 0..<600 where model.briefAloft { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(!model.briefAloft)
-        #expect(model.seatHops == 1)
-
-        model.carryBrief(from: up.to, to: up.from, toSeat: false, delay: 0.05)
-        let down = try #require(model.briefFlight)
-        #expect(down.id != up.id)
-        #expect(down.duration > up.duration)
-        #expect(model.briefAloft)
-        model.dropBrief()
-        #expect(!model.briefAloft && model.briefFlight == nil)
-        // A brief that was dropped never lands, and one on its way down does not hop the seat.
-        try await Task.sleep(for: .seconds(down.delay + down.duration + 0.15))
-        #expect(model.seatHops == 1)
-    }
-
     @Test func theTeamOpensInPlaceOfTheBoardOrCardAndClosesOnEscape() {
         let model = SwarmBandModel()
         model.openBoard()
@@ -430,7 +404,9 @@ struct SwarmBandRenderingTests {
     }
 
 
-    @Test func theBriefEditorRejectsBlankInputAndStartsOnlyOnReturn() async throws {
+    // Return in the brief moves on to the team, never past a blank brief, and the swarm
+    // starts only from the last step.
+    @Test func theBriefStepRefusesABlankBriefAndStartWaitsForTheLastStep() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "delivery")
@@ -460,14 +436,25 @@ struct SwarmBandRenderingTests {
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         await settle(host.view)
         #expect(fixture.begun.isEmpty && swarms.openDraft(for: lead.id)?.refusal != nil)
+        #expect(model.step == .brief)
         editor.insertText("Add retries.", replacementRange: editor.selectedRange())
         editor.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
         editor.insertText("Test timeouts.", replacementRange: editor.selectedRange())
         await settle(host.view)
         #expect(swarms.openDraft(for: lead.id)?.task == "Add retries.\nTest timeouts.")
         #expect(fixture.begun.isEmpty)
-        try capture(host.view, name: "canvas-brief", reduceMotion: false)
+        try capture(host.view, name: "wizard-brief", reduceMotion: false)
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        await settle(host.view)
+        #expect(model.step == .team && fixture.begun.isEmpty)
+        try capture(host.view, name: "wizard-team", reduceMotion: false)
+        model.step = .review
+        await settle(host.view)
+        try capture(host.view, name: "wizard-review", reduceMotion: false)
+        let start = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        #expect(window.performKeyEquivalent(with: start))
         await settle(host.view)
         #expect(fixture.begun.count == 1 && swarms.openDraft(for: lead.id) == nil)
         #expect(model.board != nil && swarms.swarm(lead.id)?.task == "Add retries.\nTest timeouts.")
@@ -486,8 +473,8 @@ struct SwarmBandRenderingTests {
         var body: some View {
             Group {
                 if let draft {
-                    SwarmPlanner(session: lead, draft: .constant(draft), namespace: portraits,
-                                 separate: true, creating: false, start: {})
+                    SwarmWizard(session: lead, draft: .constant(draft), step: .constant(.review),
+                                separate: true, creating: false, start: {}, cancel: {})
                 } else {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: store, model: model, playback: playback,
                              namespace: portraits, new: {})

@@ -89,10 +89,10 @@ package final class SwarmStore {
     // Sessions whose swarm band the person tucked away. The band is whole by default, so
     // the team is in view from the moment a swarm starts.
     package private(set) var tuckedBands: Set<UUID> = []
-    // The swarm each session is setting up in its band. A draft is kept while its band is
-    // closed, so the brief is still there when the band opens again.
+    // The swarm each session is setting up. A draft is kept while its New swarm dialog is
+    // closed, so the brief is still there when the dialog opens again.
     package private(set) var drafts: [UUID: SwarmDraft] = [:]
-    // Sessions whose band is open on its draft.
+    // Sessions whose New swarm dialog is open on its draft.
     package private(set) var settingUp: Set<UUID> = []
     package var pendingBoard: UUID?
     package private(set) var loadError: String?
@@ -224,12 +224,12 @@ package final class SwarmStore {
 
     // MARK: - Setting up
 
-    // The draft a session's band shows now, if its band is open on one.
+    // The draft the session's New swarm dialog shows now, if the dialog is open.
     package func openDraft(for sessionID: UUID) -> SwarmDraft? {
         settingUp.contains(sessionID) ? drafts[sessionID] : nil
     }
 
-    // Whether a brief the person wrote waits behind a band that has been put away.
+    // Whether a brief the person wrote waits behind a New swarm dialog that was closed.
     package func keepsBrief(for sessionID: UUID) -> Bool {
         guard !settingUp.contains(sessionID), let draft = drafts[sessionID], draft.briefedAt == nil else {
             return false
@@ -237,17 +237,12 @@ package final class SwarmStore {
         return !draft.task.isBlank
     }
 
-    // The draft a session's band was last open on, for a band that is still on its way out.
-    package func keptDraft(for sessionID: UUID) -> SwarmDraft? {
-        drafts[sessionID].flatMap { $0.briefedAt == nil ? $0 : nil }
-    }
-
     // Whether a turn is running in the session, so a swarm started now has to wait for it.
     package func startsLater(_ sessionID: UUID) -> Bool {
         hands.isBusy(sessionID)
     }
 
-    // Opens the session's band on its draft, and starts a draft if it has none.
+    // Opens the session's New swarm dialog on its draft, and starts a draft if it has none.
     package func openSetup(for sessionID: UUID) {
         guard membership(of: sessionID) == nil, let session = store.session(sessionID) else { return }
         // A draft that already started a swarm has done its work.
@@ -258,7 +253,7 @@ package final class SwarmStore {
         settingUp.insert(sessionID)
     }
 
-    // Puts the band away and keeps the draft. A start that was waiting for the turn to
+    // Closes the dialog and keeps the draft. A start that was waiting for the turn to
     // end is called off, since nothing would show that it is still to come.
     package func closeSetup(for sessionID: UUID) {
         settingUp.remove(sessionID)
@@ -303,7 +298,7 @@ package final class SwarmStore {
         return true
     }
 
-    // The band has shown that the team is being briefed, so the draft has done its work.
+    // The swarm has started from the draft, so the draft has done its work.
     package func finishSetup(for sessionID: UUID) {
         guard drafts[sessionID]?.briefedAt != nil else { return }
         drafts[sessionID] = nil

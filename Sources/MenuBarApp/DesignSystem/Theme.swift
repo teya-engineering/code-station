@@ -290,6 +290,8 @@ enum Theme {
         light: NSColor(srgbRed: 0.886, green: 0.541, blue: 0.494, alpha: 1),
         dark: NSColor(srgbRed: 0.851, green: 0.388, blue: 0.357, alpha: 1))
 
+    // The dimming laid over a window while a dialog card stands in front of it.
+    static let scrim = Color.black.opacity(0.18)
     static let border = adaptive(
         light: NSColor(srgbRed: 0.46, green: 0.42, blue: 0.34, alpha: 0.1),
         dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.1))

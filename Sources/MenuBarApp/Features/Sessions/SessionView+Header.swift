@@ -281,7 +281,7 @@ extension SessionView {
     }
 
     // The seat is always on the chat's dock, so a swarm can be found without knowing a
-    // command. With no swarm it opens the panel one is started from. In a swarm it tucks
+    // command. With no swarm it opens the New swarm dialog. In a swarm it tucks
     // the band away and brings it back, counts the members with a turn running, and
     // carries a dot when one of them waits on the person while the band is tucked.
     @ViewBuilder
@@ -316,9 +316,8 @@ extension SessionView {
                     } action: { swarmSeatFrame = $0 }
                     .accessibilityIdentifier("swarm-seat")
             } else {
-                // A brief put away with the band waits on the seat as a diamond, once it
-                // has landed there.
-                let keeps = swarms.keepsBrief(for: sessionID) && !swarmBand.briefAloft
+                // A brief kept behind the closed New swarm dialog waits on the seat as a diamond.
+                let keeps = swarms.keepsBrief(for: sessionID)
                 HeaderDockSeat(icon: RailTool.swarm.symbol ?? "",
                                word: "Swarm",
                                isOpen: settingUp,
@@ -339,16 +338,6 @@ extension SessionView {
         }
     }
 
-    // A kept brief on its way between the setup band and the Swarm seat, drawn over the
-    // header and the page so neither clips it.
-    @ViewBuilder var briefFlightLayer: some View {
-        if tab == .conversation, !reduceMotion, let flight = swarmBand.briefFlight {
-            PostFlight(arc: PostArc(from: flight.from, to: flight.to, flat: true), colour: RailTool.swarm.mark,
-                       diamond: true, delay: flight.delay, duration: flight.duration, threaded: false)
-                .id(flight.id)
-        }
-    }
-
     // A session in a swarm keeps the seat even when the person has hidden it, since the
     // seat switches the size of the band.
     var showsSwarmSeat: Bool {
@@ -356,8 +345,8 @@ extension SessionView {
     }
 
     // One click or key for the seat: it tucks and untucks the band of the swarm this
-    // session is in, and with no swarm it opens and closes the band a swarm is set up in.
-    // Closing keeps what was written.
+    // session is in, and with no swarm it opens and closes the New swarm dialog. Closing
+    // keeps what was written.
     func toggleSwarm() {
         guard let swarms else { return }
         if swarmBand.board != nil {

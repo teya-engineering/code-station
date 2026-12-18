@@ -65,7 +65,6 @@ struct SwarmBandSeat: View {
     let isPicked: Bool
     let plays: HeadPlays
     let drops: Bool
-    let hidesHead: Bool
     let pick: () -> Void
 
     @Environment(SessionRunner.self) private var runner
@@ -80,7 +79,6 @@ struct SwarmBandSeat: View {
                            standing: head.tileStanding, width: SwarmMetrics.seatHead)
                     .headActs(hops: plays.hops, shakes: plays.shakes, bobbles: plays.bobbles, leans: plays.leans,
                               ring: head.face.colour, drops: drops)
-                    .swapsAtOnce(hidden: hidesHead)
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(verbatim: "@\(head.member.name)").font(Typography.label)
                     Text(state == .working ? activity : state.rawValue)

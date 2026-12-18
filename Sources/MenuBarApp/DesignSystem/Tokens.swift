@@ -315,9 +315,10 @@ enum SwarmCanvasMetrics {
     static let planKeyNarrow: CGFloat = 132
     static let planRow: CGFloat = 52
     static let planStages: CGFloat = 30
-    // The form beside the plan, and the width from which the two stand side by side.
-    static let planForm: CGFloat = 548
-    static let planSplit: CGFloat = 1080
+    // The New swarm dialog card at its largest, and the room its brief takes.
+    static let wizardWidth: CGFloat = 760
+    static let wizardHeight: CGFloat = 640
+    static let wizardBrief: CGFloat = 168
     static let muted: Double = 0.42
     // A post and an action in the activity list.
     static let postRow: CGFloat = 40
@@ -337,13 +338,6 @@ enum SwarmMetrics {
     static let seatLimit = 6
     static let teamWidth: CGFloat = 336
     static let record: CGFloat = 16
-    // The setup band starts with one line for the brief and a strip of actions.
-    // It grows with the brief up to the line limit, then scrolls.
-    static let bandSetup: CGFloat = 136
-    static let bandSetupStrip: CGFloat = 24
-    static let setupBriefLines = 4
-    // From one ghost head to the next in the row the team is shaped in.
-    static let setupHeadStep: CGFloat = 42
     // How much of the swarm's colour each of the band's surfaces takes over the card, on
     // paper and on charcoal: the floor from edge to edge, the record strip a step deeper,
     // and the selected member deepest. The plate is as deep as it can go on
@@ -354,7 +348,6 @@ enum SwarmMetrics {
     // The rail of the swarm's full colour down the band's leading edge.
     static let bandRail: CGFloat = 3
     static let setupHintWidth: CGFloat = 224
-    static let bandGlyph = ControlHeight.md
     static let stageHead: CGFloat = 40
     static let seatHead = ControlHeight.lg
     static let tuckedHead: CGFloat = 22
