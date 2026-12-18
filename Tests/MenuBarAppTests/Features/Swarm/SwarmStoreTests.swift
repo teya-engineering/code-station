@@ -307,6 +307,38 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.startBlocker(for: lead.id) == nil)
     }
 
+    @Test func endingASwarmDoesNotWakeAMemberWithPostsItWasOwed() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("sleeper", to: lead.id)
+        fixture.busy = [worker.id, lead.id]
+        try fixture.swarms.post(from: "coordinator", in: lead.id, text: "@sleeper report when done").get()
+        fixture.delivered = []
+        // As in the app: a stopped turn ends a moment later and reports it, and a delivered
+        // post starts a new turn.
+        var hands = fixture.hands()
+        hands.stop = { [unowned fixture] id in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(20))
+                fixture.busy.remove(id)
+                fixture.swarms.turnEnded(id)
+            }
+        }
+        hands.deliver = { [unowned fixture] id, prompt in
+            fixture.delivered.append((id, prompt))
+            fixture.busy.insert(id)
+            return true
+        }
+        fixture.swarms.hands = hands
+
+        try await fixture.swarms.end(lead.id).get()
+
+        #expect(fixture.delivered.isEmpty)
+        #expect(fixture.store.session(worker.id) == nil)
+        #expect(fixture.swarms.swarm(lead.id) == nil)
+    }
+
     @Test func aTuckedBandStaysTucked() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }

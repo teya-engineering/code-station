@@ -108,6 +108,9 @@ package final class SwarmStore {
     // of, and a copied build cache there can run to many gigabytes that outlive the swarm.
     @ObservationIgnored private let scratchRoot: URL
     @ObservationIgnored private var server: SwarmBoardServer?
+    // Swarms being ended. A stopped turn ending hands its member any posts it was owed,
+    // which would start a fresh turn the session cannot then be deleted in.
+    @ObservationIgnored private var ending: Set<UUID> = []
     // Names being added right now, so two calls racing for the same name cannot both win
     // while the first one's worktrees are still being cut.
     @ObservationIgnored private var adding: Set<String> = []
@@ -446,7 +449,8 @@ package final class SwarmStore {
     // tool, so a turn left running would keep calling a board that is gone and carry on
     // as if the swarm were still there.
     package func end(_ swarmID: UUID) async -> Result<Void, Swarm.Failure> {
-        guard let swarm = swarm(swarmID) else { return .success(()) }
+        guard let swarm = swarm(swarmID), ending.insert(swarmID).inserted else { return .success(()) }
+        defer { ending.remove(swarmID) }
         let team = swarm.team.filter { !$0.removed }
         swarm.live.forEach { hands.stop($0.sessionID) }
         var problems: [String] = []
@@ -529,7 +533,7 @@ package final class SwarmStore {
     }
 
     private func deliverUnread(to name: String, in swarmID: UUID) {
-        guard let swarm = swarm(swarmID), let member = swarm.member(named: name), !member.removed,
+        guard !ending.contains(swarmID), let swarm = swarm(swarmID), let member = swarm.member(named: name), !member.removed,
               store.session(member.sessionID) != nil, !hands.isBusy(member.sessionID) else { return }
         let posts = swarm.unread(for: name)
         guard let last = posts.last else { return }
