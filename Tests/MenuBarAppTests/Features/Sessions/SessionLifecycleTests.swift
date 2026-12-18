@@ -293,6 +293,26 @@ struct SessionLifecycleTests {
         #expect(!removed.contains("/elsewhere/third-fix"))
     }
 
+    @Test func suggestsAProjectTheAgentWorkedInUntilItIsTurnedDown() async throws {
+        let lead = try project(named: "lead")
+        let other = try project(named: "other")
+        let session = store.newSession(in: lead.id)
+        let input = try JSONSerialization.data(withJSONObject: ["file_path": other.path + "/a.swift"])
+        store.append(ChatMessage(role: .user, text: "Fix it everywhere"), to: session.id)
+        store.append(ChatMessage(role: .assistant, tools: [
+            ToolUse(id: "e", name: "Edit", input: String(decoding: input, as: UTF8.self), result: "ok")
+        ]), to: session.id)
+
+        await store.refreshProjectReach(session.id)
+        #expect(store.reachSuggestions(for: session.id).map(\.projectID) == [other.id])
+
+        store.dismissReach(other.id, in: session.id)
+        #expect(store.reachSuggestions(for: session.id).isEmpty)
+        #expect(store.session(session.id)?.dismissedReachProjectIDs == [other.id])
+        let saved = try JSONEncoder().encode(try #require(store.session(session.id)))
+        #expect(try JSONDecoder().decode(ChatSession.self, from: saved).dismissedReachProjectIDs == [other.id])
+    }
+
     @Test func attachingNotifiesBothConversationsAndKeepsTheirDrafts() async throws {
         let lead = try project(named: "lead")
         let session = store.newSession(in: lead.id)
