@@ -52,6 +52,26 @@ struct SwarmHostingTests {
         #expect(fixture.swarms.drafts[host.id] == nil)
     }
 
+    // Opening a new coordinator or member, even for a moment, lets go of the session on
+    // show. Its messages drop and reload, and the whole window flashes.
+    @Test func startingASwarmAndAddingAMemberKeepTheOpenChatLoaded() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        fixture.store.selection = .session(host.id)
+
+        let swarm = try await start("Outbox relay", for: host.id, in: fixture)
+        #expect(fixture.store.isTranscriptLoaded(host.id))
+
+        let member = try await fixture.add("relay", to: swarm.id)
+
+        #expect(fixture.store.isTranscriptLoaded(host.id))
+        #expect(fixture.store.selection == .session(host.id))
+        #expect(fixture.store.selectedProjectID == host.projectID)
+        let visited = fixture.store.history.back + [fixture.store.history.current].compactMap { $0 }
+        #expect(!visited.contains(.session(member.id)) && !visited.contains(.session(swarm.id)))
+    }
+
     @Test func aSecondSwarmAddsNoSidebarCard() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }

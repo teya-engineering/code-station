@@ -399,17 +399,10 @@ package final class SwarmStore {
 
         preparing.insert(hostID)
         defer { preparing.remove(hostID) }
-        // Creating a session opens it, but the person stays on the one they started from.
-        let selection = store.selection
-        let selectedProject = store.selectedProjectID
         let lead: ChatSession
         switch await createCoordinator(from: host) {
         case .failure(let failure): return refuse(failure.message)
         case .success(let made): lead = made
-        }
-        if store.selection == .session(lead.id) {
-            store.selection = selection
-            store.selectedProjectID = selectedProject
         }
         store.renameSession(lead.id, to: "Coordinator · \(draft.name.trimmed)")
         if var settings = host.settings {
@@ -446,13 +439,13 @@ package final class SwarmStore {
             }
             let choice = WorkspaceSessionChoice(sessionID: id, projects: projects, agent: host.agent,
                                                 model: host.settings?.model, agentAvatarName: host.agentAvatarName,
-                                                copyingLayout: true)
+                                                copyingLayout: true, opens: false)
             result = await SessionLifecycle.createWorkspaceSession(choice, in: workspace, store: store,
                                                                    worktrees: worktrees)
         } else if let project = store.project(host.projectID), host.workspaceID == nil {
             result = await SessionLifecycle.createWorktreeSession(
                 in: project, id: id, base: host.worktreeBranch, agent: host.agent, model: host.settings?.model,
-                agentAvatarName: host.agentAvatarName, store: store, worktrees: worktrees)
+                agentAvatarName: host.agentAvatarName, opens: false, store: store, worktrees: worktrees)
         } else {
             return .failure(Swarm.Failure("The project or workspace is no longer available."))
         }
@@ -848,11 +841,6 @@ package final class SwarmStore {
         }
         defer { adding.remove(key) }
 
-        // Creating a session opens it, but the person is watching something else. Cutting
-        // the worktrees takes a while, so where they were is only put back if the new
-        // session is what they now see; if they moved meanwhile, they stay where they went.
-        let selection = store.selection
-        let selectedProject = store.selectedProjectID
         let bot = SwarmBots.deal(to: swarm.team.count, coordinator: coordinator.agentAvatarName,
                                  bots: hands.bots())
         let created = await createSession(for: new, coordinator: coordinator, swarmID: swarmID, bot: bot)
@@ -861,11 +849,6 @@ package final class SwarmStore {
         case .failure(let failure): return .failure(failure)
         case .success(let made): session = made
         }
-        if store.selection == .session(session.id) {
-            store.selection = selection
-            store.selectedProjectID = selectedProject
-        }
-
         store.renameSession(session.id, to: "@\(new.name) · \(swarm.title)")
         var settings = Self.memberSettings(copying: coordinator.settings ?? SessionSettings(),
                                            defaults: hands.defaults(new.agent), agent: new.agent)
@@ -1028,13 +1011,13 @@ package final class SwarmStore {
                     WorkspaceProjectChoice(projectID: $0.projectID, useWorktree: true, base: $0.worktreeBranch)
                 },
                 agent: new.agent, model: model, agentAvatarName: bot, branch: branch,
-                copyingLayout: true)
+                copyingLayout: true, opens: false)
             result = await SessionLifecycle.createWorkspaceSession(choice, in: workspace, store: store,
                                                                    worktrees: worktrees)
         } else if let lead = checkouts.first, let project = store.project(lead.projectID) {
             result = await SessionLifecycle.createWorktreeSession(
                 in: project, id: sessionID, base: lead.worktreeBranch, branch: branch, agent: new.agent,
-                model: model, agentAvatarName: bot, store: store, worktrees: worktrees)
+                model: model, agentAvatarName: bot, opens: false, store: store, worktrees: worktrees)
         } else {
             return .failure(Swarm.Failure("The coordinator's project is no longer in the app."))
         }

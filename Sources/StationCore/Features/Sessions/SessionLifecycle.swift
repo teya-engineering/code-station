@@ -81,6 +81,7 @@ package enum SessionLifecycle {
                                       model: String? = nil, agentAvatarName: String? = nil,
                                       mode: SessionMode = .chat,
                                       carryChanges: Bool = false,
+                                      opens: Bool = true,
                                       store: ProjectStore,
                                       composer: SessionComposerStore? = nil,
                                       worktrees: WorktreeOperations = .live) async
@@ -125,7 +126,7 @@ package enum SessionLifecycle {
                                        worktreeBranch: created.branch,
                                        seed: .init(id: sessionID, agent: agent, model: model,
                                                    agentAvatarName: agentAvatarName,
-                                                   mode: mode)) {
+                                                   mode: mode, opens: opens)) {
             case .success(let session):
                 if let note { composer?.editDraft(session.id) { $0.text = note } }
                 return .success(session)
@@ -210,7 +211,7 @@ package enum SessionLifecycle {
                                    seed: .init(id: choice.sessionID, agent: choice.agent,
                                                model: choice.model,
                                                agentAvatarName: choice.agentAvatarName,
-                                               mode: choice.mode)) {
+                                               mode: choice.mode, opens: choice.opens)) {
         case .success(let session):
             if !notes.isEmpty {
                 composer?.editDraft(session.id) { $0.text = notes.joined(separator: "\n\n") }

@@ -1124,8 +1124,11 @@ package final class ProjectStore {
         package var mode: SessionMode = .chat
         package var isTroubleshooting = false
         package var troubleshootEnvironment: String?
+        // A session made for someone else, such as a swarm member, is not opened. Opening
+        // it would let go of the session on show and drop its messages until they reload.
+        package var opens = true
 
-        package init(id: UUID = UUID(), agent: AgentKind = .claudeCode, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, isTroubleshooting: Bool = false, troubleshootEnvironment: String? = nil) {
+        package init(id: UUID = UUID(), agent: AgentKind = .claudeCode, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, isTroubleshooting: Bool = false, troubleshootEnvironment: String? = nil, opens: Bool = true) {
             self.id = id
             self.agent = agent
             self.model = model
@@ -1133,6 +1136,7 @@ package final class ProjectStore {
             self.mode = mode
             self.isTroubleshooting = isTroubleshooting
             self.troubleshootEnvironment = troubleshootEnvironment
+            self.opens = opens
         }
     }
 
@@ -1164,7 +1168,7 @@ package final class ProjectStore {
         -> Result<ChatSession, PersistenceFailure> {
         let session = makeSession(from: seed, in: projectID, worktreePath: worktreePath,
                                   worktreeBranch: worktreeBranch)
-        return insertSession(session)
+        return insertSession(session, opens: seed.opens)
     }
 
     package func insertSession(in workspaceID: UUID, projects: [SessionProject],
@@ -1176,25 +1180,26 @@ package final class ProjectStore {
             return .failure(PersistenceFailure(
                 message: "The session could not start. The workspace's projects changed, or its own folder could not be made."))
         }
-        return insertSession(session)
+        return insertSession(session, opens: seed.opens)
     }
 
     // The caller may remove the worktree on failure. Only open the session once
     // the pending transcripts and the index that names the worktree are on disk.
-    private func insertSession(_ session: ChatSession) -> Result<ChatSession, PersistenceFailure> {
+    private func insertSession(_ session: ChatSession, opens: Bool) -> Result<ChatSession, PersistenceFailure> {
         markIndexDirty()
         writeNow(inserting: session)
         guard everythingIsSaved else {
             return .failure(persistenceFailure("The session could not be saved."))
         }
-        adopt(session)
+        adopt(session, opens: opens)
         return .success(session)
     }
 
-    private func adopt(_ session: ChatSession) {
+    private func adopt(_ session: ChatSession, opens: Bool = true) {
         transcript(for: session.id).isLoaded = true
         sessions.append(session)
         publishSidebarSessions()
+        guard opens else { return }
         selectedProjectID = session.projectID
         selection = .session(session.id)
         navigation.arrived()

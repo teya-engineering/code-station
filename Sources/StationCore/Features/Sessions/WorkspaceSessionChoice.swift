@@ -11,8 +11,9 @@ package struct WorkspaceSessionChoice: Equatable {
     // The projects are copied from an existing session, so the first one leads even if
     // the workspace's own lead has changed since.
     package var copyingLayout = false
+    package var opens = true
 
-    package init(sessionID: UUID, projects: [WorkspaceProjectChoice], agent: AgentKind, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, branch: String? = nil, copyingLayout: Bool = false) {
+    package init(sessionID: UUID, projects: [WorkspaceProjectChoice], agent: AgentKind, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, branch: String? = nil, copyingLayout: Bool = false, opens: Bool = true) {
         self.sessionID = sessionID
         self.projects = projects
         self.agent = agent
@@ -21,6 +22,7 @@ package struct WorkspaceSessionChoice: Equatable {
         self.mode = mode
         self.branch = branch
         self.copyingLayout = copyingLayout
+        self.opens = opens
     }
 }
 
