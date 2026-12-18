@@ -16,7 +16,7 @@ struct SwarmBoard: View {
     let request: SwarmBandModel.Board
     // The most room the panel may take under the band.
     let maxHeight: CGFloat
-    let showAll: () -> Void
+    let show: (String?) -> Void
     let close: () -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
@@ -34,7 +34,8 @@ struct SwarmBoard: View {
     @State private var missed = 0
     @State private var feedHeight: CGFloat = 0
     @State private var noticesHeight: CGFloat = 0
-    // How many times each post has been asked for by a tick or the latest post.
+    @State private var peek: (tick: SwarmRecord.Tick, x: CGFloat)?
+    // A repeat click on a tick still brings the row into view.
     @State private var shown: [String: Int] = [:]
     // The board has just been copied, which its copy button shows as a tick.
     @State private var copied = false
@@ -49,6 +50,8 @@ struct SwarmBoard: View {
             let shape = RoundedRectangle(cornerRadius: Radius.floating)
             VStack(spacing: 0) {
                 header(swarm, picked: picked)
+                timeline(swarm, viewer: member, heads: heads, picked: picked)
+                    .zIndex(1)
                 if let notices = swarm.notices, !notices.isEmpty {
                     SwarmNotices(notices: notices, faces: heads.mapValues(\.face),
                                  isWorking: { heads[$0]?.standing == .working || heads[$0]?.standing == .needsYou },
@@ -93,7 +96,7 @@ struct SwarmBoard: View {
             RailGlyph(tool: .swarm, colour: RailTool.swarm.mark)
             SheetTitle(name: "Board", count: swarm.posts.count) {
                 if let picked {
-                    RemovableChip(text: "@\(picked)", removeLabel: "Show the whole board", onRemove: showAll)
+                    RemovableChip(text: "@\(picked)", removeLabel: "Show the whole board", onRemove: { show(nil) })
                         .transition(.opacity)
                 }
                 HStack(spacing: Space.xxs) {
@@ -139,6 +142,45 @@ struct SwarmBoard: View {
         .headerBand(height: Theme.subHeaderHeight)
         .motion(Motion.control, value: requestsOnly)
         .motion(Motion.reveal, value: picked)
+    }
+
+    private func timeline(_ swarm: Swarm, viewer: Swarm.Member, heads: [String: SwarmHeads.Head],
+                          picked: String?) -> some View {
+        TimelineView(.everyMinute) { context in
+            SwarmRecordStrip(record: SwarmRecord(swarm, now: context.date), tints: heads.mapValues(\.face.colour),
+                             finished: swarm.isFinished, lit: picked) { tick, x in
+                peek = tick.map { ($0, x) }
+            } open: { tick in
+                peek = nil
+                show(tick.id)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let peek, let item = swarm.feed.first(where: { $0.id == peek.tick.id }) {
+                GeometryReader { geometry in
+                    let width = min(SwarmMetrics.recordPeek, max(0, geometry.size.width - Space.md * 2))
+                    Group {
+                        switch item {
+                        case .post(let post):
+                            SwarmPostRow(post: post, viewer: viewer.name, isUnfolded: .constant(false),
+                                         face: heads[post.from]?.face)
+                                .padding(.horizontal, Space.sm)
+                        case .event(let event):
+                            SwarmEventRow(event: event, base: swarms?.baseBranch(of: swarm.id), face: heads[event.member]?.face)
+                                .padding(.vertical, Space.xs)
+                        }
+                    }
+                    .floatingCard(cornerRadius: Radius.floating)
+                    .frame(width: width)
+                    .offset(x: max(Space.md, min(peek.x - width / 2, geometry.size.width - width - Space.md)),
+                            y: SwarmMetrics.record + Space.sm)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.fadeIn)
+            }
+        }
+        .motion(Motion.hover, value: peek?.tick.id)
     }
 
     // MARK: - Feed
@@ -190,7 +232,7 @@ struct SwarmBoard: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { feedHeight = $0 }
             }
             // The panel is as tall as what it holds, up to the room under the band.
-            .frame(height: max(0, min(feedHeight, maxHeight - Theme.subHeaderHeight - noticesHeight)))
+            .frame(height: max(0, min(feedHeight, maxHeight - Theme.subHeaderHeight - SwarmMetrics.record - noticesHeight)))
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.containerSize.height
                     >= geometry.contentSize.height - ControlHeight.xl
@@ -198,7 +240,7 @@ struct SwarmBoard: View {
                 atBottom = bottom
                 if bottom { missed = 0 }
             }
-            // A tick or the latest post asks for one line. Anything else opens the board
+            // A tick or the receipt asks for one line. Anything else opens the board
             // on its newest line.
             .task(id: request.serial) {
                 await Task.yield()
@@ -276,7 +318,7 @@ struct SwarmBoard: View {
             SwarmPostRow(post: post, viewer: viewer.name, isUnfolded: unfoldedBinding(post.number),
                          face: heads[post.from]?.face, dimmed: dimmed, fresh: Self.isFresh(row),
                          hover: { hover(row.id, $0) })
-            // The post a tick or the latest post asked for is marked once where it is.
+            // The post a tick asked for is marked once where it is.
             .washes(on: shown[row.id] ?? 0, colour: heads[post.from]?.face.colour ?? Theme.accent,
                     strength: 0.3, cornerRadius: Radius.control, outset: 0)
             .padding(.leading, layout.gutter)
@@ -294,8 +336,7 @@ struct SwarmBoard: View {
         case .receipt:
             if let total = swarm.mergedTotal {
                 SwarmReceipt(merged: swarm.team.count { $0.merged != nil }, total: total,
-                             base: swarms.baseBranch(of: swarm.id),
-                             crew: swarm.team.filter { $0.merged != nil }.compactMap { heads[$0.name]?.face })
+                             base: swarms.baseBranch(of: swarm.id))
                     .padding(.leading, layout.x(0) + Space.xl)
                     .padding(.trailing, Space.lg)
                     .padding(.vertical, Space.lg)
@@ -324,8 +365,7 @@ struct SwarmBoard: View {
 // faint wash and a rail in the colour of its lane, who it reached, what it is for, its
 // number and time, and what it said. Folded, it shows the first lines of what it said;
 // open, all of it. A click or Return on the row opens it in place, and the text of an
-// open post can be selected. Outside the board, such as on the band, it stays folded
-// and a click takes the person to the post on the board instead.
+// open post can be selected.
 struct SwarmPostRow: View {
     static let foldedLines = 2
     // Where the post's node sits beside it: level with the middle of its author's head.
@@ -340,13 +380,6 @@ struct SwarmPostRow: View {
     var face: SwarmFace? = nil
     // Faded while another member is picked.
     var dimmed = false
-    // Set where the row stands for its post somewhere else: a click goes there.
-    var open: (() -> Void)? = nil
-    // Arrives from below instead of from the side, for a row that takes another's place.
-    var rolls = false
-    // Lays paper under the card's wash, for a post shown on a floor of colour. The wash
-    // is see-through, so without it the card would sink into the floor.
-    let paper: Bool
     var hover: (Bool) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -357,16 +390,13 @@ struct SwarmPostRow: View {
     @FocusState private var focused: Bool
 
     init(post: Swarm.Post, viewer: String, isUnfolded: Binding<Bool>, face: SwarmFace? = nil, dimmed: Bool = false,
-         fresh: Bool = false, open: (() -> Void)? = nil, rolls: Bool = false, paper: Bool = false,
+         fresh: Bool = false,
          hover: @escaping (Bool) -> Void = { _ in }) {
         self.post = post
         self.viewer = viewer
         _isUnfolded = isUnfolded
         self.face = face
         self.dimmed = dimmed
-        self.open = open
-        self.rolls = rolls
-        self.paper = paper
         self.hover = hover
         _landed = State(initialValue: !fresh)
         _railDrawn = State(initialValue: !fresh)
@@ -383,9 +413,8 @@ struct SwarmPostRow: View {
             .buttonStyle(.plain)
             .focused($focused)
             .accessibilityLabel(spoken)
-            .accessibilityValue(open != nil ? "" : isUnfolded ? "Open" : "Folded")
-            .accessibilityHint(open != nil ? "Opens the board at this post"
-                : isUnfolded ? "Folds the post" : "Shows the whole post")
+            .accessibilityValue(isUnfolded ? "Open" : "Folded")
+            .accessibilityHint(isUnfolded ? "Folds the post" : "Shows the whole post")
             words
         }
         .smoothlyResizes(when: isUnfolded)
@@ -395,7 +424,6 @@ struct SwarmPostRow: View {
         .padding(.trailing, Space.md + Space.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(wash(hovering ? SwarmMetrics.postWashLit : SwarmMetrics.postWash))
-        .background(paper ? Theme.card : Color.clear)
         // A post that has just landed is marked once in its author's colour.
         .washes(on: arrived, colour: tint, strength: 0.2, cornerRadius: 0, outset: 0)
         .overlay(alignment: .leading) {
@@ -409,7 +437,7 @@ struct SwarmPostRow: View {
         .overlay(shape.strokeBorder(wash(SwarmMetrics.postEdge)).allowsHitTesting(false))
         .overlay(FocusRingStroke(focused: focused, cornerRadius: Radius.control))
         .opacity(dimmed ? LoomInk.row : 1)
-        .offset(x: landed || rolls ? 0 : -Space.md, y: landed || !rolls ? 0 : Space.md)
+        .offset(x: landed ? 0 : -Space.md)
         .opacity(landed ? 1 : 0)
         .onPointerHover { inside in
             hovering = inside
@@ -443,7 +471,7 @@ struct SwarmPostRow: View {
     }
 
     private func act() {
-        if let open { open() } else { isUnfolded.toggle() }
+        isUnfolded.toggle()
     }
 
     private var folded: String {
@@ -700,8 +728,6 @@ struct SwarmReceipt: View {
     let merged: Int
     let total: Swarm.Merge
     var base: String? = nil
-    // The members whose work was merged, as a row of heads.
-    var crew: [SwarmFace] = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn = false
@@ -730,14 +756,6 @@ struct SwarmReceipt: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
-            HStack(spacing: -Space.sm) {
-                ForEach(Array(crew.enumerated()), id: \.offset) { index, face in
-                    BobbleHead(image: face.image, colour: face.colour, role: face.role, standing: .merged,
-                               width: SwarmMetrics.receiptHead)
-                        .arrivesInTurn(index)
-                }
-            }
-            .layoutPriority(-1)
         }
         .padding(Space.card)
         .surface(Theme.card, cornerRadius: Radius.card, border: Theme.dotOn.opacity(0.4))

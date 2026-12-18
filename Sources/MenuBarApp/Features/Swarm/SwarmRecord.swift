@@ -53,21 +53,18 @@ struct SwarmRecord: Equatable {
     }
 }
 
-// The strip that closes the band: the record drawn as ticks. A post is a tick in its
+// The strip above the board: the record drawn as ticks. A post is a tick in its
 // author's colour, taller and red for a problem, taller and green for a sign-off. A
 // merge is a green diamond. The shape and height say the kind, so it never rests on
 // colour. Pointing at a tick or giving it focus shows what it stands for, and a click
-// opens the board there.
+// scrolls the board to that line.
 struct SwarmRecordStrip: View {
     let record: SwarmRecord
     // Each member's colour, by name.
     let tints: [String: Color]
-    var tucked = false
     var finished = false
     // The member whose ticks stay lit while the rest dim.
     var lit: String? = nil
-    // Plays the rule drawing itself, for a band that has just arrived.
-    var draws = false
     // The tick under the pointer or with focus, and where its middle is along the strip.
     let point: (SwarmRecord.Tick?, CGFloat) -> Void
     let open: (SwarmRecord.Tick) -> Void
@@ -81,11 +78,11 @@ struct SwarmRecordStrip: View {
             ZStack(alignment: .bottomLeading) {
                 Rectangle()
                     .fill(Theme.border)
-                    .frame(width: drawn || !draws ? track : 0, height: SwarmMetrics.tieLine)
+                    .frame(width: drawn ? track : 0, height: SwarmMetrics.tieLine)
                     .offset(x: SwarmMetrics.recordLeading)
                 ForEach(record.ticks) { tick in
                     let x = SwarmMetrics.recordLeading + track * record.share(of: tick.date)
-                    SwarmRecordTick(tick: tick, colour: tints[tick.member] ?? Theme.dotOff, tucked: tucked,
+                    SwarmRecordTick(tick: tick, colour: tints[tick.member] ?? Theme.dotOff,
                                     dimmed: lit != nil && lit != tick.member,
                                     fresh: Date().timeIntervalSince(tick.date) < SwarmBoard.fresh,
                                     point: { point($0 ? tick : nil, x) }, open: { open(tick) })
@@ -95,32 +92,27 @@ struct SwarmRecordStrip: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottomLeading)
         }
-        .frame(height: tucked ? SwarmMetrics.recordTucked : SwarmMetrics.record)
+        .frame(height: SwarmMetrics.record)
         .background {
-            ZStack {
-                if !tucked {
-                    Theme.swarmStrip
-                    HStack {
-                        Text(record.start, format: .dateTime.hour().minute())
-                            .capsText()
-                            .foregroundStyle(Theme.secondaryTextOnWash)
-                        Spacer(minLength: 0)
-                        Text(finished ? "END" : "NOW").capsText().foregroundStyle(Theme.accent)
-                    }
-                    .padding(.leading, Space.pane)
-                    .padding(.trailing, Space.lg)
-                    .transition(.opacity)
-                    .accessibilityHidden(true)
-                }
+            HStack {
+                Text(record.start, format: .dateTime.hour().minute())
+                    .capsText()
+                    .foregroundStyle(Theme.secondaryTextOnWash)
+                Spacer(minLength: 0)
+                Text(finished ? "END" : "NOW").capsText().foregroundStyle(Theme.accent)
             }
+            .padding(.leading, Space.pane)
+            .padding(.trailing, Space.lg)
+            .accessibilityHidden(true)
         }
-        .overlay(alignment: .top) { if !tucked { Hairline(Theme.swarmEdge) } }
+        .background(Theme.swarmStrip)
+        .overlay(alignment: .top) { Hairline(Theme.swarmEdge) }
         .overlay(alignment: .bottom) { Hairline(Theme.swarmEdge) }
         .motion(Motion.hover, value: lit)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Posts over time")
         .onAppear {
-            guard draws, !drawn else { return }
+            guard !drawn else { return }
             guard !reduceMotion else { return drawn = true }
             withAnimation(Motion.draw.delay(Motion.revealDuration)) { drawn = true }
         }
@@ -131,11 +123,10 @@ struct SwarmRecordStrip: View {
     private var now: some View {
         Capsule()
             .fill(Theme.accent)
-            .frame(width: SwarmMetrics.tailLine, height: tucked ? SwarmMetrics.recordTucked : SwarmMetrics.tickTall.height)
+            .frame(width: SwarmMetrics.tailLine, height: SwarmMetrics.tickTall.height)
             .overlay(alignment: .top) {
-                if !tucked {
+                if !finished {
                     PulsingDot(colour: Theme.accent, size: SwarmMetrics.stateDot)
-                        .opacity(finished ? 0 : 1)
                         .offset(y: -SwarmMetrics.stateDot / 3)
                 }
             }
@@ -146,7 +137,6 @@ struct SwarmRecordStrip: View {
 private struct SwarmRecordTick: View {
     let tick: SwarmRecord.Tick
     let colour: Color
-    let tucked: Bool
     let dimmed: Bool
     let point: (Bool) -> Void
     let open: () -> Void
@@ -156,11 +146,10 @@ private struct SwarmRecordTick: View {
     @State private var landed: Bool
     @FocusState private var focused: Bool
 
-    init(tick: SwarmRecord.Tick, colour: Color, tucked: Bool, dimmed: Bool, fresh: Bool,
+    init(tick: SwarmRecord.Tick, colour: Color, dimmed: Bool, fresh: Bool,
          point: @escaping (Bool) -> Void, open: @escaping () -> Void) {
         self.tick = tick
         self.colour = colour
-        self.tucked = tucked
         self.dimmed = dimmed
         self.point = point
         self.open = open
@@ -173,7 +162,7 @@ private struct SwarmRecordTick: View {
                 .offset(y: landed ? 0 : -SwarmMetrics.record)
                 .opacity(landed ? (dimmed ? LoomInk.row : 1) : 0)
                 .frame(width: SwarmMetrics.tickHit.width,
-                       height: tucked ? SwarmMetrics.recordTucked : SwarmMetrics.tickHit.height,
+                       height: SwarmMetrics.tickHit.height,
                        alignment: .bottom)
                 .contentShape(Rectangle())
         }
@@ -188,7 +177,7 @@ private struct SwarmRecordTick: View {
         .motion(Motion.hover, value: hovering)
         .motion(Motion.hover, value: dimmed)
         .accessibilityLabel(tick.label)
-        .accessibilityHint("Opens the board there")
+        .accessibilityHint("Scrolls to this line")
         .accessibilityIdentifier("swarm-tick-\(tick.id)")
         .onAppear {
             guard !landed else { return }
@@ -204,14 +193,14 @@ private struct SwarmRecordTick: View {
         let lifted = hovering || focused
         switch tick.kind {
         case .merge:
-            let side = (tucked ? SwarmMetrics.tickTucked : SwarmMetrics.tickMerge) + (lifted ? Space.xxs : 0)
+            let side = SwarmMetrics.tickMerge + (lifted ? Space.xxs : 0)
             SwarmDiamond()
                 .fill(Theme.dotOn)
                 .frame(width: side, height: side)
-                .padding(.bottom, tucked ? Space.xxs / 2 : Space.xxs)
+                .padding(.bottom, Space.xxs)
         case .post, .problem, .signOff:
             let size = tick.kind == .post ? SwarmMetrics.tick : SwarmMetrics.tickTall
-            let height = tucked ? SwarmMetrics.tickTucked : size.height + (lifted ? Space.xxs : 0)
+            let height = size.height + (lifted ? Space.xxs : 0)
             UnevenRoundedRectangle(topLeadingRadius: Space.xxs / 2, topTrailingRadius: Space.xxs / 2)
                 .fill(tick.kind == .problem ? Theme.deletion : tick.kind == .signOff ? Theme.dotOn : colour)
                 .frame(width: size.width, height: height)

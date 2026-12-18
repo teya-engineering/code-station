@@ -389,22 +389,18 @@ package final class SwarmStore {
         return names
     }
 
-    // How far each live worker's branch is ahead of the coordinator's checkout, for the
-    // member's card.
-    package func progress(in swarmID: UUID) async -> [String: SwarmGit.Progress] {
+    // Only the worker with its card open needs a Git read.
+    package func progress(of name: String, in swarmID: UUID) async -> SwarmGit.Progress? {
         guard let swarm = swarm(swarmID),
-              let coordinator = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return [:] }
-        var found: [String: SwarmGit.Progress] = [:]
-        for member in swarm.team where !member.removed && member.role == .worker {
-            guard let session = store.session(member.sessionID) else { continue }
-            var total: SwarmGit.Progress?
-            for pair in pairs(worker: session, coordinator: coordinator) {
-                guard let progress = await SwarmGit.progress(pair) else { continue }
-                total = (total ?? SwarmGit.Progress()) + progress
-            }
-            found[member.name] = total
+              let member = swarm.member(named: name), !member.removed, member.role == .worker,
+              let session = store.session(member.sessionID),
+              let coordinator = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return nil }
+        var total: SwarmGit.Progress?
+        for pair in pairs(worker: session, coordinator: coordinator) {
+            guard let progress = await SwarmGit.progress(pair) else { continue }
+            total = (total ?? SwarmGit.Progress()) + progress
         }
-        return found
+        return total
     }
 
     // The branch a member works on, for the member's card.

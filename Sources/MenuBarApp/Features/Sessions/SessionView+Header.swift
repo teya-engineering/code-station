@@ -291,7 +291,7 @@ extension SessionView {
             let settingUp = swarms.openDraft(for: sessionID) != nil && tab == .conversation
             if let (swarm, _) = swarms.membership(of: sessionID) {
                 let isOpen = !swarms.isBandTucked(sessionID)
-                let working = swarm.live.count { swarms.state(of: $0) == .active }
+                let working = swarm.live.count { swarms.state(of: $0) == .active && runner.question($0.sessionID) == nil }
                 let asking = swarm.live.first { runner.question($0.sessionID) != nil }
                 let finished = swarm.isFinished
                 let detail = asking.map { "@\($0.name) is waiting for you" }

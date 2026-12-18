@@ -190,4 +190,12 @@ struct SwarmLoomTests {
         // Even a large team leaves the rows most of the board.
         #expect(eight.gutter < SwarmMetrics.boardWidth / 2)
     }
+
+    @Test(arguments: [9, 17, 32, 100])
+    func aLargeTeamLeavesRoomForPosts(lanes: Int) {
+        let layout = LoomLayout(lanes: lanes)
+        #expect(layout.gutter < SwarmMetrics.boardWidth / 2)
+        #expect(layout.x(lanes - 1) + SwarmMetrics.laneRoom <= layout.gutter)
+        #expect(layout.x(lanes - 1) > layout.x(lanes - 2))
+    }
 }

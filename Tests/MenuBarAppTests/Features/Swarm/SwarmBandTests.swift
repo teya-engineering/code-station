@@ -52,41 +52,37 @@ struct SwarmBandRulesTests {
         #expect(young.share(of: start.addingTimeInterval(4)) < 0.2)
     }
 
-    @Test func aSwarmOfNineFitsANarrowPane() {
-        let layout = SwarmBandLayout(width: 620, seats: 9)
-        #expect(layout.seatWidth >= SwarmMetrics.stageSeatMin)
-        #expect(layout.seatX(0) >= layout.lead)
-        #expect(layout.seatX(8) + layout.seatWidth <= 620 - layout.trailing)
-        #expect(layout.lead + layout.stage + layout.trailing <= 620)
-        let heads = (0..<9).map(layout.headFrame)
-        #expect(zip(heads, heads.dropFirst()).allSatisfy { $0.maxX <= $1.minX })
-    }
-
-    @Test(arguments: [480.0, 620.0, 700.0, 940.0, 1400.0], [1, 4, 7, 10, 14])
-    func theTeamAlwaysFitsOnTheStage(width: CGFloat, seats: Int) {
+    @Test(arguments: [480.0, 620.0, 700.0, 940.0, 1400.0], [1, 4, 6, 7, 14, 32, 100])
+    func namesAndStatesAlwaysFitTogether(width: CGFloat, seats: Int) {
         let layout = SwarmBandLayout(width: width, seats: seats)
-        #expect(layout.lead + layout.stage + layout.trailing <= width + 0.001)
-        #expect(layout.seatX(0) >= layout.lead - 0.001)
-        #expect(layout.seatX(seats - 1) + layout.seatWidth <= layout.lead + layout.stage + 0.001)
-        #expect(layout.seatTop >= 0)
-        #expect(layout.seatTop + layout.seatHeight <= SwarmBandLayout.body)
+        if layout.showsSeats {
+            #expect(layout.height == SwarmMetrics.band)
+            #expect(layout.seatWidth >= SwarmMetrics.seatMin)
+            #expect(layout.seatWidth * CGFloat(seats) + Space.lg * 2 <= width + 0.001)
+            let heads = (0..<seats).map(layout.headFrame)
+            #expect(heads.allSatisfy { $0.minY >= SwarmMetrics.bandSummary && $0.maxY <= layout.height })
+            #expect(zip(heads, heads.dropFirst()).allSatisfy { $0.maxX <= $1.minX })
+        } else {
+            #expect(layout.height == SwarmMetrics.bandSummary)
+        }
     }
 
-    @Test func partsGiveWayAsThePaneNarrows() {
-        let wide = SwarmBandLayout(width: 1200, seats: 4)
-        #expect(wide.showsLatest && !wide.isNarrow && wide.showsLines && wide.showsNames)
-        let medium = SwarmBandLayout(width: 900, seats: 4)
-        #expect(!medium.showsLatest && !medium.isNarrow && medium.showsLines)
-        let narrow = SwarmBandLayout(width: 660, seats: 4)
-        #expect(!narrow.showsLatest && narrow.isNarrow && !narrow.showsLines && narrow.showsNames)
+    @Test func teamSizeAndPaneWidthBothLimitTheRow() {
+        #expect(SwarmBandLayout(width: 620, seats: 4).showsSeats)
+        #expect(!SwarmBandLayout(width: 480, seats: 4).showsSeats)
+        #expect(SwarmBandLayout(width: 1200, seats: 6).showsSeats)
+        #expect(!SwarmBandLayout(width: 2400, seats: 7).showsSeats)
+        #expect(!SwarmBandLayout(width: 1400, seats: 32).showsSeats)
     }
 
-    @Test func partsGiveWayAsTheTeamGrows() {
-        #expect(SwarmBandLayout(width: 1200, seats: 6).showsLines)
-        let dense = SwarmBandLayout(width: 1200, seats: 7)
-        #expect(!dense.showsLines && dense.showsNames && dense.head == SwarmMetrics.stageHead)
-        let crowd = SwarmBandLayout(width: 1200, seats: 10)
-        #expect(!crowd.showsLines && !crowd.showsNames && crowd.head == SwarmMetrics.stageHeadCrowd)
+    @Test(arguments: [1, 4, 32])
+    func finishedAndTuckedBandsNeverShowSeats(seats: Int) {
+        let finished = SwarmBandLayout(width: 1400, seats: seats, finished: true)
+        #expect(!finished.showsSeats && finished.height == SwarmMetrics.bandFinished)
+        for done in [true, false] {
+            let tucked = SwarmBandLayout(width: 1400, seats: seats, finished: done, tucked: true)
+            #expect(!tucked.showsSeats && tucked.height == SwarmMetrics.bandTucked)
+        }
     }
 
     private func head(_ member: Swarm.Member, _ standing: Swarm.Standing) -> SwarmHeads.Head {
@@ -114,8 +110,13 @@ struct SwarmBandRulesTests {
         let band = try members(swarm, picked: "api", busy: ["parser"], questions: questions)
         #expect(band.questions.map { $0.head.member.name } == ["parser", "api"])
         #expect(band.questions.map { $0.request } == [parser, api])
+        #expect(band.question(for: "api")?.request == api)
+        #expect(band.question(for: "removed")?.request == parser)
+        #expect(band.question(for: nil)?.request == parser)
         #expect(band.picked?.standing == .needsYou)
-        #expect(band.standings == [.standingBy, .stoodDown, .needsYou, .needsYou])
+        #expect(band.groups[.needsYou]?.map(\.member.name) == ["parser", "api"])
+        #expect(band.groups[.removed]?.map(\.member.name) == ["removed"])
+        #expect(band.seats.compactMap(\.member) == ["coordinator", "parser", "api"])
         #expect(band.canStop && band.working == 0 && band.standingBy == 1)
 
         let idle = try members(swarm, picked: "missing", questions: questions)
@@ -123,8 +124,7 @@ struct SwarmBandRulesTests {
         #expect(!idle.canStop)
         let working = try members(swarm, busy: ["parser"])
         #expect(working.working == 1 && working.standingBy == 2)
-        #expect(working.progressKey == band.progressKey)
-        #expect(working.progressKey != idle.progressKey)
+        #expect(idle.working == 0 && idle.standingBy == 1 && idle.questions.count == 2)
     }
 
     @Test func onlyTheCoordinatorHasCommandsAndStopEndsWithTheTeam() throws {
@@ -136,13 +136,45 @@ struct SwarmBandRulesTests {
         #expect(worker.picked?.isViewer == true)
         swarm.recordMerge(of: "parser", commits: 2, added: 10, removed: 3)
         let merged = try members(swarm)
-        #expect(merged.progressKey != running.progressKey)
+        #expect(merged.groups[.merged]?.map(\.member.name) == ["parser"])
+        #expect(merged.standingBy == 1)
         swarm.remove("parser")
         let finished = try members(swarm, picked: "parser", busy: [Swarm.coordinatorName])
         #expect(finished.finished && finished.showsCommands && !finished.canStop)
         #expect(finished.merged == ["parser"])
         #expect(finished.mergedTotal?.commits == 2)
         #expect(finished.picked?.standing == .stoodDown)
+    }
+
+    @Test func aGrowingTeamKeepsEveryMemberAndHighlightsQuestionsAfterAMerge() throws {
+        let names = (1...31).map { "worker-\($0)" }
+        var swarm = board(names)
+        for name in names.prefix(17) {
+            swarm.recordMerge(of: name, commits: 1, added: 10, removed: 1)
+        }
+        for name in names.prefix(16) { swarm.remove(name) }
+        let request = PermissionRequest.question(id: "17", [["question": "Continue?"]])
+        let band = try members(swarm, picked: "worker-1", busy: ["worker-17", "worker-31"],
+                               questions: ["worker-17": request])
+        #expect(band.heads.count == 32)
+        #expect(band.groups.values.reduce(0) { $0 + $1.count } == 32)
+        #expect(band.groups[.merged]?.count == 16)
+        #expect(band.merged.count == 17)
+        #expect(band.questions.first?.head.member.name == "worker-17")
+        #expect(band.working == 1 && band.standingBy == 14)
+        #expect(band.picked?.member.name == "worker-1")
+        #expect(!SwarmBandLayout(width: 1400, seats: band.seats.count).showsSeats)
+
+        for name in names.dropFirst(16).dropLast() { swarm.remove(name) }
+        let windingDown = try members(swarm)
+        #expect(!windingDown.finished && windingDown.seats.isEmpty)
+        swarm.remove("worker-31")
+        let done = try members(swarm)
+        #expect(done.finished && done.mergedTotal?.commits == 17)
+        #expect(done.groups[.finished]?.first?.member.role == .coordinator)
+        #expect(done.groups[.merged]?.count == 17)
+        #expect(done.groups[.removed]?.count == 14)
+        #expect(done.working == 0 && done.standingBy == 0)
     }
 
     @Test func aSeatAlwaysSaysItsStateInWords() {
@@ -234,6 +266,22 @@ struct SwarmBandRulesTests {
         #expect(model.seatHops == 1)
     }
 
+    @Test func theTeamOpensInPlaceOfTheBoardOrCardAndClosesOnEscape() {
+        let model = SwarmBandModel()
+        model.openBoard()
+        model.toggleTeam()
+        #expect(model.hasSurface && model.teamOpen && model.board == nil)
+        model.toggleMember("parser")
+        #expect(model.picked == "parser" && !model.teamOpen)
+        model.toggleTeam()
+        #expect(model.teamOpen && model.picked == nil)
+        model.openBoard(member: "parser")
+        #expect(!model.teamOpen && model.board?.member == "parser")
+        model.toggleTeam()
+        model.closeTop()
+        #expect(!model.hasSurface)
+    }
+
     @Test func theBandClosesTheCardBeforeTheBoard() {
         let model = SwarmBandModel()
         #expect(!model.hasSurface)
@@ -290,30 +338,35 @@ struct SwarmBandRenderingTests {
                                    preferences: fixture.scratch.preferences.store)
         let room = Room()
         let model = SwarmBandModel()
-        let host = NSHostingController(rootView: SwarmBandHost(sessionID: coordinator.id, model: model, seat: .zero, seatSpace: "window") {
-            Theme.background
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { room.chat = $0 }
-        }
-            .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms)
+        func screen(_ store: SwarmStore) -> some View {
+            SwarmBandHost(sessionID: coordinator.id, model: model, seat: .zero, seatSpace: "window") {
+                Theme.background
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { room.chat = $0 }
+            }
+            .environment(fixture.store).environment(fixture.runner).environment(store)
             .environment(settings)
             .appOverlays()
-            .environment(\._accessibilityReduceMotion, reduceMotion))
+            .environment(\._accessibilityReduceMotion, reduceMotion)
+        }
+        let host = NSHostingController(rootView: screen(fixture.swarms))
         host.sizingOptions = []
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 700),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: reduceMotion ? .darkAqua : .aqua)
         window.contentViewController = host
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
         // AppKit can shorten the window to fit the screen, so use the host's actual height.
-        for width in [1200.0, 900.0, 620.0] {
+        for width in [1200.0, 900.0, 620.0, 480.0] {
             window.setContentSize(CGSize(width: width, height: 700))
             fixture.swarms.setBandTucked(false, for: coordinator.id)
             await settle(host.view)
             #expect(abs(room.chat.width - width) < 1)
-            #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.band)) < 1)
+            let height = width == 480 ? SwarmMetrics.bandSummary : SwarmMetrics.band
+            #expect(abs(room.chat.height - (host.view.bounds.height - height)) < 1)
             try capture(host.view, name: "band-\(Int(width))", reduceMotion: reduceMotion)
 
             fixture.swarms.setBandTucked(true, for: coordinator.id)
@@ -335,6 +388,45 @@ struct SwarmBandRenderingTests {
         await settle(host.view)
         #expect(abs(room.chat.width - 1200) < 1)
         try capture(host.view, name: "band-card", reduceMotion: reduceMotion)
+
+        // Load a large team without creating a worktree for every test session.
+        model.closeAll()
+        var swarm = try #require(fixture.swarms.swarm(coordinator.id))
+        let url = fixture.scratch.path("team.json")
+        func loadTeam() throws -> SwarmStore {
+            try PersistentFile.saveJSON([swarm], to: url)
+            return SwarmStore(store: fixture.store, hands: fixture.hands(), url: url, scratchRoot: fixture.scratchRoot)
+        }
+        for index in 1...28 {
+            let session = try fixture.store.insertSession(in: coordinator.projectID, seed: .init(agent: .codex)).get()
+            let name = "worker-\(index)"
+            swarm.add(.init(name: name, role: .worker, sessionID: session.id, agent: .codex, token: name))
+            if index < 11 { fixture.busy.insert(session.id) }
+        }
+        for worker in swarm.team.suffix(17) {
+            swarm.recordMerge(of: worker.name, commits: 1, added: 125, removed: 98)
+            swarm.remove(worker.name)
+        }
+        window.setContentSize(CGSize(width: 620, height: 700))
+        host.rootView = screen(try loadTeam())
+        model.toggleTeam()
+        await settle(host.view)
+        #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandSummary)) < 1)
+        #expect(abs(room.chat.width - 620) < 1)
+        try capture(host.view, name: "band-team", reduceMotion: reduceMotion)
+        model.toggleMember("worker-28")
+        await settle(host.view)
+        try capture(host.view, name: "band-previous-member", reduceMotion: reduceMotion)
+
+        fixture.busy = []
+        for worker in swarm.team { swarm.remove(worker.name) }
+        model.openBoard(row: Loom.receiptID)
+        host.rootView = screen(try loadTeam())
+        window.setContentSize(CGSize(width: 480, height: 700))
+        await settle(host.view)
+        #expect(abs(room.chat.width - 480) < 1)
+        #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandFinished)) < 1)
+        try capture(host.view, name: "band-finished", reduceMotion: reduceMotion)
     }
 
     private func settle(_ view: NSView) async {

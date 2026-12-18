@@ -284,7 +284,7 @@ struct SwarmSetupBand: View {
                         }
                     }
                 }
-                .frame(maxWidth: SwarmMetrics.bandLatest)
+                .frame(maxWidth: SwarmMetrics.setupHintWidth)
                 .fixedSize(horizontal: true, vertical: false)
                 .transition(.fadeIn)
             }

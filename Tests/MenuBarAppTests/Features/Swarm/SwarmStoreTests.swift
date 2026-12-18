@@ -257,7 +257,7 @@ struct SwarmStoreTests {
         try GitRepo.run(["add", "."], in: worktree)
         try GitRepo.run(["commit", "-m", "Add the parser"], in: worktree)
 
-        #expect(await fixture.swarms.progress(in: lead.id)["parser"]
+        #expect(await fixture.swarms.progress(of: "parser", in: lead.id)
                 == SwarmGit.Progress(commits: 1, added: 3, removed: 0))
         #expect(await fixture.swarms.unmerged(in: lead.id) == ["parser"])
         _ = try await fixture.swarms.merge("parser", in: lead.id).get()

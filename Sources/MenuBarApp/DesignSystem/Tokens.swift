@@ -289,79 +289,50 @@ enum ReviewMetrics {
 // A swarm as a session shows it: the band under the tab deck, the board that hangs from
 // it, the crew strip in the sidebar and the panel one is started from.
 enum SwarmMetrics {
-    // The band under the tab deck, whole and tucked. Each height counts the record, the
-    // strip that closes the band.
-    static let band: CGFloat = 130
+    // A row of names only earns its space when each member can keep a readable label.
+    static let bandCompactWidth: CGFloat = 560
+    static let bandSummary: CGFloat = 60
+    static let bandTeam: CGFloat = 56
+    static let band = bandSummary + bandTeam
+    static let bandFinished: CGFloat = 52
     static let bandTucked: CGFloat = 40
-    // The band while a swarm is set up in it, with a brief of one line, and the strip that
-    // closes it where the record will be. The brief grows to this many lines, and the band
-    // with it, before it scrolls.
+    static let seatMin: CGFloat = 144
+    static let seatMax: CGFloat = 224
+    static let seatLimit = 6
+    static let teamWidth: CGFloat = 336
+    static let record: CGFloat = 16
+    // The setup band starts with one line for the brief and a strip of actions.
+    // It grows with the brief up to the line limit, then scrolls.
     static let bandSetup: CGFloat = 136
     static let bandSetupStrip: CGFloat = 24
     static let setupBriefLines = 4
     // From one ghost head to the next in the row the team is shaped in.
     static let setupHeadStep: CGFloat = 42
-    static let record: CGFloat = 16
-    static let recordTucked: CGFloat = 6
     // How much of the swarm's colour each of the band's surfaces takes over the card, on
     // paper and on charcoal: the floor from edge to edge, the record strip a step deeper,
-    // and the plate under the lead block deepest. The plate is as deep as it can go on
+    // and the selected member deepest. The plate is as deep as it can go on
     // paper before the amber of a waiting member stops reading on it.
     static let bandFloor: (light: CGFloat, dark: CGFloat) = (0.14, 0.10)
     static let bandStrip: (light: CGFloat, dark: CGFloat) = (0.19, 0.15)
     static let bandPlate: (light: CGFloat, dark: CGFloat) = (0.24, 0.21)
     // The rail of the swarm's full colour down the band's leading edge.
     static let bandRail: CGFloat = 3
-    // The fill of the pill that names a waiting member on the tucked band.
-    static let askWash: (light: CGFloat, dark: CGFloat) = (0.16, 0.22)
-    // The lead block at each width, the latest post beside the band's commands, and the
-    // pane widths under which the latest post and then the smaller readings give way.
-    static let bandLead: CGFloat = 304
-    static let bandLeadMin: CGFloat = 232
-    static let bandLeadMedium: CGFloat = 236
-    static let bandLeadNarrow: CGFloat = 176
-    static let bandLatest: CGFloat = 224
-    // The column of worded commands between the latest post and the band's glyph buttons.
-    static let bandCommands: CGFloat = 106
-    static let bandLatestBreak: CGFloat = 940
-    static let bandNarrowBreak: CGFloat = 700
-    // The tile behind the swarm's glyph, whole and tucked, and one segment of the meter
-    // that counts merged workers.
-    static let bandGlyph: CGFloat = ControlHeight.md
-    static let bandGlyphTucked: CGFloat = 22
-    static let meterSegment = CGSize(width: 22, height: 6)
-    static let meterSegmentMin: CGFloat = 5
-    // A seat on the stage: the head, the smaller one of a large team, the tucked one, the
-    // widest and narrowest a seat gets, its shelf, the room for the name and for the line
-    // under it, and the room kept under the seats.
+    static let setupHintWidth: CGFloat = 224
+    static let bandGlyph = ControlHeight.md
     static let stageHead: CGFloat = 40
-    static let stageHeadCrowd: CGFloat = 34
+    static let seatHead = ControlHeight.lg
     static let tuckedHead: CGFloat = 22
-    static let stageSeatMax: CGFloat = 140
-    static let stageSeatMin: CGFloat = 38
-    static let shelf: CGFloat = 3
-    static let seatName: CGFloat = 15
-    static let seatLine: CGFloat = 14
-    static let stageFoot: CGFloat = 7
-    // Past these many seats the lines under the names give way, then the names.
-    static let seatsBeforeDense = 6
-    static let seatsBeforeCrowd = 9
-    // The rings round a head: the amber one of a member that waits, and the accent one
-    // of the member that is picked. Each is this much wider than the head.
-    static let seatHalo: CGFloat = 6
-    static let seatPick: CGFloat = 10
     // The arcs from a picked head to the members it traded posts with: the thinnest, how
     // much each post adds, and the most posts that count.
     static let tieLine: CGFloat = 1
     static let tieStep: CGFloat = 0.5
     static let tieLimit = 4
     // A tick on the record: the room it takes clicks in, a post's mark, the taller one of
-    // a problem or a sign-off, a merge's diamond, and each when the band is tucked.
+    // a problem or a sign-off, and a merge's diamond.
     static let tickHit = CGSize(width: 11, height: 15)
     static let tick = CGSize(width: 2, height: 7)
     static let tickTall = CGSize(width: 3, height: 11)
     static let tickMerge: CGFloat = 7
-    static let tickTucked: CGFloat = 4
     // Where the record's ticks start and stop, clear of the time it began and of "now".
     static let recordLeading: CGFloat = 64
     static let recordTrailing: CGFloat = 48
@@ -383,16 +354,13 @@ enum SwarmMetrics {
     // The state dot on a tile's corner, and the larger one that carries a tick.
     static let tileDot: CGFloat = 10
     static let tileTick: CGFloat = 13
-    // A bobblehead's head on its own: beside a member's name in a line of text, and in
-    // the row of heads on the receipt.
+    // Heads beside a member's name in a line of text or on the board.
     static let postHead: CGFloat = ControlHeight.sm
     static let receiptHead: CGFloat = ControlHeight.md
-    // The ring that stands in for a member still to join, and how far a head hops and
-    // drops.
-    static let seatGhost: CGFloat = 30
+    // How far a head hops and drops.
     static let headHop: CGFloat = 6
     static let headDrop: CGFloat = 26
-    // A head carried between the band's two sizes: how far it leans into the move, how far
+    // A head carried from setup to its seat: how far it leans into the move, how far
     // it rocks each way as it settles where it lands, how high it rises off its line on the
     // way out and on the way back, and how far its one ring spreads.
     static let headLean: Double = 10
@@ -406,6 +374,7 @@ enum SwarmMetrics {
     static let trunk: CGFloat = 24
     static let laneStep: CGFloat = 20
     static let laneStepTight: CGFloat = 14
+    static let laneSpanMax: CGFloat = 112
     static let lanesBeforeTight = 5
     static let laneRoom: CGFloat = 20
     // How far above a row's mark a lane starts to bend into or out of the trunk.
@@ -445,7 +414,7 @@ enum SwarmMetrics {
     static let eventRow: CGFloat = 26
     static let nowRow: CGFloat = 34
     // The card a member's head opens, the head on it, and its pointer.
-    static let memberCard: CGFloat = 308
+    static let memberCard = teamWidth
     static let cardHead: CGFloat = 40
     static let cardNotch = CGSize(width: 12, height: 6)
     // The crew strip in the foot of a coordinator's card in the sidebar: its height, the

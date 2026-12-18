@@ -430,7 +430,7 @@ enum Theme {
     }
 
     // What the swarm band is made of: a floor of the swarm's colour mixed into the card,
-    // the record strip a step deeper and the plate under the task deepest, with a rail of
+    // the record strip a step deeper and the selected member deepest, with a rail of
     // the full colour. Each is solid, so a mark can cut its edge out of the one it sits
     // on. WarningContrastTests measures the words on them.
     static let swarmFloor = swarmSurface(SwarmMetrics.bandFloor)
