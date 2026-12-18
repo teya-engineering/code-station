@@ -207,28 +207,36 @@ struct SwarmRun: View {
         let lead = store.session(swarm.id)
         let state = playback.live ? data.runState : "Replay"
         let requests = data.members.questions
+        let switcher = switcher(lead: lead)
+        let mark = switcher.markLabel
         return HStack(spacing: Space.md) {
             VStack(alignment: .leading, spacing: Space.md) {
                 HStack(spacing: Space.md) {
                     HStack(spacing: Space.sm) {
                         Text(swarm.title).font(Typography.display).lineLimit(1)
+                        if mark != nil {
+                            Circle()
+                                .fill(Theme.attention)
+                                .frame(width: Space.sm, height: Space.sm)
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+                                .accessibilityHidden(true)
+                        }
                         MenuChevron()
                     }
                     .contentShape(Rectangle())
                     .hoverLift()
+                    .motion(mark == nil ? Motion.leave : Motion.pop, value: mark)
                     .appMenu(showsFocusRing: true) {
-                        let runs = swarms.swarms.filter {
-                            store.session($0.id)?.containerID == lead?.containerID
-                        }
-                        return [.heading("Swarms")] + runs.map { run in
-                            .item(run.title, icon: "point.3.connected.trianglepath.dotted", checked: run.id == swarm.id) {
-                                guard run.id != swarm.id, swarms.swarm(run.id) != nil else { return }
-                                swarms.pendingBoard = run.id
-                                store.selectSession(run.id)
-                            }
-                        } + [.separator, .item("New swarm", icon: "plus", action: new)]
+                        // Read again on open, so each row says how its run is doing now.
+                        self.switcher(lead: lead).entries(select: { id in
+                            guard swarms.swarm(id) != nil else { return }
+                            swarms.pendingBoard = id
+                            store.selectSession(id)
+                        }, new: new)
                     }
-                    .accessibilityLabel("Switch swarm, \(swarm.title)")
+                    .appTooltip(mark)
+                    .accessibilityLabel("Switch swarm, \(swarm.title)\(mark.map { ". \($0)" } ?? "")")
+                    .accessibilityIdentifier("swarm-switcher")
                     MonoChip(text: state, tint: swarm.mergesHeld == true ? Theme.attentionText : Theme.accent, mono: false)
                         .fixedSize()
                         .contentTransition(.opacity)
@@ -302,6 +310,12 @@ struct SwarmRun: View {
         .padding(.vertical, Space.xl)
         .motion(Motion.control, value: state)
         .motion(Motion.pop, value: requests.count)
+    }
+
+    private func switcher(lead: ChatSession?) -> SwarmRunSwitcher {
+        SwarmRunSwitcher(current: swarm.id,
+                         swarms: swarms.swarms.filter { store.session($0.id)?.containerID == lead?.containerID },
+                         state: swarms.state, question: runner.question)
     }
 
     private func options(_ data: SwarmRunData) -> [MenuEntry] {
