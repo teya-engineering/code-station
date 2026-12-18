@@ -29,7 +29,7 @@ struct TranscriptWindow: Equatable {
     // The last prompt and its answer are always shown, however large.
     private static let openingMinimum = 2
 
-    init(openingPage: Int = 20, openingWeight: Int = .max, step: Int = 25) {
+    init(openingPage: Int = 20, openingWeight: Int = 150, step: Int = 25) {
         self.openingPage = max(1, openingPage)
         self.openingWeight = openingWeight
         self.step = max(1, step)
@@ -97,16 +97,14 @@ struct TranscriptWindow: Equatable {
 }
 
 struct LoadEarlierMessages: View {
-    let hiddenCount: Int
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.sm) {
                 Image(systemName: "arrow.up")
+                    .accessibilityHidden(true)
                 Text("Load earlier messages")
-                Text("\(hiddenCount) hidden")
-                    .foregroundStyle(.secondary)
             }
             .font(Typography.label)
             .foregroundStyle(Theme.accent)
@@ -118,7 +116,6 @@ struct LoadEarlierMessages: View {
         .buttonStyle(.plain)
         .hoverLift()
         .frame(maxWidth: .infinity)
-        .accessibilityLabel("Load earlier messages, \(hiddenCount) hidden")
     }
 }
 

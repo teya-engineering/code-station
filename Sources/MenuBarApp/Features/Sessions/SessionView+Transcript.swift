@@ -270,9 +270,8 @@ extension SessionView {
                 }
             }
 
-            let hiddenCount = transcriptWindow.hiddenCount(in: store.messages(of: session.id))
-            if hiddenCount > 0 {
-                LoadEarlierMessages(hiddenCount: hiddenCount, action: loadEarlier)
+            if messages.startIndex > 0 {
+                LoadEarlierMessages(action: loadEarlier)
             }
 
             ForEach(messages) { message in

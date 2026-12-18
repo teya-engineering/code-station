@@ -65,7 +65,6 @@ struct DesignView: View {
                 runner.forgetCanvasWidth(sessionID)
                 designWindow.close()
             }
-            .task(id: sessionID) { await store.transcriptReady(sessionID) }
             .task(id: directory.path) { await canvas.watch(directory) }
         } else {
             PaneMessage(icon: "paintbrush.pointed",

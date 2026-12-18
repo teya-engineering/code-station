@@ -328,6 +328,23 @@ struct TranscriptStoreTests {
         #expect(tight.visibleMessages(in: messages).map(\.text) == ["Compare them", table])
     }
 
+    @Test func transcriptWindowCountsToolCallsOnOpeningAndLoadsWholeMessagesWhenPagingBack() {
+        let history = (0..<30).map { ChatMessage(role: .user, text: "Message \($0)") }
+        let messages = history + [
+            ChatMessage(role: .assistant, text: "Done", tools: (0..<148).map { _ in edit() }),
+            ChatMessage(role: .user, text: "Commit"),
+            ChatMessage(role: .assistant, text: "Committed")
+        ]
+        var window = TranscriptWindow()
+        window.settle(in: messages)
+        #expect(window.visibleMessages(in: messages) == messages.suffix(2))
+
+        window.loadEarlier(in: messages)
+        #expect(window.visibleMessages(in: messages) == messages.suffix(27))
+        window.loadEarlier(in: messages)
+        #expect(window.visibleMessages(in: messages) == messages[...])
+    }
+
     // Once the conversation is on screen, a reply growing as it streams must not push
     // rows out from under someone reading, and new messages add to the window until it
     // is as large as the opening page may be.
