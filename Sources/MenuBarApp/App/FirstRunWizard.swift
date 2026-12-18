@@ -246,6 +246,8 @@ struct FirstRunWizardContent: View {
             HStack(spacing: Space.lg) {
                 ForEach(AgentKind.allCases) { agent in agentChoice(agent) }
             }
+            // Every card takes the height of the tallest, so the row reads as one set.
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Coding agent")
             setupCard
@@ -264,26 +266,33 @@ struct FirstRunWizardContent: View {
         let selected = setup.selectedAgent == agent
         let status = readiness[agent] ?? .checking
         return Button { setup.selectedAgent = agent } label: {
-            VStack(alignment: .leading, spacing: Space.xl) {
-                HStack(spacing: Space.md) {
+            // Five cards share the row, so the name sits under the icon and takes the
+            // card's whole width. Beside the icon it was left so little room that a name
+            // with a BETA chip broke one letter to a line.
+            VStack(alignment: .leading, spacing: Space.lg) {
+                HStack(alignment: .top) {
                     Image(systemName: agent.symbol)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 30, height: 30)
                         .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.field))
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        HStack(spacing: Space.xs) {
-                            Text(agent.title).font(.system(size: 13 * scale, weight: .semibold))
-                            if agent.isBeta { BetaChip() }
-                        }
-                        Text(agent.vendor).font(.system(size: 11 * scale)).foregroundStyle(.secondary)
-                    }
                     Spacer(minLength: 0)
                     Image(systemName: selected ? "record.circle" : "circle")
                         .foregroundStyle(selected ? Theme.accent : Color.secondary.opacity(0.4))
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .accessibilityHidden(true)
                 }
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(agent.title).font(.system(size: 13 * scale, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    HStack(spacing: Space.xs) {
+                        Text(agent.vendor).font(.system(size: 11 * scale)).foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if agent.isBeta { BetaChip() }
+                    }
+                }
+                Spacer(minLength: 0)
                 HStack(spacing: Space.sm) {
                     if status == .connected {
                         Image(systemName: "checkmark").font(Font.system(size: Typography.Size.micro))
@@ -295,7 +304,7 @@ struct FirstRunWizardContent: View {
                 .foregroundStyle(colour(for: status))
             }
             .padding(Space.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .surface(Theme.card, cornerRadius: Radius.card, border: selected ? Theme.accent : Theme.border)
             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(selected ? Theme.accent : .clear))
             .contentShape(RoundedRectangle(cornerRadius: Radius.card))
