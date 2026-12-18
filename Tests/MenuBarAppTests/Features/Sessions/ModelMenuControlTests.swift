@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct ModelMenuControlTests {
-    @Test func picksFromTheOpenMenuReachTheSessionAndTheMenuStays() async throws {
+    @Test func picksFromTheOpenMenuReachTheSessionAndCloseIt() async throws {
         _ = NSApplication.shared
         let harness = try RunnerHarness(agent: .claudeCode, script: "exit 0", claudeAdvisor: .none)
         defer { harness.tearDown() }
@@ -38,6 +38,7 @@ struct ModelMenuControlTests {
         // that opens the two columns is found.
         let barY = host.view.bounds.height - Space.xxl - ControlHeight.md / 2
         var list: CGRect?
+        var pill: CGPoint?
         for x in stride(from: Space.xxl + Space.lg, to: 600, by: 20) {
             try click(CGPoint(x: x, y: barY), in: window)
             await settle(host.view)
@@ -45,6 +46,7 @@ struct ModelMenuControlTests {
                 let frame = frame(of: scroll, in: host.view)
                 if frame.width == PairedMenuMetrics.width - 2 * Space.sm {
                     list = frame
+                    pill = CGPoint(x: x, y: barY)
                     break
                 }
             }
@@ -52,32 +54,39 @@ struct ModelMenuControlTests {
             await settle(host.view)
         }
         let menu = try #require(list)
+        let opener = try #require(pill)
         let column = (menu.width - PairedMenuMetrics.wireGap) / 2
         func row(_ index: Int, partner: Bool) -> CGPoint {
             CGPoint(x: menu.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
                     y: menu.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * PairedMenuMetrics.row)
         }
 
+        // Each pick closes the menu, so it is opened again for the next.
+        func pick(_ index: Int, partner: Bool, reopen: Bool = true) async throws {
+            if reopen {
+                try click(opener, in: window)
+                await settle(host.view)
+                #expect(scrollView(in: host.view) != nil)
+            }
+            try click(row(index, partner: partner), in: window)
+            await settle(host.view)
+            #expect(scrollView(in: host.view) == nil)
+        }
+
         // Sonnet, the fourth model, then Opus, the third advisor.
-        try click(row(3, partner: false), in: window)
-        await settle(host.view)
+        try await pick(3, partner: false, reopen: false)
         #expect(harness.store.session(id)?.settings?.model == "sonnet")
-        try click(row(2, partner: true), in: window)
-        await settle(host.view)
+        try await pick(2, partner: true)
         #expect(harness.store.session(id)?.settings?.advisorModel == "opus")
-        #expect(scrollView(in: host.view) != nil)
 
         // Opus as the model outranks nothing picked, but dims Sonnet as an advisor.
-        try click(row(2, partner: false), in: window)
-        await settle(host.view)
+        try await pick(2, partner: false)
         #expect(harness.store.session(id)?.settings?.model == "opus")
+        try click(opener, in: window)
+        await settle(host.view)
         try click(row(3, partner: true), in: window)
         await settle(host.view)
         #expect(harness.store.session(id)?.settings?.advisorModel == "opus")
-
-        try escape(in: window)
-        await settle(host.view)
-        #expect(scrollView(in: host.view) == nil)
     }
 
     private func settle(_ view: NSView) async {
