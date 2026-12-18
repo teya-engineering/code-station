@@ -222,12 +222,6 @@ struct SwarmCanvasTests {
         player.toggle(second, in: log)
         #expect(player.opened(in: log) == nil && player.flight == nil)
 
-        player.pick("delivery")
-        player.toggle(first, in: log)
-        player.replay()
-        #expect(player.cursor == SwarmActivity.startID && player.playing && player.member == nil)
-        #expect(log.index(of: player.cursor) == 0)
-
         #expect(SwarmActivity.span(0.42) == "0.4s")
         #expect(SwarmActivity.span(38) == "38s")
         #expect(SwarmActivity.span(125) == "2m 05s")

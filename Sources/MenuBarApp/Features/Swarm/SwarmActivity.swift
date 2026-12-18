@@ -421,15 +421,6 @@ final class SwarmPlayback {
         flight = event.post == nil ? nil : UUID()
     }
 
-    // Plays the run again from its first moment. The start of a run is always its first
-    // event, so this needs no log to find it.
-    func replay() {
-        clear()
-        panel = nil
-        cursor = SwarmActivity.startID
-        playing = true
-    }
-
     func showHistory() {
         history = .init(row: selection, member: member)
         panel = .history

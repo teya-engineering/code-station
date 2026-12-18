@@ -53,8 +53,7 @@ struct SwarmCommands: View {
             .item("View brief", icon: "doc.text") { playback.panel = .brief },
             .item("Team", icon: "person.2") { playback.panel = .team },
             .item("File changes", icon: "plus.forwardslash.minus") { playback.panel = .changes },
-            .item("Board history", icon: "text.bubble") { playback.showHistory() },
-            .item("Replay from start", icon: "backward.end") { playback.replay() }
+            .item("Board history", icon: "text.bubble") { playback.showHistory() }
         ]
         if swarm.isFinished {
             entries.append(.item("View result", icon: "flag") { playback.panel = .result })
