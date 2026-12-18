@@ -1228,7 +1228,7 @@ struct AppSidebar: View {
     private func confirmClearSessions(in project: Project) {
         let idle = idleSessions(in: project)
         guard !idle.isEmpty else { return }
-        let worktrees = idle.flatMap { store.checkoutProjects(for: $0).compactMap(\.worktreePath) }
+        let worktrees = idle.flatMap { store.checkoutProjects(for: $0).compactMap(\.ownedWorktreePath) }
         let dirty = worktrees.count(where: workingTrees.isDirty)
         let designs = idle.count { store.hasDesignArtifacts(for: $0) }
         let kept = store.standaloneSessions(for: project.id).count - idle.count

@@ -101,7 +101,7 @@ enum SidebarBulkAction {
                              shortcuts: ShortcutStore, workingTrees: WorkingTreeWatch,
                              onConfirm: @escaping () -> Void) -> Dialog {
         let sessions = sessionsRemoved(by: targets, in: store)
-        let worktrees = sessions.flatMap { store.checkoutProjects(for: $0).compactMap(\.worktreePath) }
+        let worktrees = sessions.flatMap { store.checkoutProjects(for: $0).compactMap(\.ownedWorktreePath) }
         let dirty = worktrees.count(where: workingTrees.isDirty)
         let designs = sessions.count { store.hasDesignArtifacts(for: $0) }
         let tasks = targets.projects.filter { $0.kind == .adHoc }

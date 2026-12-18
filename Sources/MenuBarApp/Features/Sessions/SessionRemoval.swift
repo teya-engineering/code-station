@@ -36,7 +36,7 @@ enum SessionRemoval {
                              workingTrees: WorkingTreeWatch,
                              onConfirm: @escaping () -> Void) -> Dialog {
         let checkouts = store.checkoutProjects(for: session)
-        let worktrees = checkouts.compactMap(\.worktreePath)
+        let worktrees = checkouts.compactMap(\.ownedWorktreePath)
         let dirty = worktrees.count { workingTrees.isDirty($0) }
         let removesDesign = store.hasDesignArtifacts(for: session)
         let project = store.project(session.projectID)
@@ -66,6 +66,12 @@ enum SessionRemoval {
             if !shared.isEmpty {
                 rows.append(.init(title: shared.count == 1 ? "Project folder stays" : "Project folders stay",
                                   detail: shared.joined(separator: "\n"), kept: true))
+            }
+            // A worktree the session was attached to rather than one it made.
+            let borrowed = checkouts.filter { $0.ownsWorktree == false }.compactMap(\.worktreePath)
+            if !borrowed.isEmpty {
+                rows.append(.init(title: borrowed.count == 1 ? "Borrowed worktree stays" : "Borrowed worktrees stay",
+                                  detail: borrowed.map(\.abbreviatedPath).joined(separator: "\n"), kept: true))
             }
         }
 

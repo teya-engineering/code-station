@@ -95,8 +95,15 @@ struct SessionProject: Identifiable, Codable, Equatable, Sendable {
     var projectID: UUID
     var worktreePath: String?
     var worktreeBranch: String?
+    // False for a worktree the session borrowed: one that was already there when it was
+    // attached, made by the person or by another session. Nil means the session's own,
+    // which every worktree was before a borrowed one could be attached.
+    var ownsWorktree: Bool?
 
     var id: UUID { projectID }
+
+    // The worktree that goes with the session when it is removed. A borrowed one stays.
+    var ownedWorktreePath: String? { ownsWorktree == false ? nil : worktreePath }
 }
 
 // Which of a session's projects are walled off in a worktree, and which still share

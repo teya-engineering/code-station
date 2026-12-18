@@ -50,7 +50,7 @@ enum ProjectRemoval {
                           detail: count == 0 ? "No runs to remove." : "Run history is removed from Code Station.")]
         } else {
             let worktreeCount = sessions.reduce(0) {
-                $0 + store.checkoutProjects(for: $1).compactMap(\.worktreePath).count
+                $0 + store.checkoutProjects(for: $1).compactMap(\.ownedWorktreePath).count
             }
             rows = [.init(
                 title: "\(counted(count, "session")) and \(counted(worktreeCount, "worktree"))",

@@ -1818,8 +1818,9 @@ final class ProjectStore {
                 "The session could not be saved before removal started."))
         }
         let leaving = session
+        // A worktree the session only borrowed is left where it is.
         let worktrees = session.isDesignSession ? [] : checkoutProjects(for: session).compactMap { checkout in
-            checkout.worktreePath.map { path in
+            checkout.ownedWorktreePath.map { path in
                 PendingSessionRemoval.Worktree(
                     path: path,
                     projectPath: project(checkout.projectID)?.path,

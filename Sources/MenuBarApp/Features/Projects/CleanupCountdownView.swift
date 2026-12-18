@@ -202,7 +202,7 @@ struct CleanupCountdownView: View {
     }
 
     private func worktreePaths(_ session: ChatSession) -> [String] {
-        store.checkoutProjects(for: session).compactMap(\.worktreePath)
+        store.checkoutProjects(for: session).compactMap(\.ownedWorktreePath)
     }
 
     private var deleteLabel: String {

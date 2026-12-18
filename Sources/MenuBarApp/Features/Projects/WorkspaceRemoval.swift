@@ -33,7 +33,7 @@ enum WorkspaceRemoval {
         let count = sessions.count
         let designs = sessions.count { store.hasDesignArtifacts(for: $0) }
         let worktreeCount = sessions.reduce(0) {
-            $0 + store.checkoutProjects(for: $1).compactMap(\.worktreePath).count
+            $0 + store.checkoutProjects(for: $1).compactMap(\.ownedWorktreePath).count
         }
         let projectNames = workspace.projectIDs.compactMap { store.project($0)?.name }
 

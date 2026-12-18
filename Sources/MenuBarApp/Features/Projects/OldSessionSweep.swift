@@ -373,7 +373,7 @@ enum OldSessionSweep {
     private static func cost(of session: ChatSession, in store: ProjectStore,
                              inspect: SessionCost.Inspect) async -> SessionRemovalCost {
         await SessionCost.settledCost(
-            worktrees: store.checkoutProjects(for: session).compactMap(\.worktreePath),
+            worktrees: store.checkoutProjects(for: session).compactMap(\.ownedWorktreePath),
             design: store.designCost(for: session),
             inspect: inspect)
     }
