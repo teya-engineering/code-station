@@ -110,6 +110,8 @@ struct SwarmRoomRenderingTests {
             .environment(settings)
             .appOverlays()
             .environment(\._accessibilityReduceMotion, reduceMotion)
+        // AppKit shortens a window that does not fit the screen, and CI runners have a small
+        // one, so the room is held to the pane it was given rather than to the size asked for.
         let (window, view) = window(room, size: CGSize(width: 1060, height: 720), dark: reduceMotion)
         defer { window.close() }
 
@@ -117,7 +119,7 @@ struct SwarmRoomRenderingTests {
             window.setContentSize(CGSize(width: width, height: 720))
             await settle(view)
             #expect(abs(frame.size.width - width) < 1, "width \(width)")
-            #expect(abs(frame.size.height - 720) < 1, "width \(width)")
+            #expect(abs(frame.size.height - view.bounds.height) < 1, "width \(width)")
             try capture(view, name: "room-\(Int(width))", reduceMotion: reduceMotion)
         }
 
@@ -129,7 +131,7 @@ struct SwarmRoomRenderingTests {
         model.roomPlayback.toggle(event, in: log)
         await settle(view)
         #expect(model.roomPlayback.opened(in: log)?.post == brief)
-        #expect(abs(frame.size.height - 720) < 1)
+        #expect(abs(frame.size.height - view.bounds.height) < 1)
         try capture(view, name: "room-row-open", reduceMotion: reduceMotion)
         model.roomPlayback.pick("relay")
         await settle(view)
