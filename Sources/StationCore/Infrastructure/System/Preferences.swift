@@ -547,9 +547,6 @@ package enum Preferences {
     package static let mobilePairingLifetime = Preference(
         "mobilePairingLifetime", fallback: MobilePairingLifetime.standard)
 
-    // Sends the Mac's own chat commands through the engine a remote client would use.
-    package static let engineCommandsEnabled = Preference("experimentalEngineCommands", fallback: false)
-
     // Lets clients outside the app reach the engine on a loopback socket.
     package static let engineServerEnabled = Preference("experimentalEngineServer", fallback: false)
 

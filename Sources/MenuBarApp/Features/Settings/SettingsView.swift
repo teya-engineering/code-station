@@ -383,13 +383,6 @@ struct SettingsView: View {
             SettingsCard {
                 VStack(alignment: .leading, spacing: 0) {
                     SettingsToggleRow(
-                        "Send chat through the engine",
-                        detail: "Your prompts, stops and answers in a session go through the same path a phone or another machine uses. This is the first step toward running sessions on a remote machine. Nothing should look different.",
-                        isOn: $settings.engineCommandsEnabled)
-                        .padding(.horizontal, Space.lg)
-                        .padding(.vertical, Space.lg)
-                    SettingsRowDivider()
-                    SettingsToggleRow(
                         "Let other clients connect",
                         detail: "Opens a socket on this Mac only. A client on another machine reaches it through an SSH tunnel, then signs in with the token. Anyone with both can read and run every session.",
                         isOn: $settings.engineServerEnabled)

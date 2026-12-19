@@ -232,6 +232,8 @@ struct SessionScrollTests {
                     .environment(\._accessibilityReduceMotion, reduceMotion)
                     .environment(harness.store)
                     .environment(harness.runner)
+                    .environment(SessionEngine(store: harness.store, runner: harness.runner,
+                                               gitStats: GitStatsCache()))
                     .environment(terminals)
                     .environment(settings)
                     .environment(GitStatsCache())

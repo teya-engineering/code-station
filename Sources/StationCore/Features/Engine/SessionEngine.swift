@@ -2,8 +2,7 @@ import Foundation
 import Observation
 
 // The commands that drive sessions, and the feed that shows them, in one place for every
-// client. The phone always comes through here, and so does the Mac's own chat when the
-// experimental engine path is on.
+// client. The phone, another machine and the Mac's own chat all come through here.
 // A command that comes from another device can be late: the session may have gone, or
 // the question it answers may already be settled. The engine checks for that and says
 // so in words, rather than letting the command land somewhere it no longer fits.
@@ -37,7 +36,8 @@ package final class SessionEngine {
               delivery: SessionRunner.PromptDelivery? = nil,
               to sessionID: UUID) -> Result<Void, Failure> {
         if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
-        guard !prompt.isBlank || !attachments.isEmpty else {
+        // Instructions alone are a prompt too, which a recalled prompt can leave behind.
+        guard !prompt.isBlank || !attachments.isEmpty || customInstructions?.isBlank == false else {
             return refuse("Write a prompt first.", in: sessionID)
         }
         runner.send(prompt, attachments: attachments, customInstructions: customInstructions,

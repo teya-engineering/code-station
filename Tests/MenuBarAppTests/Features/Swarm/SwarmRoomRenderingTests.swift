@@ -175,6 +175,7 @@ struct SwarmRoomRenderingTests {
         let room = SwarmRoom(swarm: live, model: model, composerFocused: Bindable(focus).on, close: {})
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
+            .environment(SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache()))
             .environment(settings)
             .appOverlays()
             .environment(\._accessibilityReduceMotion, reduceMotion)
@@ -247,6 +248,7 @@ struct SwarmRoomRenderingTests {
         let room = SwarmRoom(swarm: live, model: SwarmBandModel(), composerFocused: Bindable(focus).on, close: {})
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
+            .environment(SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache()))
             .environment(settings)
             .appOverlays()
             .environment(\._accessibilityReduceMotion, reduceMotion)
