@@ -885,8 +885,12 @@ extension ChangesView {
     func fileName(_ file: GitChange, edited: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             Text(file.fileName).font(Typography.detail.weight(.medium)).lineLimit(1)
-            Text((file.path as NSString).deletingLastPathComponent)
-                .font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary).lineLimit(1)
+            // A file at the top of the repository has no folder, and an empty line would
+            // still take its height and lift the name off the row's centre.
+            if let folder = file.folder {
+                Text(folder)
+                    .font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary).lineLimit(1)
+            }
             if let original = file.originalPath {
                 Text("was \(original)").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary).lineLimit(1)
             }

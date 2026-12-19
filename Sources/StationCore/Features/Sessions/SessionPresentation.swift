@@ -141,8 +141,11 @@ package enum SessionActivity {
 
     // The state is passed in because screens that describe many sessions at once already
     // look it up for their own grouping, and the rail passes a tool it resolved its own way.
+    // `hasTurns` says someone has written in the session. `finished` only marks a turn that
+    // ended while nobody was looking and clears once the session is opened, so on its own
+    // it would call a conversation that never used a tool "not started".
     package static func line(permission: PermissionRequest?, runningTool: ToolUse?,
-                     root: String, lastTool: String?, finished: Bool,
+                     root: String, lastTool: String?, finished: Bool, hasTurns: Bool = false,
                      backgroundTasks: [BackgroundTask] = []) -> String {
         if let permission {
             return permission.isQuestion
@@ -157,7 +160,7 @@ package enum SessionActivity {
         if let runningTool {
             return ToolPresentationCache.presentation(for: runningTool, projectPath: root).label
         }
-        guard let lastTool else { return finished ? "finished" : notStarted }
+        guard let lastTool else { return finished || hasTurns ? "finished" : notStarted }
         return (finished ? "ended after " : "last: ") + lastTool
     }
 
@@ -174,6 +177,7 @@ package enum SessionActivity {
                     root: store.workingDirectory(for: session) ?? "",
                     lastTool: live.summary.lastTool,
                     finished: store.hasFinished(session.id),
+                    hasTurns: !busy && live.summary.lastMessageAt != nil,
                     backgroundTasks: runner.backgroundTasks(live.id))
     }
 }

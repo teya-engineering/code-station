@@ -186,8 +186,10 @@ struct CommitDialogView: View {
                             StatusChip(kind: file.kind)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(file.fileName).font(Typography.detail.weight(.medium)).lineLimit(1)
-                                Text((file.path as NSString).deletingLastPathComponent)
-                                    .font(Font.system(size: Typography.Size.micro)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                                if let folder = file.folder {
+                                    Text(folder)
+                                        .font(Font.system(size: Typography.Size.micro)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                                }
                             }
                             Spacer(minLength: 0)
                             if file.isBinary {

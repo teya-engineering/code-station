@@ -57,6 +57,11 @@ package struct GitChange: Identifiable, Sendable, Equatable {
     // which leaves nothing to stage, commit or discard.
     package var hasLocalChanges: Bool { isStaged || isUnstaged }
     package var fileName: String { (path as NSString).lastPathComponent }
+    // The folder the file sits in, or nil for a file at the top of the repository.
+    package var folder: String? {
+        let folder = (path as NSString).deletingLastPathComponent
+        return folder.isEmpty ? nil : folder
+    }
 
     package mutating func apply(_ count: GitInspector.LineCount) {
         added = count.binary ? nil : count.added
