@@ -438,6 +438,7 @@ struct LocalServerPreviewPageTests {
             }
             .environment(store)
             .environment(runner)
+            .environment(SessionEngine(store: store, runner: runner, gitStats: GitStatsCache()))
             .environment(settings)
             .environment(shortcuts)
             .environment(palette)
