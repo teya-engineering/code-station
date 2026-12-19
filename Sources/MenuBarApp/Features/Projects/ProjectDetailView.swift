@@ -733,7 +733,6 @@ struct SessionRow: View {
     let menu: () -> [MenuEntry]
 
     @State private var hovering = false
-    @FocusState private var menuFocused: Bool
 
     var body: some View {
         if case .agent(let agent) = detail {
@@ -772,11 +771,8 @@ struct SessionRow: View {
                 .font(Typography.data)
                 .foregroundStyle(.tertiary)
             GlyphButton(icon: "ellipsis")
-                .appMenu(menu)
+                .appMenu(revealedOnHover: hovering, menu)
                 .appTooltip("More session actions")
-                .focused($menuFocused)
-                .opacity(hovering || menuFocused ? 1 : 0)
-                .motion(Motion.hover, value: hovering || menuFocused)
                 .accessibilityLabel("Session actions")
         }
         .modifier(RowSurface(tone: tone, hovering: $hovering, onOpen: onOpen, menu: menu))

@@ -267,14 +267,19 @@ extension View {
     //
     // Each new value of `opens` opens the menu as a click would, for a key or an event
     // that should bring the same menu up without the pointer.
+    //
+    // A button that shows only while the pointer is over its row, such as a row's
+    // overflow button, passes that hover as `revealedOnHover`. See `AppMenuButton.shown`.
     func appMenu(edge: VerticalEdge = .bottom,
                  matchWidth: Bool = false,
                  showsFocusRing: Bool = false,
                  opens: Int = 0,
+                 revealedOnHover hovering: Bool? = nil,
                  refreshOnOpen: (() async -> Void)? = nil,
                  _ entries: @escaping () -> [MenuEntry]) -> some View {
         modifier(AppMenuButton(edge: edge, matchWidth: matchWidth, showsFocusRing: showsFocusRing,
-                               opens: opens, refreshOnOpen: refreshOnOpen, entries: entries))
+                               opens: opens, hovering: hovering, refreshOnOpen: refreshOnOpen,
+                               entries: entries))
     }
 }
 
@@ -296,6 +301,7 @@ private struct AppMenuButton: ViewModifier {
     let matchWidth: Bool
     let showsFocusRing: Bool
     let opens: Int
+    let hovering: Bool?
     let refreshOnOpen: (() async -> Void)?
     let entries: () -> [MenuEntry]
 
@@ -304,16 +310,31 @@ private struct AppMenuButton: ViewModifier {
     // another control has since opened.
     @State private var opened: Int?
     @FocusState private var triggerFocused: Bool
+    @State private var heldAfterClose = false
+    @State private var pointerWatch: Any?
 
     private var isOpen: Bool { presenter.isOpen && presenter.generation == opened }
+
+    // A hover-revealed button also stays while its menu is open, and until the pointer
+    // next moves once the menu has closed. An open menu covers the window, so the row
+    // reads the pointer as gone and only looks again when it moves. Without the hold the
+    // menu would hang from an empty spot, and the button would vanish from under a
+    // pointer that never left. It also shows while it has keyboard focus.
+    private var shown: Bool {
+        guard let hovering else { return true }
+        return hovering || isOpen || heldAfterClose || triggerFocused
+    }
 
     func body(content: Content) -> some View {
         Button(action: open) {
             content
                 .environment(\.menuIsOpen, isOpen)
+                .opacity(shown ? 1 : 0)
+                .motion(Motion.hover, value: shown)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(shown)
         .onKeyPress(keys: [.upArrow, .downArrow]) { _ in open(); return .handled }
         .background(FrameAnchorView(anchor: anchor))
         .anchorPreference(key: MenuControlAnchorKey.self, value: .bounds) { bounds in
@@ -330,10 +351,29 @@ private struct AppMenuButton: ViewModifier {
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
         .onChange(of: isOpen) { wasOpen, nowOpen in
             if wasOpen && !nowOpen && !presenter.isOpen && dialogs?.current == nil { triggerFocused = true }
+            if wasOpen && !nowOpen && hovering != nil { holdUntilPointerMoves() }
         }
+        .onDisappear(perform: releaseHold)
         .onChange(of: opens) { _, _ in
             if isOpen { presenter.dismiss() } else { open() }
         }
+    }
+
+    private func holdUntilPointerMoves() {
+        releaseHold()
+        heldAfterClose = true
+        pointerWatch = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .scrollWheel]) { event in
+            // Released on the next turn, so the row has read this same move first and
+            // the button does not fade out and straight back in.
+            DispatchQueue.main.async { releaseHold() }
+            return event
+        }
+    }
+
+    private func releaseHold() {
+        if let pointerWatch { NSEvent.removeMonitor(pointerWatch) }
+        pointerWatch = nil
+        heldAfterClose = false
     }
 
     // The menu hangs off the requested edge of the button. Both edges are passed on so
