@@ -459,17 +459,19 @@ struct SettingsView: View {
                 HStack(alignment: .top, spacing: Space.lg) {
                     settingCopy(
                         title: "Sessions shown",
-                        detail: "How many recent sessions each project and workspace lists before See more.")
+                        detail: settings.sidebarSessionLimit == .dynamic
+                            ? "Each project and workspace lists 3 recent sessions, plus any that are running, need you, or have uncommitted changes from the last 2 hours."
+                            : "How many recent sessions each project and workspace lists before See more.")
                     Spacer(minLength: 0)
-                    OptionMenu(value: "\(settings.sidebarSessionLimit)") {
-                        SidebarSessionVisibility.limitRange.map { limit in
-                            .item("\(limit)", checked: settings.sidebarSessionLimit == limit) {
+                    OptionMenu(value: settings.sidebarSessionLimit.label) {
+                        SidebarSessionLimit.choices.map { limit in
+                            .item(limit.label, checked: settings.sidebarSessionLimit == limit) {
                                 settings.sidebarSessionLimit = limit
                             }
                         }
                     }
                     .fixedSize(horizontal: true, vertical: false)
-                    .accessibilityLabel("Sessions shown per sidebar list: \(settings.sidebarSessionLimit)")
+                    .accessibilityLabel("Sessions shown per sidebar list: \(settings.sidebarSessionLimit.label)")
                 }
                 .padding(.horizontal, Space.lg)
                 .padding(.vertical, Space.lg)

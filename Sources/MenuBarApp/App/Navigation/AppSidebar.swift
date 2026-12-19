@@ -585,7 +585,12 @@ struct AppSidebar: View {
                                 selectedSessionID: selectedCardID)
             } else {
                 sessionVisibility.visible(cards, in: id, limit: appSettings.sidebarSessionLimit,
-                                          selectedSessionID: selectedCardID)
+                                          selectedSessionID: selectedCardID) { session in
+                    SidebarSessionLimit.staysInView(
+                        active: tone(of: session) != .idle,
+                        uncommitted: workingFolders(of: session, in: id).contains(where: workingTrees.isDirty),
+                        lastActivity: session.lastActivity)
+                }
             }
             lists[id] = SessionList(all: all, cards: cards, visible: visible, selectedCardID: selectedCardID)
         }
@@ -928,15 +933,17 @@ struct AppSidebar: View {
     // Read the same way the card reads its own state, so a folded row counts exactly the
     // cards that would say NEEDS YOU once it is opened.
     private func needsYouCount(_ sessions: [ChatSession]) -> Int {
-        sessions.count { session in
-            let live = LiveConversation.of(session.id, store: store, runner: runner) ?? session
-            let state = runner.state(live.id)
-            return SessionTone(busy: state.isBusy || runner.isWorkingBeside(session.id),
-                               needsInput: runner.question(live.id) != nil,
-                               finished: store.isUnread(session.id) && !store.isSnoozed(session.id),
-                               waiting: state == .waiting,
-                               waitIsStale: runner.waitIsStale(live.id)) == .needsYou
-        }
+        sessions.count { tone(of: $0) == .needsYou }
+    }
+
+    private func tone(of session: ChatSession) -> SessionTone {
+        let live = LiveConversation.of(session.id, store: store, runner: runner) ?? session
+        let state = runner.state(live.id)
+        return SessionTone(busy: state.isBusy || runner.isWorkingBeside(session.id),
+                           needsInput: runner.question(live.id) != nil,
+                           finished: store.isUnread(session.id) && !store.isSnoozed(session.id),
+                           waiting: state == .waiting,
+                           waitIsStale: runner.waitIsStale(live.id))
     }
 
     private func sidebarRailTint(for avatar: SidebarAvatar, name: String,
@@ -1387,20 +1394,34 @@ struct AppSidebar: View {
         }
     }
 
+    // A dynamic list also watches the hidden sessions that were active recently, since
+    // uncommitted work in one of them is what brings its card back into view.
     private var watchedFolders: Set<String> {
         var folders: Set<String> = []
         let grouped = groupedSessions
-        for project in store.projects where isExpanded(project) {
-            for session in grouped[project.id]?.visible ?? [] {
-                folders.insert(folder(session, project: project))
+        let dynamic = appSettings.sidebarSessionLimit == .dynamic
+        let containers = store.projects.filter(isExpanded).map(\.id)
+            + store.workspaces.filter(isExpanded).map(\.id)
+        for id in containers {
+            guard let list = grouped[id] else { continue }
+            var sessions = list.visible
+            if dynamic {
+                sessions += list.cards.filter {
+                    Date.now.timeIntervalSince($0.lastActivity) < SidebarSessionLimit.uncommittedWindow
+                }
             }
-        }
-        for workspace in store.workspaces where isExpanded(workspace) {
-            for session in grouped[workspace.id]?.visible ?? [] {
-                folders.formUnion(store.workingDirectories(for: session))
+            for session in sessions {
+                folders.formUnion(workingFolders(of: session, in: id))
             }
         }
         return folders
+    }
+
+    private func workingFolders(of session: ChatSession, in containerID: UUID) -> [String] {
+        if let project = store.project(containerID) {
+            return [folder(session, project: project)]
+        }
+        return store.workingDirectories(for: session)
     }
 
     // Where a session's files actually are: its own worktree, or the project folder it

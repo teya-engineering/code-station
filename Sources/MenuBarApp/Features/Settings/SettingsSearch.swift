@@ -73,7 +73,7 @@ enum SettingsSearchIndex {
         result("Check for updates", .general, .generalSystem,
                "system update upgrade new version release install latest"),
         result("Sessions shown", .general, .generalSidebar,
-               "sidebar recent project workspace see more limit"),
+               "sidebar recent project workspace see more limit dynamic running uncommitted"),
         result("Skills refresh", .general, .generalSkills,
                "skills marketplace refresh versions interval daily"),
         result("Stats", .general, .generalStats,

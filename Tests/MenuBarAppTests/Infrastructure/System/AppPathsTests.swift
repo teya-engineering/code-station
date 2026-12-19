@@ -205,18 +205,22 @@ struct AppPathsTests {
     @Test func defaultsAndClampsTheSidebarSessionLimit() throws {
         let defaults = scratchDefaults()
 
-        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == 4)
+        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .dynamic)
 
-        for limit in SidebarSessionVisibility.limitRange {
+        for limit in SidebarSessionLimit.choices {
             Preferences.sidebarSessionLimit.write(limit, in: defaults)
             #expect(Preferences.sidebarSessionLimit.read(in: defaults) == limit)
         }
 
-        Preferences.sidebarSessionLimit.write(1, in: defaults)
-        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == 2)
+        // A number saved before dynamic existed reads back as the same fixed choice.
+        defaults.set(4, forKey: "sidebarSessionLimit")
+        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .fixed(4))
 
-        Preferences.sidebarSessionLimit.write(11, in: defaults)
-        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == 10)
+        Preferences.sidebarSessionLimit.write(.fixed(1), in: defaults)
+        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .fixed(2))
+
+        Preferences.sidebarSessionLimit.write(.fixed(11), in: defaults)
+        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .fixed(10))
     }
 
     @Test @MainActor func sessionRecapsDefaultOnAndPersist() throws {
@@ -261,16 +265,19 @@ struct AppPathsTests {
         let avatar = root.appendingPathComponent("avatar.png")
         let settings = AppSettings(agentAvatarURL: avatar, preferences: defaults)
 
-        #expect(settings.sidebarSessionLimit == 4)
+        #expect(settings.sidebarSessionLimit == .dynamic)
 
-        settings.sidebarSessionLimit = 8
-        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == 8)
+        settings.sidebarSessionLimit = .fixed(8)
+        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .fixed(8))
 
-        settings.sidebarSessionLimit = 20
-        #expect(settings.sidebarSessionLimit == 10)
+        settings.sidebarSessionLimit = .fixed(20)
+        #expect(settings.sidebarSessionLimit == .fixed(10))
 
         let restored = AppSettings(agentAvatarURL: avatar, preferences: defaults)
-        #expect(restored.sidebarSessionLimit == 10)
+        #expect(restored.sidebarSessionLimit == .fixed(10))
+
+        restored.sidebarSessionLimit = .dynamic
+        #expect(AppSettings(agentAvatarURL: avatar, preferences: defaults).sidebarSessionLimit == .dynamic)
     }
 
     @Test @MainActor func appSettingsKeepsInjectedPreferenceStoresIsolated() throws {

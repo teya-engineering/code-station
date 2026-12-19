@@ -247,7 +247,7 @@ struct SidebarNavigationTests {
         defer { harness.close() }
         let (host, swarm) = try await fixture.hosted()
         let worker = try await fixture.add("parser", to: swarm.id)
-        for _ in 0..<harness.settings.sidebarSessionLimit {
+        for _ in 0..<harness.settings.sidebarSessionLimit.rawValue {
             _ = harness.store.newSession(in: host.projectID)
         }
         harness.store.renameProject(host.projectID, to: "z-swarm")
@@ -383,7 +383,7 @@ private final class SidebarHarness {
         swarms = swarm?.swarms
         preferences = scratchDefaults()
         settings = AppSettings(agentAvatarURL: scratch.path("avatar.png"), preferences: preferences)
-        settings.sidebarSessionLimit = 2
+        settings.sidebarSessionLimit = .fixed(2)
         settings.projectGrouping = .kind
         settings.projectSort = .name
     }

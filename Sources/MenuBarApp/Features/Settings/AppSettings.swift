@@ -44,9 +44,9 @@ final class AppSettings {
     private let agentAvatarURL: URL
     @ObservationIgnored private let preferences: UserDefaults
 
-    var sidebarSessionLimit: Int {
+    var sidebarSessionLimit: SidebarSessionLimit {
         didSet {
-            let resolved = SidebarSessionVisibility.resolvedLimit(sidebarSessionLimit)
+            let resolved = SidebarSessionLimit(rawValue: sidebarSessionLimit.rawValue)
             guard resolved == sidebarSessionLimit else {
                 sidebarSessionLimit = resolved
                 return

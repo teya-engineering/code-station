@@ -53,7 +53,7 @@ struct PreferenceTests {
 
     @Test func wholeNumberIsClampedOnTheWayInAndOut() {
         #expect(Preferences.oldSessionDays.read(in: store) == 3)
-        #expect(Preferences.sidebarSessionLimit.read(in: store) == 4)
+        #expect(Preferences.sidebarSessionLimit.read(in: store) == .dynamic)
         #expect(Preferences.statsRemovedSessionDays.read(in: store) == 30)
 
         Preferences.oldSessionDays.write(500, in: store)
@@ -62,11 +62,11 @@ struct PreferenceTests {
         Preferences.oldSessionDays.write(7, in: store)
         #expect(store.object(forKey: "oldSessionDays") as? Int == 7)
 
-        store.set(0, forKey: "sidebarSessionLimit")
-        #expect(Preferences.sidebarSessionLimit.read(in: store) == 2)
+        store.set(-3, forKey: "sidebarSessionLimit")
+        #expect(Preferences.sidebarSessionLimit.read(in: store) == .fixed(2))
 
         store.set(99, forKey: "sidebarSessionLimit")
-        #expect(Preferences.sidebarSessionLimit.read(in: store) == 10)
+        #expect(Preferences.sidebarSessionLimit.read(in: store) == .fixed(10))
 
         store.set(0, forKey: "statsRemovedSessionDays")
         #expect(Preferences.statsRemovedSessionDays.read(in: store) == 0)

@@ -144,8 +144,7 @@ package enum Preferences {
     }
 
     package static let sidebarSessionLimit = Preference(
-        "sidebarSessionLimit", fallback: SidebarSessionVisibility.defaultLimit,
-        range: SidebarSessionVisibility.limitRange)
+        "sidebarSessionLimit", fallback: SidebarSessionLimit.dynamic)
 
     // The hidden buttons are saved rather than the shown ones, so a button added in a
     // later release appears until the person turns it off.
