@@ -28,7 +28,7 @@ struct LinkedApp: Equatable {
 struct SessionView: View {
     @Environment(ProjectStore.self) var store
     @Environment(SessionRunner.self) var runner
-    @Environment(SessionEngine.self) private var engine: SessionEngine?
+    @Environment(SessionEngine.self) var engine
     @Environment(TerminalStore.self) var terminals
     @Environment(DialogPresenter.self) var dialogs
     @Environment(MenuPresenter.self) private var menus
@@ -736,19 +736,13 @@ struct SessionView: View {
         }
     }
 
+    func stop(_ sessionID: UUID) {
+        engine.stop(sessionID)
+    }
+
     // Escape calls off the running turn, so a run can be stopped without reaching for
     // the button in the composer. It only takes the key while there is a turn to stop
     // and nothing else has a better claim on it.
-    // While the experimental engine path is on, the chat goes the way a remote client's
-    // commands would, so the Mac tries that path out every day.
-    var commandEngine: SessionEngine? {
-        appSettings.engineCommandsEnabled ? engine : nil
-    }
-
-    func stop(_ sessionID: UUID) {
-        if let engine = commandEngine { engine.stop(sessionID) } else { runner.stop(sessionID) }
-    }
-
     @ViewBuilder private var stopShortcut: some View {
         // In a swarm's room the turn on screen is its coordinator's.
         let target = (tab == .conversation ? swarms?.openRoom(of: sessionID)?.id : nil) ?? visibleConversationID
