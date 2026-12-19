@@ -361,10 +361,10 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // Everyone but the coordinator, in the order they joined.
     package var team: [Member] { members.filter { $0.role != .coordinator } }
 
-    // The team has done its work and gone: every member was removed, and at least one
-    // of them had its work merged first.
+    // The team has done its work and gone: every member was removed. A team that only
+    // reviewed or researched has nothing to merge, so a merge is not part of it.
     package var isFinished: Bool {
-        !team.isEmpty && team.allSatisfy(\.removed) && team.contains { $0.merged != nil }
+        !team.isEmpty && team.allSatisfy(\.removed)
     }
 
     package var finishedAt: Date? {

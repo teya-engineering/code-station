@@ -266,12 +266,25 @@ struct SwarmStoreTests {
         let merge = try #require(swarm.member(named: "parser")?.merged)
         #expect(merge.commits == 1 && merge.added == 3 && merge.removed == 0)
         #expect(await fixture.swarms.unmerged(in: lead.id).isEmpty)
-        // The team is finished once its merged members have stood down.
+        // The team is finished once its members have stood down.
         #expect(!swarm.isFinished)
         _ = try await fixture.swarms.removeMember("parser", from: lead.id).get()
         swarm = try #require(fixture.swarms.swarm(lead.id))
         #expect(swarm.isFinished && swarm.finishedAt != nil)
         #expect(swarm.mergedTotal?.added == 3)
+    }
+
+    @Test func aTeamThatMergedNothingStillFinishesOnceItStandsDown() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        _ = try await fixture.add("reviewer", to: lead.id)
+        #expect(!(try #require(fixture.swarms.swarm(lead.id)).isFinished))
+
+        _ = try await fixture.swarms.removeMember("reviewer", from: lead.id).get()
+        let swarm = try #require(fixture.swarms.swarm(lead.id))
+        #expect(swarm.isFinished && swarm.finishedAt != nil)
+        #expect(swarm.mergedTotal == nil)
     }
 
     @Test func shortstatReadsWhatGitLeavesOut() {
