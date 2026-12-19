@@ -299,7 +299,7 @@ extension ExplorerView {
     private var navigatorFooter: some View {
         HStack(spacing: Space.sm) {
             Image(systemName: "folder").accessibilityHidden(true)
-            Text(repositories.isEmpty ? "In \(rootURL.lastPathComponent)" : "In this workspace")
+            Text(repositories.isEmpty ? "In \(rootTitle)" : "In this workspace")
                 .lineLimit(1).truncationMode(.middle)
                 .appTooltip("Find searches \(root)")
             Spacer(minLength: 0)

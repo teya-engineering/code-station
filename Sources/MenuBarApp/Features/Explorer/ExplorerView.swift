@@ -40,6 +40,9 @@ enum ExplorerCommand: Equatable {
 struct ExplorerView: View {
     @Environment(\.isEnabled) private var isEnabled
     let root: String
+    // What to call the root where the folder's own name means nothing to the reader,
+    // such as a task's folder, which is named by its id.
+    var rootName: String?
     // Taken and cleared once the file is shown, so coming back to the pane later
     // finds it where it was left rather than back on this file.
     var reveal: Binding<ExplorerReveal?> = .constant(nil)
@@ -65,7 +68,7 @@ struct ExplorerView: View {
     // the keyboard is driving the tree.
     @State var treeCursorVisible = false
 
-    init(root: String, reveal: Binding<ExplorerReveal?> = .constant(nil),
+    init(root: String, rootName: String? = nil, reveal: Binding<ExplorerReveal?> = .constant(nil),
          command: Binding<ExplorerCommand?>? = nil, showHidden: Binding<Bool>? = nil,
          openFolders: Binding<Int>? = nil, refreshed: @escaping (Int) -> Void = { _ in },
          repositories: [ChangesRepository] = [], designFilesRoot: String? = nil,
@@ -73,6 +76,7 @@ struct ExplorerView: View {
          selectRoot: @escaping (String) -> Void = { _ in },
          openChanges: (() -> Void)? = nil) {
         self.root = root
+        self.rootName = rootName
         self.reveal = reveal
         self.command = command
         self.sharedShowHidden = showHidden
@@ -86,7 +90,7 @@ struct ExplorerView: View {
     }
 
     var projectRoots: [ChangesRepository] {
-        repositories.isEmpty ? [ChangesRepository(root: root, name: rootURL.lastPathComponent)] : repositories
+        repositories.isEmpty ? [ChangesRepository(root: root, name: rootTitle)] : repositories
     }
 
     // The deepest project holding the path, since one project can sit inside another.
@@ -164,6 +168,7 @@ struct ExplorerView: View {
     @State private var finderTypes = FileTypeFilter()
 
     var rootURL: URL { URL(fileURLWithPath: root) }
+    var rootTitle: String { rootName ?? rootURL.lastPathComponent }
 
     private var showHiddenBinding: Binding<Bool> { sharedShowHidden ?? $ownShowHidden }
 

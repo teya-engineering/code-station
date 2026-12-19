@@ -98,7 +98,7 @@ extension ExplorerView {
         rows.append(.init(title: node.isDirectory ? "Folder can be restored" : "File can be restored",
                           detail: "Put it back from the Trash in Finder.", kept: true))
         let owner = project(owning: node.path)
-        dialogs.show(.impact("Move \(node.name) to the Trash?", subject: .init(name: owner?.name ?? rootURL.lastPathComponent), rows: rows,
+        dialogs.show(.impact("Move \(node.name) to the Trash?", subject: .init(name: owner?.name ?? rootTitle), rows: rows,
                              warning: losesEdits ? "Unsaved edits cannot be restored from the Trash." : nil,
                              action: "Move to Trash") { trash(node) })
     }

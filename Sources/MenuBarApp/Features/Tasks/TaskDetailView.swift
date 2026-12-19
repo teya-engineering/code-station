@@ -192,7 +192,7 @@ struct TaskDetailView: View {
         case .task:
             details(task)
         case .explorer:
-            ExplorerView(root: task.path)
+            ExplorerView(root: task.path, rootName: task.name)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
