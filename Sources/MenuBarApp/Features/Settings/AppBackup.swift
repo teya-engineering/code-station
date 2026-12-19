@@ -130,7 +130,7 @@ struct AppBackup: Codable, Equatable, Sendable {
 
     // Retired settings can remain in older preferences and backups.
     private static let retiredKeys: Set<String> = ["workingSetVisibility", "opensWorkingSetByDefault",
-                                                   "siteDefaultsPath"]
+                                                   "siteDefaultsPath", "sidebarSessionLimit"]
 
     static func isPortable(_ key: String) -> Bool {
         !machineKeys.contains(key) && !retiredKeys.contains(key)
