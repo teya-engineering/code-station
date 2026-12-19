@@ -141,7 +141,9 @@ struct SwarmRoomRenderingTests {
     // talk with the coordinator floating at the bottom centre. A row opens in place.
     @Test(arguments: [false, true])
     func aRoomShowsTheWeaveOverActivityAndTheCoordinator(reduceMotion: Bool) async throws {
-        let fixture = SwarmFixture()
+        // The composer takes no typing while the coordinator's CLI is missing, so the test
+        // names one rather than rely on what the machine has installed.
+        let fixture = SwarmFixture(paths: [.claudeCode: "/claude"])
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
         let host = try fixture.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()

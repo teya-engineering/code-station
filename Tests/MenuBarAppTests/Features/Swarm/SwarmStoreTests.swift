@@ -30,10 +30,12 @@ final class SwarmFixture {
     var begun: [(task: String, hints: Swarm.TeamHints)] = []
     private(set) var swarms: SwarmStore!
 
-    init(url: URL? = nil) {
+    // Paths left out are looked up on this machine, so a test that needs an agent CLI to
+    // count as installed must pass them: CI runners have none.
+    init(url: URL? = nil, paths: [AgentKind: String]? = nil) {
         (store, scratch) = TestStore.make()
         runner = SessionRunner(store: store, preferences: scratch.preferences.store,
-                               persistentAgentSessions: false)
+                               persistentAgentSessions: false, paths: paths)
         swarms = SwarmStore(store: store, hands: hands(), worktrees: worktrees(), url: url,
                             scratchRoot: scratchRoot)
     }
