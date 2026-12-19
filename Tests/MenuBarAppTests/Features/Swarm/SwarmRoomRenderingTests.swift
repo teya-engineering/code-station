@@ -377,6 +377,10 @@ struct SwarmRoomRenderingTests {
         }
         func click(_ label: String) throws {
             let button = try #require(anchor(label))
+            // CI's small screen caps the window's height, which can leave the handover's
+            // footer below the fold, so bring the target into view the way a person would.
+            button.scrollToVisible(button.bounds)
+            view.layoutSubtreeIfNeeded()
             let rect = button.convert(button.bounds, to: nil)
             let point = CGPoint(x: rect.midX, y: rect.midY)
             let mouse = TestMouse()
