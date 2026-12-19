@@ -75,6 +75,49 @@ struct MobileAccessTests {
         #expect(outline == ["ul", "  li one", "  li two", "p After the list."])
     }
 
+    @Test func mobilePageRendersAPipeTableAsATable() throws {
+        let outline = try mobileMarkdownOutline("""
+        ## Plan
+        Before the table.
+        | Priority | Change | Note |
+        |---|:--|--:|
+        | 1 | Refresh **timings** | a \\| b |
+        | 2 | Add a runner |
+        After the table.
+        """)
+
+        #expect(outline == [
+            "h4 Plan",
+            "p Before the table.",
+            "div",
+            "  table",
+            "    thead",
+            "      tr",
+            "        th Priority",
+            "        th Change",
+            "        th Note",
+            "    tbody",
+            "      tr",
+            "        td 1",
+            "        td Refresh **timings**",
+            "        td a | b",
+            "      tr",
+            "        td 2",
+            "        td Add a runner",
+            "        td",
+            "      tr",
+            "        td After the table.",
+            "        td",
+            "        td",
+        ])
+    }
+
+    @Test func mobilePageKeepsAPipeWithoutADelimiterRowAsText() throws {
+        let outline = try mobileMarkdownOutline("Use a | b here.\nNext line.")
+
+        #expect(outline == ["p Use a | b here.\nNext line."])
+    }
+
     private func mobileMarkdownOutline(_ text: String) throws -> [String] {
         let url = try #require(CoreResources.bundle.url(
             forResource: "mobile-session", withExtension: "js"))

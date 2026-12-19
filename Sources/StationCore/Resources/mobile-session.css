@@ -348,6 +348,27 @@
       color: var(--muted);
     }
     .prose hr { height: 1px; border: 0; background: var(--hairline-strong); }
+    .prose-table {
+      overflow-x: auto;
+      border: 1px solid var(--hairline-strong);
+      border-radius: 10px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .prose-table table { min-width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.4; }
+    .prose-table th, .prose-table td {
+      max-width: 240px;
+      padding: 7px 11px;
+      border-bottom: 1px solid var(--hairline-strong);
+      overflow-wrap: normal;
+      text-align: left;
+      vertical-align: top;
+      white-space: normal;
+    }
+    .prose-table th { background: var(--field); font-weight: 650; }
+    .prose-table tr:last-child td { border-bottom: 0; }
+    .prose-table td + td, .prose-table th + th { border-left: 1px solid var(--hairline); }
+    .prose-table .align-center { text-align: center; }
+    .prose-table .align-right { text-align: right; }
     .prose-code {
       margin: 9px 0;
       overflow: hidden;

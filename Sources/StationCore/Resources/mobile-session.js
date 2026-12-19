@@ -752,6 +752,48 @@
       const listItem = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
       const isBlockStart = line => /^\s*(#{1,6}\s|>|([-*_]\s*){3,}$)/.test(line) || listItem.test(line);
 
+      // A pipe written as \| stays inside its cell.
+      const tableCells = line => {
+        let row = line.trim();
+        if (row.startsWith('|')) row = row.slice(1);
+        if (row.endsWith('|') && !row.endsWith('\\|')) row = row.slice(0, -1);
+        return row.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
+      };
+      const tableDelimiter = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+      // Only a header followed by a matching delimiter row opens a table, so a stray
+      // pipe in a sentence stays text.
+      const opensTable = (lines, index) => index + 1 < lines.length
+        && lines[index].includes('|') && lines[index + 1].includes('|')
+        && tableDelimiter.test(lines[index + 1])
+        && tableCells(lines[index + 1]).length === tableCells(lines[index]).length;
+
+      const table = (header, alignments, rows) => {
+        const row = (tag, cells) => {
+          const node = element('tr', '');
+          alignments.forEach((alignment, column) => {
+            const cell = wrapped(tag, cells[column] ?? '');
+            if (alignment) cell.className = `align-${alignment}`;
+            node.append(cell);
+          });
+          return node;
+        };
+        const head = element('thead', '');
+        head.append(row('th', header));
+        const grid = element('table', '');
+        grid.append(head);
+        if (rows.length) {
+          const body = element('tbody', '');
+          body.append(...rows.map(cells => row('td', cells)));
+          grid.append(body);
+        }
+        // A phone is narrower than most tables, so the table scrolls sideways on its own
+        // instead of squeezing every cell down to a word per line.
+        const scroller = element('div', 'prose-table');
+        scroller.append(grid);
+        return scroller;
+      };
+
       // Block marks a chat answer uses: headings, lists, quotes, rules and paragraphs.
       // A nested list follows its indent, so a sub-point sits inside its parent item.
       const markdownBlocks = text => {
@@ -762,6 +804,22 @@
           const line = lines[index];
           if (!line.trim()) {
             index += 1;
+            continue;
+          }
+          if (opensTable(lines, index)) {
+            const header = tableCells(line);
+            const alignments = tableCells(lines[index + 1]).map(cell => {
+              if (cell.startsWith(':') && cell.endsWith(':')) return 'center';
+              if (cell.endsWith(':')) return 'right';
+              return cell.startsWith(':') ? 'left' : null;
+            });
+            index += 2;
+            const rows = [];
+            while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index])) {
+              rows.push(tableCells(lines[index]));
+              index += 1;
+            }
+            blocks.push(table(header, alignments, rows));
             continue;
           }
           const heading = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
@@ -821,7 +879,8 @@
             continue;
           }
           const paragraph = [];
-          while (index < lines.length && lines[index].trim() && (!paragraph.length || !isBlockStart(lines[index]))) {
+          while (index < lines.length && lines[index].trim()
+            && (!paragraph.length || !(isBlockStart(lines[index]) || opensTable(lines, index)))) {
             paragraph.push(lines[index].trim());
             index += 1;
           }
