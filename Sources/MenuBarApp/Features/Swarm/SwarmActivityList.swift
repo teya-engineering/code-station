@@ -105,7 +105,6 @@ struct SwarmActivityList: View {
                 ChoicePill(title: filter.rawValue, selected: playback.filter == filter, thumb: filters,
                            count: filter == .all ? nil : filter == .messages ? posts : shown.count - posts,
                            height: ControlHeight.sm) {
-                    playback.playing = false
                     playback.filter = filter
                     if let event = data.opened, filter != .all && (filter == .messages) != (event.post != nil) {
                         playback.selection = nil
@@ -146,7 +145,6 @@ struct SwarmActivityList: View {
                         .transition(.fadeIn)
                 }
                 GlyphButton(icon: "magnifyingglass", active: playback.searching) {
-                    playback.playing = false
                     if playback.searching { closeSearch() } else { playback.searching = true }
                 }
                 .appTooltip("Find in activity").accessibilityLabel("Find in activity")

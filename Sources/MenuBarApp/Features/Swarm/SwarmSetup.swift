@@ -66,7 +66,7 @@ struct SwarmBandEdges: View {
 }
 
 // The square in an agent's own colour that leads its name.
-private struct AgentSquare: View {
+struct AgentSquare: View {
     let colour: Color
 
     var body: some View {
@@ -99,10 +99,12 @@ struct AgentPickPill: View {
         .frame(height: ControlHeight.md)
         .surface(hovering && isEnabled ? Theme.field : Theme.card, cornerRadius: Radius.control)
         .contentShape(RoundedRectangle(cornerRadius: Radius.control))
+        .opacity(isEnabled ? 1 : SwarmCanvasMetrics.muted)
         .hoverLift(hovering && isEnabled)
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: hovering)
         .motion(Motion.control, value: agent)
+        .motion(Motion.control, value: isEnabled)
         .appMenu {
             installed.map { choice in
                 .item(choice.title, iconTint: choice.tint, checked: choice == agent,

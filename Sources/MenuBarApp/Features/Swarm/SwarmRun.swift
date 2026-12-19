@@ -77,14 +77,10 @@ struct SwarmRun<Side: View>: View {
             .focusable(panel == nil)
             .focusEffectDisabled()
             .focused($focused)
-            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .space]) { key in
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { key in
                 guard !menus.isOpen, dialogs.current == nil, panel == nil, !playback.searching, !typing,
                       key.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
                 switch key.key {
-                case .space:
-                    if !focused { return .ignored }
-                    if playback.playing { playback.playing = false }
-                    else { playback.seek(playback.live ? 0 : data.index + 1, in: log, automatic: true) }
                 case .upArrow, .downArrow:
                     let rows = data.visible
                     guard !rows.isEmpty else { return .ignored }
@@ -125,21 +121,7 @@ struct SwarmRun<Side: View>: View {
         }
         .onChange(of: log.events.map(\.id), initial: true) { _, ids in
             if let selected = playback.selection, !ids.contains(selected) { playback.selection = nil }
-            if let cursor = playback.cursor, !ids.contains(cursor) {
-                playback.cursor = nil
-                playback.playing = false
-            }
-        }
-        .onChange(of: playback.panel) { _, panel in
-            if panel != nil { playback.playing = false }
-        }
-        .task(id: playback.playing ? playback.cursor : nil) {
-            guard playback.playing else { return }
-            let index = log.index(of: playback.cursor)
-            let delay = log.events[index].post == nil ? Motion.doneHold : Motion.replayBeat
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, playback.playing else { return }
-            playback.seek(index + 1, in: log, automatic: true)
+            if let cursor = playback.cursor, !ids.contains(cursor) { playback.cursor = nil }
         }
     }
 
@@ -266,7 +248,6 @@ struct SwarmRun<Side: View>: View {
     }
 
     private func end() {
-        playback.playing = false
         SwarmActions.confirmEnd(swarm, sessionID: viewer.sessionID, store: store, swarms: swarms, dialogs: dialogs,
                                 began: { model.beginEnding(nil) }, failed: { model.cancelEnding() })
     }

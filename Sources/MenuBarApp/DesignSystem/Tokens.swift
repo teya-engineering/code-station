@@ -291,7 +291,6 @@ enum ReviewMetrics {
 enum SwarmCanvasMetrics {
     // The width under which the header and the rows of Activity fold onto two lines.
     static let compact: CGFloat = 600
-    static let planKey: CGFloat = 160
     static let column: CGFloat = 192
     // The coordinator's column beside Activity, and the pane width under which it goes
     // back under Activity.
@@ -309,19 +308,15 @@ enum SwarmCanvasMetrics {
     static let trackMin: CGFloat = 440
     static let ribbonShare: CGFloat = 0.57
     static let marker: CGFloat = 22
-    // Where a plan's wires turn between two stages, as shares of its width, and the
-    // room a ribbon leaves on each side of a turn.
-    static let planWork: CGFloat = 0.22
-    static let planCheck: CGFloat = 0.58
-    static let planMerge: CGFloat = 0.82
-    static let planGap: CGFloat = 0.02
-    static let planKeyNarrow: CGFloat = 132
-    static let planRow: CGFloat = 52
-    static let planStages: CGFloat = 30
     // The New swarm dialog card at its largest, and the room its brief takes.
     static let wizardWidth: CGFloat = 760
     static let wizardHeight: CGFloat = 640
     static let wizardBrief: CGFloat = 168
+    // The team roster in that dialog: a row, and the columns that hold how many of a
+    // role there are and which agent it runs on.
+    static let rosterRow: CGFloat = 60
+    static let rosterCount: CGFloat = 172
+    static let rosterAgent: CGFloat = 156
     static let muted: Double = 0.42
     // A row in the activity list, and how far its opened part stands in: under the text
     // column in a wide pane, under the head in a narrow one.

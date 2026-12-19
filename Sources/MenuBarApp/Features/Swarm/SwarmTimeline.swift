@@ -49,16 +49,20 @@ struct SwarmTimeline: View {
                 return WeaveLine(kind: .merge, from: CGPoint(x: x - WeaveMetrics.bend, y: y(from)),
                                  to: CGPoint(x: x, y: edge(to, toward: from)))
             }
-            return WeaveLine(kind: .route(lanes: abs(to - from)), from: CGPoint(x: x, y: edge(from, toward: to)),
-                             to: CGPoint(x: x, y: edge(to, toward: from)))
+            // A post runs lane line to lane line. Ending at a ribbon's edge leaves the landing
+            // dot floating when the lane has no ribbon there, and a post to members on both
+            // sides of its author cannot leave from one edge.
+            return WeaveLine(kind: .route(lanes: abs(to - from)), from: CGPoint(x: x, y: y(from)),
+                             to: CGPoint(x: x, y: y(to)))
         }
 
-        // Where an event's mark stands: a post where it leaves its author, a merge where
+        // Where an event's mark stands: a brief where it leaves its author, a merge where
         // it lands, and anything else on its member's own lane.
         func mark(_ event: SwarmActivity.Event) -> CGPoint? {
             guard let lane = lanes[event.from] else { return nil }
             let x = x(event.date)
-            guard event.isRoute, let first = event.to.first.flatMap({ lanes[$0] }), first != lane else {
+            guard event.isRoute, event.post == nil || event.post?.kind == .brief,
+                  let first = event.to.first.flatMap({ lanes[$0] }), first != lane else {
                 return CGPoint(x: x, y: y(lane))
             }
             return event.post == nil ? CGPoint(x: x, y: edge(first, toward: lane))
@@ -77,7 +81,7 @@ struct SwarmTimeline: View {
             ScrollView(.horizontal) {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        SwarmTransport(log: log, playback: playback)
+                        SwarmElapsed(log: log, playback: playback)
                             .frame(width: Metrics.column)
                             .overlay(alignment: .trailing) { Hairline(axis: .vertical) }
                         ZStack(alignment: .trailing) {
@@ -460,37 +464,17 @@ struct SwarmScrub: ViewModifier {
     }
 }
 
-struct SwarmTransport: View {
+// How far into the run the moment on show is.
+struct SwarmElapsed: View {
     let log: SwarmActivity
     let playback: SwarmPlayback
 
     var body: some View {
-        let index = log.index(of: playback.cursor)
-        let time = playback.live ? log.record.end : log.events[index].date
-        HStack(spacing: Space.xxs) {
-            GlyphButton(icon: "backward.end", side: ControlHeight.sm) { playback.seek(index - 1, in: log) }
-                .disabled(index == 0)
-                .appTooltip("Previous event")
-                .accessibilityLabel("Previous event")
-            GlyphButton(icon: playback.playing ? "pause.fill" : "play.fill", side: ControlHeight.lg,
-                        circular: true, active: true) {
-                if playback.playing { playback.playing = false }
-                else { playback.seek(playback.live ? 0 : index + 1, in: log, automatic: true) }
-            }
-            .disabled(log.events.count < 2)
-            .appTooltip(playback.playing ? "Pause replay" : playback.live ? "Replay from start" : "Play from here")
-            .accessibilityLabel(playback.playing ? "Pause replay" : "Play replay")
-            .accessibilityIdentifier("swarm-play")
-            GlyphButton(icon: "forward.end", side: ControlHeight.sm) { playback.seek(index + 1, in: log) }
-                .disabled(playback.live)
-                .appTooltip("Next event")
-                .accessibilityLabel("Next event")
-            Text(log.elapsed(time)).monospacedDigit().font(Typography.label)
-                .lineLimit(1).fixedSize()
-                .padding(.leading, Space.md)
-                .contentTransition(.numericText())
-                .accessibilityLabel("Elapsed \(log.elapsed(time))")
-        }
+        let time = playback.live ? log.record.end : log.events[log.index(of: playback.cursor)].date
+        Text(log.elapsed(time)).monospacedDigit().font(Typography.label)
+            .lineLimit(1).fixedSize()
+            .contentTransition(.numericText())
+            .accessibilityLabel("Elapsed \(log.elapsed(time))")
     }
 }
 
