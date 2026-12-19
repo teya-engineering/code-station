@@ -36,7 +36,8 @@ package final class SessionEngine {
               delivery: SessionRunner.PromptDelivery? = nil,
               to sessionID: UUID) -> Result<Void, Failure> {
         if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
-        guard !prompt.isBlank || !attachments.isEmpty else {
+        // Instructions alone are a prompt too, which a recalled prompt can leave behind.
+        guard !prompt.isBlank || !attachments.isEmpty || customInstructions?.isBlank == false else {
             return refuse("Write a prompt first.", in: sessionID)
         }
         runner.send(prompt, attachments: attachments, customInstructions: customInstructions,
