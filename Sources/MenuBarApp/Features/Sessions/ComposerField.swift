@@ -269,6 +269,16 @@ struct TextArea: NSViewRepresentable {
         private var lastHeight: CGFloat = -1
         private var lastCaret: ComposerCaret?
         var claimedFocus = false
+
+        // The cursor can be lost while the window is not key, for example to a sheet
+        // closing over it. The flag stays on then, since resigning only clears it in a
+        // key window, so the field takes the cursor back as soon as the window is key.
+        func reclaimFocus(in textView: NSTextView) {
+            guard parent.isFocused, parent.isEnabled, let window = textView.window,
+                  window.firstResponder !== textView else { return }
+            window.makeFirstResponder(textView)
+        }
+
         // Set while SwiftUI hands the field new state, when its own state cannot change.
         var updating = false
         // The text the field and the model last agreed on, which tells a change the model
@@ -469,6 +479,7 @@ struct TextArea: NSViewRepresentable {
         private var keywordRanges: [NSRange] = []
         private var commandRanges: [NSRange] = []
         private var sweep: Task<Void, Never>?
+        nonisolated(unsafe) private var keyWindowObserver: NSObjectProtocol?
         private static let frameRate = Duration.milliseconds(42)
 
         // Whether the colours are moving, which is the one part of this that cannot be
@@ -608,12 +619,26 @@ struct TextArea: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window == nil {
+            if let keyWindowObserver { NotificationCenter.default.removeObserver(keyWindowObserver) }
+            keyWindowObserver = nil
+            guard let window else {
                 sweep?.cancel()
                 sweep = nil
-            } else {
-                refreshHighlights()
+                return
             }
+            refreshHighlights()
+            keyWindowObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.coordinator?.reclaimFocus(in: self)
+                }
+            }
+        }
+
+        deinit {
+            if let keyWindowObserver { NotificationCenter.default.removeObserver(keyWindowObserver) }
         }
 
         // Command-return is a key equivalent rather than a text command, so it never

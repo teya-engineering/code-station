@@ -111,4 +111,26 @@ struct ComposerFocusFlagTests {
         #expect(field.model.text.isEmpty)
         field.model.pasted.forEach { try? FileManager.default.removeItem(at: $0) }
     }
+
+    // Something else can take the cursor while the window is not key, such as a sheet
+    // closing over it. The field still holds the flag, so it takes the cursor back when
+    // the window is key again.
+    @Test func theFieldTakesTheCursorBackWhenItsWindowBecomesKey() throws {
+        let field = try Field()
+        defer { field.close() }
+        field.model.focused = true
+        field.settle()
+        #expect(field.window.firstResponder === field.editor)
+        #expect(!field.window.isKeyWindow)
+
+        field.window.makeFirstResponder(nil)
+        field.settle()
+        #expect(field.window.firstResponder !== field.editor)
+        #expect(field.model.focused)
+
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: field.window)
+        field.settle()
+
+        #expect(field.window.firstResponder === field.editor)
+    }
 }
