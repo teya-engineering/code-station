@@ -169,12 +169,8 @@ package final class SessionRunner {
     // Turns the session into a swarm's coordinator, returning the prompt its first turn
     // runs with. Nil when the app has no swarms to start.
     @ObservationIgnored package var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
-    // Whether the swarm a session leads has a member with a turn running.
+    // Whether a swarm the session owns has anyone with a turn running.
     @ObservationIgnored package var isTeamAtWork: (UUID) -> Bool = { _ in false }
-    // Whether the session's own turn ending is only a step in a swarm it coordinates
-    // itself. A session that owns swarms with coordinators of their own still has its
-    // turns told, since its chat is not theirs. Nil asks `isTeamAtWork`.
-    @ObservationIgnored package var coordinatesTeamAtWork: ((UUID) -> Bool)?
     // Hands over, once, what a swarm member's next turn should be told about a stop.
     @ObservationIgnored package var takeSwarmNote: (UUID) -> String? = { _ in nil }
     // Whether a session is a swarm's worker or verifier rather than a session of its own.
@@ -1018,6 +1014,21 @@ package final class SessionRunner {
             runQueue(sessionID)
             return nil
         }
+    }
+
+    // Asks the session's agent for a swarm brief written from its chat. It is a turn of the
+    // conversation like any other, so the agent remembers it handed the work off when the
+    // swarm's result comes back. The transcript keeps the short line, and the agent gets
+    // the whole request. False when the session is gone or going.
+    package func draftSwarmBrief(_ request: String, sessionID: UUID) -> Bool {
+        guard !isBeingRemoved(sessionID), store.session(sessionID) != nil else { return false }
+        store.markSessionSeen(sessionID)
+        var prompt = QueuedPrompt(text: "Draft a brief for a swarm", attachments: [], customInstructions: nil,
+                                  expansion: request, swarmNote: takeSwarmNote(sessionID))
+        prompt.swarmBrief = true
+        recordAddingIfMissing(sessionID).queue.append(prompt)
+        runQueue(sessionID)
+        return true
     }
 
     // Whether a prompt sent now would reach the agent inside the turn that is running.

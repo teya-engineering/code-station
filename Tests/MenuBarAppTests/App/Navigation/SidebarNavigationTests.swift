@@ -170,21 +170,22 @@ struct SidebarNavigationTests {
         #expect(harness.store.navigation.sessionToReveal == nil)
     }
 
-    @Test func aWorkerSharesItsCoordinatorsCardOnlyInTheSameUnfilteredList() async throws {
+    @Test func aSwarmSharesItsOwnersCardOnlyInTheSameUnfilteredList() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
-        let (_, coordinator) = try fixture.coordinator()
-        let worker = try await fixture.add("parser", to: coordinator.id)
-        let other = fixture.store.newSession(in: coordinator.projectID)
+        let (host, swarm) = try await fixture.hosted()
+        let coordinator = try #require(fixture.store.session(swarm.id))
+        let worker = try await fixture.add("parser", to: swarm.id)
+        let other = fixture.store.newSession(in: host.projectID)
 
-        let grouped = AppSidebar.sessionCards([worker, other, coordinator], selectedID: worker.id,
+        let grouped = AppSidebar.sessionCards([worker, coordinator, other, host], selectedID: worker.id,
                                              swarms: fixture.swarms, filtering: false)
-        #expect(grouped.cards.map(\.id) == [other.id, coordinator.id])
-        #expect(grouped.selectedCardID == coordinator.id)
+        #expect(grouped.cards.map(\.id) == [other.id, host.id])
+        #expect(grouped.selectedCardID == host.id)
 
-        let filtered = AppSidebar.sessionCards([worker, coordinator], selectedID: worker.id,
+        let filtered = AppSidebar.sessionCards([worker, host], selectedID: worker.id,
                                               swarms: fixture.swarms, filtering: true)
-        #expect(filtered.cards.map(\.id) == [worker.id, coordinator.id])
+        #expect(filtered.cards.map(\.id) == [worker.id, host.id])
         #expect(filtered.selectedCardID == worker.id)
 
         let separate = AppSidebar.sessionCards([worker, other], selectedID: worker.id,
@@ -193,26 +194,41 @@ struct SidebarNavigationTests {
         #expect(separate.selectedCardID == worker.id)
     }
 
+    // A swarm a session leads itself, saved by an older version, has no crew under its
+    // card, so everyone in it keeps a card of their own.
+    @Test func everyoneInASwarmASessionLeadsItselfKeepsACard() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, lead) = try fixture.coordinator()
+        let worker = try await fixture.add("parser", to: lead.id)
+        let grouped = AppSidebar.sessionCards([worker, lead], selectedID: worker.id,
+                                             swarms: fixture.swarms, filtering: false)
+        #expect(grouped.cards.map(\.id) == [worker.id, lead.id])
+        #expect(grouped.selectedCardID == worker.id)
+    }
+
     @Test func theHeadingCountsLiveSwarmsAndThoseWaitingOnThePerson() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
-        let (_, first) = try fixture.coordinator()
-        let worker = try await fixture.add("parser", to: first.id)
-        let second = try fixture.store.insertSession(in: first.projectID, seed: .init(agent: .claudeCode)).get()
-        _ = try fixture.swarms.start(task: "Second run", coordinator: second.id).get()
+        let (first, swarm) = try await fixture.hosted()
+        let worker = try await fixture.add("parser", to: swarm.id)
+        let project = try #require(fixture.store.project(first.projectID))
+        let (second, other) = try await fixture.hosted(task: "Second run", in: project)
         let plain = fixture.store.newSession(in: first.projectID)
-        let sessions = [first, worker, second, plain]
+        // A swarm a session leads itself is not counted, since it has no card line to flag.
+        let (_, lead) = try fixture.coordinator()
+        let sessions = [first, worker, second, plain, lead]
 
         #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { _ in false }
                 == SidebarSwarmTally(live: 2, asking: 0))
         // A member asking flags its swarm, even when the member has no card of its own.
         #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == worker.id }
                 == SidebarSwarmTally(live: 2, asking: 1))
-        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == second.id || $0 == worker.id }
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == other.id || $0 == worker.id }
                 == SidebarSwarmTally(live: 2, asking: 2))
         // A session outside every swarm asking is not a swarm waiting.
-        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == plain.id }.asking == 0)
-        // Only the swarms led from this list are counted.
+        #expect(AppSidebar.swarmTally(sessions, swarms: fixture.swarms) { $0 == plain.id || $0 == lead.id }.asking == 0)
+        // Only the swarms owned from this list are counted.
         #expect(AppSidebar.swarmTally([plain], swarms: fixture.swarms) { _ in true } == .none)
         #expect(AppSidebar.swarmTally(sessions, swarms: nil) { _ in true } == .none)
     }
@@ -229,12 +245,12 @@ struct SidebarNavigationTests {
         defer { fixture.tearDown() }
         let harness = try SidebarHarness(swarm: fixture)
         defer { harness.close() }
-        let (_, coordinator) = try fixture.coordinator()
-        let worker = try await fixture.add("parser", to: coordinator.id)
+        let (host, swarm) = try await fixture.hosted()
+        let worker = try await fixture.add("parser", to: swarm.id)
         for _ in 0..<harness.settings.sidebarSessionLimit {
-            _ = harness.store.newSession(in: coordinator.projectID)
+            _ = harness.store.newSession(in: host.projectID)
         }
-        harness.store.renameProject(coordinator.projectID, to: "z-swarm")
+        harness.store.renameProject(host.projectID, to: "z-swarm")
         for index in 1...18 {
             _ = try TestStore.project(in: harness.store, named: "a-project-\(index)")
         }

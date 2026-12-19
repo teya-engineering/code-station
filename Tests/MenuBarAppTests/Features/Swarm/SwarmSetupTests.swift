@@ -86,7 +86,7 @@ struct SwarmSetupTests {
         #expect(SwarmWizardStep.allCases.map(\.title) == ["Brief", "Team"])
     }
 
-    @Test func theDialogStandsOverASessionOnlyWhileItSetsUpASwarm() throws {
+    @Test func theDialogStandsOverASessionOnlyWhileItSetsUpASwarm() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
@@ -100,7 +100,7 @@ struct SwarmSetupTests {
         // A draft that has just started its swarm gives way to the board.
         fixture.swarms.openSetup(for: session.id)
         fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
-        #expect(fixture.swarms.startDraft(session.id))
+        #expect(await fixture.swarms.startHosted(session.id))
         #expect(!SwarmWizardHost.shows(session.id, swarms: fixture.swarms, model: model))
     }
 
@@ -143,80 +143,35 @@ struct SwarmSetupTests {
         #expect(!fixture.swarms.keepsBrief(for: session.id))
     }
 
-    @Test func anEmptyBriefIsRefusedWithAReason() throws {
+    @Test func anEmptyBriefIsRefusedWithAReason() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
         let session = try fixture.store.insertSession(in: project.id, seed: .init()).get()
         fixture.swarms.openSetup(for: session.id)
         fixture.swarms.editDraft(session.id) { $0.task = "  \n" }
-        #expect(!fixture.swarms.startDraft(session.id))
+        #expect(!(await fixture.swarms.startHosted(session.id)))
         #expect(fixture.swarms.openDraft(for: session.id)?.refusal == "Say what the team should do.")
         #expect(fixture.begun.isEmpty)
-        #expect(fixture.swarms.membership(of: session.id) == nil)
+        #expect(fixture.swarms.hosted(by: session.id).isEmpty)
     }
 
-    @Test func startingBriefsTheTeamAndThenLetsTheDraftGo() throws {
+    @Test func startingBriefsTheTeamAndThenLetsTheDraftGo() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, project) = try fixture.repository(named: "app")
         let session = try fixture.store.insertSession(in: project.id, seed: .init()).get()
         fixture.swarms.openSetup(for: session.id)
         fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work"; $0.workers = 2 }
-        #expect(fixture.swarms.startDraft(session.id))
+        #expect(await fixture.swarms.startHosted(session.id))
         #expect(fixture.begun.map(\.task) == ["Split the parser work"])
         #expect(fixture.begun.first?.hints.workers == 2)
-        #expect(fixture.swarms.membership(of: session.id) != nil)
-        #expect(fixture.swarms.openDraft(for: session.id)?.briefedAt != nil)
-        // A second press does not start a second swarm.
-        #expect(!fixture.swarms.startDraft(session.id))
-        #expect(fixture.begun.count == 1)
-        fixture.swarms.finishSetup(for: session.id)
-        #expect(fixture.swarms.openDraft(for: session.id) == nil)
-    }
-
-    @Test func aStartDuringATurnWaitsForItToEnd() async throws {
-        let fixture = SwarmFixture()
-        defer { fixture.tearDown() }
-        let (_, project) = try fixture.repository(named: "app")
-        let session = try fixture.store.insertSession(in: project.id, seed: .init()).get()
-        fixture.busy = [session.id]
-        fixture.swarms.openSetup(for: session.id)
-        fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
-        #expect(fixture.swarms.startsLater(session.id))
-        #expect(!fixture.swarms.startDraft(session.id))
-        #expect(fixture.swarms.openDraft(for: session.id)?.queued == true)
-        #expect(fixture.begun.isEmpty)
-
-        fixture.busy = []
-        fixture.swarms.turnEnded(session.id)
-        try await waitUntil { !fixture.begun.isEmpty }
-        #expect(fixture.swarms.membership(of: session.id) != nil)
-    }
-
-    @Test func closingTheDialogCallsOffAWaitingStart() async throws {
-        let fixture = SwarmFixture()
-        defer { fixture.tearDown() }
-        let (_, project) = try fixture.repository(named: "app")
-        let session = try fixture.store.insertSession(in: project.id, seed: .init()).get()
-        fixture.busy = [session.id]
-        fixture.swarms.openSetup(for: session.id)
-        fixture.swarms.editDraft(session.id) { $0.task = "Split the parser work" }
-        fixture.swarms.startDraft(session.id)
-        fixture.swarms.closeSetup(for: session.id)
-
-        fixture.busy = []
-        fixture.swarms.turnEnded(session.id)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(fixture.begun.isEmpty)
+        #expect(fixture.swarms.hosted(by: session.id).count == 1)
         #expect(fixture.swarms.membership(of: session.id) == nil)
-    }
-
-    private func waitUntil(_ done: () -> Bool) async throws {
-        for _ in 0..<100 where !done() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(done())
+        #expect(fixture.swarms.openDraft(for: session.id) == nil)
+        // The draft went with the start, so a second press has nothing to start.
+        #expect(!(await fixture.swarms.startHosted(session.id)))
+        #expect(fixture.begun.count == 1)
     }
 
     @Test func aWireRunsFromOneTileToTheNext() {

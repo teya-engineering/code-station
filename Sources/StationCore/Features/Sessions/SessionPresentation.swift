@@ -100,14 +100,13 @@ extension SessionRunner {
         return isTeamAtWork(sessionID) ? .swarm : nil
     }
 
-    // A swarm reports to the person through its coordinator, once the whole team has
-    // stopped. A member's turn ending, or the coordinator's while its team still works,
-    // is a step along the way, so it plays no sound and leaves nothing to come back to.
-    // A member that fails still says so, since nobody else will.
+    // A swarm reports to the person through the session that owns it, once the whole
+    // team has stopped. A turn ending inside the team is a step along the way, so it
+    // plays no sound and leaves nothing to come back to. A member that fails still says
+    // so, since nobody else will.
     @MainActor
     package func swarmTurnEndsQuietly(_ sessionID: UUID, failed: Bool) -> Bool {
-        if isTeamMember(sessionID) { return !failed }
-        return (coordinatesTeamAtWork ?? isTeamAtWork)(sessionID)
+        isTeamMember(sessionID) && !failed
     }
 
     // Called when the last member of a swarm stops while its coordinator is idle. That is

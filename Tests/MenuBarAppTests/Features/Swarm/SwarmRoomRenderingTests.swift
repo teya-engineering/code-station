@@ -139,6 +139,77 @@ struct SwarmRoomRenderingTests {
         try capture(view, name: "room-member", reduceMotion: reduceMotion)
     }
 
+    // A finished swarm ends the coordinator's column with its report over Hand back. A long
+    // report scrolls inside its block, so the room stays in the pane at any width.
+    @Test(arguments: [false, true])
+    func aFinishedRoomShowsTheReportOverHandBack(reduceMotion: Bool) async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let host = try fixture.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
+        fixture.swarms.openSetup(for: host.id)
+        fixture.swarms.editDraft(host.id) { $0.task = "Move payment retries onto the outbox" }
+        try #require(await fixture.swarms.startHosted(host.id))
+        let swarm = try #require(fixture.swarms.hosted(by: host.id).first)
+        _ = try await fixture.add("relay", to: swarm.id)
+        _ = try await fixture.swarms.removeMember("relay", from: swarm.id, force: true).get()
+        _ = try await fixture.swarms.call("swarm_report", arguments: SwarmJSON([
+            "summary": "Moved every payment retry onto the transactional outbox. The relay sends them in order.",
+            "decisions": String(repeating: "Kept the old table for reads until the relay is proven. ", count: 12),
+            "open": "The verifier noted the backoff is not tuned for 429 responses.",
+        ]), from: Swarm.coordinatorName, in: swarm.id).get()
+        let live = try #require(fixture.swarms.swarm(swarm.id))
+        #expect(live.canHandBack)
+
+        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
+                                   preferences: fixture.scratch.preferences.store)
+        let focus = Focus()
+        let frame = Frame()
+        let room = SwarmRoom(swarm: live, model: SwarmBandModel(), composerFocused: Bindable(focus).on, close: {})
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
+            .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
+            .environment(settings)
+            .appOverlays()
+            .environment(\._accessibilityReduceMotion, reduceMotion)
+        let (window, view) = window(room, size: CGSize(width: 1060, height: 720), dark: reduceMotion)
+        defer { window.close() }
+
+        for width in [1144.0, 520.0] {
+            window.setContentSize(CGSize(width: width, height: 720))
+            #expect(await layoutSettles(view) { abs(frame.size.width - width) < 1 })
+            #expect(abs(frame.size.width - width) < 1, "width \(width)")
+            #expect(abs(frame.size.height - view.bounds.height) < 1, "width \(width)")
+            try capture(view, name: "room-report-\(Int(width))", reduceMotion: reduceMotion)
+        }
+    }
+
+    // The handback's line in the chat keeps one row with its totals beside the name.
+    @Test(arguments: [false, true])
+    func aHandBackLineKeepsOneRow(reduceMotion: Bool) async throws {
+        let frame = Frame()
+        let line = VStack(spacing: 0) {
+            SwarmHandoffLine(title: "Handed back Swarm 2", date: Date(), text: "The coordinator's report:\n\nSummary:\nDone.",
+                             working: false) {
+                Text("3 branches merged, 5 commits, +120 -30").font(Typography.detail).foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
+            SwarmHandoffLine(title: "Drafting a brief for a swarm", date: Date(), text: nil, working: true) { EmptyView() }
+            Spacer(minLength: 0)
+        }
+        .padding(Space.pane)
+        .background(Theme.background)
+        .environment(TooltipPresenter()).environment(MenuPresenter())
+        .appOverlays()
+        .environment(\._accessibilityReduceMotion, reduceMotion)
+        let (window, view) = window(line, size: CGSize(width: 640, height: 160), dark: reduceMotion)
+        defer { window.close() }
+        #expect(await layoutSettles(view) { frame.size.height > 0 })
+
+        #expect(abs(frame.size.height - ControlHeight.xl) <= 1)
+        try capture(view, name: "hand-back-line", reduceMotion: reduceMotion)
+    }
+
     // With five lanes on show, a room in a 1440 by 900 window keeps at least ten rows of
     // Activity under the weave.
     @Test func fiveLanesLeaveRoomForTenRows() {

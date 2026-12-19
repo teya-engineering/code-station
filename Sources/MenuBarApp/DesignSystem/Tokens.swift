@@ -347,6 +347,9 @@ enum SwarmMetrics {
     // The rail of the swarm's full colour down the band's leading edge.
     static let bandRail: CGFloat = 3
     static let setupHintWidth: CGFloat = 224
+    // The tallest the coordinator's report stands above Hand back before it scrolls, so
+    // the composer under it keeps its room.
+    static let reportHeight: CGFloat = 220
     static let stageHead: CGFloat = 40
     static let seatHead = ControlHeight.lg
     static let tuckedHead: CGFloat = 22

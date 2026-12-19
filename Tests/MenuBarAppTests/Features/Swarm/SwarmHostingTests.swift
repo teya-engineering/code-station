@@ -49,6 +49,163 @@ struct SwarmHostingTests {
         #expect(fixture.swarms.drafts[host.id] == nil)
     }
 
+    // The coordinator forks from the last commit, so anything not committed would stay
+    // behind without a word.
+    @Test func aSwarmDoesNotStartFromACheckoutWithUncommittedChanges() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, host) = try host(in: fixture)
+        try repo.write("README.md", "changed")
+        try repo.write("notes.txt", "new")
+        fixture.swarms.openSetup(for: host.id)
+        fixture.swarms.editDraft(host.id) { $0.task = "Move payment retries onto the outbox" }
+
+        #expect(await fixture.swarms.uncommittedWork(in: host.id)?.message.hasPrefix("app has 2 uncommitted changes.") == true)
+        #expect(!(await fixture.swarms.startHosted(host.id)))
+        #expect(fixture.swarms.drafts[host.id]?.refusal?.contains("commit or stash them first") == true)
+        #expect(fixture.swarms.hosted(by: host.id).isEmpty)
+        #expect(fixture.swarms.drafts[host.id]?.task == "Move payment retries onto the outbox")
+
+        try repo.commit("Keep the edits")
+        #expect(await fixture.swarms.uncommittedWork(in: host.id) == nil)
+        #expect(await fixture.swarms.startHosted(host.id))
+    }
+
+    @Test func aWorkspaceSessionNamesItsDirtyProject() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, web) = try fixture.repository(named: "web")
+        let (apiRepo, api) = try fixture.repository(named: "api")
+        let workspace = try #require(fixture.store.addWorkspace(name: "shop", projectIDs: [web.id, api.id],
+                                                                leadProjectID: web.id))
+        let host = try fixture.store.insertSession(in: workspace.id, projects: [web, api].map {
+            SessionProject(projectID: $0.id, worktreePath: nil, worktreeBranch: nil)
+        }).get()
+        #expect(await fixture.swarms.uncommittedWork(in: host.id) == nil)
+
+        try apiRepo.write("README.md", "changed")
+
+        let message = try #require(await fixture.swarms.uncommittedWork(in: host.id)?.message)
+        #expect(message.hasPrefix("api has 1 uncommitted change."))
+    }
+
+    // The agent's turn writing the brief is a turn of the chat: the request and the reply
+    // go in as they would for any prompt, here by hand since no agent runs.
+    private func reply(_ brief: String, in sessionID: UUID, fixture: SwarmFixture) {
+        var request = ChatMessage(role: .user, text: "Draft a brief for a swarm")
+        request.swarmBrief = true
+        fixture.store.append(request, to: sessionID)
+        fixture.store.append(ChatMessage(role: .assistant, text: brief), to: sessionID)
+    }
+
+    @Test func theSessionsAgentDraftsTheBriefFromTheChat() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        fixture.swarms.openSetup(for: host.id)
+        #expect(!fixture.swarms.canDraftBrief(for: host.id))
+        #expect(fixture.swarms.draftBrief(for: host.id) != nil)
+        #expect(fixture.delivered.isEmpty)
+
+        fixture.store.append(ChatMessage(role: .user, text: "Let's move retries onto the outbox"), to: host.id)
+        #expect(fixture.swarms.canDraftBrief(for: host.id))
+        #expect(fixture.swarms.draftBrief(for: host.id) == nil)
+
+        #expect(fixture.delivered.map(\.sessionID) == [host.id])
+        #expect(fixture.delivered.first?.prompt == SwarmInstructions.briefRequest)
+        #expect(fixture.swarms.drafts[host.id]?.drafting == true)
+
+        reply("  Goal: move retries onto the outbox.  ", in: host.id, fixture: fixture)
+        fixture.swarms.turnEnded(host.id)
+        try await Task.sleep(for: .milliseconds(50))
+
+        let draft = try #require(fixture.swarms.drafts[host.id])
+        #expect(!draft.drafting)
+        #expect(draft.task == "Goal: move retries onto the outbox.")
+        #expect(draft.draftsLanded == 1)
+        #expect(draft.offeredBrief == nil)
+    }
+
+    @Test func aDraftNeverWritesOverWhatThePersonTyped() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        fixture.store.append(ChatMessage(role: .user, text: "Let's move retries onto the outbox"), to: host.id)
+        fixture.swarms.openSetup(for: host.id)
+        fixture.swarms.draftBrief(for: host.id)
+
+        fixture.swarms.editDraft(host.id) { $0.task = "My own words" }
+        reply("The agent's brief", in: host.id, fixture: fixture)
+        fixture.swarms.turnEnded(host.id)
+        try await Task.sleep(for: .milliseconds(50))
+
+        var draft = try #require(fixture.swarms.drafts[host.id])
+        #expect(draft.task == "My own words")
+        #expect(draft.offeredBrief == "The agent's brief")
+        draft.takeOfferedBrief()
+        #expect(draft.task == "The agent's brief" && draft.offeredBrief == nil)
+    }
+
+    @Test func aDraftWaitsForTheSessionsTurnAndSaysWhenNoBriefCameBack() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        fixture.store.append(ChatMessage(role: .user, text: "Let's move retries onto the outbox"), to: host.id)
+        fixture.swarms.openSetup(for: host.id)
+
+        fixture.busy = [host.id]
+        #expect(fixture.swarms.draftBrief(for: host.id)?.message.contains("turn to end") == true)
+        #expect(fixture.delivered.isEmpty)
+        #expect(fixture.swarms.drafts[host.id]?.drafting == false)
+
+        fixture.busy = []
+        fixture.swarms.draftBrief(for: host.id)
+        var request = ChatMessage(role: .user, text: "Draft a brief for a swarm")
+        request.swarmBrief = true
+        fixture.store.append(request, to: host.id)
+        fixture.swarms.turnEnded(host.id)
+        try await Task.sleep(for: .milliseconds(50))
+
+        let draft = try #require(fixture.swarms.drafts[host.id])
+        #expect(!draft.drafting && draft.task.isEmpty)
+        #expect(draft.refusal?.contains("no brief") == true)
+    }
+
+    @Test func theChatFoldsEachBriefRequestWithItsReply() {
+        var request = ChatMessage(role: .user, text: "Draft a brief for a swarm")
+        request.swarmBrief = true
+        let before = ChatMessage(role: .assistant, text: "Earlier answer")
+        let tools = ChatMessage(role: .assistant, text: "")
+        let reply = ChatMessage(role: .assistant, text: "The brief")
+        let next = ChatMessage(role: .user, text: "Thanks")
+        let after = ChatMessage(role: .assistant, text: "Later answer")
+        let messages = [before, request, tools, reply, next, after]
+
+        let folds = SwarmStore.briefFolds(in: messages)
+
+        #expect(folds.lines.count == 1)
+        #expect(folds.lines[request.id] == .some("The brief"))
+        #expect(folds.hidden == [tools.id, reply.id])
+        #expect(SwarmStore.draftedBrief(in: messages) == "The brief")
+        #expect(SwarmStore.briefFolds(in: [request]).lines[request.id] == .some(nil))
+    }
+
+    @Test func theChatShowsTheShortLineAndTheAgentGetsTheWholeRequest() {
+        var prompt = SessionRunner.QueuedPrompt(text: "Draft a brief for a swarm", attachments: [],
+                                                customInstructions: nil, expansion: SwarmInstructions.briefRequest)
+        prompt.swarmBrief = true
+        #expect(prompt.prompt == SwarmInstructions.briefRequest)
+        #expect(prompt.transcriptMessages.map(\.text) == ["Draft a brief for a swarm"])
+        #expect(prompt.transcriptMessages.first?.swarmBrief == true)
+    }
+
+    @Test func theBriefRequestCoversWhatTheCoordinatorCannotSee() {
+        let request = SwarmInstructions.briefRequest
+        for part in ["goal", "agreed", "Constraints", "out of scope", "done", "no preamble"] {
+            #expect(request.contains(part), "\(part)")
+        }
+    }
+
     // Opening a new coordinator or member, even for a moment, lets go of the session on
     // show. Its messages drop and reload, and the whole window flashes.
     @Test func startingASwarmAndAddingAMemberKeepTheOpenChatLoaded() async throws {
@@ -171,48 +328,181 @@ struct SwarmHostingTests {
         #expect(kept.map(\.swarm) == [first.id, second.id], "\(kept) \(fixture.store.transcript(of: host.id).map(\.text))")
     }
 
-    @Test func aSharedResultIsMergedIntoTheSessionAndToldOnce() async throws {
+    private func report(_ summary: String = "Moved retries onto the outbox", open: String? = "Backoff is not tuned",
+                        in swarm: Swarm, fixture: SwarmFixture) async throws {
+        var arguments: [String: Any] = ["summary": summary, "decisions": "Kept the old table for reads"]
+        if let open { arguments["open"] = open }
+        _ = try await fixture.swarms.call("swarm_report", arguments: SwarmJSON(arguments),
+                                          from: Swarm.coordinatorName, in: swarm.id).get()
+    }
+
+    private func commit(_ file: String, in session: ChatSession) throws {
+        let checkout = URL(fileURLWithPath: try #require(session.worktreePath))
+        try "\(file)\n".write(to: checkout.appendingPathComponent(file), atomically: true, encoding: .utf8)
+        try GitRepo.run(["add", "-A"], in: checkout)
+        try GitRepo.run(["commit", "-qm", "Add \(file)"], in: checkout)
+    }
+
+    @Test func handingBackMergesTheWorkAndGivesTheAgentTheReportOnce() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (repo, host) = try host(in: fixture)
         let swarm = try await start(for: host.id, in: fixture)
         let lead = try #require(fixture.store.session(swarm.id))
-        let checkout = URL(fileURLWithPath: try #require(lead.worktreePath))
-        try "relay\n".write(to: checkout.appendingPathComponent("relay.txt"), atomically: true, encoding: .utf8)
-        try GitRepo.run(["add", "-A"], in: checkout)
-        try GitRepo.run(["commit", "-qm", "Add the relay"], in: checkout)
+        try commit("relay.txt", in: lead)
+        try await report(in: swarm, fixture: fixture)
         #expect(repo.read("relay.txt") == nil)
-        #expect(await fixture.swarms.unshared(swarm.id))
+        #expect(await fixture.swarms.notHandedBack(swarm.id))
 
         // A merge would change files under a running turn.
         fixture.busy = [host.id]
-        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.shareResult(swarm.id).get() }
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
         fixture.busy = [lead.id]
-        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.shareResult(swarm.id).get() }
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
         #expect(repo.read("relay.txt") == nil)
         fixture.busy = []
 
-        let summary = try await fixture.swarms.shareResult(swarm.id).get()
+        let summary = try await fixture.swarms.handBack(swarm.id).get()
 
-        #expect(repo.read("relay.txt") == "relay\n")
-        #expect(summary.hasPrefix("Shared the result of Swarm 1"))
-        #expect(lines(of: host.id, in: fixture).map(\.kind) == [.started, .shared])
-        #expect(!(await fixture.swarms.unshared(swarm.id)))
+        #expect(repo.read("relay.txt") == "relay.txt\n")
+        #expect(summary == "Handed back Swarm 1: 1 commit, +1 -0")
+        let line = try #require(lines(of: host.id, in: fixture).last)
+        #expect(line.kind == .handedBack)
+        #expect(!(await fixture.swarms.notHandedBack(swarm.id)))
         let note = try #require(fixture.swarms.takeStopNote(for: host.id))
-        #expect(note.contains("\"Swarm 1\"") && note.contains("merged into your checkout"))
+        #expect(note.contains("Swarm 1") && note.contains("merged into your checkout") && note.contains("1 commit, +1 -0"))
+        #expect(note.contains("Moved retries onto the outbox") && note.contains("Kept the old table for reads")
+                && note.contains("Backoff is not tuned"))
+        // The person reads what the agent was told.
+        #expect(line.report == note)
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
     }
 
-    @Test func theSessionStillHearsOfAResultSharedBeforeTheSwarmEnded() async throws {
+    // A swarm that looked into something hands back what it found, and the session's own
+    // uncommitted edits are no reason to refuse, since nothing is merged.
+    @Test func aReportAloneCanBeHandedBack() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, host) = try host(in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
+        try await report("The retries already back off", open: nil, in: swarm, fixture: fixture)
+        try repo.write("README.md", "edited meanwhile")
+
+        let summary = try await fixture.swarms.handBack(swarm.id).get()
+
+        #expect(summary == "Handed back Swarm 1: report, no code changed")
+        let note = try #require(fixture.swarms.takeStopNote(for: host.id))
+        #expect(note.contains("It changed no code.") && note.contains("The retries already back off"))
+    }
+
+    @Test func codeWithoutAReportSaysTheChangesAreAllThereIs() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, host) = try host(in: fixture)
         let swarm = try await start(for: host.id, in: fixture)
-        _ = try await fixture.swarms.shareResult(swarm.id).get()
+        try commit("relay.txt", in: try #require(fixture.store.session(swarm.id)))
+
+        _ = try await fixture.swarms.handBack(swarm.id).get()
+
+        let note = try #require(fixture.swarms.takeStopNote(for: host.id))
+        #expect(note.contains("wrote no report"))
+    }
+
+    @Test func aLongReportKeepsItsSummaryAndOpenItems() {
+        var swarm = Swarm(id: UUID(), task: "Move retries", coordinator: Swarm.Member(
+            name: Swarm.coordinatorName, role: .coordinator, sessionID: UUID(), agent: .claudeCode, token: "t"))
+        swarm.name = "Swarm 2"
+        swarm.report = Swarm.Report(summary: "Did the work", decisions: String(repeating: "why ", count: 2000),
+                                    open: "Tune the backoff")
+
+        let note = SwarmStore.handBackNote(for: swarm, brought: SwarmGit.Progress())
+
+        #expect(note.contains("Did the work") && note.contains("Tune the backoff"))
+        #expect(!note.contains("why why"))
+        #expect(note.contains("The rest of the report is in the swarm's room."))
+        #expect(note.count < SwarmStore.handBackReportLimit + 500)
+    }
+
+    @Test func theSessionStillHearsOfAResultHandedBackBeforeTheSwarmEnded() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
+        try await report(in: swarm, fixture: fixture)
+        _ = try await fixture.swarms.handBack(swarm.id).get()
         try await fixture.swarms.end(swarm.id).get()
 
-        #expect(fixture.swarms.takeStopNote(for: host.id)?.contains("\"Swarm 1\"") == true)
+        #expect(fixture.swarms.takeStopNote(for: host.id)?.contains("Moved retries onto the outbox") == true)
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
+    }
+
+    // Only the coordinator speaks for the swarm, and a second report replaces the first.
+    @Test func theCoordinatorAloneWritesTheReport() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
+        _ = try await fixture.add("relay", to: swarm.id)
+
+        await #expect(throws: Swarm.Failure.self) {
+            try await fixture.swarms.call("swarm_report", arguments: SwarmJSON(["summary": "Mine"]),
+                                          from: "relay", in: swarm.id).get()
+        }
+        await #expect(throws: Swarm.Failure.self) {
+            try await fixture.swarms.call("swarm_report", arguments: SwarmJSON(["summary": "  "]),
+                                          from: Swarm.coordinatorName, in: swarm.id).get()
+        }
+        #expect(fixture.swarms.swarm(swarm.id)?.report == nil)
+
+        try await report("First", in: swarm, fixture: fixture)
+        try await report("Second", open: nil, in: swarm, fixture: fixture)
+
+        let kept = try #require(fixture.swarms.swarm(swarm.id)?.report)
+        #expect(kept.summary == "Second" && kept.open == nil)
+        #expect(fixture.swarms.swarm(swarm.id)?.feed.filter {
+            if case .event(let event) = $0 { event.kind == .reported } else { false }
+        }.count == 1)
+    }
+
+    @Test func theReportOutlivesARelaunch() async throws {
+        let index = ScratchDirectory(prefix: "swarm-index")
+        let url = index.path("swarms.json")
+        let fixture = SwarmFixture(url: url)
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
+        try await report(in: swarm, fixture: fixture)
+
+        let reopened = SwarmStore(store: fixture.store, hands: fixture.hands(), url: url, scratchRoot: fixture.scratchRoot)
+        defer { reopened.stopServer() }
+
+        #expect(reopened.swarm(swarm.id)?.report?.summary == "Moved retries onto the outbox")
+    }
+
+    @Test func aBoardSavedBeforeHandbacksStillLoads() throws {
+        let id = UUID()
+        let json = """
+        [{"id":"\(id)","task":"Move retries","createdAt":0,"members":[],"posts":[],"sharedAt":10,"shareTold":true}]
+        """
+        let swarms = try JSONDecoder().decode([Swarm].self, from: Data(json.utf8))
+        #expect(swarms.first?.handedBackAt == Date(timeIntervalSinceReferenceDate: 10))
+        #expect(swarms.first?.handBackTold == true)
+        #expect(swarms.first?.report == nil)
+
+        let line = try JSONDecoder().decode(SwarmLine.self, from: Data(#"{"swarm":"\#(id)","name":"Swarm 1","kind":"shared"}"#.utf8))
+        #expect(line.kind == .handedBack && line.report == nil)
+    }
+
+    @Test func theCoordinatorIsToldToWriteItsReport() {
+        let lead = Swarm.Member(name: Swarm.coordinatorName, role: .coordinator, sessionID: UUID(), agent: .claudeCode, token: "t")
+        let worker = Swarm.Member(name: "relay", role: .worker, sessionID: UUID(), agent: .claudeCode, token: "w")
+        let swarm = Swarm(id: UUID(), task: "Move retries", coordinator: lead)
+        #expect(SwarmInstructions.systemPrompt(for: lead, in: swarm).contains("swarm_report"))
+        #expect(!SwarmInstructions.systemPrompt(for: worker, in: swarm).contains("swarm_report"))
+        #expect(SwarmInstructions.coordinatorBrief(task: "Move retries", agents: [.claudeCode]).contains("swarm_report"))
+        #expect(SwarmTools.definitions(for: .coordinator).contains { $0["name"] as? String == "swarm_report" })
+        #expect(!SwarmTools.definitions(for: .worker).contains { $0["name"] as? String == "swarm_report" })
     }
 
     @Test func theSessionHearsWhenOneOfItsSwarmsSettles() async throws {
@@ -232,6 +522,35 @@ struct SwarmHostingTests {
         fixture.swarms.turnEnded(swarm.id)
         #expect(await waitUntil { fixture.settled == [host.id] })
         #expect(!fixture.swarms.isTeamAtWork(host.id))
+    }
+
+    // Anyone in the swarm with a turn running puts the session at work, and every turn
+    // inside the team ends without a sound. The session's own turns are told as usual.
+    @Test func theSessionIsAtWorkWhileItsTeamIsAndOnlyItsOwnTurnsAreTold() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (_, host) = try host(in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
+        let worker = try await fixture.add("relay", to: swarm.id)
+        fixture.runner.isTeamAtWork = { [swarms = fixture.swarms!] in swarms.isTeamAtWork($0) }
+        fixture.runner.isTeamMember = { [swarms = fixture.swarms!] in swarms.owner(of: $0) != nil }
+        #expect(!fixture.swarms.isTeamAtWork(host.id))
+
+        fixture.busy = [worker.id]
+        #expect(fixture.swarms.isTeamAtWork(host.id))
+        #expect(!fixture.swarms.isTeamAtWork(swarm.id))
+        #expect(fixture.runner.isWorkingBeside(host.id))
+        #expect(fixture.runner.rowActivity(host.id, live: host.id) == .swarm)
+        fixture.busy = [swarm.id]
+        #expect(fixture.swarms.isTeamAtWork(host.id))
+
+        #expect(fixture.runner.swarmTurnEndsQuietly(worker.id, failed: false))
+        #expect(!fixture.runner.swarmTurnEndsQuietly(worker.id, failed: true))
+        #expect(fixture.runner.swarmTurnEndsQuietly(swarm.id, failed: false))
+        #expect(!fixture.runner.swarmTurnEndsQuietly(host.id, failed: false))
+
+        fixture.busy = []
+        #expect(fixture.runner.rowActivity(host.id, live: host.id) == nil)
     }
 
     @Test func theKeysStepThroughTheChatAndEachSwarm() async throws {

@@ -110,6 +110,8 @@ extension SessionRunner {
         // What the agent is told first about a swarm stop it has not heard of. The
         // person already sees the stop on the board, so it stays out of the transcript.
         package var swarmNote: String? = nil
+        // Asks the agent for a swarm brief written from the chat.
+        package var swarmBrief = false
 
         package init(text: String, attachments: [Attachment], customInstructions: String?, expansion: String? = nil, isAppCommand: Bool = false, summary: SummaryAttempt? = nil, dictated: Bool = false, swarmTask: Bool = false, swarmTeam: String? = nil, swarmNote: String? = nil) {
             self.text = text
@@ -140,6 +142,7 @@ extension SessionRunner {
                 userMessage.swarmTask = true
                 userMessage.swarmTeam = swarmTeam
             }
+            if swarmBrief { userMessage.swarmBrief = true }
             if !attachments.isEmpty {
                 userMessage.attachments = attachments.map(\.url.path)
             }

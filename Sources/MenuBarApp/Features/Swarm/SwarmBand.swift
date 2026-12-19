@@ -184,14 +184,6 @@ struct SwarmBandHost<Content: View>: View {
             swarms?.pendingBoard = nil
             model.openBoard()
         }
-        // A start opens the board on the team being briefed.
-        .onChange(of: open?.briefedAt) { _, began in
-            if began != nil { model.openBoard() }
-        }
-        // Once a draft has started its swarm it has done its work, even a start nobody watched.
-        .onChange(of: open?.briefedAt != nil, initial: true) { _, began in
-            if began { swarms?.finishSetup(for: sessionID) }
-        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .onGeometryChange(for: CGPoint.self) { [seatSpace] in $0.frame(in: .named(seatSpace)).origin } action: { origin = $0 }
         .motion(Motion.leave, value: membership != nil)

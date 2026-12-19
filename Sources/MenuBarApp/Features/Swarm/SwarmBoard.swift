@@ -670,6 +670,7 @@ struct SwarmEventRow: View {
         case .merged: "arrow.triangle.merge"
         case .removed: "minus"
         case .stopped: "stop.fill"
+        case .reported: "doc.text"
         }
     }
 
@@ -677,6 +678,7 @@ struct SwarmEventRow: View {
         switch event.kind {
         case .merged: Theme.addition
         case .stopped: Theme.deletion
+        case .reported: Theme.accent
         case .joined, .removed: Color(nsColor: .tertiaryLabelColor)
         }
     }
@@ -698,6 +700,8 @@ struct SwarmEventRow: View {
                 line + Text(next.offset == 0 ? "" : ", ") + next.element
             }
             return Text("You stopped ") + list
+        case .reported:
+            return name + Text(" wrote the report")
         }
     }
 }

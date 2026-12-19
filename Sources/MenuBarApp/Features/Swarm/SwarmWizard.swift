@@ -104,11 +104,14 @@ struct SwarmWizard: View {
     @State private var forward = true
     @State private var width = SwarmCanvasMetrics.wizardWidth
     @State private var pageHeight: CGFloat?
+    // Why the session's checkout keeps the swarm from starting, read again whenever its
+    // files may have changed. Start checks once more, so this only warns ahead.
+    @State private var uncommitted: String?
     private typealias Metrics = SwarmCanvasMetrics
 
     private var installed: [AgentKind] { runner.catalog.availableAgents }
     private var blocked: String? { swarms?.nonGitProjectName(for: session.id) }
-    private var locked: Bool { draft.queued || creating || draft.briefedAt != nil }
+    private var locked: Bool { draft.drafting || creating }
     private static let blankBrief = "Say what the team should do."
     private var missing: String? { draft.task.isBlank ? Self.blankBrief : nil }
 
@@ -154,13 +157,17 @@ struct SwarmWizard: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.background)
         .focusBoundary()
-        .motion(Motion.reveal, value: draft.queued)
         .motion(Motion.reveal, value: draft.refusal)
+        .motion(Motion.reveal, value: uncommitted)
         .motion(Motion.control, value: draft.pattern)
         .motion(Motion.control, value: draft.shownWorkers)
         .motion(Motion.control, value: draft.workers == nil)
         .motion(Motion.control, value: draft.verifies)
         .onAppear { focused = step == .brief }
+        .task(id: CheckoutCheck(onTeam: step == .team, busy: runner.isBusy(session.id))) { await checkCheckout() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await checkCheckout() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel("New swarm")
@@ -210,9 +217,10 @@ struct SwarmWizard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: Space.md) {
-                HStack {
+                HStack(spacing: Space.lg) {
                     Text("What should the team do?").font(Typography.body.weight(.semibold))
                     Spacer(minLength: Space.sm)
+                    if swarms?.canDraftBrief(for: session.id) == true { draftFromChat }
                     InlineLink(title: "Use example") {
                         draft.task = "Retry failed webhooks with exponential backoff and jitter. Cap each delivery at five attempts. Cover timeouts and 429 responses with tests."
                         draft.refusal = nil
@@ -223,10 +231,54 @@ struct SwarmWizard: View {
                                 height: Metrics.wizardBrief,
                                 start: advance, edit: { change in change(&draft) })
                     .modifier(BriefRefusal(refusals: refusals))
+                    // Each brief the agent writes arrives as a whole, not as a hard swap.
+                    .id(draft.draftsLanded)
+                    .transition(.fadeIn)
+                if let offered = draft.offeredBrief {
+                    offeredBrief(offered)
+                        .transition(.fadeIn)
+                }
             }
+            .motion(Motion.reveal, value: draft.draftsLanded)
+            .motion(Motion.reveal, value: draft.offeredBrief != nil)
             .disabled(locked)
         }
         .onAppear { focused = true }
+    }
+
+    // The session's agent writes the brief from the chat, in a turn of its own that the
+    // chat folds into one line.
+    @ViewBuilder private var draftFromChat: some View {
+        Group {
+            if draft.drafting {
+                HStack(spacing: Space.sm) {
+                    LoopSpinner(size: Typography.Size.detail)
+                    Text("Drafting from chat").font(Typography.detail.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Drafting the brief from the chat")
+                .transition(.fadeIn)
+            } else {
+                InlineLink(title: "Draft from chat", icon: "text.bubble") {
+                    swarms?.draftBrief(for: session.id)
+                }
+                .appTooltip("Ask \(session.agent.title) to write the brief from this chat")
+                .transition(.fadeIn)
+            }
+        }
+        .motion(Motion.reveal, value: draft.drafting)
+    }
+
+    private func offeredBrief(_ brief: String) -> some View {
+        HStack(spacing: Space.lg) {
+            Text("\(session.agent.title) wrote a brief while you were typing.")
+                .font(Typography.detail).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.sm)
+            InlineLink(title: "Keep mine", tint: Theme.secondaryText) { draft.offeredBrief = nil }
+            InlineLink(title: "Use the draft") { draft.takeOfferedBrief() }
+                .appTooltip(String(brief.prefix(400)))
+        }
     }
 
     private func teamPage(_ seats: [SwarmCanvasSeat], narrow: Bool) -> some View {
@@ -301,7 +353,7 @@ struct SwarmWizard: View {
     @ViewBuilder private var footnote: some View {
         HStack(spacing: Space.md) {
             if let problem = blocked.map({ "\($0) is not a Git repository. Run git init there before starting." })
-                ?? draft.refusal {
+                ?? draft.refusal ?? (step == .team ? uncommitted : nil) {
                 Text(problem).font(Typography.detail).foregroundStyle(Theme.warningText)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.fadeIn)
@@ -315,6 +367,23 @@ struct SwarmWizard: View {
             }
         }
         .accessibilityIdentifier("swarm-wizard-note")
+    }
+
+    private struct CheckoutCheck: Equatable {
+        var onTeam: Bool
+        var busy: Bool
+    }
+
+    // The session's agent or a terminal may change files while the dialog is open, so the
+    // check runs again when the team step shows, when the session's turn ends and when
+    // the app comes back to the front.
+    private func checkCheckout() async {
+        guard step == .team, !locked, let swarms else { return }
+        let found = await swarms.uncommittedWork(in: session.id)?.message
+        guard found != uncommitted else { return }
+        // A refusal that only said the checkout was dirty no longer holds once it is clean.
+        if found == nil, draft.refusal == uncommitted { draft.refusal = nil }
+        uncommitted = found
     }
 
     // MARK: - Moving between steps

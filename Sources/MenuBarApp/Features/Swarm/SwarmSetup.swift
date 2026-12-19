@@ -126,7 +126,6 @@ struct SwarmBriefField: View {
     let start: () -> Void
     let edit: ((inout SwarmDraft) -> Void) -> Void
     @State private var dropTargeted = false
-    private var briefing: Bool { draft.briefedAt != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -151,7 +150,7 @@ struct SwarmBriefField: View {
                          onDropFiles: { attach(Attachments.fromDrop($0)) },
                          onFileDragTargeted: { dropTargeted = $0 },
                          onPasteAttachments: { attach($0) },
-                         readOnly: draft.queued || briefing,
+                         readOnly: draft.drafting,
                          accessibilityLabel: "What should the team do?",
                          animatesKeyword: false,
                          onHeightChange: { _ in })
@@ -172,8 +171,6 @@ struct SwarmBriefField: View {
         .padding(.trailing, Space.sm)
         .surface(dropTargeted ? RailTool.swarm.tint.wash : Theme.field, cornerRadius: Radius.control,
                  border: dropTargeted || focused ? RailTool.swarm.tint.edge : Theme.border)
-        // A brief that has been sent can no longer be changed.
-        .opacity(briefing ? 0.5 : 1)
         .motion(Motion.hover, value: dropTargeted)
         .motion(Motion.hover, value: focused)
         .motion(Motion.reveal, value: draft.attachments.map(\.id))
@@ -208,7 +205,7 @@ struct SwarmBriefField: View {
                 .appTooltip("Attach files")
                 .accessibilityLabel("Attach files")
         }
-        .disabled(draft.queued || briefing)
+        .disabled(draft.drafting)
     }
 
     // The file chooser belongs to the system, so it is the one native surface here.
@@ -223,7 +220,7 @@ struct SwarmBriefField: View {
     }
 
     private func attach(_ found: [Attachment]) {
-        guard !draft.queued, !briefing else { return }
+        guard !draft.drafting else { return }
         edit { draft in
             for item in found where !draft.attachments.contains(where: { $0.url == item.url }) {
                 draft.attachments.append(item)

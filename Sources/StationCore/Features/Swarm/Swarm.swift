@@ -194,7 +194,7 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
 
     // Something that happened to the team, shown between the posts it happened among.
     package struct Event: Identifiable, Equatable, Sendable {
-        package enum Kind: String, Sendable { case joined, merged, removed, stopped }
+        package enum Kind: String, Sendable { case joined, merged, removed, stopped, reported }
 
         package var kind: Kind
         package var member: String
@@ -218,6 +218,39 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
         }
 
         package var id: String { kind == .stopped ? "stopped-\(number)" : "\(kind.rawValue)-\(member)" }
+    }
+
+    // What the coordinator says the swarm did, written once the team is done. It is what
+    // goes back to the session that owns the swarm, with the merge when there is code.
+    package struct Report: Codable, Equatable, Sendable {
+        // What was done.
+        package var summary: String
+        // What was chosen and why, including what was tried and dropped.
+        package var decisions: String?
+        // Known issues, the verifier's notes and what is left for the session.
+        package var open: String?
+        // What a swarm that looked into something found, rather than changed.
+        package var findings: String?
+        package var date: Date
+
+        package init(summary: String, decisions: String? = nil, open: String? = nil, findings: String? = nil,
+                     date: Date = Date()) {
+            self.summary = summary
+            self.decisions = decisions
+            self.open = open
+            self.findings = findings
+            self.date = date
+        }
+
+        // The report as one text, with a heading for each part it has.
+        package var text: String {
+            [("Summary", summary), ("Decisions", decisions), ("Findings", findings), ("Open", open)]
+                .compactMap { title, body in
+                    guard let body = body?.trimmed, !body.isEmpty else { return nil }
+                    return "\(title):\n\(body)"
+                }
+                .joined(separator: "\n\n")
+        }
     }
 
     // One line of the board as the person reads it: a post, or something that happened
@@ -296,10 +329,12 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // The numbered name the swarm took when it started, which tells it from the others
     // its session leads.
     package var name: String?
-    // When its merged work was brought into the owning session's checkout.
-    package var sharedAt: Date?
-    // Whether the owning session's agent has been told of the shared result.
-    package var shareTold: Bool?
+    // When the person handed its result back to the session that owns it.
+    package var handedBackAt: Date?
+    // Whether the owning session's agent has been told of the result handed back.
+    package var handBackTold: Bool?
+    // What the owning session's agent is told of it, written as it was handed back.
+    package var handBackNote: String?
     package var createdAt = Date()
     package var members: [Member] = []
     package var posts: [Post] = []
@@ -322,6 +357,16 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // The last number given to a notice. Numbers are never reused, so taking down an old
     // number never takes down a newer notice.
     package var lastNotice: Int?
+    // Optional so a board saved before reports were kept still loads.
+    package var report: Report?
+
+    // The handback keeps the keys it was first saved under, so older boards still load.
+    private enum CodingKeys: String, CodingKey {
+        case id, task, host, name, createdAt, members, posts, wish, stops, decisions, mergesHeld, notices,
+             lastNotice, report, handBackNote
+        case handedBackAt = "sharedAt"
+        case handBackTold = "shareTold"
+    }
 
     package init(id: UUID, task: String, coordinator: Member, createdAt: Date = Date()) {
         self.id = id
@@ -365,6 +410,12 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // reviewed or researched has nothing to merge, so a merge is not part of it.
     package var isFinished: Bool {
         !team.isEmpty && team.allSatisfy(\.removed)
+    }
+
+    // The team has gone, and there is something to hand back: the team's work, or the
+    // coordinator's report when it looked into something without a team.
+    package var canHandBack: Bool {
+        isFinished || (report != nil && team.allSatisfy(\.removed))
     }
 
     package var finishedAt: Date? {
@@ -416,6 +467,9 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
             for (number, stop) in (stops ?? []).enumerated() {
                 events.append(Event(kind: .stopped, member: lead.name, agent: lead.agent, date: stop.date,
                                     stopped: stop.members, number: number))
+            }
+            if let report {
+                events.append(Event(kind: .reported, member: lead.name, agent: lead.agent, date: report.date))
             }
         }
         let items = events.map(FeedItem.event) + posts.map(FeedItem.post)

@@ -205,7 +205,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             bots: { [appSettings] in appSettings.agentAvatars.map { $0.url.lastPathComponent } },
             begin: { [runner] id, task, attachments, hints in
                 runner.startSwarm(task: task, attachments: attachments, hints: hints, sessionID: id)
-            })
+            },
+            draftBrief: { [runner] id, request in runner.draftSwarmBrief(request, sessionID: id) })
         swarms.dealMissingBots()
         let afterAnswer = runner.onQuestionAnswered
         runner.onQuestionAnswered = { [swarms] request, allowed, sessionID in
@@ -213,7 +214,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             swarms.recordDecision(request, allowed: allowed, in: sessionID)
         }
         runner.isTeamAtWork = { [swarms] id in swarms.isTeamAtWork(id) }
-        runner.coordinatesTeamAtWork = { [swarms] id in swarms.crew(of: id).contains { swarms.hands.isBusy($0.sessionID) } }
         runner.isTeamMember = { [swarms] id in swarms.owner(of: id) != nil }
         runner.swarmLaunch = { [swarms] id in swarms.launch(for: id) }
         runner.takeSwarmNote = { [swarms] id in swarms.takeStopNote(for: id) }

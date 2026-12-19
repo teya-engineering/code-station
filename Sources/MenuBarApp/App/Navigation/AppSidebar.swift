@@ -816,8 +816,6 @@ struct AppSidebar: View {
                                                failed: state.isFailed,
                                                finished: finished),
                            threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
-                let crew = crew(of: session, among: sessions)
-                let crewFinished = crewFinished(of: session)
                 let lines = swarmLines(of: session)
                 SessionCard(session: session,
                             worktrees: store.worktreeCoverage(for: session),
@@ -857,17 +855,7 @@ struct AppSidebar: View {
                                         openSwarm(swarm, of: session)
                                         swarms?.pendingMember = .init(swarm: swarm, name: row.name)
                                     }))
-                            : crew.isEmpty && crewFinished == nil ? nil : AnyView(
-                                SidebarCrew(rows: crew,
-                                            finished: crewFinished,
-                                            lifted: selected || snooze != nil,
-                                            pulse: crewPulse(of: session),
-                                            doing: { [runner, store] id in
-                                                store.session(id).flatMap {
-                                                    Self.activity($0, of: id, runner: runner, store: store)
-                                                }
-                                            },
-                                            open: { store.selectSession($0, revealingInSidebar: false) })),
+                            : nil,
                             onOpen: {
                                 if picks.isActive {
                                     picks.click(session.id)
@@ -1045,18 +1033,6 @@ struct AppSidebar: View {
         Preferences.setCollapsedSidebarGroups(collapsedGroups)
     }
 
-    private func crew(of session: ChatSession, among sessions: [ChatSession]) -> [SidebarCrew.Row] {
-        guard let swarms, !isFiltering else { return [] }
-        let listed = Set(sessions.map(\.id))
-        return swarms.crew(of: session.id).filter { !listed.contains($0.sessionID) }.map { member in
-            SidebarCrew.Row(id: member.sessionID, name: member.name, agent: member.agent,
-                            role: member.role,
-                            standing: Swarm.Standing(state: swarms.state(of: member),
-                                                     asking: runner.question(member.sessionID) != nil),
-                            selected: store.selection == .session(member.sessionID))
-        }
-    }
-
     // One line for each swarm the session owns, read the way its stop on the rail is.
     private func swarmLines(of session: ChatSession) -> [SidebarSwarmLines.Line] {
         guard let swarms, !isFiltering else { return [] }
@@ -1080,13 +1056,6 @@ struct AppSidebar: View {
         swarms?.setOpenRoom(swarmID, for: session.id)
     }
 
-    // A finished swarm keeps its strip, so its coordinator's card still reads as a swarm
-    // run once the team has gone.
-    private func crewFinished(of session: ChatSession) -> SidebarCrew.Finished? {
-        guard !isFiltering, let swarm = swarms?.led(by: session.id), swarm.isFinished else { return nil }
-        return SidebarCrew.Finished(merged: swarm.team.count { $0.merged != nil })
-    }
-
     private func swarmTally(_ sessions: [ChatSession]) -> SidebarSwarmTally {
         Self.swarmTally(sessions, swarms: swarms) { [runner] in runner.question($0) != nil }
     }
@@ -1098,18 +1067,12 @@ struct AppSidebar: View {
         guard let swarms, !swarms.swarms.isEmpty else { return .none }
         var tally = SidebarSwarmTally()
         for session in sessions {
-            for swarm in swarms.shown(for: session.id) where !swarm.isFinished {
+            for swarm in swarms.hosted(by: session.id) where !swarm.isFinished {
                 tally.live += 1
                 if swarm.live.contains(where: { asking($0.sessionID) }) { tally.asking += 1 }
             }
         }
         return tally
-    }
-
-    private func crewPulse(of session: ChatSession) -> FormationPulse? {
-        swarms?.led(by: session.id)?.posts.last.map {
-            FormationPulse(id: $0.number, from: $0.from, to: $0.to)
-        }
     }
 
     // Keyed on the cards that are drawn rather than the sessions that exist, so the

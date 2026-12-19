@@ -67,6 +67,11 @@ final class SwarmFixture {
                     return failure
                 }
                 return nil
+            },
+            draftBrief: { [unowned self] sessionID, request in
+                guard !dropsDeliveries else { return false }
+                delivered.append((sessionID, request))
+                return true
             })
     }
 
@@ -111,7 +116,21 @@ final class SwarmFixture {
         return (repo, try #require(store.project(project.id)))
     }
 
-    // A coordinator in one repository's own folder.
+    // A session in one repository's own folder that owns a swarm, led by a coordinator
+    // made for it.
+    func hosted(task: String = "Add tests for the parser and the API",
+                in project: Project? = nil) async throws -> (host: ChatSession, swarm: Swarm) {
+        let project = try project ?? repository(named: "app").1
+        let host = try store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
+        swarms.openSetup(for: host.id)
+        swarms.editDraft(host.id) { $0.task = task }
+        let started = await swarms.startHosted(host.id)
+        try #require(started, "\(swarms.drafts[host.id]?.refusal ?? "no reason given")")
+        return (host, try #require(swarms.hosted(by: host.id).last))
+    }
+
+    // A session that leads a swarm itself, as boards saved by older versions have it, in
+    // one repository's own folder.
     func coordinator(agent: AgentKind = .claudeCode) throws -> (GitRepo, ChatSession) {
         let (repo, project) = try repository(named: "app")
         let session = try store.insertSession(in: project.id, seed: .init(agent: agent)).get()
@@ -206,7 +225,7 @@ struct SwarmStoreTests {
         let (_, lead) = try fixture.coordinator()
         let worker = try await fixture.add("parser", to: lead.id)
         #expect(fixture.swarms.nonGitProjectName(for: lead.id) == nil)
-        #expect(fixture.swarms.startBlocker(for: lead.id)?.message.contains("already leads") == true)
+        #expect(fixture.swarms.startBlocker(for: lead.id)?.message.contains("older version") == true)
         #expect(fixture.swarms.startBlocker(for: worker.id)?.message.contains("@parser") == true)
     }
 
@@ -361,17 +380,13 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.isBandTucked(lead.id))
     }
 
-    @Test func membersAreListedUnderTheirCoordinator() async throws {
+    @Test func aMemberKnowsItsCoordinator() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, lead) = try fixture.coordinator()
         let parser = try await fixture.add("parser", to: lead.id)
-        #expect(fixture.swarms.crew(of: lead.id).map(\.name) == ["parser"])
         #expect(fixture.swarms.coordinator(of: parser.id) == lead.id)
         #expect(fixture.swarms.coordinator(of: lead.id) == nil)
-        #expect(fixture.swarms.crew(of: parser.id).isEmpty)
-        _ = try await fixture.swarms.removeMember("parser", from: lead.id, force: true).get()
-        #expect(fixture.swarms.crew(of: lead.id).isEmpty)
     }
 
     @Test func aMemberThatAsksNeedsThePersonBeforeAnythingElse() {
@@ -663,71 +678,33 @@ struct SwarmStoreTests {
         #expect(fixture.swarms.takeStopNote(for: lead.id) == nil)
     }
 
-    @Test func theTeamIsAtWorkWhileAnyMemberHasATurnRunning() async throws {
-        let fixture = SwarmFixture()
-        defer { fixture.tearDown() }
-        let (_, lead) = try fixture.coordinator()
-        let parser = try await fixture.add("parser", to: lead.id)
-        let verifier = try await fixture.add("verifier", role: .verifier, to: lead.id)
-        #expect(!fixture.swarms.isTeamAtWork(lead.id))
-
-        fixture.busy = [verifier.id]
-        #expect(fixture.swarms.isTeamAtWork(lead.id))
-        // Only the coordinator speaks for the team.
-        #expect(!fixture.swarms.isTeamAtWork(parser.id))
-        fixture.busy = [lead.id]
-        #expect(!fixture.swarms.isTeamAtWork(lead.id))
-    }
-
-    @Test func theSwarmSettlesOnlyWhenTheLastMemberStopsAndNobodyWasWoken() async throws {
+    // A swarm a session leads itself, saved before every swarm had a coordinator of its
+    // own, can still be read and ended. Everyone in it keeps a card and a chat of their
+    // own, and no turn there is held back as a step in the team's work.
+    @Test func aSwarmASessionLeadsItselfRunsAsPlainSessions() async throws {
         let fixture = SwarmFixture()
         defer { fixture.tearDown() }
         let (_, lead) = try fixture.coordinator()
         let parser = try await fixture.add("parser", to: lead.id)
         let api = try await fixture.add("api", to: lead.id)
-
-        // Another member is still working.
-        fixture.busy = [api.id]
-        fixture.swarms.turnEnded(parser.id)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(fixture.settled.isEmpty)
-
-        // A report woke the coordinator, whose own turn will say when it ends.
-        fixture.busy = [lead.id]
-        fixture.swarms.turnEnded(api.id)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(fixture.settled.isEmpty)
-
-        // The coordinator's own turn ending is not the team settling.
-        fixture.busy = []
-        fixture.swarms.turnEnded(lead.id)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(fixture.settled.isEmpty)
-
-        fixture.swarms.turnEnded(api.id)
-        #expect(await waitUntil { fixture.settled == [lead.id] })
-    }
-
-    @Test func aSwarmTurnEndsQuietlyUntilTheTeamHasStopped() async throws {
-        let fixture = SwarmFixture()
-        defer { fixture.tearDown() }
-        let (_, lead) = try fixture.coordinator()
-        let parser = try await fixture.add("parser", to: lead.id)
         fixture.runner.isTeamAtWork = { [swarms = fixture.swarms!] in swarms.isTeamAtWork($0) }
-        fixture.runner.isTeamMember = { [swarms = fixture.swarms!] in swarms.coordinator(of: $0) != nil }
+        fixture.runner.isTeamMember = { [swarms = fixture.swarms!] in swarms.owner(of: $0) != nil }
 
-        // A member reports to the coordinator, not to the person, unless it failed.
-        #expect(fixture.runner.swarmTurnEndsQuietly(parser.id, failed: false))
-        #expect(!fixture.runner.swarmTurnEndsQuietly(parser.id, failed: true))
-
-        fixture.busy = [parser.id]
-        #expect(fixture.runner.swarmTurnEndsQuietly(lead.id, failed: false))
-        #expect(fixture.runner.isWorkingBeside(lead.id))
-        #expect(fixture.runner.rowActivity(lead.id, live: lead.id) == .swarm)
+        #expect(fixture.swarms.owner(of: lead.id) == nil)
+        #expect(fixture.swarms.owner(of: parser.id) == nil)
+        fixture.busy = [api.id]
+        #expect(!fixture.swarms.isTeamAtWork(lead.id))
+        #expect(!fixture.runner.swarmTurnEndsQuietly(parser.id, failed: false))
+        #expect(!fixture.runner.swarmTurnEndsQuietly(lead.id, failed: false))
 
         fixture.busy = []
-        #expect(!fixture.runner.swarmTurnEndsQuietly(lead.id, failed: false))
-        #expect(fixture.runner.rowActivity(lead.id, live: lead.id) == nil)
+        fixture.swarms.turnEnded(parser.id)
+        fixture.swarms.turnEnded(api.id)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(fixture.settled.isEmpty)
+
+        // It still starts no other swarm until it is ended.
+        #expect(fixture.swarms.startBlocker(for: lead.id) != nil)
     }
 
     @Test func mergingBringsAWorkersCommitsIntoTheCoordinatorsCheckout() async throws {

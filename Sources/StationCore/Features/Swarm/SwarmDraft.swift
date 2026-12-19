@@ -19,18 +19,44 @@ package struct SwarmDraft: Equatable {
     package var agent: AgentKind
     package var verifies = true
     package var verifierAgent: AgentKind
-    // Start was pressed while a turn was running, so the swarm starts when that turn ends.
-    package var queued = false
     // Why the last try to start was refused.
     package var refusal: String?
-    // When the swarm started from this draft.
-    package var briefedAt: Date?
+    // The session's agent is writing the brief from the chat. The brief as it stood when
+    // that began is kept, so a reply never writes over words the person typed meanwhile.
+    package var drafting = false
+    package var taskAtDraft = ""
+    // A brief the agent wrote while the person was typing their own, waiting for them to
+    // take it or leave it.
+    package var offeredBrief: String?
+    // How many briefs have landed in the field, so the field can play each arrival.
+    package var draftsLanded = 0
 
     // The verifier starts on another agent where one is installed, which is what makes
     // its check an independent one.
     package init(lead: AgentKind, installed: [AgentKind]) {
         agent = lead
         verifierAgent = installed.first { $0 != lead && !$0.isBeta } ?? installed.first { $0 != lead } ?? lead
+    }
+
+    // Puts the agent's brief in the field, unless the person changed the field while it
+    // was being written. Then it waits to be taken instead.
+    package mutating func land(_ brief: String) {
+        drafting = false
+        if task == taskAtDraft {
+            task = brief
+            offeredBrief = nil
+            draftsLanded += 1
+        } else {
+            offeredBrief = brief
+        }
+    }
+
+    package mutating func takeOfferedBrief() {
+        guard let offeredBrief else { return }
+        task = offeredBrief
+        self.offeredBrief = nil
+        refusal = nil
+        draftsLanded += 1
     }
 
     package var hints: Swarm.TeamHints {

@@ -306,7 +306,7 @@ struct SwarmRoomComposer: View {
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(\.showExternalNote) private var showExternalNote
     @State private var fileDragOver = false
-    @State private var sharing = false
+    @State private var handingBack = false
 
     private var sessionID: UUID { swarm.id }
 
@@ -316,7 +316,7 @@ struct SwarmRoomComposer: View {
             let blocked = !FileManager.default.fileExists(atPath: store.workingDirectory(for: session) ?? "")
                 || !runner.catalog.isAvailable(session.agent)
             VStack(alignment: .leading, spacing: 0) {
-                if swarm.isFinished {
+                if swarm.canHandBack {
                     result
                         .padding(.horizontal, column ? Space.lg : Space.pane)
                         .padding(.top, Space.lg)
@@ -343,7 +343,7 @@ struct SwarmRoomComposer: View {
                          accessory: { EmptyView() })
                     .motion(Motion.reveal, value: runner.queued(sessionID).isEmpty)
             }
-            .motion(Motion.reveal, value: swarm.isFinished)
+            .motion(Motion.reveal, value: swarm.canHandBack)
             .fileDrop(enabled: !blocked, isTargeted: $fileDragOver) { dropped in
                 runner.composer.attach(dropped, to: sessionID)
                 composerFocused = true
@@ -362,31 +362,38 @@ struct SwarmRoomComposer: View {
     }
 
     // What a finished swarm came to, and the one way its result enters the chat of the
-    // session that owns it.
+    // session that owns it: the coordinator's report, and Hand back.
     @ViewBuilder private var result: some View {
-        let shared = swarm.sharedAt != nil
+        let handedBack = swarm.handedBackAt != nil
         let wash = Theme.wash(NSColor(Theme.dotOn), light: SwarmMetrics.postWash.light, dark: SwarmMetrics.postWash.dark)
         VStack(alignment: .leading, spacing: Space.md) {
+            if let report = swarm.report {
+                reportBlock(report)
+                    .transition(.fadeIn)
+            } else if !handedBack {
+                missingReport
+                    .transition(.fadeIn)
+            }
             FlowRow(spacing: Space.md) {
-                if shared {
-                    Label("Shared with chat", systemImage: "checkmark")
+                if handedBack {
+                    Label("Handed back", systemImage: "checkmark")
                         .font(Typography.label)
                         .foregroundStyle(Theme.accent)
                         .frame(height: ControlHeight.lg)
                         .transition(.fadeIn)
                 } else {
-                    ActionButton(title: sharing ? "Sharing…" : "Share result with chat", tone: .green,
-                                 icon: "arrow.turn.up.left", action: share)
-                        .disabled(sharing)
-                        .appTooltip("Merges the swarm's work into this session's checkout and tells its agent")
-                        .accessibilityIdentifier("swarm-share")
+                    ActionButton(title: handingBack ? "Handing back…" : "Hand back", tone: .green,
+                                 icon: "arrow.turn.up.left", action: handBack)
+                        .disabled(handingBack)
+                        .appTooltip("Merges the swarm's work into this session's checkout and gives its agent the report")
+                        .accessibilityIdentifier("swarm-hand-back")
                         .transition(.fadeIn)
                 }
                 ActionButton(title: "End swarm…", tone: .caution(marked: true), action: end)
                     .accessibilityIdentifier("swarm-room-end")
             }
-            Text(shared ? "The board is kept until you end the swarm."
-                 : "Nothing reaches the chat until you share it.")
+            Text(handedBack ? "The board is kept until you end the swarm."
+                 : "Nothing reaches the chat until you hand it back.")
                 .font(Typography.detail)
                 .foregroundStyle(Theme.secondaryTextOnWash)
                 .fixedSize(horizontal: false, vertical: true)
@@ -395,22 +402,68 @@ struct SwarmRoomComposer: View {
         .padding(Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(wash, in: RoundedRectangle(cornerRadius: Radius.card))
-        .motion(Motion.reveal, value: shared)
+        .motion(Motion.reveal, value: handedBack)
+        .motion(Motion.reveal, value: swarm.report)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Result")
     }
 
-    private func share() {
-        guard let swarms, !sharing else { return }
-        sharing = true
+    private func reportBlock(_ report: Swarm.Report) -> some View {
+        VStack(alignment: .leading, spacing: Space.sm) {
+            HStack(spacing: Space.sm) {
+                Text("Report").capsText().foregroundStyle(Theme.secondaryTextOnWash)
+                Text(report.date, format: .dateTime.hour().minute())
+                    .font(Typography.caption).foregroundStyle(Theme.secondaryTextOnWash)
+                    .contentTransition(.opacity)
+            }
+            ScrollView {
+                Text(report.text)
+                    .font(Typography.detail)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentTransition(.opacity)
+            }
+            .frame(maxHeight: SwarmMetrics.reportHeight)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("The coordinator's report")
+    }
+
+    // A swarm can finish without a report. It can still be handed back, but the session
+    // then gets only the diff.
+    private var missingReport: some View {
+        let busy = swarm.coordinator.map { runner.isBusy($0.sessionID) } ?? true
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            Text("The coordinator wrote no report. Handed back now, this session gets only the diff.")
+                .font(Typography.detail)
+                .foregroundStyle(Theme.warningText)
+                .fixedSize(horizontal: false, vertical: true)
+            InlineLink(title: busy ? "Asking for a report…" : "Ask for a report", icon: "doc.text", action: askForReport)
+                .disabled(busy)
+                .contentTransition(.opacity)
+                .accessibilityIdentifier("swarm-ask-report")
+        }
+    }
+
+    private func askForReport() {
+        guard let lead = swarm.coordinator, !runner.isBusy(lead.sessionID) else { return }
+        runner.send("Write your report with swarm_report: what the swarm did, what was decided and why, "
+            + "and what is left open. Then end your turn.", sessionID: lead.sessionID)
+    }
+
+    private func handBack() {
+        guard let swarms, !handingBack else { return }
+        handingBack = true
         Task {
-            defer { sharing = false }
-            switch await swarms.shareResult(swarm.id) {
+            defer { handingBack = false }
+            switch await swarms.handBack(swarm.id) {
             case .success:
-                showExternalNote("Result shared with chat", "checkmark")
-                AccessibilityNotification.Announcement("Result shared with chat").post()
+                showExternalNote("Handed back to the chat", "checkmark")
+                AccessibilityNotification.Announcement("Handed back to the chat").post()
             case .failure(let failure):
-                dialogs.show(.notice("Could not share the result", message: failure.message))
+                dialogs.show(.notice("Could not hand back the swarm", message: failure.message))
             }
         }
     }

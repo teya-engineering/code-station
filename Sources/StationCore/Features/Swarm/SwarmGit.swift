@@ -93,6 +93,17 @@ package enum SwarmGit {
         }
     }
 
+    // How many files in a checkout differ from its last commit, new files among them,
+    // since a worktree forked from the branch gets none of them.
+    package static func uncommitted(in root: String) async -> Result<Int, Swarm.Failure> {
+        guard let tool = Git.tool() else { return .failure(Swarm.Failure(Git.notFoundMessage)) }
+        return await Git.offMain {
+            let status = Git.run(tool, ["-C", root, "status", "--porcelain"])
+            guard status.ok else { return .failure(Swarm.Failure(Self.reason(status))) }
+            return .success(status.trimmedText.split(separator: "\n").count)
+        }
+    }
+
     // Merges the worker's branch into the coordinator's checkout. Uncommitted work in the
     // worker's worktree is not on the branch, so the merge is refused until the worker
     // commits it. Uncommitted changes in the coordinator's checkout refuse it too, since

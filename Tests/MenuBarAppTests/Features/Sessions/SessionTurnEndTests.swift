@@ -123,8 +123,8 @@ struct SessionTurnEndTests {
         #expect(harness.runner.suggestion(id) == "Review the changes")
     }
 
-    // A swarm coordinator's turn that ends while its team works is a pause, not a stop,
-    // so there is nothing for the person to answer yet.
+    // A turn inside a swarm's team reports to the swarm, not to the person, so there is
+    // nothing for the person to answer.
     @Test func offersNoSuggestionWhileTheSwarmTeamIsAtWork() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: """
         printf '%s\\n' '{"type":"system","subtype":"init","session_id":"abc"}'
@@ -133,7 +133,7 @@ struct SessionTurnEndTests {
         printf '%s\\n' '{"type":"prompt_suggestion","suggestion":"Is the layout worker still going"}'
         """, promptSuggestionsEnabled: { true })
         defer { harness.tearDown() }
-        harness.runner.isTeamAtWork = { _ in true }
+        harness.runner.isTeamMember = { _ in true }
         let id = harness.session.id
 
         harness.runner.send("Continue the work", sessionID: id)

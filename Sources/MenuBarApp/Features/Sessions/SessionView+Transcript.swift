@@ -137,6 +137,27 @@ extension SessionView {
                     open: { openRoom(line.swarm) })
     }
 
+    // The agent's turn writing a swarm brief, folded into one line that opens on the brief.
+    private func briefLine(_ request: ChatMessage, reply: String?, drafting: Bool) -> some View {
+        let title = drafting ? "Drafting a brief for a swarm"
+            : reply == nil ? "Asked for a swarm brief" : "Drafted a brief for a swarm"
+        return SwarmHandoffLine(title: title, date: request.date, text: reply, working: drafting,
+                                textScale: appSettings.textSize.scale) { EmptyView() }
+    }
+
+    // A swarm's result handed back: one line with what came back, opening on the words
+    // the session's agent was given.
+    private func handBackLine(_ line: SwarmLine, message: ChatMessage) -> some View {
+        let parts = message.text.split(separator: ":", maxSplits: 1).map { String($0).trimmed }
+        return SwarmHandoffLine(title: parts.first ?? "Handed back \(line.name)", date: message.date,
+                                text: line.report, working: false, textScale: appSettings.textSize.scale) {
+            if parts.count > 1 {
+                Text(parts[1]).font(Typography.detail).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .accessibilityIdentifier("swarm-hand-back-\(line.name)")
+    }
+
     private func chatColumn(session: ChatSession, project: Project) -> some View {
         let blocked = !missingDirectories.isEmpty || !runner.catalog.isAvailable(session.agent)
         return VStack(spacing: 0) {
@@ -340,6 +361,8 @@ extension SessionView {
         let reviewRounds = runner.reviews.sentReviews(in: store.messages(of: session.id), sessionID: sessionID)
         let lineup = SecondOpinionLineup.reviewers(installed: runner.catalog.availableAgents,
                                                    author: session.agent)
+        let briefFolds = SwarmStore.briefFolds(in: messages)
+        let lastBriefRequest = messages.last { $0.swarmBrief == true }?.id
         return VStack(alignment: .leading, spacing: Space.xl) {
             // Only for a session that has nothing to say yet, never for one whose
             // conversation is still being read in.
@@ -367,10 +390,17 @@ extension SessionView {
                 if let line = message.swarmLine, line.kind == .started {
                     swarmMarker(line, at: message.date)
                         .transition(.fadeIn)
+                } else if let line = message.swarmLine, line.kind == .handedBack {
+                    handBackLine(line, message: message)
+                        .transition(.fadeIn)
+                } else if let reply = briefFolds.lines[message.id] {
+                    briefLine(message, reply: reply,
+                              drafting: reply == nil && state.isBusy && message.id == lastBriefRequest)
+                        .transition(.fadeIn)
                 } else if let round = reviewRounds.cards[message.id] {
                     reviewCard(round, session: session, working: state.isBusy, projectPath: projectPath)
                         .transition(.fadeIn)
-                } else if !reviewRounds.hidden.contains(message.id) {
+                } else if !reviewRounds.hidden.contains(message.id), !briefFolds.hidden.contains(message.id) {
                 MessageView(message: reviewRounds.cuts[message.id].map { message.cut(at: $0) } ?? message,
                             projectPath: projectPath,
                             textScale: appSettings.textSize.scale,

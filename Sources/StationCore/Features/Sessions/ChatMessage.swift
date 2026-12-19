@@ -125,19 +125,24 @@ package struct ConversationCheckpoint: Codable, Equatable, Sendable {
 }
 
 // The one line a swarm leaves in the chat of the session that owns it: where it was
-// started, or the result the person chose to bring in. What the swarm says on its board
-// never enters that chat.
+// started, or the result the person handed back. What the swarm says on its board never
+// enters that chat.
 package struct SwarmLine: Codable, Equatable, Sendable {
-    package enum Kind: String, Codable, Sendable { case started, shared }
+    // A handback keeps the name it was first saved under, so older chats still load.
+    package enum Kind: String, Codable, Sendable { case started, handedBack = "shared" }
 
     package var swarm: UUID
     package var name: String
     package var kind: Kind
+    // What a handback told the session's agent, so the person reads the same words. Nil
+    // for a start, and for a chat saved before handbacks carried a report.
+    package var report: String?
 
-    package init(swarm: UUID, name: String, kind: Kind) {
+    package init(swarm: UUID, name: String, kind: Kind, report: String? = nil) {
         self.swarm = swarm
         self.name = name
         self.kind = kind
+        self.report = report
     }
 }
 
@@ -174,6 +179,9 @@ package struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     package var swarmTask: Bool?
     // The team that was asked for with that prompt, in one line.
     package var swarmTeam: String?
+    // The prompt that asked the agent to write a swarm brief from the chat. The chat
+    // folds it and the reply into one line. Optional so older conversations still decode.
+    package var swarmBrief: Bool?
     // Set on a system line that stands for a swarm in the chat of the session that owns
     // it. The text still says the same thing in words, for copying and find.
     package var swarmLine: SwarmLine?

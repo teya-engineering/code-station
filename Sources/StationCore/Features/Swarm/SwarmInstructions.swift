@@ -53,6 +53,12 @@ package enum SwarmInstructions {
             full build, so ask for each one once: workers run the checks closest to their change, the verifier runs \
             the wider ones, and you only check again when a merge brought several branches together. You can take \
             down any member's notice, so take down one that has gone stale and is holding the team up.
+
+            When the team is done and its work is merged, write your report with swarm_report, then end your turn. \
+            The report is what goes back to the person's own session, whose agent starts from it with none of this \
+            board, so keep it short and concrete: what was done, what was decided and why, what was tried and \
+            dropped, and what is left open, including the verifier's notes. A swarm that looked into something \
+            rather than changing code puts what it found in findings. Calling swarm_report again replaces the report.
             """
         case .worker:
             return common + "\n\n" + """
@@ -131,11 +137,31 @@ package enum SwarmInstructions {
         4. End your turn once everyone is briefed. You will be woken when someone posts to you.
         5. \(wake) each worker with swarm_merge. Build once more in your own checkout only when you merged more \
         than one branch, since each branch was already checked on its own. Remove the members who are done with \
-        swarm_remove_member, and report the result to the person, with any notes the verifier raised.
+        swarm_remove_member. Then write your report with swarm_report, with any notes the verifier raised, and \
+        end your turn.
 
         \(agentsLine)
         """
     }
+
+    // What the session's agent is asked when the person starts a swarm partway through a
+    // chat. The coordinator starts with nothing but this brief, so it has to carry what
+    // the chat settled.
+    package static let briefRequest = """
+    The person is handing part of this work to a swarm: a coordinator and a team of agents that start with \
+    none of this conversation. Write the brief the coordinator will start from. Cover:
+
+    - The goal: what the swarm should do, and why.
+    - What was agreed in this chat: decisions, the approach chosen, and what was ruled out.
+    - Constraints: rules to follow, things that must not change, and anything you learned that the team \
+    would otherwise find out the hard way.
+    - The files, packages and areas involved, by path.
+    - What is out of scope.
+    - How to tell it is done: the checks to run and what they should show.
+
+    Keep it short and concrete. Write only the brief, as plain text with no preamble and no closing remarks. \
+    Do not start the work yourself, change any file or run anything that changes the project.
+    """
 
     // What a member is sent when posts that mention it arrive while it waits.
     package static func wake(_ member: Swarm.Member, posts: [Swarm.Post], notices: String? = nil,
@@ -165,6 +191,7 @@ package struct SwarmToolCall: Equatable, Sendable {
         case merge = "swarm_merge"
         case pin = "board_pin"
         case unpin = "board_unpin"
+        case report = "swarm_report"
 
         package var title: String {
             switch self {
@@ -176,6 +203,7 @@ package struct SwarmToolCall: Equatable, Sendable {
             case .merge: "Merge"
             case .pin: "Pin"
             case .unpin: "Unpin"
+            case .report: "Report"
             }
         }
     }
@@ -214,6 +242,8 @@ package struct SwarmToolCall: Equatable, Sendable {
             subject = (input["name"] as? String).map { "@" + $0 }
         case .pin:
             subject = (input["text"] as? String)?.trimmed.split(separator: "\n").first.map(String.init)
+        case .report:
+            subject = (input["summary"] as? String)?.trimmed.split(separator: "\n").first.map(String.init)
         case .unpin:
             subject = (input["number"] as? Int).map { "#\($0)" } ?? (input["number"] as? String).map { "#" + $0 }
         case .read, .members:

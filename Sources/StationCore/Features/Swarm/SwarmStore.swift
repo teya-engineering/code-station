@@ -46,6 +46,9 @@ package final class SwarmStore {
         package var begin: @MainActor (UUID, String, [Attachment], Swarm.TeamHints) -> Swarm.Failure? = { _, _, _, _ in
             Swarm.Failure("This session cannot start a swarm.")
         }
+        // Asks the session's agent, in a turn of its chat, for a swarm brief. False when
+        // the session could not take it.
+        package var draftBrief: @MainActor (UUID, String) -> Bool = { _, _ in false }
 
         // `begin` is optional here so its refusal is written once, on the property.
         package init(isBusy: @escaping @MainActor (UUID) -> Bool,
@@ -56,7 +59,8 @@ package final class SwarmStore {
                      stop: @escaping @MainActor (UUID) -> Void = { _ in },
                      teamSettled: @escaping @MainActor (UUID) -> Void = { _ in },
                      bots: @escaping @MainActor () -> [String] = { [] },
-                     begin: (@MainActor (UUID, String, [Attachment], Swarm.TeamHints) -> Swarm.Failure?)? = nil) {
+                     begin: (@MainActor (UUID, String, [Attachment], Swarm.TeamHints) -> Swarm.Failure?)? = nil,
+                     draftBrief: @escaping @MainActor (UUID, String) -> Bool = { _, _ in false }) {
             self.isBusy = isBusy
             self.deliver = deliver
             self.removeSession = removeSession
@@ -66,6 +70,7 @@ package final class SwarmStore {
             self.teamSettled = teamSettled
             self.bots = bots
             if let begin { self.begin = begin }
+            self.draftBrief = draftBrief
         }
     }
 
@@ -130,8 +135,8 @@ package final class SwarmStore {
     // Names being added right now, so two calls racing for the same name cannot both win
     // while the first one's worktrees are still being cut.
     @ObservationIgnored private var adding: Set<String> = []
-    // Shared results of swarms that ended before the owning session's agent was told.
-    @ObservationIgnored private var owedShareNotes: [UUID: [String]] = [:]
+    // Results handed back from swarms that ended before the owning session's agent was told.
+    @ObservationIgnored private var owedHandBackNotes: [UUID: [String]] = [:]
 
     package init(store: ProjectStore, hands: Hands, worktrees: WorktreeOperations = .live, url: URL? = nil,
          scratchRoot: URL = AppPaths.scratch.appendingPathComponent("swarm")) {
@@ -171,20 +176,11 @@ package final class SwarmStore {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    // Every swarm shown on a session's page and card: the ones it owns, or the one it
-    // leads itself.
-    package func shown(for sessionID: UUID) -> [Swarm] {
-        let hosted = hosted(by: sessionID)
-        return hosted.isEmpty ? [led(by: sessionID)].compactMap { $0 }.filter { $0.host == nil } : hosted
-    }
-
-    // The session whose card stands for this one in a list: the owner of the swarm a
-    // hidden coordinator leads, or of the swarm a worker or verifier is in. Nil for a
-    // session that has a card of its own.
+    // The session whose card stands for this one in a list: the owner of the swarm its
+    // coordinator, worker or verifier is in. Nil for a session that has a card of its
+    // own, which includes everyone in a swarm a session leads itself.
     package func owner(of sessionID: UUID) -> UUID? {
-        guard let (swarm, member) = membership(of: sessionID) else { return nil }
-        if member.role == .coordinator { return swarm.host }
-        return swarm.owner
+        membership(of: sessionID)?.swarm.host
     }
 
     // The room the session's page shows, or nil while it shows the chat.
@@ -223,23 +219,10 @@ package final class SwarmStore {
         }
     }
 
-    // The swarm a session leads, whether or not its team is still there.
-    package func led(by sessionID: UUID) -> Swarm? {
-        swarms.first { $0.id == sessionID && $0.coordinator?.removed == false }
-    }
-
-    // The live members of the swarm a session leads, as sessions, for a list that shows
-    // them under their coordinator.
-    package func crew(of sessionID: UUID) -> [Swarm.Member] {
-        led(by: sessionID)?.team.filter { !$0.removed && store.session($0.sessionID) != nil } ?? []
-    }
-
-    // Whether any worker or verifier of the swarm this session leads has a turn running.
-    // The coordinator's own turn often ends while it waits for reports, but the swarm is
-    // still at work and has to read that way.
+    // Whether anyone in a swarm the session owns has a turn running. The session's own
+    // agent may be idle, but its swarms are still at work and it has to read that way.
     package func isTeamAtWork(_ sessionID: UUID) -> Bool {
-        crew(of: sessionID).contains { hands.isBusy($0.sessionID) }
-            || hosted(by: sessionID).contains { isAtWork($0) }
+        hosted(by: sessionID).contains { isAtWork($0) }
     }
 
     // Whether anyone in the swarm has a turn running, its coordinator among them.
@@ -259,15 +242,39 @@ package final class SwarmStore {
         guard let session = store.session(sessionID) else {
             return Swarm.Failure("This session is no longer in the app.")
         }
+        // A coordinator here is a session that leads a swarm itself, kept from a board saved
+        // before every swarm had a coordinator of its own. It can still be read and ended.
         if let (_, member) = membership(of: sessionID) {
             return Swarm.Failure(member.role == .coordinator
-                ? "This session already leads a swarm. Tell it what to change, or end the swarm first."
+                ? "This session leads a swarm of its own from an older version. End that swarm to start a new one."
                 : "This session is @\(member.name) in a swarm, so it cannot start one of its own.")
         }
         if hosted(by: sessionID).count >= Swarm.sessionLimit {
             return Swarm.Failure("A session leads up to \(Swarm.sessionLimit) swarms. End one to start another.")
         }
         return nonGitProject(in: session)
+    }
+
+    // Why the session's checkout keeps a swarm from starting, or nil when every project is
+    // clean. The coordinator's worktree forks from the last commit, so changes not yet
+    // committed would stay behind without a word. A check that fails refuses too, since
+    // it cannot say that nothing would be left behind.
+    package func uncommittedWork(in sessionID: UUID) async -> Swarm.Failure? {
+        guard let session = store.session(sessionID) else { return nil }
+        for checkout in store.checkoutProjects(for: session) {
+            guard let root = store.root(of: checkout) else { continue }
+            let name = store.project(checkout.projectID)?.name ?? root
+            switch await SwarmGit.uncommitted(in: root) {
+            case .success(0):
+                continue
+            case .success(let count):
+                return Swarm.Failure("\(name) has \(counted(count, "uncommitted change")). "
+                    + "The swarm starts from the last commit, so commit or stash them first.")
+            case .failure(let failure):
+                return Swarm.Failure("Could not check \(name) for uncommitted changes (\(failure.message)).")
+            }
+        }
+        return nil
     }
 
     // The project that keeps this session from leading a swarm because it is not a Git
@@ -311,33 +318,22 @@ package final class SwarmStore {
 
     // Whether a brief the person wrote waits behind a New swarm dialog that was closed.
     package func keepsBrief(for sessionID: UUID) -> Bool {
-        guard !settingUp.contains(sessionID), let draft = drafts[sessionID], draft.briefedAt == nil else {
-            return false
-        }
+        guard !settingUp.contains(sessionID), let draft = drafts[sessionID] else { return false }
         return !draft.task.isBlank
-    }
-
-    // Whether a turn is running in the session, so a swarm started now has to wait for it.
-    package func startsLater(_ sessionID: UUID) -> Bool {
-        hands.isBusy(sessionID)
     }
 
     // Opens the session's New swarm dialog on its draft, and starts a draft if it has none.
     package func openSetup(for sessionID: UUID) {
         guard membership(of: sessionID) == nil, let session = store.session(sessionID) else { return }
-        // A draft that already started a swarm has done its work.
-        if drafts[sessionID]?.briefedAt != nil { drafts[sessionID] = nil }
         if drafts[sessionID] == nil {
             drafts[sessionID] = SwarmDraft(lead: session.agent, installed: hands.availableAgents())
         }
         settingUp.insert(sessionID)
     }
 
-    // Closes the dialog and keeps the draft. A start that was waiting for the turn to
-    // end is called off, since nothing would show that it is still to come.
+    // Closes the dialog and keeps the draft.
     package func closeSetup(for sessionID: UUID) {
         settingUp.remove(sessionID)
-        drafts[sessionID]?.queued = false
         drafts[sessionID]?.refusal = nil
     }
 
@@ -347,35 +343,81 @@ package final class SwarmStore {
         drafts[sessionID] = draft
     }
 
-    // Starts the swarm the session has set up. While a turn is running the start waits
-    // for it to end. False when the swarm did not start now, and a refusal is left in
-    // the draft.
+    // Whether the chat has anything a brief could be drafted from.
+    package func canDraftBrief(for sessionID: UUID) -> Bool {
+        store.transcript(of: sessionID).contains { $0.role == .user && $0.swarmBrief != true }
+    }
+
+    // Asks the session's agent to write the brief from its chat. The reply lands in the
+    // draft when the turn ends. Refused while a turn is running, since the brief has to
+    // say where the chat ended up.
     @discardableResult
-    package func startDraft(_ sessionID: UUID) -> Bool {
-        guard var draft = drafts[sessionID], draft.briefedAt == nil else { return false }
-        draft.refusal = nil
-        defer { drafts[sessionID] = draft }
-        if draft.task.isBlank {
-            draft.queued = false
-            draft.refusal = "Say what the team should do."
-            return false
-        }
-        if let blocker = startBlocker(for: sessionID) {
-            draft.queued = false
-            draft.refusal = blocker.message
-            return false
-        }
+    package func draftBrief(for sessionID: UUID) -> Swarm.Failure? {
+        guard let draft = drafts[sessionID], !draft.drafting else { return nil }
+        let failure: Swarm.Failure?
         if hands.isBusy(sessionID) {
-            draft.queued = true
-            return false
+            failure = Swarm.Failure("Wait for this session's turn to end, so the brief covers all of it.")
+        } else if !canDraftBrief(for: sessionID) {
+            failure = Swarm.Failure("This chat has nothing to draft a brief from yet.")
+        } else if !hands.draftBrief(sessionID, SwarmInstructions.briefRequest) {
+            failure = Swarm.Failure("This session could not take the request.")
+        } else {
+            failure = nil
         }
-        draft.queued = false
-        if let failure = hands.begin(sessionID, draft.task, draft.attachments, draft.hints) {
-            draft.refusal = failure.message
-            return false
+        editDraft(sessionID) {
+            $0.refusal = failure?.message
+            guard failure == nil else { return }
+            $0.drafting = true
+            $0.taskAtDraft = $0.task
+            $0.offeredBrief = nil
         }
-        draft.briefedAt = Date()
-        return true
+        return failure
+    }
+
+    // The agent's brief, read from the chat once the turn that wrote it has ended: what it
+    // said after the last request for one.
+    package static func draftedBrief(in transcript: [ChatMessage]) -> String? {
+        guard let request = transcript.last(where: { $0.role == .user && $0.swarmBrief == true }) else { return nil }
+        return briefFolds(in: transcript).lines[request.id] ?? nil
+    }
+
+    // The requests for a swarm brief in a chat, each with the reply that followed it, and
+    // the replies the chat folds under the request's one line. The reply is nil while it
+    // has not said anything yet.
+    package static func briefFolds(in messages: some Collection<ChatMessage>)
+        -> (lines: [UUID: String?], hidden: Set<UUID>) {
+        var lines: [UUID: String?] = [:]
+        var hidden: Set<UUID> = []
+        var open: UUID?
+        var reply: [String] = []
+        func close() {
+            if let open { lines[open] = reply.isEmpty ? nil : reply.joined(separator: "\n\n") }
+            open = nil
+            reply = []
+        }
+        for message in messages {
+            if message.role == .user {
+                close()
+                if message.swarmBrief == true { open = message.id }
+            } else if open != nil, message.role == .assistant {
+                hidden.insert(message.id)
+                if !message.text.isBlank { reply.append(message.text.trimmed) }
+            }
+        }
+        close()
+        return (lines, hidden)
+    }
+
+    private func landDraftedBrief(for sessionID: UUID) {
+        guard drafts[sessionID]?.drafting == true else { return }
+        guard let brief = Self.draftedBrief(in: store.transcript(of: sessionID)) else {
+            editDraft(sessionID) {
+                $0.drafting = false
+                $0.refusal = "The agent wrote no brief. Try again, or write it yourself."
+            }
+            return
+        }
+        editDraft(sessionID) { $0.land(brief) }
     }
 
     // Starts the swarm the session has set up, led by a coordinator made for it. The
@@ -384,7 +426,7 @@ package final class SwarmStore {
     // not start, and a refusal is left in the draft.
     @discardableResult
     package func startHosted(_ hostID: UUID) async -> Bool {
-        guard let draft = drafts[hostID], draft.briefedAt == nil, !preparing.contains(hostID) else { return false }
+        guard let draft = drafts[hostID], !preparing.contains(hostID) else { return false }
         func refuse(_ message: String) -> Bool {
             drafts[hostID]?.refusal = message
             return false
@@ -396,6 +438,7 @@ package final class SwarmStore {
 
         preparing.insert(hostID)
         defer { preparing.remove(hostID) }
+        if let dirty = await uncommittedWork(in: hostID) { return refuse(dirty.message) }
         let lead: ChatSession
         switch await createCoordinator(from: host) {
         case .failure(let failure): return refuse(failure.message)
@@ -408,17 +451,17 @@ package final class SwarmStore {
             store.setSettings(settings, for: lead.id)
         }
 
+        // The board is made as the coordinator begins, and reads its owner and name from
+        // the draft the coordinator holds.
         var handed = drafts[hostID] ?? draft
         handed.host = hostID
         handed.name = name
-        handed.queued = false
         drafts[lead.id] = handed
-        let started = startDraft(lead.id)
-        let refusal = drafts[lead.id]?.refusal
+        let failure = hands.begin(lead.id, handed.task, handed.attachments, handed.hints)
         drafts[lead.id] = nil
-        guard started else {
+        if let failure {
             _ = await hands.removeSession(lead)
-            return refuse(refusal ?? "The swarm could not start.")
+            return refuse(failure.message)
         }
         drafts[hostID] = nil
         settingUp.remove(hostID)
@@ -461,13 +504,6 @@ package final class SwarmStore {
             return .failure(Swarm.Failure("The project or workspace is no longer available."))
         }
         return result.mapError { Swarm.Failure("\($0.title): \($0.message)") }
-    }
-
-    // The swarm has started from the draft, so the draft has done its work.
-    package func finishSetup(for sessionID: UUID) {
-        guard drafts[sessionID]?.briefedAt != nil else { return }
-        drafts[sessionID] = nil
-        settingUp.remove(sessionID)
     }
 
     // MARK: - Starting
@@ -568,7 +604,7 @@ package final class SwarmStore {
     // What a member's next turn is told about a stop it has not heard of. Taken once:
     // the note is cleared as it is handed over.
     package func takeStopNote(for sessionID: UUID) -> String? {
-        if let shared = takeShareNote(for: sessionID) { return shared }
+        if let handedBack = takeHandBackNote(for: sessionID) { return handedBack }
         guard let (swarm, member) = membership(of: sessionID),
               let note = swarm.stopNote(for: member.name) else { return nil }
         update(swarm.id) { $0.clearStop(of: member.name) }
@@ -577,35 +613,60 @@ package final class SwarmStore {
     }
 
     // What the owning session's agent is told at the start of its next turn about results
-    // the person shared since its last one. A swarm says nothing to that agent on its own.
-    private func takeShareNote(for sessionID: UUID) -> String? {
-        var notes = owedShareNotes.removeValue(forKey: sessionID) ?? []
-        for swarm in hosted(by: sessionID) where swarm.sharedAt != nil && swarm.shareTold != true {
-            notes.append(shareNote(for: swarm))
-            update(swarm.id) { $0.shareTold = true }
+    // the person handed back since its last one. A swarm says nothing to that agent on its
+    // own.
+    private func takeHandBackNote(for sessionID: UUID) -> String? {
+        var notes = owedHandBackNotes.removeValue(forKey: sessionID) ?? []
+        for swarm in hosted(by: sessionID) where swarm.handedBackAt != nil && swarm.handBackTold != true {
+            if let note = swarm.handBackNote { notes.append(note) }
+            update(swarm.id) { $0.handBackTold = true }
         }
         guard !notes.isEmpty else { return nil }
         save()
         return notes.joined(separator: "\n\n")
     }
 
-    private func shareNote(for swarm: Swarm) -> String {
-        let merged = swarm.team.filter { $0.merged != nil }.map { "@\($0.name)" }.joined(separator: ", ")
-        return "The person shared the result of the swarm \"\(swarm.label)\" with you. Its task was: \(swarm.task.trimmed)\n"
-            + "Its work is now merged into your checkout"
-            + (merged.isEmpty ? "." : ", from the branches of \(merged).")
-            + " Read the changes before you build on them."
+    // The longest report the session's agent is handed. It goes into another agent's
+    // context, and the board keeps the rest.
+    package static let handBackReportLimit = 4000
+
+    // What the session's agent is told, and what the person reads on the chat's card: the
+    // code that came back, and the coordinator's report.
+    package static func handBackNote(for swarm: Swarm, brought: SwarmGit.Progress) -> String {
+        var lines = ["The person handed back \(swarm.label), the swarm started from this chat to: \(swarm.title)"]
+        let merged = swarm.team.filter { $0.merged != nil }.map { "@\($0.name)" }
+        if brought.commits > 0 {
+            let branches = merged.isEmpty ? "" : " from the branches of \(merged.joined(separator: ", "))"
+            lines.append("Its work is now merged into your checkout\(branches): \(counted(brought.commits, "commit")), "
+                + "+\(brought.added) -\(brought.removed). Read the changes before you build on them.")
+        } else {
+            lines.append("It changed no code.")
+        }
+        guard let report = swarm.report else {
+            lines.append("The coordinator wrote no report, so the changes are all there is to go on.")
+            return lines.joined(separator: "\n")
+        }
+        var text = report.text
+        if text.count > handBackReportLimit {
+            let kept = Swarm.Report(summary: report.summary, open: report.open, date: report.date).text
+            text = String(kept.prefix(handBackReportLimit)) + "\n\nThe rest of the report is in the swarm's room."
+        }
+        lines.append("The coordinator's report:\n\n" + text)
+        return lines.joined(separator: "\n")
     }
 
-    private func shareSummary(of swarm: Swarm) -> String {
-        guard let total = swarm.mergedTotal else { return "Shared the result of \(swarm.label)" }
+    private func handBackSummary(of swarm: Swarm, brought: SwarmGit.Progress) -> String {
+        guard brought.commits > 0 else {
+            return "Handed back \(swarm.label): " + (swarm.report == nil ? "no code and no report" : "report, no code changed")
+        }
         let branches = swarm.team.count { $0.merged != nil }
-        return "Shared the result of \(swarm.label): \(counted(branches, "branch", plural: "branches")) merged, "
-            + "\(counted(total.commits, "commit")), +\(total.added) -\(total.removed)"
+        return "Handed back \(swarm.label): "
+            + (branches > 0 ? "\(counted(branches, "branch", plural: "branches")) merged, " : "")
+            + "\(counted(brought.commits, "commit")), +\(brought.added) -\(brought.removed)"
     }
 
     // Whether the swarm holds merged work the session that owns it does not have yet.
-    package func unshared(_ swarmID: UUID) async -> Bool {
+    package func notHandedBack(_ swarmID: UUID) async -> Bool {
         guard let swarm = swarm(swarmID), let hostID = swarm.host, let host = store.session(hostID),
               let lead = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else { return false }
         for pair in pairs(worker: lead, coordinator: host) {
@@ -614,37 +675,53 @@ package final class SwarmStore {
         return false
     }
 
-    // Brings the swarm's merged work into the checkout of the session that owns it, and
-    // leaves one line in that session's chat. Its agent hears of it on its next turn.
-    // Refused while either side has a turn running, since a merge changes files under it.
-    package func shareResult(_ swarmID: UUID) async -> Result<String, Swarm.Failure> {
+    // Gives the swarm's result back to the session that owns it, the way a tool call gives
+    // back its result: the merged work goes into the session's checkout when there is any,
+    // and the coordinator's report goes to its agent at the start of its next turn. The
+    // chat keeps one card with the same words. Refused while either side has a turn
+    // running, since a merge changes files under it.
+    package func handBack(_ swarmID: UUID) async -> Result<String, Swarm.Failure> {
         guard let swarm = swarm(swarmID), let hostID = swarm.host, let host = store.session(hostID),
               let lead = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else {
             return .failure(Swarm.Failure("That swarm is no longer in the app."))
         }
         guard !isAtWork(swarm) else {
-            return .failure(Swarm.Failure("The swarm is still working. Share its result once it has stopped."))
+            return .failure(Swarm.Failure("The swarm is still working. Hand it back once it has stopped."))
         }
         guard !hands.isBusy(hostID) else {
             return .failure(Swarm.Failure("Wait for this session's turn to end, so the merge does not change files under it."))
         }
-        let pairs = pairs(worker: lead, coordinator: host)
-        guard !pairs.isEmpty else {
-            return .failure(Swarm.Failure("The swarm has no worktree to share from."))
+        var brought = SwarmGit.Progress()
+        var ahead: [SwarmGit.Pair] = []
+        for pair in pairs(worker: lead, coordinator: host) {
+            guard let progress = await SwarmGit.progress(pair) else {
+                return .failure(Swarm.Failure("\(pair.projectName): could not tell what \(pair.branch) holds."))
+            }
+            guard progress.commits > 0 else { continue }
+            brought = brought + progress
+            ahead.append(pair)
+        }
+        guard !ahead.isEmpty || swarm.report != nil else {
+            return .failure(Swarm.Failure("The swarm changed no code and wrote no report, so there is nothing to hand back. "
+                + "Ask the coordinator for a report first."))
         }
         var problems: [String] = []
-        for pair in pairs {
+        for pair in ahead {
             if case .failure(let failure) = await SwarmGit.merge(pair) { problems.append(failure.message) }
         }
         guard problems.isEmpty else { return .failure(Swarm.Failure(problems.joined(separator: "\n"))) }
+        let current = self.swarm(swarmID) ?? swarm
+        let note = Self.handBackNote(for: current, brought: brought)
         update(swarmID) {
-            $0.sharedAt = Date()
-            $0.shareTold = false
+            $0.handedBackAt = Date()
+            $0.handBackTold = false
+            $0.handBackNote = note
         }
         save()
-        let summary = shareSummary(of: swarm)
+        let summary = handBackSummary(of: current, brought: brought)
         store.append(ChatMessage(role: .system, text: summary,
-                                 swarmLine: SwarmLine(swarm: swarmID, name: swarm.label, kind: .shared)),
+                                 swarmLine: SwarmLine(swarm: swarmID, name: swarm.label, kind: .handedBack,
+                                                      report: note)),
                      to: hostID)
         return .success(summary)
     }
@@ -730,8 +807,8 @@ package final class SwarmStore {
             return .failure(Swarm.Failure(problems.joined(separator: "\n")))
         }
         if let host = swarm.host, let current = self.swarm(swarmID) {
-            if current.sharedAt != nil, current.shareTold != true {
-                owedShareNotes[host, default: []].append(shareNote(for: current))
+            if current.handedBackAt != nil, current.handBackTold != true, let note = current.handBackNote {
+                owedHandBackNotes[host, default: []].append(note)
             }
             if openRooms[host] == swarmID { openRooms[host] = nil }
             if hosted(by: host).count <= 1 { tuckedBands.remove(host) }
@@ -776,11 +853,9 @@ package final class SwarmStore {
     // A member's report wakes the coordinator before the member's turn ends, so a
     // coordinator still idle after the delivery means the whole swarm has stopped.
     package func turnEnded(_ sessionID: UUID) {
-        if drafts[sessionID]?.queued == true {
-            Task { @MainActor [weak self] in
-                guard let self, drafts[sessionID]?.queued == true else { return }
-                startDraft(sessionID)
-            }
+        if drafts[sessionID]?.drafting == true {
+            // The runner reports the end before it has let the session go.
+            Task { @MainActor [weak self] in self?.landDraftedBrief(for: sessionID) }
             return
         }
         guard let (swarm, member) = membership(of: sessionID) else { return }
@@ -790,17 +865,13 @@ package final class SwarmStore {
         Task { @MainActor [weak self] in
             guard let self else { return }
             deliverUnread(to: member.name, in: swarm.id)
-            guard let current = self.swarm(swarm.id), let lead = current.coordinator?.sessionID,
-                  store.session(lead) != nil else { return }
-            // A swarm with a coordinator of its own reports through the session that owns
-            // it, and its coordinator's last turn ending is the end of its work too.
-            if let host = current.host {
-                guard store.session(host) != nil, !isAtWork(current) else { return }
-                hands.teamSettled(host)
-                return
-            }
-            guard member.role != .coordinator, !hands.isBusy(lead), !isTeamAtWork(lead) else { return }
-            hands.teamSettled(lead)
+            // A swarm reports through the session that owns it, and its coordinator's last
+            // turn ending is the end of its work too. A session that leads a swarm itself
+            // is told of its own turns as any session is.
+            guard let current = self.swarm(swarm.id), let host = current.host, store.session(host) != nil,
+                  current.coordinator.map({ store.session($0.sessionID) != nil }) == true,
+                  !isAtWork(current) else { return }
+            hands.teamSettled(host)
         }
     }
 
@@ -1103,7 +1174,7 @@ package final class SwarmStore {
         guard let member = swarm(swarmID)?.member(named: name) else {
             return .failure(Swarm.Failure("@\(name) is not on this board."))
         }
-        if [.add, .remove, .merge].contains(action), member.role != .coordinator {
+        if [.add, .remove, .merge, .report].contains(action), member.role != .coordinator {
             return .failure(Swarm.Failure("Only @\(Swarm.coordinatorName) can use \(tool). Post to it instead."))
         }
         switch action {
@@ -1172,6 +1243,19 @@ package final class SwarmStore {
                                       force: input["force"] as? Bool ?? false)
         case .merge:
             return await merge((input["name"] as? String ?? "").lowercased(), in: swarmID)
+        case .report:
+            func text(_ key: String) -> String? { (input[key] as? String).flatMap { $0.isBlank ? nil : $0.trimmed } }
+            guard let summary = text("summary") else {
+                return .failure(Swarm.Failure("Say in summary what the swarm did."))
+            }
+            let replaced = swarm(swarmID)?.report != nil
+            update(swarmID) {
+                $0.report = Swarm.Report(summary: summary, decisions: text("decisions"), open: text("open"),
+                                         findings: text("findings"))
+            }
+            save()
+            return .success((replaced ? "Replaced your report." : "Saved your report.")
+                + " The person hands it back to their session with the merged work. End your turn now.")
         }
     }
 
@@ -1360,6 +1444,12 @@ package enum SwarmTools {
                      ["name": string, "force": ["type": "boolean"]], required: ["name"]),
                 tool(.merge, "Merge a member's committed branch into your own checkout of each project.",
                      ["name": string], required: ["name"]),
+                tool(.report, "Write the swarm's report once the team is done and its work is merged. It goes back to the person's own session with the merge, and that session's agent has none of the board, so keep it short and concrete. Calling it again replaces the report.",
+                     ["summary": ["type": "string", "description": "What the swarm did."],
+                      "decisions": ["type": "string", "description": "What was chosen and why, including what was tried and dropped."],
+                      "open": ["type": "string", "description": "Known issues, the verifier's notes, and what is left for the session to do."],
+                      "findings": ["type": "string", "description": "For a swarm that looked into something rather than changed code: what it found."]],
+                     required: ["summary"]),
             ]
         }
         return tools

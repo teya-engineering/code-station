@@ -55,8 +55,9 @@ struct SwarmActivity {
             return false
         }
 
+        // A merge and the report are the moments the timeline marks, as well as posts.
         var isRoute: Bool {
-            if case .change(let event) = content { return event.kind == .merged }
+            if case .change(let event) = content { return event.kind == .merged || event.kind == .reported }
             return post != nil
         }
 
@@ -160,6 +161,9 @@ struct SwarmActivity {
                     label = "Stopped turns for " + event.stopped.map { "@\($0)" }.joined(separator: ", ")
                     icon = "pause.fill"
                     to = event.stopped
+                case .reported:
+                    label = "Wrote the report"
+                    icon = "doc.text"
                 }
                 rows.append(Event(id: item.id, date: item.date, from: event.member, to: to,
                                   content: .change(event), label: label, icon: icon))

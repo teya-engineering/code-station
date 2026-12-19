@@ -22,7 +22,7 @@ enum SwarmActions {
         let base = swarms.baseBranch(of: swarm.owner)
         Task {
             let unmerged = await swarms.unmerged(in: swarm.id)
-            let unshared = owned ? await swarms.unshared(swarm.id) : false
+            let notHandedBack = owned ? await swarms.notHandedBack(swarm.id) : false
             var rows: [Dialog.Impact.Row] = []
             if !members.isEmpty {
                 let names = members.prefix(2).map { "@\($0.name)" }.joined(separator: " ")
@@ -37,7 +37,7 @@ enum SwarmActions {
             rows.append(.init(title: "This session and its conversation", detail: "", kept: true))
             if owned {
                 rows.append(.init(title: "The other swarms in this session", detail: "", kept: true))
-                rows.append(.init(title: "Everything already shared into \(base ?? "this session's checkout")",
+                rows.append(.init(title: "Everything already handed back into \(base ?? "this session's checkout")",
                                   detail: "", kept: true))
             } else {
                 rows.append(.init(title: "Everything already merged into \(base ?? "this session's checkout")",
@@ -49,9 +49,12 @@ enum SwarmActions {
                     + (unmerged.count == 1 ? "has" : "have")
                     + " work that is not merged. It is deleted with the worktree and cannot be restored.")
             }
-            if unshared {
-                warnings.append("The swarm's merged work has not been shared with this session. "
+            if notHandedBack {
+                warnings.append("The swarm's merged work has not been handed back to this session. "
                     + "It is deleted with the coordinator's worktree and cannot be restored.")
+            } else if owned, swarm.report != nil, swarm.handedBackAt == nil {
+                warnings.append("The coordinator's report has not been handed back to this session. "
+                    + "It goes with the board and cannot be restored.")
             }
             let warning = warnings.isEmpty ? "Deleted conversations and board history cannot be restored."
                 : warnings.joined(separator: " ")
