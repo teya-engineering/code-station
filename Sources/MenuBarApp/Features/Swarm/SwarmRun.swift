@@ -35,7 +35,7 @@ struct SwarmRun<Side: View>: View {
         }
         let log = SwarmActivity(swarm, messages: store.messages, path: { id in
             store.session(id).flatMap { store.workingDirectory(for: $0) } ?? ""
-        }, question: runner.question, now: playback.openedAt)
+        }, question: runner.question, now: playback.now)
         GeometryReader { geo in
             let seats = SwarmCanvasSeat.team(swarm, members: members, log: log, cursor: playback.cursor)
             let data = SwarmRunData(swarm: swarm, members: members, seats: seats, log: log, playback: playback)
@@ -111,6 +111,13 @@ struct SwarmRun<Side: View>: View {
         }
         .onAppear { focused = !typing }
         .onChange(of: reduceMotion) { _, _ in playback.flight = nil }
+        .task(id: running) {
+            while running {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                playback.now = Date()
+            }
+        }
         .onChange(of: swarm.isFinished) { _, done in
             if done { bursts += 1 }
         }
@@ -124,6 +131,9 @@ struct SwarmRun<Side: View>: View {
             if let cursor = playback.cursor, !ids.contains(cursor) { playback.cursor = nil }
         }
     }
+
+    // A stopped or finished run has a fixed end, so only an open one needs the clock.
+    private var running: Bool { !swarm.isFinished && swarm.coordinator?.stoppedAt == nil }
 
     private func activity(_ data: SwarmRunData, compact: Bool) -> some View {
         SwarmActivityList(data: data, compact: compact, inspect: { reveal($0, in: data.log) })

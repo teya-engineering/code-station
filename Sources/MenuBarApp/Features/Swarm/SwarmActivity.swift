@@ -346,9 +346,9 @@ struct SwarmActivity {
 @Observable
 final class SwarmPlayback {
     enum Panel: Equatable { case inspect, history, result, changes, brief, team }
-    // Changing the view does not advance the scale. New work advances it with
-    // the dates from the board and member sessions.
-    let openedAt = Date()
+    // The present moment the scale runs to. A clock moves it while the run is open,
+    // so the track and the elapsed time keep going between events.
+    var now = Date()
     var panel: Panel?
     // What Board history was opened on.
     var history = SwarmBandModel.Board()
