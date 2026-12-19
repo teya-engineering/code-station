@@ -35,6 +35,10 @@ enum ButtonTone {
     // like the controls beside it, which takes the warning wash under the pointer. A
     // marked one wears the warning ink at rest too, for the command that cannot be undone.
     case caution(marked: Bool = false)
+    // An action repeated on every row of a list, such as Install. Words alone at rest, so
+    // a column of them stays quiet. It gains its card and border once `outlined`, which
+    // the row passes while it is under the pointer.
+    case quiet(outlined: Bool = false)
 }
 
 struct ActionButton: View {
@@ -129,6 +133,7 @@ struct ActionButton: View {
         case .dangerOutlined: Theme.deletion
         case .outlined, .sunken: Color.primary
         case .caution(let marked): lit || marked ? Theme.warningText : Color.primary
+        case .quiet: lit ? Color.primary : Color.secondary
         }
     }
 
@@ -145,6 +150,7 @@ struct ActionButton: View {
         case .outlined: lit ? Theme.field : .clear
         case .sunken: lit ? Theme.border : Theme.field
         case .caution: lit ? Theme.warningBackground : Theme.card
+        case .quiet(let outlined): lit || outlined ? Theme.card : .clear
         }
     }
 
@@ -155,6 +161,7 @@ struct ActionButton: View {
         case .dangerOutlined: Theme.deletion.opacity(0.45)
         case .outlined, .sunken: Theme.border
         case .caution: lit ? Theme.deletion.opacity(0.34) : Theme.border
+        case .quiet(let outlined): lit ? Theme.settingsBorder : outlined ? Theme.border : .clear
         }
     }
 }

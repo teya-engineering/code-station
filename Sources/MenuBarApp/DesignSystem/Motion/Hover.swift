@@ -144,6 +144,15 @@ extension AnyTransition {
         .asymmetric(insertion: .opacity, removal: .identity)
     }
 
+    // For a small part that takes the place of another once work is done, such as a cell
+    // that turns to its installed state: it fades in and settles a hair down onto its
+    // place. It moves by an offset only, so it is safe for a part with a tooltip.
+    static func land(reduceMotion: Bool) -> AnyTransition {
+        .asymmetric(insertion: reduceMotion ? .opacity
+                        : .opacity.combined(with: .offset(y: -Space.xxs)),
+                    removal: .identity)
+    }
+
     // For content that closes onto nothing rather than onto the view that replaces it: it
     // fades as the frame around it shrinks, so the close is seen out instead of cut.
     static var fold: AnyTransition { .opacity }

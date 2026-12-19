@@ -220,13 +220,19 @@ struct ChoicePill: View {
     // A step from `ControlHeight`, for a pill that shares a row with other controls.
     // Without one the pill is as tall as its words and padding make it.
     var height: CGFloat? = nil
+    // A choice that holds something waiting for a look, such as a filter with updates
+    // behind it. It wears the attention wash until it is picked.
+    var attention = false
     let choose: () -> Void
 
     @State private var hovering = false
 
+    private var flagged: Bool { attention && !selected }
+
     var body: some View {
         Button(action: choose) {
             label
+                .motion(Motion.control, value: flagged)
                 .motion(Motion.control, value: selected)
                 .motion(Motion.hover, value: hovering)
         }
@@ -253,7 +259,8 @@ struct ChoicePill: View {
                 .opacity(enabled ? 1 : 0.45)
         } else {
             content
-                .surface(fill, cornerRadius: Radius.control, border: selected ? .clear : Theme.border)
+                .surface(fill, cornerRadius: Radius.control,
+                         border: selected ? .clear : flagged ? Theme.attentionEdge : Theme.border)
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.45)
         }
@@ -311,7 +318,7 @@ struct ChoicePill: View {
                 }
             }
         }
-        .foregroundStyle(selected ? Color.white : Color.secondary)
+        .foregroundStyle(selected ? Color.white : flagged ? Theme.attentionText : Color.secondary)
         .padding(.horizontal, Space.lg)
         .padding(.vertical, height == nil ? (detail == nil ? 6 : 7) : 0)
         .frame(height: height)
@@ -321,6 +328,7 @@ struct ChoicePill: View {
 
     private var fill: Color {
         if selected { return Theme.accentFill }
+        if flagged { return Theme.attentionWash }
         return hovering && enabled ? Theme.field : Theme.card
     }
 }

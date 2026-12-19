@@ -33,8 +33,6 @@ struct SkillsView: View {
     @State private var filter = RepertoireFilter.all
     @State private var showingMarketplaces = false
     @State private var sourceFilter: String?
-    @State private var hover = HoveredControl()
-    @FocusState private var focusedUninstall: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(manager: SkillsManager) {
@@ -44,16 +42,6 @@ struct SkillsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            HStack(spacing: Space.lg) {
-                ChoicePill(title: "Skills \(manager.plugins.count)", selected: !showingMarketplaces) { showingMarketplaces = false }
-                ChoicePill(title: "Marketplaces \(manager.marketplaceConfigurations.count)", selected: showingMarketplaces) { showingMarketplaces = true }
-                Spacer()
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(marketplaceStatus(at: context.date)).font(Typography.data).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, Space.xxxl).padding(.vertical, Space.xl)
-            Divider().overlay(Theme.border)
             if showingMarketplaces {
                 MarketplaceManagementView(manager: manager, add: addMarketplace) { source in
                     sourceFilter = source.marketplace
@@ -72,8 +60,10 @@ struct SkillsView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: min(1080, (NSScreen.main?.visibleFrame.width ?? 1200) - 80),
-               height: min(720, (NSScreen.main?.visibleFrame.height ?? 860) - 80))
+        .frame(width: min(SkillsMetrics.sheetWidth,
+                          (NSScreen.main?.visibleFrame.width ?? 1200) - SkillsMetrics.screenMargin),
+               height: min(SkillsMetrics.sheetHeight,
+                           (NSScreen.main?.visibleFrame.height ?? 860) - SkillsMetrics.screenMargin))
         .background(Theme.background)
         .motion(Motion.reveal, value: showingMarketplaces)
         .task { await manager.refresh() }
@@ -86,22 +76,34 @@ struct SkillsView: View {
 
     private var header: some View {
         HStack(spacing: Space.lg) {
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text("Repertoire")
-                    .scaledSerif(Typography.Size.display)
-                Text("Find skills for your agents. Keep them up to date.")
-                    .scaledText(Typography.Size.body).foregroundStyle(.secondary)
+            Text("Repertoire")
+                .scaledSerif(Typography.Size.display)
+                .fixedSize()
+                .padding(.trailing, Space.md)
+            ChoicePill(title: "Skills", selected: !showingMarketplaces,
+                       count: manager.plugins.count, height: ControlHeight.md) {
+                showingMarketplaces = false
             }
-            Spacer(minLength: 12)
+            ChoicePill(title: "Marketplaces", selected: showingMarketplaces,
+                       count: manager.marketplaceConfigurations.count, height: ControlHeight.md) {
+                showingMarketplaces = true
+            }
+            Spacer(minLength: Space.lg)
+            if manager.isConfigured {
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    Text(refreshStatus).font(Typography.data).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             if showingMarketplaces {
-                ActionButton(title: "Add marketplace", tone: .dark, icon: "plus", action: addMarketplace)
+                ActionButton(title: "Add marketplace", tone: .dark, height: ControlHeight.md,
+                             icon: "plus", action: addMarketplace)
                     .disabled(manager.isBusy)
+                    .transition(.fadeIn)
             }
             if manager.isConfigured {
                 ActionButton(title: manager.isRefreshing ? "Refreshing…" : "Refresh",
                              tone: .sunken,
                              height: ControlHeight.md,
-                             size: Typography.Size.detail,
                              icon: "arrow.clockwise") {
                     Task { await manager.refresh() }
                 }
@@ -111,8 +113,8 @@ struct SkillsView: View {
                 .appTooltip("Refresh all marketplaces and installed versions")
             }
         }
-        .padding(.horizontal, Space.xxl)
-        .headerBand(Theme.background, height: 100)
+        .padding(.horizontal, Space.pane)
+        .headerBand(Theme.background)
     }
 
     @ViewBuilder private var content: some View {
@@ -123,6 +125,7 @@ struct SkillsView: View {
         } else if manager.plugins.isEmpty {
             marketplaceSetup
         } else {
+            let groups = packageGroups
             VStack(spacing: 0) {
                 if let notice = manager.catalogueNotice {
                     WarningStrip(notice)
@@ -133,36 +136,33 @@ struct SkillsView: View {
                     }
                 }
                 filterBar
-                if manager.updateCount > 0 {
-                    HStack {
-                        VStack(alignment: .leading, spacing: Space.xs) {
-                            Text("\(outdatedPluginCount) packages have updates").font(Typography.body.weight(.semibold))
-                            Text("Update installed copies across your agents.").font(Typography.caption).foregroundStyle(.secondary)
+                if groups.isEmpty {
+                    PaneMessage(icon: "line.3.horizontal.decrease.circle",
+                                title: "No matching packages",
+                                detail: "Try another search or filter.") {
+                        ActionButton(title: "Clear filters", tone: .outlined) {
+                            query = ""
+                            filter = .all
+                            sourceFilter = nil
                         }
-                        Spacer()
-                        ActionButton(title: manager.isUpdatingAll ? "Updating…" : "Update all", tone: .outlined) {
-                            Task { await manager.updateAll() }
-                        }
-                        .contentTransition(.interpolate)
-                        .motion(Motion.reveal, value: manager.isUpdatingAll)
-                        .disabled(manager.isBusy)
                     }
-                    .padding(Space.lg)
-                    .surface(Theme.secret.opacity(0.09), cornerRadius: Radius.card, border: Theme.secret.opacity(0.4))
-                    .padding(.horizontal, Space.xxl).padding(.bottom, Space.xl)
-                }
-                columnHeadings
-                ScrollView {
-                    if filteredPlugins.isEmpty {
-                        emptyResults
-                    } else {
-                        LazyVStack(spacing: Space.sm) {
-                            ForEach(filteredPlugins) { plugin in
-                                skillRow(plugin)
+                } else {
+                    ScrollView {
+                        // The headings are pinned inside the scroll view, so they keep
+                        // the width of the rows when the scroll bar takes room of its own.
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                            Section {
+                                ForEach(groups, id: \.source.marketplace) { group in
+                                    SkillGroup(manager: manager, source: group.source, plugins: group.plugins) { plugin, host in
+                                        dialogs.show(uninstallDialog(manager: manager, plugin: plugin, host: host))
+                                    }
+                                }
+                            } header: {
+                                columnHeadings
                             }
                         }
-                        .padding(.horizontal, Space.xxl)
-                        .padding(.bottom, Space.xxl)
+                        .padding(.horizontal, Space.pane)
+                        .padding(.bottom, Space.pane)
                     }
                 }
             }
@@ -184,7 +184,8 @@ struct SkillsView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: Space.md) {
+        let updatesDue = manager.updateCount > 0
+        return HStack(spacing: Space.md) {
             HStack(spacing: Space.sm) {
                 Image(systemName: "magnifyingglass")
                     .font(Typography.caption.weight(.medium))
@@ -201,333 +202,93 @@ struct SkillsView: View {
                     }
                     .buttonStyle(.plain)
                     .hoverLift(amount: Motion.smallLift)
+                    .accessibilityLabel("Clear filter")
                     .appTooltip("Clear filter")
                 }
             }
             .padding(.horizontal, Space.md)
-            .frame(width: 270, height: 32)
+            .frame(width: SkillsMetrics.searchWidth, height: ControlHeight.md)
             .fieldSurface()
 
-            HStack(spacing: Space.sm) {
-                ForEach(RepertoireFilter.allCases) { option in
-                    ChoicePill(title: filterTitle(option),
-                               selected: filter == option) {
-                        filter = option
-                    }
+            ForEach(RepertoireFilter.allCases) { option in
+                let count = filterCount(option)
+                ChoicePill(title: option.title, selected: filter == option, count: count,
+                           height: ControlHeight.md,
+                           attention: option == .outdated && count > 0) {
+                    filter = option
                 }
             }
+            if updatesDue {
+                ActionButton(title: manager.isUpdatingAll ? "Updating…" : "Update all",
+                             tone: .attention, height: ControlHeight.md) {
+                    Task { await manager.updateAll() }
+                }
+                .contentTransition(.interpolate)
+                .motion(Motion.reveal, value: manager.isUpdatingAll)
+                .disabled(manager.isBusy)
+                .transition(.fadeIn)
+            }
 
-            Spacer(minLength: 12)
-            OptionMenu(value: manager.marketplaceConfigurations.first { $0.marketplace == sourceFilter }?.label ?? "All marketplaces") {
+            Spacer(minLength: Space.lg)
+            OptionMenu(value: manager.marketplaceConfigurations.first { $0.marketplace == sourceFilter }?.label ?? "All marketplaces",
+                       height: ControlHeight.md) {
                 [.item("All marketplaces", checked: sourceFilter == nil) { sourceFilter = nil }]
                 + manager.marketplaceConfigurations.map { source in
                     .item(source.label, checked: sourceFilter == source.marketplace) { sourceFilter = source.marketplace }
                 }
             }
-            .frame(maxWidth: 230)
+            .frame(width: SkillsMetrics.sourceMenuWidth)
         }
-        .padding(.horizontal, Space.xxl)
+        .padding(.horizontal, Space.pane)
         .padding(.vertical, Space.lg)
+        .motion(updatesDue ? Motion.reveal : Motion.leave, value: updatesDue)
     }
 
+    // Laid out like a package row, so each agent's name stands over its own cells.
     private var columnHeadings: some View {
-        HStack(spacing: Space.lg) {
-            Text("PACKAGE")
+        HStack(spacing: Space.md) {
+            Text("Package")
+                .capsText()
+                .textCase(.uppercase)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(SkillHost.allCases) { host in
-                HStack(spacing: Space.xs) {
-                    Circle()
-                        .fill(hostColour(host))
-                        .frame(width: 6, height: 6)
-                    Text(hostHeading(host))
-                }
-                .frame(width: SkillsMetrics.hostColumnWidth, alignment: .leading)
+                SkillHostHeading(host: host,
+                                 found: manager.isAvailable(host),
+                                 failure: manager.hostFailure(host))
             }
         }
-        .font(Typography.caps)
-        .kerning(0.55)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, Space.xxl)
-        .padding(.bottom, Space.md)
+        .padding(.horizontal, Space.card)
+        .padding(.bottom, Space.sm)
+        .background(Theme.background)
     }
 
-    private func skillRow(_ plugin: SkillMarketplace.Plugin) -> some View {
-        let outdated = SkillHost.allCases.contains { manager.isOutdated(plugin, on: $0) }
-        let failures = SkillHost.allCases.compactMap { host in
-            manager.actionFailure(plugin, on: host).map { "\(host.title): \($0)" }
-        }
-
-        return VStack(alignment: .leading, spacing: failures.isEmpty ? 0 : 8) {
-            HStack(alignment: .center, spacing: Space.lg) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    HStack(spacing: Space.sm) {
-                        Text(plugin.name).scaledText(Typography.Size.body, .semibold)
-                        SkillDescriptionButton(plugin: plugin)
-                        if let version = plugin.version {
-                            Text(version)
-                                .font(Font.mono(Typography.Size.micro))
-                                .foregroundStyle(.secondary)
-                        }
-                        if let category = plugin.category {
-                            Text(category.uppercased())
-                                .font(Typography.caps)
-                                .kerning(0.45)
-                                .foregroundStyle(Theme.accent)
-                        }
-                    }
-                    Text(plugin.marketplace)
-                        .font(Font.mono(Typography.Size.micro))
-                        .foregroundStyle(Theme.accent)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                ForEach(SkillHost.allCases) { host in
-                    hostControl(plugin, host: host)
-                        .frame(width: SkillsMetrics.hostColumnWidth)
-                }
-            }
-
-            if !failures.isEmpty {
-                Text(failures.joined(separator: "\n"))
-                    .font(Typography.caption)
-                    .foregroundStyle(Theme.deletion)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, Space.lg)
-        .padding(.vertical, Space.lg)
-        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card)
-            .stroke(outdated ? Theme.secret.opacity(0.52) : Theme.border,
-                    lineWidth: outdated ? 1.2 : 1))
-    }
-
-    private func hostControl(_ plugin: SkillMarketplace.Plugin,
-                             host: SkillHost) -> some View {
-        let installation = manager.installation(of: plugin, on: host)
-        let outdated = manager.isOutdated(plugin, on: host)
-        let progress = manager.progress(of: plugin, on: host)
-        let working = progress != nil
-        let manageable = manager.canManage(host)
-        let controlID = "\(plugin.id)-\(host.id)"
-
-        return HStack(spacing: Space.sm) {
-            hostStatus(installation, latestVersion: plugin.version,
-                       outdated: outdated, progress: progress)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if installation == nil, !working {
-                ActionButton(title: "Install", tone: .outlined, height: ControlHeight.sm, size: Typography.Size.caption) {
-                    Task { await manager.setInstalled(true, plugin: plugin, on: host) }
-                }
-                .disabled(!manageable || manager.isUpdatingAll || manager.isRefreshing)
-                .accessibilityLabel("Install \(plugin.name) in \(host.title)")
-            }
-            if installation != nil, !working, !outdated {
-                ShownOnHover(hover: hover, id: controlID, focused: focusedUninstall == controlID) {
-                    Button { confirmUninstall(plugin, host: host) } label: {
-                        // The lift sits on the glyph, since the button carries a tooltip
-                        // that AppKit cannot lay out under a scale.
-                        Image(systemName: "minus.circle").foregroundStyle(Theme.deletion)
-                            .contentShape(Rectangle())
-                            .hoverLift(amount: Motion.smallLift)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!manageable || manager.isUpdatingAll || manager.isRefreshing)
-                    .accessibilityLabel("Uninstall \(plugin.name) from \(host.title)")
-                    .appTooltip("Uninstall from \(host.title)")
-                    .focused($focusedUninstall, equals: controlID)
-                }
-            }
-
-            if outdated, progress == nil, let latest = plugin.version {
-                Button {
-                    Task { await manager.update(plugin, on: host) }
-                } label: {
-                    Text("Update")
-                        .font(Typography.caption.weight(.semibold))
-                        .foregroundStyle(Theme.onFill)
-                        .padding(.horizontal, Space.md)
-                        .frame(height: 25)
-                        .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.secret))
-                        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-                }
-                .buttonStyle(.plain)
-                .hoverLift()
-                .appTooltip("Update to \(latest)")
-                .disabled(!manageable || manager.isUpdatingAll || manager.isRefreshing)
-            }
-        }
-        .padding(.horizontal, Space.md)
-        .frame(height: 34)
-        .background(RoundedRectangle(cornerRadius: Radius.control)
-            .fill(installation == nil ? Color.clear : Theme.field))
-        .contentShape(Rectangle())
-        .onPointerHover { hovering in
-            if hovering {
-                hover.id = controlID
-            } else if hover.id == controlID {
-                hover.id = nil
-            }
-        }
-        .opacity(!manageable && installation == nil ? 0.58 : 1)
-    }
-
-    @ViewBuilder private func hostStatus(_ installation: SkillInstallation?,
-                                         latestVersion: String?,
-                                         outdated: Bool,
-                                         progress: SkillActionProgress?) -> some View {
-        if let progress {
-            Text(progress.rawValue)
-                .font(Typography.caption.weight(.medium))
-                .lineLimit(1)
-        } else if let installation {
-            HStack(spacing: Space.sm) {
-                if outdated, let latestVersion {
-                    Text(versionText(installation.version))
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Theme.attentionText)
-                    Text(versionText(latestVersion))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Theme.attentionText)
-                } else {
-                    Text(installation.enabled ? "Installed" : "Disabled")
-                    Spacer(minLength: 4)
-                    if installation.version != "unknown" {
-                        Text(installation.version)
-                            .font(Font.mono(Typography.Size.micro))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .font(Typography.caption.weight(.medium))
-            .lineLimit(1)
-        } else {
-            Text("Not installed")
-                .font(Typography.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-    }
-
-    private func confirmUninstall(_ plugin: SkillMarketplace.Plugin, host: SkillHost) {
-        dialogs.show(uninstallDialog(manager: manager, plugin: plugin, host: host))
-    }
-
-    private var emptyResults: some View {
-        VStack(spacing: Space.sm) {
-            Image(systemName: "line.3.horizontal.decrease.circle")
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(.secondary)
-            Text("No matching packages")
-                .font(Typography.title)
-            ActionButton(title: "Clear filters", tone: .outlined) {
-                query = ""
-                filter = .all
-                sourceFilter = nil
-            }
-            Text("Try another search or filter.")
-                .font(Typography.detail)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 90)
-    }
-
-    private var filteredPlugins: [SkillMarketplace.Plugin] {
-        manager.plugins.filter { plugin in
+    // One group for each marketplace, in the order the marketplaces were added.
+    private var packageGroups: [(source: SkillMarketplaceConfiguration, plugins: [SkillMarketplace.Plugin])] {
+        let shown = manager.plugins.filter { plugin in
             filter.matches(plugin, query: query, source: sourceFilter,
                            installed: SkillHost.allCases.contains { manager.installation(of: plugin, on: $0) != nil },
                            outdated: SkillHost.allCases.contains { manager.isOutdated(plugin, on: $0) })
         }
-    }
-
-    private var outdatedPluginCount: Int {
-        manager.plugins.count { plugin in
-            SkillHost.allCases.contains { manager.isOutdated(plugin, on: $0) }
+        return manager.marketplaceConfigurations.compactMap { source in
+            let plugins = shown.filter { $0.marketplace == source.marketplace }
+            return plugins.isEmpty ? nil : (source, plugins)
         }
     }
 
-    private func filterTitle(_ option: RepertoireFilter) -> String {
-        let count = switch option {
+    private func filterCount(_ option: RepertoireFilter) -> Int {
+        switch option {
         case .all: manager.plugins.count
         case .installed: manager.installedPluginCount
-        case .outdated: outdatedPluginCount
+        case .outdated: manager.plugins.count { plugin in
+            SkillHost.allCases.contains { manager.isOutdated(plugin, on: $0) }
         }
-        return "\(option.title) \(count)"
+        }
     }
 
-    private func hostHeading(_ host: SkillHost) -> String {
-        if !manager.isAvailable(host) {
-            return "\(host.title.uppercased()) · NOT FOUND"
-        }
-        if manager.hostFailure(host) != nil {
-            return "\(host.title.uppercased()) · ERROR"
-        }
-        return host.title.uppercased()
-    }
-
-    private func hostColour(_ host: SkillHost) -> Color {
-        if manager.hostFailure(host) != nil { return Theme.deletion }
-        return manager.isAvailable(host) ? Theme.dotOn : Theme.dotOff
-    }
-
-    private func marketplaceStatus(at date: Date) -> String {
-        guard let lastRefresh = manager.lastRefresh else {
-            return "\(manager.marketplaceLabel) · not yet refreshed"
-        }
+    private var refreshStatus: String {
+        guard let lastRefresh = manager.lastRefresh else { return "not yet refreshed" }
         let age = RelativeTime.short(lastRefresh)
-        let freshness = age == "now" ? "refreshed now" : "refreshed \(age) ago"
-        return "\(manager.marketplaceLabel) · \(freshness)"
-    }
-
-    private func versionText(_ version: String) -> String {
-        version == "unknown" ? "Installed" : version
-    }
-}
-
-private struct SkillDescriptionButton: View {
-    let plugin: SkillMarketplace.Plugin
-    @FocusState private var isFocused: Bool
-    @State private var activation = 0
-
-    var body: some View {
-        Button { activation += 1 } label: {
-            Image(systemName: "info.circle")
-                .font(Typography.caption)
-                .foregroundStyle(.secondary)
-                .padding(Space.xxs)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Description for \(plugin.name)")
-        .accessibilityValue(plugin.description)
-        .focused($isFocused)
-        .appTooltip(plugin.description, isFocused: isFocused,
-                    persistsOnHover: true, activation: activation)
-    }
-}
-
-// Which host cell the pointer is over. It is kept apart from the sheet's own state, so
-// moving between cells redraws the buttons that show and hide and not the whole sheet.
-@MainActor
-@Observable
-private final class HoveredControl {
-    var id: String?
-}
-
-private struct ShownOnHover<Content: View>: View {
-    let hover: HoveredControl
-    let id: String
-    let focused: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        let shown = hover.id == id || focused
-        content
-            .opacity(shown ? 1 : 0)
-            .motion(Motion.hover, value: shown)
+        return age == "now" ? "refreshed now" : "refreshed \(age) ago"
     }
 }

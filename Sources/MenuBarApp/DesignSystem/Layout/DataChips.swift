@@ -88,6 +88,24 @@ struct MonoChip: View {
     }
 }
 
+// One line of words that is cut with a tail when it runs out of room. Only a line that
+// was cut offers its full text on hover, so the pointer never brings up a tooltip that
+// repeats what is already shown. The font and colour come from the view around it.
+struct CutLine: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1).fixedSize()
+            Text(text).lineLimit(1).truncationMode(.tail).appTooltip(text)
+        }
+    }
+}
+
 // A command and its arguments, one bordered chip per part. The parts wrap onto more lines,
 // and one too long for a line of its own is cut in the middle, so a long package name
 // cannot push the page wider than the window.

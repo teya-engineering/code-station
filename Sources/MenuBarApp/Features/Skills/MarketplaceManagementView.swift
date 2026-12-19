@@ -13,7 +13,7 @@ struct MarketplaceManagementView: View {
     @State private var checking: String?
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.lg) {
+            VStack(alignment: .leading, spacing: Space.md) {
                 Text("Your marketplaces").scaledSerif(Typography.Size.display)
                 Text("Sources you trust, available across your projects.").scaledText(Typography.Size.detail).foregroundStyle(.secondary)
                 if let notice = manager.catalogueNotice { SourceFailure(notice, lineLimit: nil) }
@@ -45,19 +45,19 @@ struct MarketplaceManagementView: View {
                     }
                 }.padding(.vertical, Space.lg)
             }
-            .padding(Space.xxxl)
+            .padding(Space.pane)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func sourceCard(_ source: SkillMarketplaceConfiguration) -> some View {
-        HStack(spacing: Space.xl) {
+        HStack(spacing: Space.lg) {
             Image(systemName: source.isLocalFile ? "doc.text" : "arrow.triangle.branch")
-                .font(.system(size: 21)).foregroundStyle(Theme.accent)
-                .frame(width: 42, height: 42)
-                .surface(Theme.field, cornerRadius: Radius.floating)
+                .font(.system(size: Typography.Size.title)).foregroundStyle(Theme.accent)
+                .frame(width: ControlHeight.xl, height: ControlHeight.xl)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: Radius.control))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.sm) {
+            VStack(alignment: .leading, spacing: Space.xs) {
                 HStack {
                     Text(source.label).scaledText(Typography.Size.body, .semibold)
                     Text(source.isLocalFile ? "Local file" : "Git repository")
@@ -71,27 +71,21 @@ struct MarketplaceManagementView: View {
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: Space.sm) {
+            VStack(alignment: .leading, spacing: Space.xxs) {
                 Text("\(manager.plugins.count { $0.marketplace == source.marketplace }) packages")
                 Text(manager.installedPackageCount(for: source.marketplace).map { "\($0) installed" }
                      ?? "Status unavailable").foregroundStyle(.secondary)
-            }.font(Typography.caption)
-            ActionButton(title: "Browse packages", tone: .outlined, height: ControlHeight.lg, size: Typography.Size.detail) { browse(source) }
-            Button { confirmRemoval(source) } label: {
-                Text(checking == source.marketplace ? "Checking…" : "Remove…")
-                    .font(Typography.label)
-                    .foregroundStyle(Theme.deletion)
-                    .padding(.horizontal, Space.lg)
-                    .frame(height: 32)
-                    .surface(Theme.card, cornerRadius: Radius.control, border: Theme.deletion.opacity(0.3))
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.control))
             }
-            .buttonStyle(.plain)
+            .font(Typography.caption)
+            .frame(width: SkillsMetrics.sourceCountsWidth, alignment: .leading)
+            ActionButton(title: "Browse packages", tone: .outlined, height: ControlHeight.md) { browse(source) }
+            ActionButton(title: checking == source.marketplace ? "Checking…" : "Remove…",
+                         tone: .dangerOutlined, height: ControlHeight.md) { confirmRemoval(source) }
                 .disabled(manager.isBusy || checking != nil)
                 .accessibilityLabel("Remove \(source.label)")
         }
-        .padding(Space.xl)
-        .surface(Theme.card, cornerRadius: Radius.floating, border: Theme.border)
+        .padding(Space.card)
+        .cardSurface()
     }
 
     private func confirmRemoval(_ source: SkillMarketplaceConfiguration) {

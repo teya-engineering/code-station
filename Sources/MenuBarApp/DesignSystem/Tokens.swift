@@ -659,9 +659,21 @@ enum DisclosureMetrics {
     }
 }
 
+// The Repertoire sheet: its size, the list of packages and a marketplace's card.
 enum SkillsMetrics {
-    // One column per agent, narrow enough that four leave the package names room.
-    static let hostColumnWidth: CGFloat = 160
+    static let sheetWidth: CGFloat = 1080
+    static let sheetHeight: CGFloat = 720
+    // The room kept between the sheet and the edge of a small screen.
+    static let screenMargin: CGFloat = 80
+    // One column per agent. It holds a single control, so the package column keeps
+    // most of the sheet.
+    static let hostColumnWidth: CGFloat = 104
+    // A package row: its name over one line of description.
+    static let rowHeight: CGFloat = 50
+    static let searchWidth: CGFloat = 232
+    static let sourceMenuWidth: CGFloat = 220
+    // The package counts on a marketplace's card, so the buttons after them line up.
+    static let sourceCountsWidth: CGFloat = 96
 }
 
 // The Other Machine page: its list of sessions beside the open one, and how wide the open
