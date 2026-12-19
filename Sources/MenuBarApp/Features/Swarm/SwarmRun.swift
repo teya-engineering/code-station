@@ -1,8 +1,8 @@
 import SwiftUI
 import StationCore
 
-// A swarm's run: the weave first, then Activity under it. In a room the coordinator has
-// a column of its own beside Activity, which goes back under it in a narrow pane.
+// A swarm's run: the weave first, then Activity under it across the whole width. In a
+// room the talk with the coordinator floats over both.
 struct SwarmRun<Side: View>: View {
     let swarm: Swarm
     let viewer: Swarm.Member
@@ -14,8 +14,8 @@ struct SwarmRun<Side: View>: View {
     var showsBanner = true
     // The person is writing, so the keys belong to the text.
     var typing = false
-    // What stands beside Activity, told whether it has a column of its own.
-    @ViewBuilder let side: (_ column: Bool) -> Side
+    // What floats over the run, told how much room the run has.
+    @ViewBuilder let side: (_ workspace: CGSize) -> Side
 
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
@@ -39,8 +39,7 @@ struct SwarmRun<Side: View>: View {
         GeometryReader { geo in
             let seats = SwarmCanvasSeat.team(swarm, members: members, log: log, cursor: playback.cursor)
             let data = SwarmRunData(swarm: swarm, members: members, seats: seats, log: log, playback: playback)
-            let split = Side.self != EmptyView.self && geo.size.width >= Metrics.split
-            let compact = geo.size.width - (split ? Metrics.coordinator : 0) < Metrics.compact
+            let compact = geo.size.width < Metrics.compact
             let panel = playback.panel
             // With no banner to lead back to a request, the strip stays through a replay.
             let pending = playback.live || !showsBanner ? members.questions.first : nil
@@ -61,16 +60,7 @@ struct SwarmRun<Side: View>: View {
                               result: showResult)
                     .frame(height: min(Theme.subHeaderHeight + Metrics.lane * lanes,
                                        max(Theme.subHeaderHeight + Metrics.lane * 2, geo.size.height * Metrics.weaveShare)))
-                if split {
-                    HStack(spacing: 0) {
-                        activity(data, compact: compact)
-                        Hairline(axis: .vertical)
-                        side(true).frame(width: Metrics.coordinator)
-                    }
-                } else {
-                    activity(data, compact: compact)
-                    side(false)
-                }
+                activity(data, compact: compact)
             }
             // A room's panel hangs from the rail and leaves the room in use behind it.
             .disabled(panel != nil && showsBanner)
@@ -94,6 +84,7 @@ struct SwarmRun<Side: View>: View {
                 }
                 return .handled
             }
+            .overlay(alignment: .bottom) { side(geo.size) }
             .overlay {
                 if let panel {
                     Group {
@@ -143,7 +134,11 @@ struct SwarmRun<Side: View>: View {
     private var running: Bool { !swarm.isFinished && swarm.coordinator?.stoppedAt == nil }
 
     private func activity(_ data: SwarmRunData, compact: Bool) -> some View {
-        SwarmActivityList(data: data, compact: compact, inspect: { reveal($0, in: data.log) })
+        // Under a floating conversation the list keeps room at its end, so its last row
+        // scrolls clear of the small tab.
+        SwarmActivityList(data: data, compact: compact,
+                          endRoom: Side.self == EmptyView.self ? Space.xl : FloatingConversationLayout.minimizedListGutter,
+                          inspect: { reveal($0, in: data.log) })
     }
 
     private func pick(_ member: String) {

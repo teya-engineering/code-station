@@ -22,7 +22,8 @@ struct SwarmLocation: View {
 }
 
 // The board of a swarm. It floats over a member's chat, and it is the whole of a swarm's
-// room on the page of the session that owns it, where the coordinator stands beside it.
+// room on the page of the session that owns it, where the talk with the coordinator
+// floats over it.
 struct SwarmCanvas<Side: View>: View {
     let session: ChatSession
     let swarms: SwarmStore
@@ -34,7 +35,7 @@ struct SwarmCanvas<Side: View>: View {
     // A room's replay state is held outside it, so the rail's commands can drive it.
     var shared: SwarmPlayback? = nil
     var typing = false
-    @ViewBuilder let side: (_ column: Bool) -> Side
+    @ViewBuilder let side: (_ workspace: CGSize) -> Side
 
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner

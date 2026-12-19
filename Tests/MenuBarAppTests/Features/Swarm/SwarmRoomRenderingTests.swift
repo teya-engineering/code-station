@@ -137,8 +137,8 @@ struct SwarmRoomRenderingTests {
         #expect(playback.history.member == "relay")
     }
 
-    // The room keeps to the pane at any width: the weave, then Activity with the
-    // coordinator beside it, or under it in a narrow pane. A row opens in place.
+    // The room keeps to the pane at any width: the weave, then Activity across it, with the
+    // talk with the coordinator floating at the bottom centre. A row opens in place.
     @Test(arguments: [false, true])
     func aRoomShowsTheWeaveOverActivityAndTheCoordinator(reduceMotion: Bool) async throws {
         let fixture = SwarmFixture()
@@ -170,9 +170,11 @@ struct SwarmRoomRenderingTests {
                                    preferences: fixture.scratch.preferences.store)
         let focus = Focus()
         let model = SwarmBandModel()
+        let conversation = SwarmRoomConversation()
         let frame = Frame()
         let live = try #require(fixture.swarms.swarm(swarm.id))
-        let room = SwarmRoom(swarm: live, model: model, composerFocused: Bindable(focus).on, close: {})
+        let room = SwarmRoom(swarm: live, model: model, conversation: conversation,
+                             composerFocused: Bindable(focus).on, close: {})
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
             .environment(settings)
@@ -190,6 +192,74 @@ struct SwarmRoomRenderingTests {
             #expect(abs(frame.size.height - view.bounds.height) < 1, "width \(width)")
             try capture(view, name: "room-\(Int(width))", reduceMotion: reduceMotion)
         }
+
+        // The conversation opens folded at the bottom centre of the room, with the sizes
+        // the conversation over a design has, and takes no width from Activity.
+        window.setContentSize(CGSize(width: 1144, height: 720))
+        #expect(await layoutSettles(view) { abs(frame.size.width - 1144) < 1 })
+        func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+        func press(_ point: CGPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53))
+        #expect(await waitUntil {
+            descendants(view).contains { $0 is FloatingConversationDismissal.ObserverView }
+        })
+        let observer = try #require(descendants(view).compactMap {
+            $0 as? FloatingConversationDismissal.ObserverView
+        }.first)
+        let pane = view.bounds.size
+        let inset = FloatingConversationLayout.inset(in: pane)
+        #expect(await layoutSettles(view) { observer.bounds.width == 880 && observer.bounds.height <= 326 })
+        #expect(!conversation.minimized && !conversation.expanded)
+        let folded = observer.convert(observer.bounds, to: nil)
+        #expect(abs(folded.midX - pane.width / 2) < 1)
+        #expect(abs(folded.minY - inset) < 1)
+        let composer = try #require(descendants(view).compactMap { $0 as? NSTextView }.first { $0.isEditable })
+        #expect(folded.contains(composer.convert(composer.bounds, to: nil)))
+
+        // A press on the folded transcript opens the whole room, and Escape steps back.
+        _ = observer.handle(try press(CGPoint(x: folded.midX, y: folded.maxY - 12)), frontmost: window)
+        #expect(await layoutSettles(view) { conversation.expanded && observer.bounds.height > 326 })
+        #expect(abs(observer.bounds.width - (pane.width - inset * 2)) < 1)
+        #expect(abs(observer.bounds.height - (pane.height - inset * 2)) < 1)
+        try capture(view, name: "room-conversation-whole", reduceMotion: reduceMotion)
+        #expect(observer.handle(escape, frontmost: window) == nil)
+        #expect(await layoutSettles(view) { !conversation.expanded && observer.bounds.height <= 326 })
+        #expect(!conversation.minimized)
+
+        // A press outside puts it away as the small tab and is left for what it was aimed
+        // at. The draft and the composer stay.
+        fixture.runner.composer.editDraft(swarm.id) { $0.text = "Keep this draft" }
+        let outside = try press(CGPoint(x: 40, y: pane.height - 200))
+        #expect(observer.handle(outside, frontmost: window) === outside)
+        #expect(await layoutSettles(view) {
+            conversation.minimized && observer.bounds.height == FloatingConversationLayout.minimizedSize.height
+        })
+        let tab = observer.convert(observer.bounds, to: nil)
+        #expect((FloatingConversationLayout.minimizedSize.width...FloatingConversationLayout.minimizedMaxWidth)
+            .contains(tab.width))
+        #expect(abs(tab.midX - pane.width / 2) < 1)
+        #expect(abs(tab.minY - FloatingConversationLayout.minimizedBottomInset) < 1)
+        #expect(fixture.runner.composer.draft(swarm.id).text == "Keep this draft")
+        #expect(descendants(view).contains { $0 === composer })
+        try capture(view, name: "room-conversation-tab", reduceMotion: reduceMotion)
+
+        // A reply that lands while the panel is away does not open it.
+        fixture.store.append(ChatMessage(role: .assistant, text: "Both branches are in check."), to: swarm.id)
+        await waitForLayout(view)
+        #expect(conversation.minimized)
+        try capture(view, name: "room-conversation-tab-news", reduceMotion: reduceMotion)
+
+        // The size is held outside the room, so the next room opens the way this one was left.
+        conversation.minimized = false
+        #expect(await layoutSettles(view) { observer.bounds.width == 880 })
+        fixture.runner.composer.editDraft(swarm.id) { $0.text = "" }
 
         // The rail's commands and the room read one replay state, and a picked row opens
         // without pushing the room out of the pane.
@@ -218,8 +288,9 @@ struct SwarmRoomRenderingTests {
         #expect(model.roomPlayback.panel == nil)
     }
 
-    // A finished swarm ends the coordinator's column with its report over Hand back. A long
-    // report scrolls inside its block, so the room stays in the pane at any width.
+    // A finished swarm puts its result over the composer. The folded panel names the
+    // report and stays within its cap, and the whole room shows the report, which scrolls
+    // inside its block. The room stays in the pane at any width.
     @Test(arguments: [false, true])
     func aFinishedRoomShowsTheReportOverHandBack(reduceMotion: Bool) async throws {
         let fixture = SwarmFixture()
@@ -244,7 +315,9 @@ struct SwarmRoomRenderingTests {
                                    preferences: fixture.scratch.preferences.store)
         let focus = Focus()
         let frame = Frame()
-        let room = SwarmRoom(swarm: live, model: SwarmBandModel(), composerFocused: Bindable(focus).on, close: {})
+        let conversation = SwarmRoomConversation()
+        let room = SwarmRoom(swarm: live, model: SwarmBandModel(), conversation: conversation,
+                             composerFocused: Bindable(focus).on, close: {})
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
             .environment(settings)
@@ -260,6 +333,53 @@ struct SwarmRoomRenderingTests {
             #expect(abs(frame.size.height - view.bounds.height) < 1, "width \(width)")
             try capture(view, name: "room-report-\(Int(width))", reduceMotion: reduceMotion)
         }
+        func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+        #expect(await waitUntil {
+            descendants(view).contains { $0 is FloatingConversationDismissal.ObserverView }
+        })
+        let observer = try #require(descendants(view).compactMap {
+            $0 as? FloatingConversationDismissal.ObserverView
+        }.first)
+        #expect(await layoutSettles(view) { observer.bounds.height > 0 && observer.bounds.height <= 326 })
+        conversation.expanded = true
+        #expect(await layoutSettles(view) { observer.bounds.height > 326 })
+        #expect(abs(frame.size.height - view.bounds.height) < 1)
+        try capture(view, name: "room-report-whole", reduceMotion: reduceMotion)
+    }
+
+    // The coordinator's state in words, beside its name and on the small tab.
+    @Test func theCoordinatorsLineNamesItsStateInWords() {
+        func line(asking: Bool = false, busy: Bool = false, stopped: Bool = false, finished: Bool = false,
+                  handedBack: Bool = false, doing: String = "Waiting for reports") -> SwarmCoordinatorLine {
+            SwarmCoordinatorLine(asking: asking, busy: busy, stopped: stopped, finished: finished,
+                                 handedBack: handedBack, doing: doing)
+        }
+        let waiting = line()
+        #expect(waiting.tone == .waiting && waiting.words == "Waiting for reports")
+        #expect(waiting.tab(said: nil) == "Waiting for reports")
+        // What it just said stands in for its state for a moment.
+        #expect(waiting.tab(said: "Both branches are merged.") == "Both branches are merged.")
+        #expect(waiting.showsSaid("Both branches are merged."))
+
+        let writing = line(busy: true)
+        #expect(writing.tone == .writing && writing.tab(said: "An older line") == "Writing…")
+        #expect(!writing.showsSaid("An older line"))
+        let asking = line(asking: true, busy: true)
+        #expect(asking.tone == .needsYou && asking.tab(said: "An older line") == "Needs you")
+
+        let stopped = line(stopped: true)
+        #expect(stopped.tone == .quiet && stopped.words == "Stopped")
+        #expect(stopped.tab(said: nil) == "Stopped. Hover to open")
+
+        // A finished swarm that has not been handed back waits on the person.
+        let finished = line(stopped: true, finished: true, doing: "Reported to you")
+        #expect(finished.tone == .needsYou && finished.tab(said: nil) == "Reported to you")
+        let handedBack = line(finished: true, handedBack: true, doing: "Reported to you")
+        #expect(handedBack.tone == .quiet && handedBack.tab(said: nil) == "Handed back. Hover to open")
+
+        #expect(SwarmCoordinatorLine.firstLine(of: "\n  `settings-2` is merged.\nOnly Keys is left.")
+                == "settings-2 is merged.")
+        #expect(SwarmCoordinatorLine.firstLine(of: " \n") == nil)
     }
 
     // The handback's line in the chat keeps one row with its totals beside the name.

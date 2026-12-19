@@ -456,9 +456,9 @@ struct LocalServerPreviewPageTests {
                     set: { [weak self] in self?.addressFocused = $0 })
         }
 
-        var conversation: DesignConversationDismissal.ObserverView? {
-            func find(_ view: NSView) -> DesignConversationDismissal.ObserverView? {
-                view as? DesignConversationDismissal.ObserverView ?? view.subviews.lazy.compactMap(find).first
+        var conversation: FloatingConversationDismissal.ObserverView? {
+            func find(_ view: NSView) -> FloatingConversationDismissal.ObserverView? {
+                view as? FloatingConversationDismissal.ObserverView ?? view.subviews.lazy.compactMap(find).first
             }
             return find(hosting.view)
         }

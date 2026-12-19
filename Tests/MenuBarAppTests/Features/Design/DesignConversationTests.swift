@@ -4,14 +4,14 @@ import Testing
 @testable import MenuBarApp
 @testable import StationCore
 
-struct DesignConversationLayoutTests {
+struct FloatingConversationLayoutTests {
     @Test func panelFitsNarrowAndShortWorkspacesWithTheSameAnchor() {
         for workspace in [CGSize(width: 1200, height: 800), CGSize(width: 480, height: 600),
                           CGSize(width: 280, height: 120), .zero] {
             for expanded in [false, true] {
                 for hidden in [false, true] {
-                    let size = DesignConversationLayout.size(in: workspace, expanded: expanded, minimized: hidden)
-                    let inset = DesignConversationLayout.inset(in: workspace)
+                    let size = FloatingConversationLayout.size(in: workspace, expanded: expanded, minimized: hidden)
+                    let inset = FloatingConversationLayout.inset(in: workspace)
                     #expect(size.width >= 0 && size.height >= 0)
                     #expect(size.width + inset * 2 <= workspace.width)
                     #expect(size.height + inset * 2 <= workspace.height)
@@ -19,49 +19,63 @@ struct DesignConversationLayoutTests {
             }
         }
         let workspace = CGSize(width: 1200, height: 800)
-        #expect(DesignConversationLayout.size(in: workspace, expanded: true, minimized: true)
-                == DesignConversationLayout.minimizedSize)
-        #expect(DesignConversationLayout.size(in: CGSize(width: 180, height: 600), expanded: false, minimized: true)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: true, minimized: true)
+                == FloatingConversationLayout.minimizedSize)
+        #expect(FloatingConversationLayout.size(in: CGSize(width: 180, height: 600), expanded: false, minimized: true)
                 == CGSize(width: 156, height: 56))
-        #expect(DesignConversationLayout.size(in: workspace, expanded: false)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: false)
                 == CGSize(width: 880, height: 326))
-        #expect(DesignConversationLayout.size(in: workspace, expanded: false, composerHeight: 167, transcriptHeight: 60)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: false, composerHeight: 167, transcriptHeight: 60)
                 == CGSize(width: 880, height: 227))
-        #expect(DesignConversationLayout.size(in: workspace, expanded: false, minimized: true, minimizedWidth: 260)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: false, minimized: true, minimizedWidth: 260)
                 == CGSize(width: 260, height: 56))
-        #expect(DesignConversationLayout.size(in: workspace, expanded: false, minimized: true, minimizedWidth: 500)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: false, minimized: true, minimizedWidth: 500)
                 == CGSize(width: 320, height: 56))
-        #expect(DesignConversationLayout.size(in: workspace, expanded: true, transcriptHeight: 60)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: true, transcriptHeight: 60)
                 == CGSize(width: 1156, height: 756))
-        #expect(DesignConversationLayout.size(in: workspace, expanded: true)
+        #expect(FloatingConversationLayout.size(in: workspace, expanded: true)
                 == CGSize(width: 1156, height: 756))
-        #expect(DesignConversationLayout.size(in: CGSize(width: 600, height: 600), expanded: true)
+        #expect(FloatingConversationLayout.size(in: CGSize(width: 600, height: 600), expanded: true)
                 == CGSize(width: 576, height: 576))
     }
 
     // Running and waiting share a colour, so the words are what tell them apart.
+    // The tab hugs what it holds, a list under the panel clears the tab, and a pointer
+    // resting where the tab will land is told apart from one elsewhere on the panel.
+    @Test func theTabsWidthGutterAndRestingPointer() {
+        let bare = FloatingConversationLayout.tabWidth(line: 100)
+        #expect(bare == Space.lg + FloatingConversationLayout.tabHead + Space.lg + 100 + Space.xl)
+        #expect(FloatingConversationLayout.tabWidth(line: 100, trailing: 20) == bare + Space.lg + 20)
+        #expect(FloatingConversationLayout.minimizedListGutter == 84)
+        let panel = CGSize(width: 880, height: 326)
+        #expect(FloatingConversationLayout.isOverTab(CGPoint(x: 440, y: 300), in: panel))
+        #expect(FloatingConversationLayout.isOverTab(CGPoint(x: 300, y: 280), in: panel))
+        #expect(!FloatingConversationLayout.isOverTab(CGPoint(x: 440, y: 200), in: panel))
+        #expect(!FloatingConversationLayout.isOverTab(CGPoint(x: 100, y: 300), in: panel))
+    }
+
     @Test func minimizedTabNamesEachStateInWords() {
-        #expect(DesignConversationLayout.minimizedLine(.running, word: "Putting the kettle on", waited: nil)
+        #expect(FloatingConversationLayout.minimizedLine(.running, word: "Putting the kettle on", waited: nil)
                 == "Putting the kettle on…")
-        #expect(DesignConversationLayout.minimizedLine(.waiting, word: "Brewing", waited: "1m 12s")
+        #expect(FloatingConversationLayout.minimizedLine(.waiting, word: "Brewing", waited: "1m 12s")
                 == "Waiting… 1m 12s")
-        #expect(DesignConversationLayout.minimizedLine(.needsYou, word: "Brewing", waited: nil) == "Needs you")
-        #expect(DesignConversationLayout.minimizedLine(.idle, word: "Brewing", waited: nil) == "Done. Hover to expand")
-        #expect(DesignConversationLayout.minimizedAccessibilityValue(.running) == "Minimized, working")
-        #expect(DesignConversationLayout.minimizedAccessibilityValue(.waiting) == "Minimized, waiting")
-        #expect(DesignConversationLayout.minimizedAccessibilityValue(.needsYou) == "Minimized, needs you")
-        #expect(DesignConversationLayout.minimizedAccessibilityValue(.idle) == "Minimized")
+        #expect(FloatingConversationLayout.minimizedLine(.needsYou, word: "Brewing", waited: nil) == "Needs you")
+        #expect(FloatingConversationLayout.minimizedLine(.idle, word: "Brewing", waited: nil) == "Done. Hover to expand")
+        #expect(FloatingConversationLayout.minimizedAccessibilityValue(.running) == "Minimized, working")
+        #expect(FloatingConversationLayout.minimizedAccessibilityValue(.waiting) == "Minimized, waiting")
+        #expect(FloatingConversationLayout.minimizedAccessibilityValue(.needsYou) == "Minimized, needs you")
+        #expect(FloatingConversationLayout.minimizedAccessibilityValue(.idle) == "Minimized")
     }
 }
 
 @MainActor
-struct DesignConversationDismissalTests {
+struct FloatingConversationDismissalTests {
     @Test func outsideClicksCollapseAndPassThroughWhileInsideClicksDoNothing() throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let observer = DesignConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
+        let observer = FloatingConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
         window.contentView?.addSubview(observer)
         defer { observer.stop() }
         var collapses = [Bool]()
@@ -93,12 +107,48 @@ struct DesignConversationDismissalTests {
         #expect(collapses.isEmpty)
     }
 
+    // Escape puts the folded panel away only where that is asked for, and only while the
+    // keys are in one of its fields.
+    @Test func escapeMinimizesTheFoldedPanelOnlyWhileTheKeysAreInIt() throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let observer = FloatingConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
+        let inside = NSTextView(frame: CGRect(x: 40, y: 40, width: 200, height: 40))
+        let elsewhere = NSTextView(frame: CGRect(x: 500, y: 400, width: 200, height: 40))
+        for view in [observer, inside, elsewhere] { window.contentView?.addSubview(view) }
+        defer { observer.stop() }
+        var collapses = [Bool]()
+        observer.collapse = { collapses.append($0) }
+        let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53))
+        window.makeFirstResponder(inside)
+        #expect(observer.handle(escape, frontmost: window) === escape)
+        #expect(collapses.isEmpty)
+        observer.escapeMinimizes = true
+        window.makeFirstResponder(elsewhere)
+        #expect(observer.handle(escape, frontmost: window) === escape)
+        window.makeFirstResponder(window.contentView)
+        #expect(observer.handle(escape, frontmost: window) === escape)
+        #expect(collapses.isEmpty)
+        window.makeFirstResponder(inside)
+        #expect(observer.handle(escape, frontmost: window) == nil)
+        #expect(collapses == [true])
+        // While the app listens the panel is not to be put away, so the key is left alone.
+        observer.enabled = false
+        #expect(observer.handle(escape, frontmost: window) === escape)
+        #expect(collapses == [true])
+    }
+
     @Test func pressesOnTheFoldedTranscriptExpandItButNotOnTheCornerButtonComposerOrOutside() throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let observer = DesignConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
+        let observer = FloatingConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
         window.contentView?.addSubview(observer)
         defer { observer.stop() }
         var expands = 0
@@ -131,7 +181,7 @@ struct DesignConversationDismissalTests {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let observer = DesignConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
+        let observer = FloatingConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
         window.contentView?.addSubview(observer)
         defer { observer.stop() }
         var expands = 0
@@ -155,7 +205,7 @@ struct DesignConversationDismissalTests {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let observer = DesignConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
+        let observer = FloatingConversationDismissal.ObserverView(frame: CGRect(x: 20, y: 20, width: 405, height: 144))
         window.contentView?.addSubview(observer)
         defer { observer.stop() }
         observer.expanded = expanded
@@ -235,7 +285,7 @@ struct DesignConversationViewTests {
         }
         await waitForLayout(hosting.view)
         let observer = try #require(descendants(hosting.view).compactMap {
-            $0 as? DesignConversationDismissal.ObserverView
+            $0 as? FloatingConversationDismissal.ObserverView
         }.first)
         #expect(observer.minimized)
         let openingTab = observer.convert(observer.bounds, to: nil)
@@ -336,13 +386,13 @@ struct DesignConversationViewTests {
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         #expect(observer.handle(outside, frontmost: window) === outside)
         #expect(await layoutSettles(hosting.view) {
-            observer.minimized && observer.bounds.height == DesignConversationLayout.minimizedSize.height
+            observer.minimized && observer.bounds.height == FloatingConversationLayout.minimizedSize.height
         })
         #expect(!observer.expanded)
         #expect(observer.minimized)
         #expect(viewport.viewport.contentFrame == manualFrame)
-        #expect(observer.bounds.height == DesignConversationLayout.minimizedSize.height)
-        #expect((DesignConversationLayout.minimizedSize.width...DesignConversationLayout.minimizedMaxWidth)
+        #expect(observer.bounds.height == FloatingConversationLayout.minimizedSize.height)
+        #expect((FloatingConversationLayout.minimizedSize.width...FloatingConversationLayout.minimizedMaxWidth)
                 .contains(observer.bounds.width))
         #expect(window.firstResponder !== composer)
         #expect(descendants(hosting.view).contains { $0 === composer })
@@ -350,7 +400,7 @@ struct DesignConversationViewTests {
         #expect(abs(tab.minY - canvasFrame.minY - 12) < 1)
         viewport.fit()
         #expect(abs(viewport.viewport.contentFrame.maxY
-                    - viewport.bounds.height + DesignConversationLayout.minimizedCanvasGutter) < 1)
+                    - viewport.bounds.height + FloatingConversationLayout.minimizedCanvasGutter) < 1)
         try click(CGPoint(x: tab.midX, y: tab.midY))
         #expect(await layoutSettles(hosting.view) { !observer.minimized && observer.bounds.height == 326 })
         #expect(!observer.expanded)
@@ -419,7 +469,7 @@ struct DesignConversationViewTests {
         }
         await waitForLayout(hosting.view)
         let observer = try #require(descendants(hosting.view).compactMap {
-            $0 as? DesignConversationDismissal.ObserverView
+            $0 as? FloatingConversationDismissal.ObserverView
         }.first)
         #expect(observer.expanded)
         #expect(!observer.minimized)
@@ -498,7 +548,7 @@ struct DesignConversationViewTests {
         #expect(await layoutSettles(hosting.view) { !composers().isEmpty })
         let composer = try #require(composers().first)
         let panel = try #require(descendants(hosting.view).compactMap {
-            $0 as? DesignConversationDismissal.ObserverView
+            $0 as? FloatingConversationDismissal.ObserverView
         }.first)
 
         runner.send("Improve this screen", sessionID: session.id)

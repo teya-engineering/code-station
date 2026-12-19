@@ -8,11 +8,11 @@ struct DesignViewportTests {
     @Test func fittedTallArtboardOverlapsOneThirdOfTheMinimizedConversation() {
         var viewport = DesignViewport()
         let artboard = CGSize(width: 1440, height: 1142)
-        let gutter = DesignConversationLayout.minimizedCanvasGutter
-        let pillHeight = DesignConversationLayout.minimizedSize.height
+        let gutter = FloatingConversationLayout.minimizedCanvasGutter
+        let pillHeight = FloatingConversationLayout.minimizedSize.height
         for size in [CGSize(width: 1440, height: 831), CGSize(width: 600, height: 400)] {
             viewport.resize(to: size, contentSize: artboard, fitBottomInset: gutter)
-            let pillTop = size.height - DesignConversationLayout.minimizedBottomInset - pillHeight
+            let pillTop = size.height - FloatingConversationLayout.minimizedBottomInset - pillHeight
             #expect(abs(viewport.contentFrame.maxY - pillTop - pillHeight / 3) < 0.001)
             #expect(abs(viewport.contentFrame.midY - (size.height / 2 - gutter / 2)) < 0.001)
             #expect(abs(viewport.contentFrame.minY) < 0.001)
@@ -25,7 +25,7 @@ struct DesignViewportTests {
     @Test func widthLimitedArtboardStaysCenteredAboveTheGutterWithoutForcingOverlap() {
         var viewport = DesignViewport()
         let size = CGSize(width: 480, height: 700)
-        let gutter = DesignConversationLayout.minimizedCanvasGutter
+        let gutter = FloatingConversationLayout.minimizedCanvasGutter
         viewport.resize(to: size, contentSize: CGSize(width: 1440, height: 900), fitBottomInset: gutter)
         #expect(viewport.scale == 1.0 / 3)
         #expect(abs(viewport.contentFrame.midY - (size.height - gutter) / 2) < 0.001)
@@ -36,7 +36,7 @@ struct DesignViewportTests {
         var viewport = DesignViewport()
         let artboard = CGSize(width: 1440, height: 1142)
         let size = CGSize(width: 1000, height: 700)
-        let gutter = DesignConversationLayout.minimizedCanvasGutter
+        let gutter = FloatingConversationLayout.minimizedCanvasGutter
         viewport.resize(to: size, contentSize: artboard, fitBottomInset: gutter)
         let fitted = viewport.contentFrame
         viewport.zoom(by: 2, at: CGPoint(x: 400, y: 300))
@@ -66,7 +66,7 @@ struct DesignViewportTests {
         var viewport = DesignViewport()
         viewport.resize(to: CGSize(width: 200, height: 20),
                         contentSize: CGSize(width: 1440, height: 900),
-                        fitBottomInset: DesignConversationLayout.minimizedCanvasGutter)
+                        fitBottomInset: FloatingConversationLayout.minimizedCanvasGutter)
         #expect(viewport.scale > 0)
         #expect(viewport.contentFrame.minY >= 0)
         viewport.zoom(by: 2, at: CGPoint(x: 100, y: 10))
@@ -518,7 +518,7 @@ struct DesignWebViewportTests {
     func selectingAnElementUsesArtboardSnapshotCoordinatesAndDoesNotPan(scale: Double) async throws {
         let pane = Pane()
         defer { pane.close() }
-        pane.view.fitBottomInset = DesignConversationLayout.minimizedCanvasGutter
+        pane.view.fitBottomInset = FloatingConversationLayout.minimizedCanvasGutter
         var selection: DesignElementSelection?
         pane.coordinator.onSelection = { selection = $0 }
         try await pane.load(html)

@@ -171,15 +171,15 @@ struct DesignView: View {
                     let workspace = CGSize(width: geometry.size.width,
                                            height: max(0, geometry.size.height - toolbarHeight))
                     let minimized = conversationMinimized && !designEmpty
-                    let panelInset = DesignConversationLayout.inset(in: workspace)
+                    let panelInset = FloatingConversationLayout.inset(in: workspace)
                     let bottomInset = minimized
-                        ? min(panelInset, DesignConversationLayout.minimizedBottomInset) : panelInset
+                        ? min(panelInset, FloatingConversationLayout.minimizedBottomInset) : panelInset
                     // A sibling rather than an overlay of the canvas: an overlay is rebuilt each
                     // time the canvas switches between its placeholders and the page, which would
                     // throw away the composer, its focus and the transcript's scroll position.
                     ZStack(alignment: .bottom) {
                         canvasContent(session, directory: directory, busy: busy,
-                                      fitBottomInset: minimized ? DesignConversationLayout.minimizedCanvasGutter : 0)
+                                      fitBottomInset: minimized ? FloatingConversationLayout.minimizedCanvasGutter : 0)
                             .frame(width: geometry.size.width, height: geometry.size.height)
                         DesignConversation(session: session, size: workspace,
                                            conversationExpanded: $conversationExpanded,
