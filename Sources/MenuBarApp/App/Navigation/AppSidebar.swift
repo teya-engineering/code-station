@@ -213,21 +213,27 @@ struct AppSidebar: View {
         SidebarNotices.all(store: store, runner: runner)
     }
 
-    private func openNoticedSession(_ session: ChatSession) {
+    private func openNoticedSession(_ noticed: NoticedSession) {
+        let session = noticed.session
         let containerID = session.containerID
         filterBox.clear()
         setExpanded(true, for: containerID)
         sessionVisibility.pin(session.id, in: containerID)
-        store.selectSession(session.id, destination: destination(for: session))
+        let answering = noticed.notice == .needsInput
+        // A question waits in the session's own conversation, so a swarm room left open
+        // on its page would hide it.
+        if answering { swarms?.setOpenRoom(nil, for: session.id) }
+        store.selectSession(session.id, destination: destination(for: session, answering: answering))
         store.navigation.sessionToReveal = session.id
     }
 
-    // Where opening a card lands: the tab the session was left on. The Design
-    // conversation is behind a tab rather than on a row of its own, so a card standing for
-    // one opens on the board instead of the chat, which is not the conversation the card
-    // was describing.
-    private func destination(for session: ChatSession) -> SessionDestination {
-        let last = store.lastTab(of: session.id)
+    // Where opening a card lands. A question lands on the conversation asking it, wherever
+    // the session was left. Anything else lands on the tab the session was left on. The
+    // Design conversation is behind a tab rather than on a row of its own, so a card
+    // standing for one opens on the board instead of the chat, which is not the
+    // conversation the card was describing.
+    private func destination(for session: ChatSession, answering: Bool = false) -> SessionDestination {
+        let last = answering ? .conversation : store.lastTab(of: session.id)
         guard last == .conversation else { return last }
         return LiveConversation.of(session.id, store: store, runner: runner) == nil
             ? .conversation
@@ -1561,7 +1567,7 @@ struct AppSidebar: View {
     private func jumpToFirstNeedingAttention() {
         guard let first = sessionNotices.first(where: { $0.notice != .running })
             ?? sessionNotices.first else { return }
-        openNoticedSession(first.session)
+        openNoticedSession(first)
     }
 
     // Whatever a new session would belong to right now: the selected project or

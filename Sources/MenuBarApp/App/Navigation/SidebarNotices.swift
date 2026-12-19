@@ -202,7 +202,7 @@ struct SidebarPhoneStatus: Equatable {
 // Shown only when there is something waiting; the sidebar leaves it out otherwise.
 struct SidebarNeedsYouStack: View {
     let waiting: [NoticedSession]
-    let open: (ChatSession) -> Void
+    let open: (NoticedSession) -> Void
 
     @Environment(\.keyBindings) private var keyBindings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -313,7 +313,7 @@ struct SidebarNeedsYouStack: View {
 
 private struct NeedsYouStackCard: View {
     let noticed: NoticedSession
-    let open: (ChatSession) -> Void
+    let open: (NoticedSession) -> Void
 
     @Environment(ProjectStore.self) private var store
     @State private var hovering = false
@@ -339,7 +339,7 @@ private struct NeedsYouStackCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             ActionButton(title: answering ? "Answer" : "Review", height: ControlHeight.sm, size: Typography.Size.detail) {
-                open(noticed.session)
+                open(noticed)
             }
             .accessibilityLabel("\(answering ? "Answer" : "Review") \(noticed.session.title)")
         }
@@ -353,14 +353,14 @@ private struct NeedsYouStackCard: View {
         .shadow(color: .black.opacity(hovering ? 0.08 : 0.05), radius: hovering ? 6 : 1,
                 y: hovering ? 4 : 1)
         .contentShape(RoundedRectangle(cornerRadius: Radius.floating))
-        .onTapGesture { open(noticed.session) }
+        .onTapGesture { open(noticed) }
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(noticed.session.title)
         .accessibilityValue(noticed.reason)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { open(noticed.session) }
+        .accessibilityAction { open(noticed) }
     }
 
     @ViewBuilder private var tile: some View {
