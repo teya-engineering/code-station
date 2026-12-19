@@ -345,11 +345,17 @@ struct SwarmActivity {
 @MainActor
 @Observable
 final class SwarmPlayback {
-    enum Panel: Equatable { case inspect, history, result, changes, brief, team }
+    enum Panel: Hashable { case inspect, history, result, changes, brief, team }
     // The present moment the scale runs to. A clock moves it while the run is open,
     // so the track and the elapsed time keep going between events.
     var now = Date()
     var panel: Panel?
+    // The views in the order their tools stand on the rail, and which way the last swap
+    // between two of them went, so the new one comes in from the side of travel.
+    static let views: [Panel] = [.brief, .team, .changes, .history, .result]
+    private(set) var panelForward = true
+    // The open panel and the tools it hangs from, so a press on neither puts it away.
+    @ObservationIgnored let panelZone = ClickAwayZone()
     // What Board history was opened on.
     var history = SwarmBandModel.Board()
     var member: String?
@@ -425,6 +431,18 @@ final class SwarmPlayback {
     func showHistory() {
         history = .init(row: selection, member: member)
         panel = .history
+    }
+
+    // Opens one of the rail's views, or closes it when it is the one already open.
+    func toggle(_ view: Panel) {
+        guard panel != view else {
+            panel = nil
+            return
+        }
+        if let from = panel.flatMap(Self.views.firstIndex), let to = Self.views.firstIndex(of: view) {
+            panelForward = to > from
+        }
+        if view == .history { showHistory() } else { panel = view }
     }
 
     func seek(_ index: Int, in log: SwarmActivity) {

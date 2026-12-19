@@ -8,6 +8,9 @@ struct SwarmInspector: View {
     var panel: SwarmPlayback.Panel = .inspect
     var close: (() -> Void)? = nil
     var end: (() -> Void)? = nil
+    // The most height it may take when it hangs as a popover and is as tall as what it
+    // holds. Nil for a card that fills the height it is given.
+    var hugs: CGFloat? = nil
     // Opens a row of the log in place.
     let inspect: (SwarmActivity.Event) -> Void
 
@@ -76,8 +79,10 @@ struct SwarmInspector: View {
                 .transition(.headerPage(reduceMotion: reduceMotion))
             }
             .motion(Motion.reveal, value: seat?.id)
+            .frame(maxHeight: hugs.map { max(0, $0 - Theme.subHeaderHeight) })
+            .fixedSize(horizontal: false, vertical: hugs != nil)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: hugs == nil ? .infinity : nil)
         .background(Theme.card)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)

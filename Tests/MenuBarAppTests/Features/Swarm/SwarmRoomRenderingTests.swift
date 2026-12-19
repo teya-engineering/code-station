@@ -45,7 +45,7 @@ struct SwarmRoomRenderingTests {
             VStack(spacing: 0) {
                 SwarmRail(stops: stops, selected: selected,
                           addBlocked: stops.count == 5 ? "A session leads up to 5 swarms. End one to start another." : nil,
-                          select: { _ in }, add: {}) {
+                          select: { _ in }, add: {}) { _ in
                     // The open swarm's commands take their room from the stops.
                     ActionButton(title: "Stop", tone: .outlined, height: ControlHeight.md, icon: "stop.fill") {}
                     GlyphButton(icon: "ellipsis", side: ControlHeight.md) {}
@@ -67,6 +67,74 @@ struct SwarmRoomRenderingTests {
             #expect(abs(frame.size.height - SwarmMetrics.rail) <= 1, "width \(width)")
             try capture(view, name: "rail-\(Int(width))", reduceMotion: reduceMotion)
         }
+    }
+
+    // The open swarm's tools stand on the rail while they fit and step down as it narrows:
+    // the copies and End swarm go behind the more menu first, then the views. The rail
+    // keeps one height throughout.
+    @Test(arguments: [false, true])
+    func theToolsGiveWayAsTheRailNarrows(reduceMotion: Bool) async throws {
+        let stops = stops(2)
+        let frame = Frame()
+        let shown = Shown()
+        let rail = VStack(spacing: 0) {
+            SwarmRail(stops: stops, selected: stops[0].id, select: { _ in }, add: {}) { size in
+                if size != .menu {
+                    RailToolStrip {
+                        RailToolSeat(icon: "doc.text", name: "View brief", word: "Brief", isOpen: true) {}
+                        RailToolSeat(icon: "person.2", name: "Team", word: "Team", isOpen: false) {}
+                        RailToolSeat(icon: "plus.forwardslash.minus", name: "File changes", word: "File changes",
+                                     isOpen: false) {}
+                        RailToolSeat(icon: "text.bubble", name: "Board history", word: "Board history",
+                                     isOpen: false) {}
+                    }
+                }
+                if size == .all {
+                    RailToolGlyph(icon: "doc.on.doc", name: "Copy the board's posts",
+                                  blocked: "No posts on the board yet") {}
+                    RailToolGlyph(icon: "arrow.triangle.branch", name: "Copy branch name", done: true) {}
+                }
+                ActionButton(title: "Stop", tone: .outlined, height: ControlHeight.md, icon: "stop.fill") {}
+                if size == .all {
+                    RailToolGlyph(icon: "trash", name: "End swarm…", tint: .deletion, marked: true) {}
+                } else {
+                    GlyphButton(icon: "ellipsis", side: ControlHeight.md) {}
+                }
+                Color.clear.frame(width: 0, height: 0).onAppear { shown.size = size }
+            }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
+            Theme.background
+        }
+        .environment(TooltipPresenter()).environment(MenuPresenter())
+        .appOverlays()
+        .environment(\._accessibilityReduceMotion, reduceMotion)
+        let (window, view) = window(rail, size: CGSize(width: 1200, height: 200), dark: reduceMotion)
+        defer { window.close() }
+        for (width, size) in [(1200.0, RailToolSize.all), (920.0, .views), (760.0, .menu), (360.0, .menu)] {
+            window.setContentSize(CGSize(width: width, height: 200))
+            #expect(await layoutSettles(view) { abs(frame.size.width - width) < 1 && shown.size == size })
+            #expect(shown.size == size, "width \(width)")
+            #expect(abs(frame.size.width - width) < 1, "width \(width)")
+            #expect(abs(frame.size.height - SwarmMetrics.rail) <= 1, "width \(width)")
+            try capture(view, name: "rail-tools-\(Int(width))", reduceMotion: reduceMotion)
+        }
+    }
+
+    // A tool opens its view, closes it on a second click, and a swap knows which side the
+    // new view's tool lies on.
+    @Test func aToolOpensSwapsAndClosesItsView() {
+        let playback = SwarmPlayback()
+        playback.toggle(.team)
+        #expect(playback.panel == .team)
+        playback.toggle(.history)
+        #expect(playback.panel == .history && playback.panelForward)
+        playback.toggle(.brief)
+        #expect(playback.panel == .brief && !playback.panelForward)
+        playback.toggle(.brief)
+        #expect(playback.panel == nil)
+        playback.member = "relay"
+        playback.toggle(.history)
+        #expect(playback.history.member == "relay")
     }
 
     // The room keeps to the pane at any width: the weave, then Activity with the
@@ -137,6 +205,17 @@ struct SwarmRoomRenderingTests {
         await waitForLayout(view)
         #expect(model.roomPlayback.member == "relay" && model.roomPlayback.selection == nil)
         try capture(view, name: "room-member", reduceMotion: reduceMotion)
+
+        // A view opened from the rail hangs over the room and takes no room from it.
+        for panel in [SwarmPlayback.Panel.brief, .team, .changes, .history] {
+            model.roomPlayback.toggle(panel)
+            await waitForLayout(view)
+            #expect(model.roomPlayback.panel == panel)
+            #expect(abs(frame.size.height - view.bounds.height) < 1, "\(panel)")
+            try capture(view, name: "room-panel-\(panel)", reduceMotion: reduceMotion)
+        }
+        model.roomPlayback.toggle(.history)
+        #expect(model.roomPlayback.panel == nil)
     }
 
     // A finished swarm ends the coordinator's column with its report over Hand back. A long
@@ -257,6 +336,7 @@ struct SwarmRoomRenderingTests {
 
     @Observable final class Frame { var size = CGSize.zero }
     @Observable final class Focus { var on = false }
+    final class Shown { var size: RailToolSize? }
 
     private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {
         guard let directory = ProcessInfo.processInfo.environment["SWARM_REVIEW_DIRECTORY"] else { return }

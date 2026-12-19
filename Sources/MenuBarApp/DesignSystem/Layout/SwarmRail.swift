@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // How one swarm is doing, in the tone and few words shared by its stop on the rail, its
@@ -59,7 +60,8 @@ struct SwarmStop: Identifiable, Equatable {
 // The rail under a session's tabs once it leads a swarm: Chat first, then a stop for each
 // swarm, then New swarm. A plate slides to the stop that is open. With more stops than
 // fit, the ones not open drop their words, then shorten their names. The far end holds
-// what the open swarm can be told to do, and is empty while Chat is open.
+// the open swarm's tools, and is empty while Chat is open. The tools give way before the
+// stops do: they step down through their sizes first.
 struct SwarmRail<Actions: View>: View {
     let stops: [SwarmStop]
     // The open stop, or nil for Chat.
@@ -68,33 +70,44 @@ struct SwarmRail<Actions: View>: View {
     var addBlocked: String? = nil
     let select: (UUID?) -> Void
     let add: () -> Void
-    // The commands of the open swarm. They belong to that swarm alone, so the rail
-    // leaves them out while Chat is open.
-    @ViewBuilder let actions: Actions
+    // The tools of the open swarm, at the size the rail has room for. They belong to
+    // that swarm alone, so the rail leaves them out while Chat is open.
+    @ViewBuilder let actions: (RailToolSize) -> Actions
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var plates
     @State private var drawn = false
+    // Which of `fits` is on show. Nil until the rail has been measured once.
+    @State private var fit: Int?
 
     // From roomiest to tightest. The last one names only the open stop and lets that name
     // shrink, so it fits whatever the width.
     private enum Density: Int, CaseIterable { case full, tight, tighter, marks }
 
+    // One way of laying the rail out. The first that fits is drawn.
+    private struct Fit: Hashable {
+        let density: Density
+        let tools: RailToolSize
+    }
+
+    // Every size of the tools is tried with the stops at their roomiest. Only once the
+    // tools are down to their smallest do the stops start to give way.
+    private static var fits: [Fit] {
+        RailToolSize.allCases.map { Fit(density: .full, tools: $0) }
+            + Density.allCases.dropFirst().map { Fit(density: $0, tools: .menu) }
+    }
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Density.allCases, id: \.self) { density in
-                HStack(spacing: Space.md) {
-                    row(density)
-                    Spacer(minLength: 0)
-                    if selected != nil {
-                        HStack(spacing: Space.sm) {
-                            actions
-                        }
-                        .transition(.fold)
-                    }
-                }
+        // The row on show is one view that changes with the layout picked, so a group
+        // of tools that gives way folds out and the rest slide up, where swapping one
+        // whole row for another would cut.
+        // The measured rows size the rail and the row on show is laid over them, so it
+        // never holds the rail wider than the room there is.
+        measure
+            .overlay(alignment: .leading) {
+                line(Self.fits[fit ?? 0], plateID: 0)
+                    .opacity(fit == nil ? 0 : 1)
             }
-        }
         .motion(selected == nil ? Motion.leave : Motion.reveal, value: selected == nil)
         .padding(.leading, Space.xl)
         .padding(.trailing, Space.lg)
@@ -123,11 +136,59 @@ struct SwarmRail<Actions: View>: View {
         .accessibilityIdentifier("swarm-rail")
     }
 
-    private func row(_ density: Density) -> some View {
+    // Every layout laid out out of sight, to find the first that fits. Each stands in for
+    // the row on show, so it takes no click, focus or voice of its own.
+    private var measure: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(Array(Self.fits.enumerated()), id: \.element) { index, candidate in
+                line(candidate, plateID: index + 1)
+                    .onAppear { take(index) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hidden()
+        .disabled(true)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // The first layout is simply taken. After that the row gives way faster than it
+    // comes back, as anything put away does.
+    private func take(_ index: Int) {
+        guard index != fit else { return }
+        guard let from = fit, !reduceMotion else {
+            fit = index
+            return
+        }
+        withAnimation(index > from ? Motion.leave : Motion.reveal) { fit = index }
+    }
+
+    private func line(_ fit: Fit, plateID: Int) -> some View {
+        HStack(spacing: Space.md) {
+            row(fit.density, plateID: plateID)
+            Spacer(minLength: 0)
+            if selected != nil {
+                HStack(spacing: Space.sm) {
+                    actions(fit.tools)
+                }
+                .railWash()
+                // Among the tools the arrows walk the tools, not the stops.
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                    guard let window = NSApp.keyWindow else { return .ignored }
+                    if press.key == .leftArrow { window.selectPreviousKeyView(nil) }
+                    else { window.selectNextKeyView(nil) }
+                    return .handled
+                }
+                .transition(.fold)
+            }
+        }
+    }
+
+    private func row(_ density: Density, plateID: Int) -> some View {
         HStack(spacing: Space.xs) {
             SwarmRailStop(name: "Chat", icon: "bubble.left.fill", standing: nil, selected: selected == nil,
                           showsName: density != .marks || selected == nil, showsWords: true, nameLimit: nil,
-                          shrinks: false, plate: plates, plateID: density.rawValue) { select(nil) }
+                          shrinks: false, plate: plates, plateID: plateID) { select(nil) }
                 .accessibilityIdentifier("swarm-stop-chat")
             ForEach(stops) { stop in
                 let open = stop.id == selected
@@ -137,7 +198,7 @@ struct SwarmRail<Actions: View>: View {
                               nameLimit: density == .marks || (density == .tighter && !open)
                                   ? SwarmMetrics.stopNameTight : SwarmMetrics.stopName,
                               shrinks: density == .marks,
-                              plate: plates, plateID: density.rawValue) { select(stop.id) }
+                              plate: plates, plateID: plateID) { select(stop.id) }
                     .accessibilityIdentifier("swarm-stop-\(stop.name)")
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: Space.xs)))
             }
@@ -168,7 +229,7 @@ struct SwarmRail<Actions: View>: View {
 extension SwarmRail where Actions == EmptyView {
     init(stops: [SwarmStop], selected: UUID?, addBlocked: String? = nil, select: @escaping (UUID?) -> Void,
          add: @escaping () -> Void) {
-        self.init(stops: stops, selected: selected, addBlocked: addBlocked, select: select, add: add) {
+        self.init(stops: stops, selected: selected, addBlocked: addBlocked, select: select, add: add) { _ in
             EmptyView()
         }
     }

@@ -681,7 +681,7 @@ extension View {
 final class RailWash {
     struct Seat: Equatable {
         let id: String
-        let tool: RailTool
+        let tint: Theme.RailTint
         let radius: CGFloat
     }
 
@@ -726,7 +726,14 @@ extension View {
     // now: pointed at or focused, and not already open.
     func railSeat(_ id: String, tool: RailTool, radius: CGFloat = Radius.control,
                   active: Bool) -> some View {
-        modifier(RailSeatModifier(seat: .init(id: id, tool: tool, radius: radius), active: active))
+        railSeat(id, tint: tool.tint, radius: radius, active: active)
+    }
+
+    // The same for a seat that is not one of the header's tools, such as a command on a
+    // swarm's rail, which names its colour itself.
+    func railSeat(_ id: String, tint: Theme.RailTint, radius: CGFloat = Radius.control,
+                  active: Bool) -> some View {
+        modifier(RailSeatModifier(seat: .init(id: id, tint: tint, radius: radius), active: active))
     }
 }
 
@@ -780,7 +787,7 @@ private struct RailWashSurface: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let shown, let frame = frames[shown.id] {
-                let tint = shown.tool.tint
+                let tint = shown.tint
                 let shape = RoundedRectangle(cornerRadius: shown.radius)
                 shape.fill(tint.wash)
                     .overlay(shape.strokeBorder(tint.edge, lineWidth: 1))

@@ -72,8 +72,9 @@ struct SwarmRun<Side: View>: View {
                     side(false)
                 }
             }
-            .disabled(panel != nil)
-            .accessibilityHidden(panel != nil)
+            // A room's panel hangs from the rail and leaves the room in use behind it.
+            .disabled(panel != nil && showsBanner)
+            .accessibilityHidden(panel != nil && showsBanner)
             .focusable(panel == nil)
             .focusEffectDisabled()
             .focused($focused)
@@ -95,8 +96,14 @@ struct SwarmRun<Side: View>: View {
             }
             .overlay {
                 if let panel {
-                    floating(panel, data: data, size: geo.size)
-                        .transition(.popover(reduceMotion: reduceMotion))
+                    Group {
+                        if showsBanner {
+                            floating(panel, data: data, size: geo.size)
+                        } else {
+                            hanging(panel, data: data, size: geo.size)
+                        }
+                    }
+                    .transition(.popover(reduceMotion: reduceMotion))
                 }
             }
             .overlay {
@@ -262,6 +269,8 @@ struct SwarmRun<Side: View>: View {
                                 began: { model.beginEnding(nil) }, failed: { model.cancelEnding() })
     }
 
+    // A panel over a board opened from a member's chat: a card in the middle, with the
+    // board set back behind it.
     private func floating(_ panel: SwarmPlayback.Panel, data: SwarmRunData, size: CGSize) -> some View {
         let height = max(0, size.height - Space.pane * 2)
         let width = max(0, size.width - Space.lg * 2)
@@ -292,6 +301,47 @@ struct SwarmRun<Side: View>: View {
             }
             .focusBoundary(active: !menus.isOpen && dialogs.current == nil)
         }
+    }
+
+    // A panel in a room: it hangs from the rail under the tools that open it and is as
+    // tall as what it holds, so the room stays readable behind it. Nothing is laid over
+    // the room, so a press outside the panel closes it and still lands where it was aimed.
+    private func hanging(_ panel: SwarmPlayback.Panel, data: SwarmRunData, size: CGSize) -> some View {
+        let height = max(0, size.height - Space.md - Space.pane)
+        let width = max(0, size.width - Space.lg * 2)
+        let close = { playback.panel = nil }
+        return Group {
+            switch panel {
+            case .history:
+                SwarmBoard(sessionID: viewer.sessionID, request: playback.history, maxHeight: height, show: { row in
+                    playback.history = .init(row: row, serial: playback.history.serial + 1)
+                }, close: close)
+                .frame(width: min(SwarmMetrics.boardWidth, width))
+            case .team:
+                // A pick here is a pick on the member's lane: the rows that do not
+                // involve it dim, and Team stays open for the next pick.
+                SwarmTeam(members: data.members, maxHeight: height, pick: pick, close: close)
+                    .frame(width: min(SwarmMetrics.teamWidth, width))
+            default:
+                SwarmInspector(data: data, panel: panel, close: close, end: end, hugs: height) {
+                    reveal($0, in: data.log)
+                }
+                .frame(width: min(width, panel == .changes ? FormMetrics.sheetWidth : SwarmMetrics.boardWidth))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                .floatingCard(cornerRadius: Radius.floating)
+            }
+        }
+        // One view swaps for another from the side its tool lies on.
+        .id(panel)
+        .transition(.stepPage(forward: playback.panelForward, reduceMotion: reduceMotion))
+        .focusBoundary(active: !menus.isOpen && dialogs.current == nil)
+        .clickAway(playback.panelZone) {
+            // A press in a menu or a dialog is not a press on the room.
+            if !menus.isOpen, dialogs.current == nil { close() }
+        }
+        .padding(.top, Space.md)
+        .padding(.trailing, Space.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 }
 

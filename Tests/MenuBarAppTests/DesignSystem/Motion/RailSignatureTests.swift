@@ -94,8 +94,8 @@ struct RailSignatureTests {
 
     @Test func theWashFollowsThePointerFromSeatToSeat() async throws {
         let wash = RailWash()
-        let find = RailWash.Seat(id: "find", tool: .find, radius: 8)
-        let preview = RailWash.Seat(id: "preview", tool: .preview, radius: 8)
+        let find = RailWash.Seat(id: "find", tint: .find, radius: 8)
+        let preview = RailWash.Seat(id: "preview", tint: .preview, radius: 8)
 
         wash.point(at: find, true)
         #expect(wash.seat == find)
@@ -114,7 +114,7 @@ struct RailSignatureTests {
 
     @Test func theWashLeavesWithThePointer() async {
         let wash = RailWash()
-        let ask = RailWash.Seat(id: "ask", tool: .ask, radius: 8)
+        let ask = RailWash.Seat(id: "ask", tint: .ask, radius: 8)
         wash.point(at: ask, true)
         wash.point(at: ask, false)
         #expect(wash.seat == ask, "the wash should wait a moment for the next seat")

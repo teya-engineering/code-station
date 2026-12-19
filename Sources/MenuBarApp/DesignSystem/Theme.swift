@@ -378,7 +378,7 @@ enum Theme {
     // `deletion` or `attention`. The wash and its edge follow the project tile's rule. The
     // ink is the wheel's ink on paper and a lifted colour on charcoal, so the glyph carries
     // on its wash in both appearances; WarningContrastTests measures each pair.
-    struct RailTint {
+    struct RailTint: Equatable {
         // The tool's own colour, for the square dot in its tooltip. Nil for a shortcut
         // with no colour of its own.
         let colour: Color?
@@ -394,6 +394,10 @@ enum Theme {
         // A swarm is a group, so it takes the olive a workspace wears. The ink is a step
         // darker than the wheel's own, which falls just short of readable on its wash.
         static let swarm = wheel(0x8CA613, ink: 0x566808, dark: 0xA9C43A, darkInk: 0xC3DB5C)
+        // A command that deletes. It is the one seat on a rail that keeps its colour at
+        // rest, so it is never taken for a tool.
+        static let deletion = RailTint(colour: Theme.deletion, ink: Theme.deletion,
+                                       wash: Theme.deletion.opacity(0.15), edge: Theme.deletion.opacity(0.3))
 
         var ribbonWash: Color {
             Theme.wash(NSColor(colour ?? ink), light: 0.22, dark: 0.38)
