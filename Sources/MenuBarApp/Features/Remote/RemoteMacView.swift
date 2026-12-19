@@ -104,7 +104,7 @@ private struct RemoteConnectForm: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text("Connect to another machine")
                         .font(Typography.title)
-                    Text("On another machine, turn on Let other clients connect in Settings, Advanced. On a Linux server, run station-engine, which saves them in engine.json. Then copy the address and token here.")
+                    Text("On another machine, turn on Let other clients connect in Settings, Remote. On a Linux server, run station-engine, which saves them in engine.json. Then copy the address and token here.")
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

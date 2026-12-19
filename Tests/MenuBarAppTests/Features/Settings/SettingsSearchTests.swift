@@ -100,6 +100,12 @@ struct SettingsSearchTests {
         #expect(result.target == .advancedSessionLog)
     }
 
+    @Test func phoneAndOtherMachinesLiveInTheRemoteTab() {
+        let titles = SettingsSearchIndex.entries.filter { $0.tab == .remote }.map(\.title)
+        #expect(titles == ["Mobile access", "Keep a code working", "Other machines"])
+        #expect(SettingsSearchIndex.results(for: "ssh tunnel").first?.target == .remoteMachines)
+    }
+
     // Every target belongs to exactly one tab, so a link to it always opens the right one.
     @Test func eachTargetSitsInOneTab() {
         let tabsByTarget = Dictionary(grouping: SettingsSearchIndex.entries, by: \.target)

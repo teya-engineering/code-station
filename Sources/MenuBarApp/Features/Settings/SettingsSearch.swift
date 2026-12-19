@@ -42,9 +42,9 @@ enum SettingsSearchTarget: String, Hashable {
     case secondOpinionAccess
     case advancedBackup
     case advancedSessionLog
-    case advancedExperimental
-    case mobileAccess
-    case mobilePairingLifetime
+    case remotePhone
+    case remotePairingLifetime
+    case remoteMachines
 
     var id: String { rawValue }
 }
@@ -171,12 +171,12 @@ enum SettingsSearchIndex {
                "export import backup restore laptop migrate transfer new computer"),
         result("Session log", .advanced, .advancedSessionLog,
                "system open reveal stuck diagnostics debug troubleshoot"),
-        result("Experimental features", .advanced, .advancedExperimental,
-               "experimental engine remote machine server preview beta flag socket ssh tunnel token clients connect other mac machine linux station-engine remote sessions"),
-        result("Mobile access", .mobile, .mobileAccess,
-               "qr code phone wifi remote share iphone android"),
-        result("Keep a code working", .mobile, .mobilePairingLifetime,
-               "qr code phone session expire expiry revoke timeout idle lifetime duration last how long")
+        result("Mobile access", .remote, .remotePhone,
+               "qr code phone mobile wifi share iphone android"),
+        result("Keep a code working", .remote, .remotePairingLifetime,
+               "qr code phone mobile pairing session expire expiry revoke timeout idle lifetime duration last how long"),
+        result("Other machines", .remote, .remoteMachines,
+               "experimental engine machine server preview beta flag socket ssh tunnel token clients connect other mac linux station-engine sessions")
     ]
 
     static func results(for query: String) -> [SettingsSearchResult] {
@@ -229,7 +229,7 @@ enum SettingsTab: CaseIterable, Hashable {
     case keyboard
     case agents
     case secondOpinion
-    case mobile
+    case remote
     case advanced
 
     var title: String {
@@ -240,7 +240,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .keyboard: "Keyboard"
         case .agents: "Agents"
         case .secondOpinion: "Second opinion"
-        case .mobile: "Mobile"
+        case .remote: "Remote"
         case .advanced: "Advanced"
         }
     }
@@ -253,7 +253,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .keyboard: "keyboard"
         case .agents: "cpu"
         case .secondOpinion: "checkmark.rectangle.stack"
-        case .mobile: "iphone"
+        case .remote: "antenna.radiowaves.left.and.right"
         case .advanced: "gearshape"
         }
     }
@@ -266,7 +266,7 @@ enum SettingsTab: CaseIterable, Hashable {
         case .keyboard: "Every key Code Station answers. Click a key to change it."
         case .agents: "Choose an agent and set how it runs."
         case .secondOpinion: "Where you can ask for a second opinion, who reads your work, what they look for, and what they can reach."
-        case .mobile: "Read and run your sessions from a phone on the same Wi-Fi."
+        case .remote: "Read and run your sessions from a phone on the same Wi-Fi, or from another machine."
         case .advanced: "Manage shared configuration and other advanced settings."
         }
     }

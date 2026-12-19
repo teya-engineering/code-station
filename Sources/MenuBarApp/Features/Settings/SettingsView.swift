@@ -360,8 +360,11 @@ struct SettingsView: View {
                 secondOpinionPlacement.id(SettingsSearchTarget.secondOpinionPlacement.id)
                 SecondOpinionSettingsView(defaults: $secondOpinion)
             }
-        case .mobile:
-            mobileAccess
+        case .remote:
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                phoneAccess
+                otherMachines.id(SettingsSearchTarget.remoteMachines.id)
+            }
         case .advanced:
             VStack(alignment: .leading, spacing: Space.xxl) {
                 BackupSection().id(SettingsSearchTarget.advancedBackup.id)
@@ -373,14 +376,13 @@ struct SettingsView: View {
                     }
                 }
                 .id(SettingsSearchTarget.advancedSessionLog.id)
-                experimentalFeatures.id(SettingsSearchTarget.advancedExperimental.id)
             }
         }
     }
 
-    private var experimentalFeatures: some View {
+    private var otherMachines: some View {
         @Bindable var settings = settings
-        return ChoiceBlock("EXPERIMENTAL FEATURES") {
+        return ChoiceBlock("OTHER MACHINES") {
             SettingsCard {
                 VStack(alignment: .leading, spacing: 0) {
                     SettingsToggleRow(
@@ -1174,24 +1176,20 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var mobileAccess: some View {
+    private var phoneAccess: some View {
         @Bindable var settings = settings
         let lifetime = settings.mobilePairingLifetime
-        return VStack(alignment: .leading, spacing: Space.xxl) {
-            ChoiceBlock("MOBILE ACCESS") {
-                SettingsCard {
+        return ChoiceBlock("PHONE") {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 0) {
                     SettingsToggleRow(
                         "Mobile access",
                         detail: "Puts a QR code on Home. A phone on the same trusted Wi-Fi that scans it can read and run every session in every project.",
                         isOn: $settings.mobileAccessEnabled)
                         .padding(.horizontal, Space.lg)
                         .padding(.vertical, Space.lg)
-                }
-            }
-            .id(SettingsSearchTarget.mobileAccess.id)
-
-            ChoiceBlock("PAIRING") {
-                SettingsCard {
+                        .id(SettingsSearchTarget.remotePhone.id)
+                    SettingsRowDivider()
                     HStack(alignment: .top, spacing: Space.lg) {
                         settingCopy(
                             title: "Keep a code working for",
@@ -1209,9 +1207,9 @@ struct SettingsView: View {
                     }
                     .padding(.horizontal, Space.lg)
                     .padding(.vertical, Space.lg)
+                    .id(SettingsSearchTarget.remotePairingLifetime.id)
                 }
             }
-            .id(SettingsSearchTarget.mobilePairingLifetime.id)
         }
     }
 
