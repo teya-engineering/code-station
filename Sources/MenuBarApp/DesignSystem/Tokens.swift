@@ -312,6 +312,11 @@ enum SwarmCanvasMetrics {
     static let wizardWidth: CGFloat = 760
     static let wizardHeight: CGFloat = 640
     static let wizardBrief: CGFloat = 168
+    // The team roster in that dialog: a row, and the columns that hold how many of a
+    // role there are and which agent it runs on.
+    static let rosterRow: CGFloat = 60
+    static let rosterCount: CGFloat = 172
+    static let rosterAgent: CGFloat = 156
     static let muted: Double = 0.42
     // A row in the activity list, and how far its opened part stands in: under the text
     // column in a wide pane, under the head in a narrow one.
