@@ -54,6 +54,14 @@ For a quick development run without creating an app bundle:
 ./Scripts/swiftpm.sh run --disable-sandbox
 ```
 
+## Run sessions on another machine
+
+Your agents can run on another machine, such as a Linux server or a Mac that is always on, while you drive them from Code Station on your Mac. That machine runs `station-engine`, the session engine with no window. Code Station reaches it through an SSH tunnel.
+
+There is no download for `station-engine` yet. You build it from source, on the machine itself or in Docker. This is an experimental feature, so turn on "Use sessions on another machine" under Settings > Experimental features first.
+
+See [Running the engine without the app](docs/headless-engine.md) to build, install and connect.
+
 ## Team configuration
 
 Code Station can optionally load a site configuration with the environments, API access, MCP presets, skills marketplace, starter requests, and shortcuts that belong to your organisation. Every section is optional, and the rest of the app works without a configuration file.
