@@ -55,9 +55,9 @@ struct TaskRunRow: View {
             // Destructive actions live in the menu: a bare bin in a row is one mis-click
             // from losing a run.
             GlyphButton(icon: "ellipsis", side: ControlHeight.sm)
+                .revealedOnHover(hovering)
                 .appMenu(menu)
                 .appTooltip("More run actions")
-                .opacity(hovering ? 1 : 0)
                 .accessibilityLabel("More for this run")
         }
         .padding(.leading, Space.xl)
