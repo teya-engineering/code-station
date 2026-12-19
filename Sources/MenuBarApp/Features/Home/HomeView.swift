@@ -340,6 +340,7 @@ struct HomeView: View {
                 root: store.workingDirectory(for: session) ?? "",
                 lastTool: live.summary.lastTool,
                 finished: finished,
+                hasTurns: !busy && live.summary.lastMessageAt != nil,
                 backgroundTasks: runner.backgroundTasks(live.id)),
             location: location(session, checkouts: checkouts),
             destination: live.id == session.id ? .conversation : .design,
