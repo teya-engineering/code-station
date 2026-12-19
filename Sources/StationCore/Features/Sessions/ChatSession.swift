@@ -9,13 +9,23 @@ package struct SessionSummary: Codable, Equatable, Sendable {
     package var lastTool: String?
     package var added = 0
     package var removed = 0
+    // Whether the agent answered the last thing it was asked. A message the user sent is
+    // not enough: the agent can fail to start, or be stopped before it says a word.
+    // Summaries saved before this was kept have no value.
+    package var replied: Bool?
 
-    package init(lastMessageAt: Date? = nil, lastTool: String? = nil, added: Int = 0, removed: Int = 0) {
+    package init(lastMessageAt: Date? = nil, lastTool: String? = nil, added: Int = 0, removed: Int = 0,
+                 replied: Bool? = nil) {
         self.lastMessageAt = lastMessageAt
         self.lastTool = lastTool
         self.added = added
         self.removed = removed
+        self.replied = replied
     }
+
+    // An older summary only knows that someone wrote in the session, which is the best
+    // guess there is until its transcript is written again.
+    package var hasReply: Bool { replied ?? (lastMessageAt != nil) }
 
     // A whole shell command can be the label, and this one is written to the index for
     // every session. The row it ends up on is a single truncated line, so anything past
@@ -26,6 +36,10 @@ package struct SessionSummary: Codable, Equatable, Sendable {
     // lands long after the call that asked for it, and both numbers have to include it.
     package static func of(_ messages: [ChatMessage], projectPath: String) -> SessionSummary {
         var summary = SessionSummary(lastMessageAt: messages.last?.date)
+        // Notes the app adds, such as a stop or a cleared context, say nothing about
+        // whether the agent answered, so only the two sides of the conversation count.
+        let lastExchange = messages.last { $0.role == .user || $0.role == .assistant }
+        summary.replied = lastExchange.map { $0.role == .assistant && !$0.isEmpty } ?? false
         for tool in messages.flatMap(\.tools) {
             guard !tool.isRunning else { continue }
             let presentation = ToolPresentationCache.presentation(for: tool,

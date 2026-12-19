@@ -184,7 +184,7 @@ struct CommitDialogView: View {
                     ForEach(model.files) { file in
                         HStack(spacing: Space.md) {
                             StatusChip(kind: file.kind)
-                            VStack(alignment: .leading, spacing: 1) {
+                            VStack(alignment: .leading, spacing: Space.xxs) {
                                 Text(file.fileName).font(Typography.detail.weight(.medium)).lineLimit(1)
                                 if let folder = file.folder {
                                     Text(folder)

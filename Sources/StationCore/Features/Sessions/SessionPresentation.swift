@@ -141,11 +141,12 @@ package enum SessionActivity {
 
     // The state is passed in because screens that describe many sessions at once already
     // look it up for their own grouping, and the rail passes a tool it resolved its own way.
-    // `hasTurns` says someone has written in the session. `finished` only marks a turn that
+    // `replied` says the agent answered the last prompt. `finished` only marks a turn that
     // ended while nobody was looking and clears once the session is opened, so on its own
     // it would call a conversation that never used a tool "not started".
     package static func line(permission: PermissionRequest?, runningTool: ToolUse?,
-                     root: String, lastTool: String?, finished: Bool, hasTurns: Bool = false,
+                     root: String, lastTool: String?, finished: Bool, busy: Bool = false,
+                     failed: Bool = false, replied: Bool = false,
                      backgroundTasks: [BackgroundTask] = []) -> String {
         if let permission {
             return permission.isQuestion
@@ -160,7 +161,12 @@ package enum SessionActivity {
         if let runningTool {
             return ToolPresentationCache.presentation(for: runningTool, projectPath: root).label
         }
-        guard let lastTool else { return finished || hasTurns ? "finished" : notStarted }
+        guard let lastTool else {
+            // A turn that is only writing text has no call to name, but it has started.
+            if busy { return "working" }
+            if failed { return "failed" }
+            return finished || replied ? "finished" : notStarted
+        }
         return (finished ? "ended after " : "last: ") + lastTool
     }
 
@@ -177,7 +183,9 @@ package enum SessionActivity {
                     root: store.workingDirectory(for: session) ?? "",
                     lastTool: live.summary.lastTool,
                     finished: store.hasFinished(session.id),
-                    hasTurns: !busy && live.summary.lastMessageAt != nil,
+                    busy: busy,
+                    failed: runner.state(live.id).isFailed,
+                    replied: live.summary.hasReply,
                     backgroundTasks: runner.backgroundTasks(live.id))
     }
 }
