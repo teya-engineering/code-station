@@ -301,6 +301,8 @@ extension ExplorerView {
             Image(systemName: "folder").accessibilityHidden(true)
             Text(repositories.isEmpty ? "In \(rootTitle)" : "In this workspace")
                 .lineLimit(1).truncationMode(.middle)
+                .contentTransition(.opacity)
+                .motion(Motion.reveal, value: rootTitle)
                 .appTooltip("Find searches \(root)")
             Spacer(minLength: 0)
         }
