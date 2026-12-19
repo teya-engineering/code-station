@@ -464,7 +464,7 @@ struct CommitHistoryView: View {
 
 // The body of a file card. Each card reads its own diff, and only once the page scrolls
 // it into view, so a large commit opens as fast as a small one.
-private struct CommitFileDiff: View {
+struct CommitFileDiff: View {
     let root: String
     let hash: String
     let parent: String?

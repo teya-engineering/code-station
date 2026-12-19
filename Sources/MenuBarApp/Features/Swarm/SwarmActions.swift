@@ -11,7 +11,8 @@ enum SwarmActions {
                            swarms: SwarmStore, dialogs: DialogPresenter,
                            began: @escaping @MainActor () -> Void = {},
                            failed: @escaping @MainActor () -> Void = {}) {
-        let session = store.session(sessionID)
+        guard !swarms.handingBack.contains(swarm.id) else { return }
+        let session = store.session(swarm.host ?? sessionID)
         let workspace = session?.workspaceID.flatMap { store.workspace($0) }
         let subject = workspace.map { Dialog.Impact.Subject(name: $0.name, kind: .workspace, empty: $0.projectIDs.isEmpty) }
             ?? session.flatMap { store.project($0.projectID) }.map { Dialog.Impact.Subject(name: $0.name) }
@@ -23,7 +24,12 @@ enum SwarmActions {
         Task {
             let unmerged = await swarms.unmerged(in: swarm.id)
             let notHandedBack = owned ? await swarms.notHandedBack(swarm.id) : false
+            guard swarms.swarm(swarm.id)?.handedBackAt == swarm.handedBackAt,
+                  !swarms.handingBack.contains(swarm.id) else { return }
             var rows: [Dialog.Impact.Row] = []
+            if owned, swarm.handedBackAt == nil, swarm.report != nil {
+                rows.append(.init(title: "The report awaiting handover", detail: ""))
+            }
             if !members.isEmpty {
                 let names = members.prefix(2).map { "@\($0.name)" }.joined(separator: " ")
                     + (members.count > 2 ? " +\(members.count - 2)" : "")
@@ -37,8 +43,12 @@ enum SwarmActions {
             rows.append(.init(title: "This session and its conversation", detail: "", kept: true))
             if owned {
                 rows.append(.init(title: "The other swarms in this session", detail: "", kept: true))
-                rows.append(.init(title: "Everything already handed back into \(base ?? "this session's checkout")",
-                                  detail: "", kept: true))
+                if swarm.handedBackAt != nil {
+                    rows.append(.init(title: "The handover in chat", detail: "", kept: true))
+                }
+                if swarm.handBackRanges?.isEmpty != true {
+                    rows.append(.init(title: "Changes already merged into the session's checkout", detail: "", kept: true))
+                }
             } else {
                 rows.append(.init(title: "Everything already merged into \(base ?? "this session's checkout")",
                                   detail: "", kept: true))

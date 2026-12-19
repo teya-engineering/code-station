@@ -19,6 +19,7 @@ struct SwarmRunSummary: Identifiable, Equatable {
     let title: String
     let status: Status
     let posts: Int
+    private let pending: Bool
     // How many members had their work merged, which a finished run says.
     let merged: Int
 
@@ -26,11 +27,12 @@ struct SwarmRunSummary: Identifiable, Equatable {
         id = swarm.id
         title = swarm.label
         posts = swarm.posts.count
+        pending = swarm.host != nil && swarm.canHandBack && swarm.handedBackAt == nil
         merged = swarm.team.count { $0.merged != nil }
         let asking = swarm.live.filter { question($0.sessionID) != nil }
         let working = swarm.live.count { state($0) == .active && question($0.sessionID) == nil }
         status = if let first = asking.first { .asking(member: first.name, others: asking.count - 1) }
-            else if swarm.isFinished { .finished }
+            else if swarm.isFinished || (swarm.host != nil && swarm.canHandBack) { .finished }
             else if swarm.mergesHeld == true { .mergesHeld }
             else if swarm.coordinator?.stoppedAt != nil { .stopped }
             else if working > 0 { .working(working) }
@@ -44,7 +46,8 @@ struct SwarmRunSummary: Identifiable, Equatable {
         case .asking(_, let others):
             SwarmStanding(words: "\(others + 1) \(others == 0 ? "needs" : "need") you", tone: .needsYou)
         case .finished:
-            SwarmStanding(words: long && merged > 0 ? "Finished, \(merged) merged" : "Finished", tone: .finished)
+            pending ? SwarmStanding(words: "Needs you", tone: .needsYou) :
+                SwarmStanding(words: long && merged > 0 ? "Finished, \(merged) merged" : "Finished", tone: .finished)
         case .mergesHeld: SwarmStanding(words: "Merges on hold", tone: .needsYou)
         case .stopped: SwarmStanding(words: "Stopped", tone: .quiet)
         case .working(let count): SwarmStanding(words: "\(count) working", tone: .working)
@@ -53,7 +56,7 @@ struct SwarmRunSummary: Identifiable, Equatable {
     }
 
     var needsYou: Bool {
-        if case .asking = status { true } else { false }
+        if case .asking = status { true } else { pending }
     }
 
     var line: String {

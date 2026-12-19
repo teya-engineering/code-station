@@ -350,6 +350,8 @@ final class SwarmPlayback {
     // so the track and the elapsed time keep going between events.
     var now = Date()
     var panel: Panel?
+    var showingActivity = false
+    let review = SwarmReview()
     // The views in the order their tools stand on the rail, and which way the last swap
     // between two of them went, so the new one comes in from the side of travel.
     static let views: [Panel] = [.brief, .team, .changes, .history, .result]

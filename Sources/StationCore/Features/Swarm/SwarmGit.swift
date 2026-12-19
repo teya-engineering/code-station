@@ -39,6 +39,57 @@ package enum SwarmGit {
         }
     }
 
+    // Keep commit ids, not the patch. A review can then be reopened after either
+    // checkout has moved, without keeping another copy of the project's files.
+    package struct ReviewRange: Codable, Equatable, Sendable {
+        package let project: String
+        package let root: String
+        package let destination: String
+        package let base: String
+        package let tip: String
+        package let commits: Int
+        package let singleCommit: String?
+    }
+
+    package static func reviewRange(_ pair: Pair, delivered: Bool = false) async throws -> ReviewRange? {
+        guard let tool = Git.tool() else { throw GitFailure(message: Git.notFoundMessage) }
+        return try await Git.offMain(lane: .interactive) { () -> Result<ReviewRange?, GitFailure> in
+            let root = URL(fileURLWithPath: pair.into)
+            func read(_ args: [String]) throws(GitFailure) -> String {
+                try Git.check(tool, args, in: root).trimmedText
+            }
+            do {
+                let tip = try read(["rev-parse", "--verify", pair.branch])
+                var target = try read(["rev-parse", "--verify", "HEAD"])
+                let branch = Git.currentBranch(tool, in: root)
+                if delivered {
+                    // Boards without saved revisions can still be read when the
+                    // session's merge has the coordinator's tip as its second parent.
+                    let parents = try read(["log", "--first-parent", "--merges", "--format=%P",
+                                            "--ancestry-path", "\(tip)..\(target)"])
+                    guard let match = parents.split(separator: "\n").first(where: { $0.hasSuffix(" " + tip) }),
+                          let before = match.split(separator: " ").first else { return .success(nil) }
+                    target = String(before)
+                }
+                let range = "\(target)..\(tip)"
+                let count = try read(["rev-list", "--count", range])
+                guard let commits = Int(count), commits > 0 else { return .success(nil) }
+                if !delivered, Git.run(tool, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], in: root).ok {
+                    return .failure(GitFailure(message: "\(pair.projectName) has a merge in progress. Finish it before retrying."))
+                }
+                let base = try read(["merge-base", target, tip])
+                // A worker merge adds a merge commit on top of the worker's commit.
+                let changes = try read(["rev-list", "--no-merges", "-n", "2", range]).split(separator: "\n")
+                return .success(ReviewRange(project: pair.projectName, root: pair.into,
+                                            destination: branch.ok && !delivered ? branch.trimmedText : pair.into,
+                                            base: base, tip: tip, commits: commits,
+                                            singleCommit: changes.count == 1 ? String(changes[0]) : nil))
+            } catch {
+                return .failure(GitFailure(message: "\(pair.projectName): \(error.localizedDescription)"))
+            }
+        }.get()
+    }
+
     // The commits on the worker's branch that the coordinator's checkout does not have,
     // and the lines they change. Nil when git could not say.
     package static func progress(_ pair: Pair) async -> Progress? {

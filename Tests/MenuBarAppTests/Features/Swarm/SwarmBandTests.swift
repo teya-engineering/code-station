@@ -39,6 +39,17 @@ struct SwarmBandRulesTests {
         #expect(record.ticks.allSatisfy { !$0.label.isEmpty })
     }
 
+    @Test func verificationUsesTheVerifiersLastExplicitVerdict() throws {
+        var swarm = board(["parser", "verifier"])
+        _ = try swarm.post(from: "verifier", text: "@coordinator looks good").get()
+        #expect(swarm.verdict(from: "verifier") == nil)
+        _ = try swarm.post(from: "verifier", text: "@coordinator passes", kind: .signOff).get()
+        #expect(swarm.verdict(from: "verifier")?.kind == .signOff)
+        _ = try swarm.post(from: "verifier", text: "@parser it fails", kind: .problem).get()
+        _ = try swarm.post(from: "parser", text: "@coordinator fixed", kind: .signOff).get()
+        #expect(swarm.verdict(from: "verifier")?.kind == .problem)
+    }
+
     @Test func aTickSitsWhereItsMomentFallsBetweenTheStartAndNow() throws {
         var swarm = board(["parser"])
         let start = swarm.createdAt

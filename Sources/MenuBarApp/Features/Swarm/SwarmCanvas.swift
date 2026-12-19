@@ -35,6 +35,7 @@ struct SwarmCanvas<Side: View>: View {
     // A room's replay state is held outside it, so the rail's commands can drive it.
     var shared: SwarmPlayback? = nil
     var typing = false
+    var viewInChat: (() -> Void)? = nil
     @ViewBuilder let side: (_ workspace: CGSize) -> Side
 
     @Environment(ProjectStore.self) private var store
@@ -57,7 +58,7 @@ struct SwarmCanvas<Side: View>: View {
                 if let (swarm, viewer) = membership {
                     SwarmRun(swarm: swarm, viewer: viewer, swarms: swarms, model: model,
                              playback: playback, namespace: portraits, showsBanner: !isRoom,
-                             typing: typing, side: side)
+                             typing: typing, viewInChat: viewInChat, side: side)
                 }
             }
             .background(Theme.background)
@@ -123,12 +124,15 @@ struct SwarmCanvas<Side: View>: View {
 
     private func escape() {
         if playback.panel != nil { playback.panel = nil }
+        else if isRoom, !playback.showingActivity, membership?.swarm.canHandBack == true { close() }
         else if playback.searching { playback.query = ""; playback.searching = false }
         // The open row closes first, then the picked member is let go.
         else if playback.selection != nil { playback.selection = nil; playback.flight = nil }
         else if playback.member != nil { playback.clear() }
         else if !playback.live { playback.clear(); playback.cursor = nil }
-        else { close() }
+        else if isRoom, playback.showingActivity, membership?.swarm.canHandBack == true {
+            playback.showingActivity = false
+        } else { close() }
     }
 
     // The session that owns the swarm, where its coordinator is a session of its own.

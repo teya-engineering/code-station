@@ -11,6 +11,7 @@ struct SwarmHandoffLine<Summary: View>: View {
     let text: String?
     let working: Bool
     var textScale: CGFloat = 1
+    var reveal = false
     @ViewBuilder let summary: Summary
 
     @State private var open = false
@@ -48,6 +49,9 @@ struct SwarmHandoffLine<Summary: View>: View {
                     .padding(.horizontal, Space.lg)
                     .padding(.bottom, Space.lg)
             }
+        }
+        .onChange(of: reveal, initial: true) { _, reveal in
+            if reveal, text != nil { open = true }
         }
         .motion(open ? Motion.reveal : Motion.leave, value: open)
         .accessibilityElement(children: .contain)

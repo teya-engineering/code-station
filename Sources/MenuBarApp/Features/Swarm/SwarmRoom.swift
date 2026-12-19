@@ -1,16 +1,15 @@
 import SwiftUI
 import StationCore
 
-// A swarm's own room on the page of the session that owns it: the weave, then Activity
-// across the whole width, with the talk with the swarm's coordinator floating over both.
-// The rail above names the swarm, says how it stands and holds its commands, so the room
-// has no header of its own.
+// The room shares its playback with the rail, including the choice between
+// Handover and the conversation over Activity.
 struct SwarmRoom: View {
     let swarm: Swarm
     let model: SwarmBandModel
     let conversation: SwarmRoomConversation
     @Binding var composerFocused: Bool
     let close: () -> Void
+    var viewInChat: (() -> Void)? = nil
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
@@ -18,14 +17,18 @@ struct SwarmRoom: View {
     var body: some View {
         if let swarms, let session = store.session(swarm.id) {
             SwarmCanvas(session: session, swarms: swarms, model: model, close: close, isRoom: true,
-                        shared: model.roomPlayback, typing: composerFocused) { workspace in
+                        shared: model.roomPlayback, typing: composerFocused, viewInChat: viewInChat) { workspace in
                 SwarmCoordinator(swarm: swarm, session: session, workspace: workspace, conversation: conversation,
                                  playback: model.roomPlayback, composerFocused: $composerFocused)
+            }
+            .onChange(of: model.roomPlayback.showingActivity || !swarm.canHandBack) { _, active in
+                if !active { composerFocused = false }
             }
             // A member picked on the sidebar card is lit on the board once the room is here.
             .onChange(of: swarms.pendingMember, initial: true) { _, pending in
                 guard let pending, pending.swarm == swarm.id else { return }
                 swarms.pendingMember = nil
+                model.roomPlayback.showingActivity = true
                 model.openBoard(member: pending.name)
             }
         }
@@ -98,7 +101,7 @@ struct SwarmCoordinatorLine: Equatable {
 }
 
 // The person's talk with a swarm's coordinator, floating at the bottom centre of the
-// room: what each said, the result once the swarm is done, and the composer. It has no
+// room: what each said and the composer. It has no
 // header. The composer's bottom row names the coordinator and how it stands, and the tab
 // does so while the panel is small.
 struct SwarmCoordinator: View {
@@ -137,16 +140,16 @@ struct SwarmCoordinator: View {
 
     private var line: SwarmCoordinatorLine {
         guard let lead = swarm.coordinator else {
-            return SwarmCoordinatorLine(asking: false, busy: false, stopped: false, finished: swarm.isFinished,
+            return SwarmCoordinatorLine(asking: false, busy: false, stopped: false, finished: swarm.canHandBack,
                                         handedBack: swarm.handedBackAt != nil, doing: "")
         }
         let log = SwarmActivity(swarm)
         return SwarmCoordinatorLine(asking: runner.question(lead.sessionID) != nil,
                                     busy: runner.state(lead.sessionID).isBusy,
                                     stopped: lead.stoppedAt != nil,
-                                    finished: swarm.isFinished,
+                                    finished: swarm.canHandBack,
                                     handedBack: swarm.handedBackAt != nil,
-                                    doing: log.doing(of: lead, through: log.events.count - 1, finished: swarm.isFinished))
+                                    doing: log.doing(of: lead, through: log.events.count - 1, finished: swarm.canHandBack))
     }
 
     var body: some View {
@@ -182,9 +185,8 @@ struct SwarmCoordinator: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 0) {
                         SwarmRoomComposer(swarm: swarm, session: session, blocked: blocked,
-                                          whole: conversation.expanded, minimized: small,
+                                          minimized: small,
                                           fileDragOver: fileDragOver, composerFocused: $composerFocused,
-                                          readReport: { conversation.expanded = true },
                                           sent: { promptSentAt = .now })
                         nameRow(line)
                     }
@@ -499,209 +501,58 @@ struct SwarmBoardCalls: View {
     }
 }
 
-// The composer that writes to a swarm's coordinator, and once the swarm is done, the one
-// way its result enters the chat. What is written here stays in the room: it never
-// reaches the chat of the session that owns the swarm.
+// This composer writes only to the coordinator. Its draft belongs to that session.
 struct SwarmRoomComposer: View {
     let swarm: Swarm
     let session: ChatSession
     // Whether the coordinator can run at all: its folder is there and its CLI is installed.
     let blocked: Bool
-    // Whether the panel takes the whole room, which is where a report has room to be read.
-    let whole: Bool
     let minimized: Bool
     let fileDragOver: Bool
     @Binding var composerFocused: Bool
-    let readReport: () -> Void
     let sent: () -> Void
 
-    @Environment(SwarmStore.self) private var swarms: SwarmStore?
-    @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
-    @Environment(DialogPresenter.self) private var dialogs
-    @Environment(\.showExternalNote) private var showExternalNote
-    @State private var handingBack = false
 
     private var sessionID: UUID { swarm.id }
 
     var body: some View {
         let state = runner.state(sessionID)
-        VStack(alignment: .leading, spacing: 0) {
-            if swarm.canHandBack {
-                result
-                    .padding(.horizontal, Space.lg)
-                    .padding(.top, Space.lg)
-                    .transition(.fadeIn)
-            }
-            Composer(sessionID: sessionID,
-                     agent: session.agent,
-                     blocked: blocked,
-                     isFocused: $composerFocused,
-                     placeholder: placeholder(state),
-                     inset: Space.lg,
-                     minimumLines: 3,
-                     buttonAlignment: .center,
-                     onOversizedPaste: { text in
-                         guard let attachment = Attachments.fromPastedText(text) else { return }
-                         runner.composer.attach([attachment], to: sessionID)
-                         composerFocused = true
-                     },
-                     onRecallUp: { runner.recallEarlier(sessionID) },
-                     onRecallDown: { runner.recallLater(sessionID) },
-                     onSend: sent,
-                     // A panel that is put away must not hear the dictation key.
-                     dictates: !minimized,
-                     fileDragOver: fileDragOver,
-                     above: {
-                         // The panel shares its height with the thread, so a few rows show
-                         // and the rest scroll.
-                         SessionQueueStrip(sessionID: sessionID, busy: state.isBusy, blocked: blocked,
-                                           maxListHeight: SwarmMetrics.roomQueue) { composerFocused = true }
-                     },
-                     accessory: { EmptyView() })
-                .motion(Motion.reveal, value: runner.queued(sessionID).isEmpty)
-        }
-        .motion(Motion.reveal, value: swarm.canHandBack)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Write to the coordinator")
-        .accessibilityIdentifier("swarm-room-composer")
+        Composer(sessionID: sessionID,
+                 agent: session.agent,
+                 blocked: blocked,
+                 isFocused: $composerFocused,
+                 placeholder: placeholder(state),
+                 inset: Space.lg,
+                 minimumLines: 3,
+                 buttonAlignment: .center,
+                 onOversizedPaste: { text in
+                     guard let attachment = Attachments.fromPastedText(text) else { return }
+                     runner.composer.attach([attachment], to: sessionID)
+                     composerFocused = true
+                 },
+                 onRecallUp: { runner.recallEarlier(sessionID) },
+                 onRecallDown: { runner.recallLater(sessionID) },
+                 onSend: sent,
+                 // A panel that is put away must not hear the dictation key.
+                 dictates: !minimized,
+                 fileDragOver: fileDragOver,
+                 above: {
+                     // The panel shares its height with the thread, so a few rows show
+                     // and the rest scroll.
+                     SessionQueueStrip(sessionID: sessionID, busy: state.isBusy, blocked: blocked,
+                                       maxListHeight: SwarmMetrics.roomQueue) { composerFocused = true }
+                 },
+                 accessory: { EmptyView() })
+            .motion(Motion.reveal, value: runner.queued(sessionID).isEmpty)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Write to the coordinator")
+            .accessibilityIdentifier("swarm-room-composer")
     }
 
     private func placeholder(_ state: SessionState) -> String {
         if state.isBusy { return "Tell the coordinator what comes next…" }
         return swarm.coordinator?.stoppedAt != nil ? "Write to the coordinator to set it going…"
             : "Write to the coordinator…"
-    }
-
-    // What a finished swarm came to, and the one way its result enters the chat of the
-    // session that owns it: the coordinator's report, and Hand back.
-    @ViewBuilder private var result: some View {
-        let handedBack = swarm.handedBackAt != nil
-        let wash = Theme.wash(NSColor(Theme.dotOn), light: SwarmMetrics.postWash.light, dark: SwarmMetrics.postWash.dark)
-        VStack(alignment: .leading, spacing: Space.md) {
-            if let report = swarm.report {
-                // The folded panel is short, so it names the report and the whole room
-                // shows it.
-                if whole {
-                    reportBlock(report)
-                        .transition(.fadeIn)
-                } else {
-                    reportLine(report)
-                        .transition(.fadeIn)
-                }
-            } else if !handedBack {
-                missingReport
-                    .transition(.fadeIn)
-            }
-            FlowRow(spacing: Space.md) {
-                if handedBack {
-                    Label("Handed back", systemImage: "checkmark")
-                        .font(Typography.label)
-                        .foregroundStyle(Theme.accent)
-                        .frame(height: ControlHeight.lg)
-                        .transition(.fadeIn)
-                } else {
-                    ActionButton(title: handingBack ? "Handing back…" : "Hand back", tone: .green,
-                                 icon: "arrow.turn.up.left", action: handBack)
-                        .disabled(handingBack)
-                        .appTooltip("Merges the swarm's work into this session's checkout and gives its agent the report")
-                        .accessibilityIdentifier("swarm-hand-back")
-                        .transition(.fadeIn)
-                }
-                ActionButton(title: "End swarm…", tone: .caution(marked: true), action: end)
-                    .accessibilityIdentifier("swarm-room-end")
-            }
-            Text(handedBack ? "The board is kept until you end the swarm."
-                 : "Nothing reaches the chat until you hand it back.")
-                .font(Typography.detail)
-                .foregroundStyle(Theme.secondaryTextOnWash)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-        }
-        .padding(Space.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(wash, in: RoundedRectangle(cornerRadius: Radius.card))
-        .motion(Motion.reveal, value: handedBack)
-        .motion(Motion.reveal, value: swarm.report)
-        .motion(Motion.reveal, value: whole)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Result")
-    }
-
-    private func reportLine(_ report: Swarm.Report) -> some View {
-        HStack(spacing: Space.sm) {
-            Text("Report").capsText().foregroundStyle(Theme.secondaryTextOnWash)
-            Text(report.date, format: .dateTime.hour().minute())
-                .font(Typography.caption).foregroundStyle(Theme.secondaryTextOnWash)
-                .contentTransition(.opacity)
-            Spacer(minLength: Space.sm)
-            InlineLink(title: "Read report", icon: "doc.text", action: readReport)
-                .accessibilityIdentifier("swarm-read-report")
-        }
-    }
-
-    private func reportBlock(_ report: Swarm.Report) -> some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
-            HStack(spacing: Space.sm) {
-                Text("Report").capsText().foregroundStyle(Theme.secondaryTextOnWash)
-                Text(report.date, format: .dateTime.hour().minute())
-                    .font(Typography.caption).foregroundStyle(Theme.secondaryTextOnWash)
-                    .contentTransition(.opacity)
-            }
-            ScrollView {
-                Text(report.text)
-                    .font(Typography.detail)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity)
-            }
-            .frame(maxHeight: SwarmMetrics.reportHeight)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("The coordinator's report")
-    }
-
-    // A swarm can finish without a report. It can still be handed back, but the session
-    // then gets only the diff.
-    private var missingReport: some View {
-        let busy = swarm.coordinator.map { runner.isBusy($0.sessionID) } ?? true
-        return VStack(alignment: .leading, spacing: Space.sm) {
-            Text("The coordinator wrote no report. Handed back now, this session gets only the diff.")
-                .font(Typography.detail)
-                .foregroundStyle(Theme.warningText)
-                .fixedSize(horizontal: false, vertical: true)
-            InlineLink(title: busy ? "Asking for a report…" : "Ask for a report", icon: "doc.text", action: askForReport)
-                .disabled(busy)
-                .contentTransition(.opacity)
-                .accessibilityIdentifier("swarm-ask-report")
-        }
-    }
-
-    private func askForReport() {
-        guard let lead = swarm.coordinator, !runner.isBusy(lead.sessionID) else { return }
-        runner.send("Write your report with swarm_report: what the swarm did, what was decided and why, "
-            + "and what is left open. Then end your turn.", sessionID: lead.sessionID)
-    }
-
-    private func handBack() {
-        guard let swarms, !handingBack else { return }
-        handingBack = true
-        Task {
-            defer { handingBack = false }
-            switch await swarms.handBack(swarm.id) {
-            case .success:
-                showExternalNote("Handed back to the chat", "checkmark")
-                AccessibilityNotification.Announcement("Handed back to the chat").post()
-            case .failure(let failure):
-                dialogs.show(.notice("Could not hand back the swarm", message: failure.message))
-            }
-        }
-    }
-
-    private func end() {
-        guard let swarms else { return }
-        SwarmActions.confirmEnd(swarm, sessionID: sessionID, store: store, swarms: swarms, dialogs: dialogs)
     }
 }

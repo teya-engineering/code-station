@@ -291,64 +291,207 @@ struct SwarmRoomRenderingTests {
         #expect(model.roomPlayback.panel == nil)
     }
 
-    // A finished swarm puts its result over the composer. The folded panel names the
-    // report and stays within its cap, and the whole room shows the report, which scrolls
-    // inside its block. The room stays in the pane at any width.
     @Test(arguments: [false, true])
-    func aFinishedRoomShowsTheReportOverHandBack(reduceMotion: Bool) async throws {
-        let fixture = SwarmFixture()
+    func aFinishedRoomOpensOnHandoverAndKeepsTheCoordinatorDraft(reduceMotion: Bool) async throws {
+        let fixture = SwarmFixture(paths: [.claudeCode: "/claude"])
         defer { fixture.tearDown() }
-        let (_, project) = try fixture.repository(named: "app")
-        let host = try fixture.store.insertSession(in: project.id, seed: .init(agent: .claudeCode)).get()
-        fixture.swarms.openSetup(for: host.id)
-        fixture.swarms.editDraft(host.id) { $0.task = "Move payment retries onto the outbox" }
-        try #require(await fixture.swarms.startHosted(host.id))
-        let swarm = try #require(fixture.swarms.hosted(by: host.id).first)
-        _ = try await fixture.add("relay", to: swarm.id)
-        _ = try await fixture.swarms.removeMember("relay", from: swarm.id, force: true).get()
+        let (repo, project) = try fixture.repository(named: "app")
+        let first = "SwarmRoomRenderingTests.swift"
+        let second = "SwarmStoreTests.swift"
+        try repo.write(first, "old\n")
+        try repo.write(second, "old\nlines\n")
+        try repo.commit("Set up the test files")
+        let (host, swarm) = try await fixture.hosted(in: project)
+        let worker = try await fixture.add("room-test", to: swarm.id)
+        _ = try await fixture.add("verifier", role: .verifier, agent: .codex, to: swarm.id)
+        let path = URL(fileURLWithPath: try #require(worker.worktreePath))
+        try "one\ntwo\nthree\n".write(to: path.appendingPathComponent(first), atomically: true, encoding: .utf8)
+        try "four\nfive\nsix\nseven\n".write(to: path.appendingPathComponent(second), atomically: true, encoding: .utf8)
+        try GitRepo.run(["commit", "-qam", "Fix the fixture"], in: path)
+        let hash = try GitRepo.run(["rev-parse", "HEAD"], in: path)
+        _ = try fixture.swarms.post(from: "room-test", in: swarm.id, text: "Ready for review.", to: ["verifier"]).get()
+        _ = try fixture.swarms.post(from: "verifier", in: swarm.id,
+                                    text: "Swarm room and design conversation tests passed with Reduce Motion on and off.\nDesign rules passed.\nFull suite not run.",
+                                    to: ["coordinator"], kind: .signOff).get()
+        _ = try await fixture.swarms.merge("room-test", in: swarm.id).get()
+        for name in ["room-test", "verifier"] {
+            _ = try await fixture.swarms.removeMember(name, from: swarm.id, force: false).get()
+        }
         _ = try await fixture.swarms.call("swarm_report", arguments: SwarmJSON([
-            "summary": "Moved every payment retry onto the transactional outbox. The relay sends them in order.",
-            "decisions": String(repeating: "Kept the old table for reads until the relay is proven. ", count: 12),
-            "open": "The verifier noted the backoff is not tuned for 429 responses.",
+            "summary": "Fixed the swarm room test on CI\n\nThe test expected an editable composer. CI runners do not have the CLI installed, so the app made the composer read-only.",
+            "decisions": "The fixture now accepts explicit tool paths. The rendering test passes a path so it behaves the same locally and on CI. Only test code changed.",
+            "open": "Check other tests using this fixture without tool paths. They may need an available agent.",
         ]), from: Swarm.coordinatorName, in: swarm.id).get()
         let live = try #require(fixture.swarms.swarm(swarm.id))
-        #expect(live.canHandBack)
-
+        let log = SwarmActivity(live)
+        #expect(log.events.count == 11)
+        #expect(log.visible(through: 10, member: nil, filter: .messages, query: "").count == 4)
+        #expect(log.visible(through: 10, member: nil, filter: .actions, query: "").count == 7)
+        #expect(log.visible(through: 10, member: nil, filter: .messages, query: "not run").count == 1)
+        #expect(live.mergedTotal?.commits == 1)
+        #expect(live.mergedTotal?.added == 7 && live.mergedTotal?.removed == 3)
+        #expect(live.verdict(from: "verifier")?.kind == .signOff)
         let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
                                    preferences: fixture.scratch.preferences.store)
         let focus = Focus()
         let frame = Frame()
+        let model = SwarmBandModel()
+        let review = model.roomPlayback.review
+        fixture.swarms.setOpenRoom(swarm.id, for: host.id)
         let conversation = SwarmRoomConversation()
-        let room = SwarmRoom(swarm: live, model: SwarmBandModel(), conversation: conversation,
-                             composerFocused: Bindable(focus).on, close: {})
+        fixture.runner.composer.editDraft(swarm.id) { $0.text = "Keep this draft" }
+        let room = SwarmRoom(swarm: live, model: model, conversation: conversation,
+                             composerFocused: Bindable(focus).on,
+                             close: { fixture.swarms.setOpenRoom(nil, for: host.id) })
             .onGeometryChange(for: CGSize.self) { $0.size } action: { frame.size = $0 }
             .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
             .environment(SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache()))
             .environment(settings)
             .appOverlays()
+            .environment(\.accessibilityEnabled, true)
             .environment(\._accessibilityReduceMotion, reduceMotion)
-        let (window, view) = window(room, size: CGSize(width: 1060, height: 720), dark: reduceMotion)
+        let pane = CGSize(width: 1160, height: 750)
+        let (window, view) = window(room, size: pane, dark: reduceMotion)
         defer { window.close() }
-
-        for width in [1144.0, 520.0] {
-            window.setContentSize(CGSize(width: width, height: 720))
+        func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+        func hasComposer() -> Bool {
+            descendants(view).contains { $0 is FloatingConversationDismissal.ObserverView }
+        }
+        try #require(await layoutSettles(view) { !review.loading })
+        #expect(review.readFailure == nil)
+        #expect(review.projects.first?.range.singleCommit == hash)
+        #expect(review.files.map(\.added) == [3, 4])
+        #expect(review.files.map(\.removed) == [1, 2])
+        #expect(review.blocker(for: live, in: fixture.swarms) == nil)
+        #expect(!hasComposer())
+        for width in [1160.0, 810.0, 520.0, 360.0] {
+            window.setContentSize(CGSize(width: width, height: pane.height))
             #expect(await layoutSettles(view) { abs(frame.size.width - width) < 1 })
-            #expect(abs(frame.size.width - width) < 1, "width \(width)")
-            #expect(abs(frame.size.height - view.bounds.height) < 1, "width \(width)")
-            try capture(view, name: "room-report-\(Int(width))", reduceMotion: reduceMotion)
+            #expect(abs(frame.size.height - view.bounds.height) < 1)
+            try capture(view, name: "handover-ready-\(Int(width))", reduceMotion: reduceMotion)
+        }
+        window.setContentSize(pane)
+        try #require(await layoutSettles(view) { abs(frame.size.width - pane.width) < 1 })
+        func anchor(_ label: String) -> NSView? {
+            descendants(view).first { $0.identifier?.rawValue == label }
+        }
+        func click(_ label: String) throws {
+            let button = try #require(anchor(label))
+            let rect = button.convert(button.bounds, to: nil)
+            let point = CGPoint(x: rect.midX, y: rect.midY)
+            let mouse = TestMouse()
+            try mouse.send(.leftMouseDown, at: point, in: window)
+            try mouse.send(.leftMouseUp, at: point, in: window)
+        }
+        func pressEscape() throws {
+            let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            #expect(window.performKeyEquivalent(with: escape))
+        }
+        for label in ["Expand report", "View verification evidence", second, "View full diff"] {
+            try click(label)
+            try #require(await layoutSettles(view) { anchor("Close") != nil })
+            let boundaries = descendants(view).compactMap { $0 as? FocusBoundary.BoundaryView }
+            let dialog = try #require(boundaries.first { $0.active })
+            #expect(boundaries.count { $0.active } == 1)
+            window.recalculateKeyViewLoop()
+            #expect(dialog.move(backward: false))
+            #expect(dialog.move(backward: true))
+            if label == second || label == "View full diff" {
+                let count = label == second ? 1 : 2
+                #expect(await layoutSettles(view) {
+                    descendants(view).compactMap { $0 as? NSTextView }.count {
+                        $0.string.contains("+four") || $0.string.contains("+one")
+                    } == count
+                })
+            }
+            try capture(view, name: "handover-\(label)", reduceMotion: reduceMotion)
+            try pressEscape()
+            try #require(await layoutSettles(view) { anchor("Close") == nil })
+            #expect(fixture.swarms.openRoom(of: host.id)?.id == swarm.id)
+        }
+        try click("Review what ending this swarm removes")
+        try #require(await layoutSettles(view) {
+            descendants(view).compactMap { $0 as? FocusBoundary.BoundaryView }.allSatisfy { !$0.active }
+        })
+        try pressEscape()
+        try #require(await layoutSettles(view) {
+            descendants(view).compactMap { $0 as? FocusBoundary.BoundaryView }.contains { $0.active }
+        })
+        #expect(fixture.swarms.swarm(swarm.id)?.report == live.report)
+        try click("Show activity and coordinator conversation")
+        try #require(await layoutSettles(view) { hasComposer() })
+        #expect(fixture.runner.composer.draft(swarm.id).text == "Keep this draft")
+        try pressEscape()
+        try #require(await layoutSettles(view) { !hasComposer() })
+        try click(review.impact(of: live))
+        try #require(await layoutSettles(view) { anchor("Show the handover in chat") != nil })
+        fixture.busy = [host.id]
+        let sent = try #require(fixture.swarms.swarm(swarm.id))
+        #expect(sent.handBackRanges?.first?.singleCommit == hash)
+        try #require(await layoutSettles(view) { !review.loading && review.files.count == 2 })
+        try capture(view, name: "handover-delivered", reduceMotion: reduceMotion)
+    }
+
+    @Test func viewInChatRevealsAReceiptOutsideTheOpeningPage() async throws {
+        let fixture = SwarmFixture(paths: [.claudeCode: "/claude"])
+        defer { fixture.tearDown() }
+        let (host, swarm) = try await fixture.hosted()
+        _ = try await fixture.swarms.call("swarm_report", arguments: SwarmJSON([
+            "summary": "Reviewed the parser",
+            "findings": "The parser handles both formats.",
+        ]), from: Swarm.coordinatorName, in: swarm.id).get()
+        _ = try await fixture.swarms.handBack(swarm.id).get()
+        for index in 0..<40 {
+            fixture.store.append(ChatMessage(role: .assistant, text: "Later message \(index)\n\nMore details."), to: host.id)
+        }
+        fixture.store.selection = .session(host.id)
+        fixture.swarms.setOpenRoom(swarm.id, for: host.id)
+        let terminals = TerminalStore(registry: ShellRegistry(directory: ShellNotes.scratch()))
+        defer { terminals.stopEverything() }
+        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
+                                   preferences: fixture.scratch.preferences.store)
+        let stats = GitStatsCache()
+        let page = SessionView(sessionID: host.id)
+            .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
+            .environment(SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: stats))
+            .environment(terminals).environment(settings).environment(stats)
+            .environment(PullRequestReviewStore())
+            .environment(MobileAccessController(store: fixture.store, runner: fixture.runner, gitStats: stats))
+            .environment(ShortcutStore(storageURL: fixture.scratch.path("shortcuts.json")))
+            .environment(GlobalCommandPaletteController())
+            .appOverlays()
+            .environment(\._accessibilityReduceMotion, true)
+            .onDisappear(perform: fixture.tearDown)
+        let (window, view) = window(page, size: CGSize(width: 1160, height: 820), dark: false)
+        defer {
+            window.close()
+            window.contentViewController = nil
         }
         func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
-        #expect(await waitUntil {
-            descendants(view).contains { $0 is FloatingConversationDismissal.ObserverView }
+        func link() -> NSView? {
+            descendants(view).first { $0.identifier?.rawValue == "Show the handover in chat" }
+        }
+        try #require(await layoutSettles(view) { link() != nil })
+        let button = try #require(link())
+        let rect = button.convert(button.bounds, to: nil)
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        let mouse = TestMouse()
+        try mouse.send(.leftMouseDown, at: point, in: window)
+        try mouse.send(.leftMouseUp, at: point, in: window)
+        try #require(await layoutSettles(view) {
+            guard fixture.swarms.openRoom(of: host.id) == nil else { return false }
+            return descendants(view).compactMap { $0 as? NSScrollView }.contains { scroll in
+                guard !(scroll.documentView is NSTextView) else { return false }
+                let document = scroll.contentView.documentRect
+                let visible = scroll.documentVisibleRect
+                let distance = scroll.documentView?.isFlipped == true
+                    ? document.maxY - visible.maxY : visible.minY - document.minY
+                return distance > 1000
+            }
         })
-        let observer = try #require(descendants(view).compactMap {
-            $0 as? FloatingConversationDismissal.ObserverView
-        }.first)
-        #expect(await layoutSettles(view) { observer.bounds.height > 0 && observer.bounds.height <= 326 })
-        conversation.expanded = true
-        #expect(await layoutSettles(view) { observer.bounds.height > 326 })
-        #expect(abs(frame.size.height - view.bounds.height) < 1)
-        try capture(view, name: "room-report-whole", reduceMotion: reduceMotion)
+        try capture(view, name: "handover-chat", reduceMotion: true)
     }
 
     // The coordinator's state in words, beside its name and on the small tab.

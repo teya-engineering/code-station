@@ -43,6 +43,7 @@ enum ButtonTone {
 
 struct ActionButton: View {
     let title: String
+    var count: Int? = nil
     var tone: ButtonTone = .dark
     var height: CGFloat = ControlHeight.lg
     var size: CGFloat = Typography.Size.detail
@@ -97,6 +98,7 @@ struct ActionButton: View {
                 // A button's label is the button: it holds its width and lets whatever
                 // shares the row give way, rather than truncating its own words.
                 .fixedSize()
+            if let count { CountBadge(count: count) }
             if let trailingIcon {
                 Image(systemName: trailingIcon)
                     .font(.system(size: size - 1, weight: .semibold))

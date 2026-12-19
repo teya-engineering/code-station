@@ -61,7 +61,7 @@ extension SessionView {
                     // from the side of the rail it was picked on.
                     SwarmRoom(swarm: room, model: roomBand, conversation: roomConversation,
                               composerFocused: $roomComposerFocused,
-                              close: { openRoom(nil) })
+                              close: { openRoom(nil) }, viewInChat: { viewHandover(in: room) })
                         .id(room.id)
                         .transition(.stepPage(forward: roomForward, reduceMotion: reduceMotion))
                 }
@@ -101,6 +101,25 @@ extension SessionView {
                                   model: roomBand, size: size) { text, icon in showRailNote(text, icon: icon) }
                 }
             }
+    }
+
+    private func viewHandover(in room: Swarm) {
+        Task {
+            await store.transcriptReady(sessionID)
+            guard swarms?.openRoom(of: sessionID)?.id == room.id else { return }
+            let messages = store.messages(of: sessionID)
+            guard let receipt = messages.last(where: {
+                $0.swarmLine?.swarm == room.id && $0.swarmLine?.kind == .handedBack
+            }) else {
+                dialogs.show(.notice("Handover in chat", message: room.handBackNote
+                    ?? "The handover line is no longer in this conversation."))
+                return
+            }
+            transcriptPinnedToBottom = false
+            transcriptWindow.reveal(receipt.id, in: messages)
+            handBackTarget = receipt.id
+            openRoom(nil)
+        }
     }
 
     // Opens a swarm's room, or the chat for nil, and notes which way along the rail it lies.
@@ -151,7 +170,8 @@ extension SessionView {
     private func handBackLine(_ line: SwarmLine, message: ChatMessage) -> some View {
         let parts = message.text.split(separator: ":", maxSplits: 1).map { String($0).trimmed }
         return SwarmHandoffLine(title: parts.first ?? "Handed back \(line.name)", date: message.date,
-                                text: line.report, working: false, textScale: appSettings.textSize.scale) {
+                                text: line.report, working: false, textScale: appSettings.textSize.scale,
+                                reveal: handBackTarget == message.id) {
             if parts.count > 1 {
                 Text(parts[1]).font(Typography.detail).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -298,6 +318,12 @@ extension SessionView {
                     proxy.scrollTo(bottomAnchor, anchor: .bottom)
                 }
                 withAnimation(reduceMotion ? nil : Motion.reveal) { opened = true }
+            }
+            .task(id: handBackTarget) {
+                guard let handBackTarget else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(handBackTarget, anchor: .top)
             }
             .task(id: transcriptFind.jumpRequest) {
                 await revealFindMatch(in: session, proxy: proxy)

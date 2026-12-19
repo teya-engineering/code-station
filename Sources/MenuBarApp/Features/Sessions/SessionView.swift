@@ -80,6 +80,7 @@ struct SessionView: View {
     // The room's composer has a focus of its own. Two composers bound to one flag fight
     // over the caret.
     @State var roomComposerFocused = false
+    @State var handBackTarget: UUID?
     // The size of the talk with a coordinator, kept here so it carries from room to room.
     @State var roomConversation = SwarmRoomConversation()
     // Whether the room on show came from further along the rail than the last one.
@@ -406,6 +407,7 @@ struct SessionView: View {
             .onChange(of: swarms?.openRoom(of: sessionID)?.id) { old, room in
                 roomBand = SwarmBandModel()
                 if room != nil {
+                    handBackTarget = nil
                     tab = .conversation
                     previews.hide()
                     composerFocused = false

@@ -16,6 +16,8 @@ struct SwarmInspector: View {
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
     @Environment(ProjectStore.self) private var store
+    @Environment(AppSettings.self) private var settings
+    @Environment(DialogPresenter.self) private var dialogs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var seat: SwarmCanvasSeat? { data.seats.first { $0.id == data.playback.member } }
@@ -145,29 +147,39 @@ struct SwarmInspector: View {
             default: return false
             }
         }
-        if items.isEmpty {
-            PaneMessage(icon: "doc", title: "No file changes yet", detail: "Worker edits will appear here.")
-        } else {
-            ForEach(items) { event in
-                Button { inspect(event) } label: {
-                    HStack(spacing: Space.md) {
-                        data.seats.first { $0.id == event.from }?.head(ControlHeight.sm)
-                        Text("@\(event.from)").font(Typography.label)
-                        Text(event.label).lineLimit(2).truncationMode(.middle)
-                        Spacer(minLength: Space.xs)
-                        if let counts = event.counts { DiffPair(added: counts.added, removed: counts.removed) }
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    }
-                    .padding(Space.md)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .hoverFill()
+        if data.swarm.host != nil, data.swarm.canHandBack, !data.playback.review.files.isEmpty {
+            InlineLink(title: "View diff", icon: "plus.forwardslash.minus") {
+                SwarmEvidence.diff().show(data, in: dialogs, settings: settings)
             }
+        } else if items.isEmpty {
+            PaneMessage(icon: "doc", title: "No file changes yet", detail: "Worker edits will appear here.")
+        }
+        ForEach(items) { event in
+            Button { inspect(event) } label: {
+                HStack(spacing: Space.md) {
+                    data.seats.first { $0.id == event.from }?.head(ControlHeight.sm)
+                    Text("@\(event.from)").font(Typography.label)
+                    Text(event.label).lineLimit(2).truncationMode(.middle)
+                    Spacer(minLength: Space.xs)
+                    if let counts = event.counts { DiffPair(added: counts.added, removed: counts.removed) }
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+                .padding(Space.md)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverFill()
         }
     }
 
     @ViewBuilder private var result: some View {
+        if data.swarm.host != nil, data.swarm.canHandBack {
+            InlineLink(title: "View handover", icon: "flag") {
+                data.playback.showingActivity = false
+                close?()
+            }
+            if let report = data.swarm.report { SwarmReportBody(report: report) }
+        }
         if let total = data.swarm.mergedTotal {
             SwarmReceipt(merged: data.members.merged.count, total: total, base: swarms?.baseBranch(of: data.swarm.id))
             ForEach(data.swarm.team) { member in
@@ -200,6 +212,8 @@ struct SwarmEventDetail: View {
     let inspect: (SwarmActivity.Event) -> Void
     @Environment(SessionRunner.self) private var runner
     @Environment(ProjectStore.self) private var store
+    @Environment(DialogPresenter.self) private var dialogs
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.lg) {
@@ -262,10 +276,28 @@ struct SwarmEventDetail: View {
                     }
                 }
             }
+            if data.swarm.host != nil, data.swarm.canHandBack, let evidence {
+                InlineLink(title: evidence.title, icon: "arrow.up.right") {
+                    evidence.show(data, in: dialogs, settings: settings)
+                }
+                .controlFocusRing()
+            }
             footnote
         }
         .font(Typography.detail)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var evidence: SwarmEvidence? {
+        switch event.content {
+        case .start: return .brief
+        case .change(let change) where change.kind == .reported: return .report
+        case .change(let change) where change.kind == .merged: return .diff()
+        case .message(let post) where post.kind == .brief: return .brief
+        case .message, .change:
+            return data.seats.first { $0.id == event.from }.map(SwarmEvidence.member)
+        default: return nil
+        }
     }
 
     // The wall clock, which the row itself leaves to the run's clock, and what can be

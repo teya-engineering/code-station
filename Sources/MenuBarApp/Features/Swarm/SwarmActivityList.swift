@@ -105,7 +105,8 @@ struct SwarmActivityList: View {
         let pills = HStack(spacing: Space.xxs) {
             ForEach(SwarmActivity.Filter.allCases, id: \.self) { filter in
                 ChoicePill(title: filter.rawValue, selected: playback.filter == filter, thumb: filters,
-                           count: filter == .all ? nil : filter == .messages ? posts : shown.count - posts,
+                           count: filter == .all ? (data.swarm.canHandBack ? shown.count : nil)
+                               : filter == .messages ? posts : shown.count - posts,
                            height: ControlHeight.sm) {
                     playback.filter = filter
                     if let event = data.opened, filter != .all && (filter == .messages) != (event.post != nil) {
@@ -176,7 +177,13 @@ struct SwarmActivityList: View {
                           dimmed: playback.member.map { !event.involves($0) } ?? false,
                           fresh: playback.live && Date().timeIntervalSince(event.date) < SwarmBoard.fresh,
                           height: Metrics.row,
-                          toggle: { inspect(event) }) {
+                          toggle: {
+                              if open, data.swarm.host != nil, data.swarm.canHandBack {
+                                  playback.toggle(event, in: data.log)
+                              } else {
+                                  inspect(event)
+                              }
+                          }) {
             Group {
                 if compact {
                     VStack(alignment: .leading, spacing: Space.xs) {

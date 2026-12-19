@@ -21,11 +21,13 @@ enum Typography {
         static let wordmark: CGFloat = 15
         static let title: CGFloat = 17
         static let display: CGFloat = 22
+        static let heading: CGFloat = 28
         static let figure: CGFloat = 34
     }
 
     // The name of a whole screen.
     static let display = Font.serif(Size.display)
+    static let heading = Font.serif(Size.heading)
     // The name of a pane, a sheet, a card or an empty state.
     static let title = Font.serif(Size.title)
 
@@ -286,6 +288,32 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
+enum HandoverMetrics {
+    static let width: CGFloat = 1180
+    static let gutter: CGFloat = 32
+    static let columns: CGFloat = 810
+    static let details: CGFloat = 356
+    static let detailsShare: CGFloat = 0.4
+    static let compact: CGFloat = 580
+    static let small: CGFloat = 390
+    static let map: CGFloat = 198
+    static let shortMap: CGFloat = 176
+    static let shortPane: CGFloat = 700
+    static let spacing: CGFloat = 54
+    static let member: CGFloat = 40
+    static let pill: CGFloat = 248
+    static let shortPill: CGFloat = 174
+    static let smallPill: CGFloat = 128
+    static let node: CGFloat = 50
+    static let label: CGFloat = 116
+    static let source: CGFloat = 0.10
+    static let team: CGFloat = 0.39
+    static let merge: CGFloat = 0.68
+    static let junction: CGFloat = 0.30
+    static let reader: CGFloat = 728
+    static let diff: CGFloat = 950
+}
+
 // A swarm as a session shows it: the band under the tab deck, the board that hangs from
 // it, the crew strip in the sidebar and the panel one is started from.
 enum SwarmCanvasMetrics {
@@ -346,9 +374,6 @@ enum SwarmMetrics {
     // The rail of the swarm's full colour down the band's leading edge.
     static let bandRail: CGFloat = 3
     static let setupHintWidth: CGFloat = 224
-    // The tallest the coordinator's report stands above Hand back before it scrolls, so
-    // the composer under it keeps its room.
-    static let reportHeight: CGFloat = 220
     static let stageHead: CGFloat = 40
     static let seatHead = ControlHeight.lg
     static let tuckedHead: CGFloat = 22
@@ -496,6 +521,10 @@ enum PostFlightMetrics {
 // further for each lane it crosses, the bead of a commit and its rim, and how faint a
 // part is drawn while it is not the one being read.
 enum WeaveMetrics {
+    static let grid: CGFloat = 14
+    static let dot: CGFloat = 1.5
+    static let curve: CGFloat = 0.74
+    static let dash: [CGFloat] = [5, 6]
     static let bend: CGFloat = 14
     static let trunk: CGFloat = 3
     static let lane: CGFloat = 2

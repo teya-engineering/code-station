@@ -44,13 +44,14 @@ struct SwarmCommands: View {
             ViewTool(panel: .history, icon: "text.bubble", name: "Board history", word: "Board history",
                      hint: "Every post on the board")
         ]
-        if swarm.isFinished {
+        if swarm.isFinished || (swarm.host != nil && swarm.canHandBack) {
             tools.append(ViewTool(panel: .result, icon: "flag", name: "View result", word: "Result",
                                   hint: "What the swarm came to"))
         }
         return tools
     }
 
+    private var handingBack: Bool { swarms?.handingBack.contains(swarm.id) == true }
     private var branch: String? { swarms?.baseBranch(of: swarm.id) }
 
     var body: some View {
@@ -105,7 +106,8 @@ struct SwarmCommands: View {
                     if commands {
                         RailToolGlyph(icon: "trash", name: "End swarm…",
                                       hint: "Asks first, and shows what goes and what stays",
-                                      tint: .deletion, marked: true) {
+                                      tint: .deletion, marked: true,
+                                      blocked: handingBack ? "Handing back…" : nil) {
                             playback.panel = nil
                             end()
                         }
@@ -149,7 +151,7 @@ struct SwarmCommands: View {
             }
             groups.append(copies)
             if commands {
-                groups.append([.item("End swarm…", icon: "trash", iconTint: Theme.deletion, action: end)])
+                groups.append([.item("End swarm…", icon: "trash", iconTint: Theme.deletion, disabled: handingBack, action: end)])
             }
         }
         return Array(groups.joined(separator: [.separator]))

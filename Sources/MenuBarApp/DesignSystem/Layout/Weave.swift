@@ -6,6 +6,8 @@ struct WeaveLine: Shape, Equatable {
     enum Kind: Equatable {
         // A lane itself: a level run.
         case lane
+        // Splits off the trunk and rejoins it on the other side of a member.
+        case branch(through: CGPoint, width: CGFloat)
         // Leaves a mark straight up or down and bends level into another lane.
         case fork
         // Leaves a lane level and bends straight up or down into a mark.
@@ -30,6 +32,16 @@ struct WeaveLine: Shape, Equatable {
         switch kind {
         case .lane:
             path.addLine(to: to)
+        case .branch(let point, let width):
+            let left = CGPoint(x: point.x - width / 2, y: point.y)
+            let right = CGPoint(x: point.x + width / 2, y: point.y)
+            let entry = (left.x - from.x) * WeaveMetrics.curve
+            let exit = (to.x - right.x) * WeaveMetrics.curve
+            path.addCurve(to: left, control1: CGPoint(x: from.x + entry, y: from.y),
+                          control2: CGPoint(x: left.x - entry, y: left.y))
+            path.addLine(to: right)
+            path.addCurve(to: to, control1: CGPoint(x: right.x + exit, y: right.y),
+                          control2: CGPoint(x: to.x - exit, y: to.y))
         case .fork:
             path.addLine(to: CGPoint(x: from.x, y: to.y - rise * bend))
             path.addQuadCurve(to: to, control: CGPoint(x: from.x, y: to.y))
@@ -61,6 +73,7 @@ struct WeaveStroke: View {
     let colour: Color
     var width = WeaveMetrics.route
     var lit = false
+    var pending = false
     var opacity: Double = 1
     // How long it waits before it draws, so lines that arrive together take turns.
     var delay: TimeInterval = 0
@@ -70,7 +83,8 @@ struct WeaveStroke: View {
 
     var body: some View {
         line.trim(from: 0, to: drawn || reduceMotion ? 1 : 0)
-            .stroke(colour, style: StrokeStyle(lineWidth: lit ? WeaveMetrics.lit : width, lineCap: .round))
+            .stroke(colour, style: StrokeStyle(lineWidth: lit ? WeaveMetrics.lit : width, lineCap: .round,
+                                               dash: pending ? WeaveMetrics.dash : []))
             .opacity(opacity)
             .motion(Motion.hover, value: lit)
             .motion(Motion.control, value: opacity)
@@ -88,13 +102,31 @@ struct WeaveStroke: View {
 struct WeaveBead: View {
     let colour: Color
     var lifted = false
+    var filled = false
 
     var body: some View {
         let side = WeaveMetrics.bead + (lifted ? Space.xs : 0)
         Circle()
-            .fill(Theme.background)
-            .overlay(Circle().strokeBorder(colour, lineWidth: WeaveMetrics.beadRim))
+            .fill(filled ? colour : Theme.background)
+            .overlay(Circle().strokeBorder(filled ? Theme.card : colour, lineWidth: WeaveMetrics.beadRim))
             .frame(width: side, height: side)
             .motion(Motion.control, value: lifted)
+    }
+}
+
+struct WeaveGrid: View {
+    var body: some View {
+        Canvas { context, size in
+            var dots = Path()
+            let step = WeaveMetrics.grid
+            for x in stride(from: step / 2, to: size.width, by: step) {
+                for y in stride(from: step / 2, to: size.height, by: step) {
+                    dots.addEllipse(in: CGRect(x: x, y: y, width: WeaveMetrics.dot, height: WeaveMetrics.dot))
+                }
+            }
+            context.fill(dots, with: .color(Theme.border))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

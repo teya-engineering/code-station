@@ -14,6 +14,7 @@ struct SwarmRun<Side: View>: View {
     var showsBanner = true
     // The person is writing, so the keys belong to the text.
     var typing = false
+    var viewInChat: (() -> Void)? = nil
     // What floats over the run, told how much room the run has.
     @ViewBuilder let side: (_ workspace: CGSize) -> Side
 
@@ -50,41 +51,15 @@ struct SwarmRun<Side: View>: View {
                         .id(pending.request.instanceID)
                         .transition(.unfold(reduceMotion: reduceMotion))
                 }
-                // The weave shows a few lanes and scrolls the rest, so Activity keeps
-                // most of the pane whatever the size of the team.
-                let lanes = CGFloat(min(max(1, seats.count), Metrics.lanesShown))
-                SwarmTimeline(log: log, seats: seats, playback: playback, namespace: namespace,
-                              status: data.liveLabel, finished: swarm.finishedAt,
-                              pick: pick,
-                              inspect: { toggle($0, in: log) },
-                              result: showResult)
-                    .frame(height: min(Theme.subHeaderHeight + Metrics.lane * lanes,
-                                       max(Theme.subHeaderHeight + Metrics.lane * 2, geo.size.height * Metrics.weaveShare)))
-                activity(data, compact: compact)
-            }
-            // A room's panel hangs from the rail and leaves the room in use behind it.
-            .disabled(panel != nil && showsBanner)
-            .accessibilityHidden(panel != nil && showsBanner)
-            .focusable(panel == nil)
-            .focusEffectDisabled()
-            .focused($focused)
-            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { key in
-                guard !menus.isOpen, dialogs.current == nil, panel == nil, !playback.searching, !typing,
-                      key.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
-                switch key.key {
-                case .upArrow, .downArrow:
-                    let rows = data.visible
-                    guard !rows.isEmpty else { return .ignored }
-                    let step = key.key == .downArrow ? 1 : -1
-                    let next = rows.firstIndex { $0.id == playback.selection }
-                        .map { min(max($0 + step, 0), rows.count - 1) } ?? 0
-                    if rows[next].id != playback.selection { reveal(rows[next], in: log) }
-                default:
-                    playback.seek(data.index + (key.key == .leftArrow ? -1 : 1), in: log)
+                if handover {
+                    SwarmHandover(data: data, swarms: swarms, viewInChat: viewInChat, end: end)
+                        .transition(.stepPage(forward: false, reduceMotion: reduceMotion))
+                } else {
+                    activityPane(data, size: geo.size, compact: compact)
+                        .transition(.stepPage(forward: true, reduceMotion: reduceMotion))
                 }
-                return .handled
             }
-            .overlay(alignment: .bottom) { side(geo.size) }
+            .motion(Motion.reveal, value: handover)
             .overlay {
                 if let panel {
                     Group {
@@ -107,7 +82,20 @@ struct SwarmRun<Side: View>: View {
             .motion(pending == nil ? Motion.leave : Motion.reveal, value: pending?.request.instanceID)
             .headerNote(note, top: Space.md, trailing: Space.pane)
         }
-        .onAppear { focused = !typing }
+        .task(id: reviewRequest) {
+            guard let request = reviewRequest else { return }
+            await playback.review.load(request)
+        }
+        .onChange(of: swarm.canHandBack) { _, ready in
+            playback.showingActivity = false
+            if ready {
+                playback.clear()
+                playback.cursor = nil
+            }
+        }
+        .onChange(of: swarm.report) { _, report in
+            if swarm.canHandBack, report != nil { playback.showingActivity = false }
+        }
         .onChange(of: reduceMotion) { _, _ in playback.flight = nil }
         .task(id: running) {
             while running {
@@ -130,8 +118,77 @@ struct SwarmRun<Side: View>: View {
         }
     }
 
+    private var handover: Bool {
+        !showsBanner && swarm.canHandBack && !playback.showingActivity
+    }
+
+    private var reviewRequest: SwarmReview.Request? {
+        guard !showsBanner, swarm.canHandBack, let lead = store.session(swarm.id),
+              let host = store.session(swarm.owner) else { return nil }
+        return SwarmReview.Request(pairs: swarms.pairs(worker: lead, coordinator: host),
+                                   saved: swarm.handBackRanges, delivered: swarm.handedBackAt != nil,
+                                   busy: swarms.isAtWork(swarm) || runner.isBusy(host.id),
+                                   refresh: playback.review.refresh)
+    }
+
+    private func activityPane(_ data: SwarmRunData, size: CGSize, compact: Bool) -> some View {
+        let log = data.log
+        let panel = playback.panel
+        return VStack(spacing: 0) {
+            if !showsBanner, swarm.canHandBack {
+                HStack(spacing: Space.md) {
+                    InlineLink(title: "Back to handover", icon: "chevron.left") {
+                        playback.showingActivity = false
+                    }
+                    .accessibilityIdentifier("swarm-back-to-handover")
+                    Spacer(minLength: 0)
+                    CopyButton("Copy board posts") { Swarm.transcript(of: swarm.posts) }
+                        .disabled(swarm.posts.isEmpty)
+                }
+                .padding(.horizontal, Space.pane)
+                .frame(height: ControlHeight.xl)
+                .background(Theme.card)
+            }
+            // The weave shows a few lanes and scrolls the rest, so Activity keeps
+            // most of the pane whatever the size of the team.
+            let lanes = CGFloat(min(max(1, data.seats.count), Metrics.lanesShown))
+            SwarmTimeline(log: log, seats: data.seats, playback: playback, namespace: namespace,
+                          status: data.liveLabel, finished: swarm.finishedAt,
+                          pick: pick,
+                          inspect: { toggle($0, in: log) },
+                          result: showResult)
+                .frame(height: min(Theme.subHeaderHeight + Metrics.lane * lanes,
+                                   max(Theme.subHeaderHeight + Metrics.lane * 2, size.height * Metrics.weaveShare)))
+            activity(data, compact: compact)
+        }
+        // A room's panel hangs from the rail and leaves the room in use behind it.
+        .disabled(panel != nil && showsBanner)
+        .accessibilityHidden(panel != nil && showsBanner)
+        .focusable(panel == nil)
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { key in
+            guard !menus.isOpen, dialogs.current == nil, panel == nil, !playback.searching, !typing,
+                  key.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
+            switch key.key {
+            case .upArrow, .downArrow:
+                let rows = data.visible
+                guard !rows.isEmpty else { return .ignored }
+                let step = key.key == .downArrow ? 1 : -1
+                let next = rows.firstIndex { $0.id == playback.selection }
+                    .map { min(max($0 + step, 0), rows.count - 1) } ?? 0
+                if rows[next].id != playback.selection { reveal(rows[next], in: log) }
+            default:
+                playback.seek(data.index + (key.key == .leftArrow ? -1 : 1), in: log)
+            }
+            return .handled
+        }
+        .overlay(alignment: .bottom) { side(size) }
+        .onAppear { focused = !typing }
+    }
+
     // A stopped or finished run has a fixed end, so only an open one needs the clock.
-    private var running: Bool { !swarm.isFinished && swarm.coordinator?.stoppedAt == nil }
+    private var running: Bool { !swarm.canHandBack && swarm.coordinator?.stoppedAt == nil }
 
     private func activity(_ data: SwarmRunData, compact: Bool) -> some View {
         // Under a floating conversation the list keeps room at its end, so its last row
@@ -154,6 +211,7 @@ struct SwarmRun<Side: View>: View {
 
     // Opens a row in place from somewhere that points at it.
     private func reveal(_ event: SwarmActivity.Event, in log: SwarmActivity) {
+        playback.showingActivity = true
         playback.inspect(event, in: log)
         playback.panel = nil
     }
@@ -315,7 +373,10 @@ struct SwarmRun<Side: View>: View {
             case .team:
                 // A pick here is a pick on the member's lane: the rows that do not
                 // involve it dim, and Team stays open for the next pick.
-                SwarmTeam(members: data.members, maxHeight: height, pick: pick, close: close)
+                SwarmTeam(members: data.members, maxHeight: height, pick: { name in
+                    playback.showingActivity = true
+                    pick(name)
+                }, close: close)
                     .frame(width: min(SwarmMetrics.teamWidth, width))
             default:
                 SwarmInspector(data: data, panel: panel, close: close, end: end, hugs: height) {

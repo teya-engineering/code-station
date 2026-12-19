@@ -47,3 +47,19 @@ struct FocusRingStroke: View {
             .allowsHitTesting(false)
     }
 }
+
+extension View {
+    func controlFocusRing(_ radius: CGFloat = Radius.control) -> some View {
+        modifier(ControlFocusRing(radius: radius))
+    }
+}
+
+private struct ControlFocusRing: ViewModifier {
+    let radius: CGFloat
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content.focused($focused)
+            .overlay(FocusRingStroke(focused: focused, cornerRadius: radius))
+    }
+}

@@ -335,6 +335,8 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     package var handBackTold: Bool?
     // What the owning session's agent is told of it, written as it was handed back.
     package var handBackNote: String?
+    // Once the session has merged the work, comparing the two branches shows no diff.
+    package var handBackRanges: [SwarmGit.ReviewRange]?
     package var createdAt = Date()
     package var members: [Member] = []
     package var posts: [Post] = []
@@ -363,7 +365,7 @@ package struct Swarm: Identifiable, Codable, Equatable, Sendable {
     // The handback keeps the keys it was first saved under, so older boards still load.
     private enum CodingKeys: String, CodingKey {
         case id, task, host, name, createdAt, members, posts, wish, stops, decisions, mergesHeld, notices,
-             lastNotice, report, handBackNote
+             lastNotice, report, handBackNote, handBackRanges
         case handedBackAt = "sharedAt"
         case handBackTold = "shareTold"
     }

@@ -132,6 +132,7 @@ package final class SwarmStore {
     // Swarms being ended. A stopped turn ending hands its member any posts it was owed,
     // which would start a fresh turn the session cannot then be deleted in.
     @ObservationIgnored private var ending: Set<UUID> = []
+    package private(set) var handingBack: Set<UUID> = []
     // Names being added right now, so two calls racing for the same name cannot both win
     // while the first one's worktrees are still being cut.
     @ObservationIgnored private var adding: Set<String> = []
@@ -680,11 +681,17 @@ package final class SwarmStore {
     // and the coordinator's report goes to its agent at the start of its next turn. The
     // chat keeps one card with the same words. Refused while either side has a turn
     // running, since a merge changes files under it.
-    package func handBack(_ swarmID: UUID) async -> Result<String, Swarm.Failure> {
+    package func handBack(_ swarmID: UUID, reviewed: [SwarmGit.ReviewRange]? = nil) async -> Result<String, Swarm.Failure> {
         guard let swarm = swarm(swarmID), let hostID = swarm.host, let host = store.session(hostID),
               let lead = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else {
             return .failure(Swarm.Failure("That swarm is no longer in the app."))
         }
+        guard swarm.handedBackAt == nil, !ending.contains(swarmID),
+              !hosted(by: hostID).contains(where: { handingBack.contains($0.id) }) else {
+            return .failure(Swarm.Failure("A handover is already in progress or this swarm is no longer pending."))
+        }
+        handingBack.insert(swarmID)
+        defer { handingBack.remove(swarmID) }
         guard !isAtWork(swarm) else {
             return .failure(Swarm.Failure("The swarm is still working. Hand it back once it has stopped."))
         }
@@ -705,6 +712,18 @@ package final class SwarmStore {
             return .failure(Swarm.Failure("The swarm changed no code and wrote no report, so there is nothing to hand back. "
                 + "Ask the coordinator for a report first."))
         }
+        // The person may have switched branches or the coordinator may have
+        // committed again while the review was open. Check every project first.
+        var ranges: [SwarmGit.ReviewRange] = []
+        for pair in ahead {
+            if let range = try? await SwarmGit.reviewRange(pair) { ranges.append(range) }
+        }
+        if let reviewed, ranges.count != ahead.count || reviewed != ranges {
+            return .failure(Swarm.Failure("The changes or destination have changed. Review them again before handing back."))
+        }
+        guard let latest = self.swarm(swarmID), !isAtWork(latest), !hands.isBusy(hostID) else {
+            return .failure(Swarm.Failure("Wait for the swarm and session to finish their turns before handing back."))
+        }
         var problems: [String] = []
         for pair in ahead {
             if case .failure(let failure) = await SwarmGit.merge(pair) { problems.append(failure.message) }
@@ -716,6 +735,7 @@ package final class SwarmStore {
             $0.handedBackAt = Date()
             $0.handBackTold = false
             $0.handBackNote = note
+            $0.handBackRanges = ranges.count == ahead.count ? ranges : nil
         }
         save()
         let summary = handBackSummary(of: current, brought: brought)
@@ -772,6 +792,9 @@ package final class SwarmStore {
     // tool, so a turn left running would keep calling a board that is gone and carry on
     // as if the swarm were still there.
     package func end(_ swarmID: UUID) async -> Result<Void, Swarm.Failure> {
+        guard !handingBack.contains(swarmID) else {
+            return .failure(Swarm.Failure("Wait for the handover to finish before ending the swarm."))
+        }
         guard let swarm = swarm(swarmID), ending.insert(swarmID).inserted else { return .success(()) }
         defer { ending.remove(swarmID) }
         let team = swarm.team.filter { !$0.removed }

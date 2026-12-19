@@ -378,6 +378,87 @@ struct SwarmHostingTests {
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
     }
 
+    @Test func aFailedMergeKeepsTheReportPendingAndRetryDeliversOnce() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (repo, host) = try host(in: fixture)
+        let swarm = try await start(for: host.id, in: fixture)
+        let lead = try #require(fixture.store.session(swarm.id))
+        try commit("relay.txt", in: lead)
+        try await report(in: swarm, fixture: fixture)
+        let pair = try #require(fixture.swarms.pairs(worker: lead, coordinator: host).first)
+        let expected = try #require(try await SwarmGit.reviewRange(pair))
+        #expect(expected.destination == "main")
+        try repo.git("switch", "-c", "other")
+        await #expect(throws: Swarm.Failure.self) {
+            try await fixture.swarms.handBack(swarm.id, reviewed: [expected]).get()
+        }
+        #expect(try repo.git("rev-parse", "HEAD") == expected.base)
+        try repo.git("switch", "main")
+        try repo.write("README.md", "still editing")
+
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
+        let pending = try #require(fixture.swarms.swarm(swarm.id))
+        #expect(pending.report != nil && pending.handedBackAt == nil && pending.handBackNote == nil)
+        #expect(fixture.swarms.handingBack.isEmpty)
+        #expect(lines(of: host.id, in: fixture).allSatisfy { $0.kind != .handedBack })
+        #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
+
+        try repo.write("README.md", "hello")
+        let delivery = Task { await fixture.swarms.handBack(swarm.id, reviewed: [expected]) }
+        try #require(await waitUntil { fixture.swarms.handingBack.contains(swarm.id) })
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.end(swarm.id).get() }
+        _ = try await delivery.value.get()
+        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
+        #expect(lines(of: host.id, in: fixture).count { $0.kind == .handedBack } == 1)
+        #expect(fixture.swarms.swarm(swarm.id)?.handBackRanges == [expected])
+        #expect(try await SwarmGit.reviewRange(pair) == nil)
+        try repo.write("later.txt", "later")
+        try repo.commit("Continue in the session")
+        let legacy = try #require(try await SwarmGit.reviewRange(pair, delivered: true))
+        #expect(legacy.tip == expected.tip && legacy.base == expected.base)
+    }
+
+    @Test func aReviewDistinguishesAnEmptyResultFromAReportAndABusySession() async throws {
+        let fixture = SwarmFixture()
+        defer { fixture.tearDown() }
+        let (host, swarm) = try await fixture.hosted()
+        _ = try await fixture.add("research", to: swarm.id)
+        _ = try await fixture.swarms.removeMember("research", from: swarm.id, force: false).get()
+        let empty = try #require(fixture.swarms.swarm(swarm.id))
+        let review = SwarmReview()
+        let lead = try #require(fixture.store.session(swarm.id))
+        await review.load(.init(pairs: fixture.swarms.pairs(worker: lead, coordinator: host),
+                                saved: nil, delivered: false, busy: false, refresh: 0))
+        #expect(review.blocker(for: empty, in: fixture.swarms) != nil)
+        try await report(in: swarm, fixture: fixture)
+        let ready = try #require(fixture.swarms.swarm(swarm.id))
+        #expect(review.blocker(for: ready, in: fixture.swarms) == nil)
+        #expect(review.projects.isEmpty)
+        #expect(SwarmRunSummary(ready, state: fixture.swarms.state, question: { _ in nil }).standing().tone == .needsYou)
+        for session in [host.id, swarm.id] {
+            fixture.busy = [session]
+            #expect(review.blocker(for: ready, in: fixture.swarms) != nil)
+        }
+        fixture.busy = []
+        let dialogs = DialogPresenter()
+        SwarmActions.confirmEnd(ready, sessionID: host.id, store: fixture.store, swarms: fixture.swarms, dialogs: dialogs)
+        try #require(await waitUntil { dialogs.current?.impact != nil })
+        let rows = try #require(dialogs.current?.impact?.rows)
+        #expect(rows.contains { $0.title.contains("report") && !$0.kept })
+        #expect(rows.contains { $0.title.contains("conversation") && $0.kept })
+        dialogs.dismiss()
+        #expect(fixture.swarms.swarm(swarm.id)?.report == ready.report)
+        let turns = fixture.delivered.count
+        _ = try await fixture.swarms.handBack(swarm.id).get()
+        #expect(fixture.delivered.count == turns)
+        let delivered = try #require(fixture.swarms.swarm(swarm.id))
+        #expect(delivered.handBackRanges == [])
+        #expect(SwarmRunSummary(delivered, state: fixture.swarms.state, question: { _ in nil }).standing().tone == .finished)
+        #expect(review.blocker(for: delivered, in: fixture.swarms) != nil)
+    }
+
     // A swarm that looked into something hands back what it found, and the session's own
     // uncommitted edits are no reason to refuse, since nothing is merged.
     @Test func aReportAloneCanBeHandedBack() async throws {
@@ -433,6 +514,8 @@ struct SwarmHostingTests {
         _ = try await fixture.swarms.handBack(swarm.id).get()
         try await fixture.swarms.end(swarm.id).get()
 
+        let receipt = try #require(lines(of: host.id, in: fixture).last)
+        #expect(receipt.kind == .handedBack && receipt.report?.contains("Moved retries onto the outbox") == true)
         #expect(fixture.swarms.takeStopNote(for: host.id)?.contains("Moved retries onto the outbox") == true)
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
     }
