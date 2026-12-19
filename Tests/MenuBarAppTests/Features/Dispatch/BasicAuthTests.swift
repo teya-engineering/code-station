@@ -118,8 +118,7 @@ struct BasicAuthTests {
 
     private func authStore(keychain: Vault) -> DispatchAuthStore {
         DispatchAuthStore(storeURL: storeURL,
-                          keychain: keychain.client,
-                          siteDefaults: SiteDefaults())
+                          keychain: keychain.client)
     }
 
     private var storeURL: URL {

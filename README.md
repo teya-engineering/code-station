@@ -62,14 +62,6 @@ There is no download for `station-engine` yet. You build it from source, on the 
 
 See [Running the engine without the app](docs/headless-engine.md) to build, install and connect.
 
-## Team configuration
-
-Code Station can optionally load a site configuration with the environments, API access, MCP presets, skills marketplace, starter requests, and shortcuts that belong to your organisation. Every section is optional, and the rest of the app works without a configuration file.
-
-Teya users can import [`github.com/saltpay/code-station-settings`](https://github.com/saltpay/code-station-settings) during first-launch setup. To create a configuration for another organisation, start with [`site-defaults.example.json`](site-defaults.example.json).
-
-See the [site configuration guide](docs/site-configuration.md) for import options, lookup rules, build integration, and the field reference.
-
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, tests, architecture, and project conventions.

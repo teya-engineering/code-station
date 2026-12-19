@@ -119,7 +119,7 @@ struct PromptShortcutTests {
 
     @Test func creatingBothKindsFromChatKeepsTheComposerAndScopesIntact() {
         let scratch = ScratchDirectory(prefix: "prompt-shortcut-creation")
-        let shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"), siteDefaults: SiteDefaults())
+        let shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
         let composer = SessionComposerStore()
         let session = UUID()
         let project = UUID()

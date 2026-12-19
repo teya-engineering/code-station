@@ -17,7 +17,7 @@ struct TroubleshootRequest {
 
     init(problem: String, incidentTime: String = "",
          environment: TroubleshootEnvironment? = nil,
-         liveEnvironments: [TroubleshootEnvironment] = TroubleshootEnvironment.live(),
+         liveEnvironments: [TroubleshootEnvironment] = TroubleshootEnvironment.live,
          projects: [String],
          skills: [String] = [], mcpServersEnabled: Bool, mcpServerNames: [String] = [],
          agent: AgentKind) {

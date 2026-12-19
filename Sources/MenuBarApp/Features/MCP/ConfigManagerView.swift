@@ -10,10 +10,6 @@ struct ConfigManagerView: View {
     @Environment(CodexCodeManager.self) private var codex
     @Environment(CopilotCodeManager.self) private var copilot
     @Environment(\.dismiss) private var dismiss
-    // Read once when the view opens, so the add button and its menu always agree on
-    // which presets there are.
-    @State private var presetGroups = SiteDefaults.current.mcpPresetGroups
-    @State private var addingPresetGroup: SiteDefaults.MCP.PresetGroup?
     @State private var showingAddJSON = false
     @State private var grafanaExpanded = false
     @State private var expandedAgents: Set<AgentKind> = []
@@ -53,7 +49,6 @@ struct ConfigManagerView: View {
         .frame(width: 940, height: 640)
         .background(Theme.background)
         .headerNote(note, top: Theme.headerHeight + 8, trailing: Space.xxl)
-        .sheet(item: $addingPresetGroup) { AddServerView(group: $0).appOverlays() }
         .sheet(isPresented: $showingAddJSON) { AddJSONServerView() }
         // The file is read again each time this view appears, as a sheet or as the
         // Servers tab, so a change made outside the app shows here and an edit made here
@@ -215,7 +210,7 @@ struct ConfigManagerView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Space.lg)
                     .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.black.opacity(0.88)))
-                    .addServerTrigger(addServerMenuEntries)
+                    .addServerTrigger { showingAddJSON = true }
 
                 HStack(spacing: Space.sm) {
                     Text("Config file")
@@ -365,14 +360,6 @@ struct ConfigManagerView: View {
 
     private var collapsedPath: String { store.configURL.path.abbreviatedPath }
 
-    private var addServerMenuEntries: [MenuEntry] {
-        presetGroups.map { group in
-            .item(group.addTitle) { addingPresetGroup = group }
-        } + [
-            .item("Add MCP server") { showingAddJSON = true }
-        ]
-    }
-
     private func refreshIntegrations() {
         claude.refresh()
         claude.checkHealth()
@@ -396,7 +383,7 @@ struct ConfigManagerView: View {
                 .transition(.fadeIn)
         } else {
             EmptyDetail(hasServers: !store.servers.isEmpty || !agentConfiguredServers.isEmpty,
-                        addEntries: addServerMenuEntries)
+                        addServer: { showingAddJSON = true })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.fadeIn)
         }
@@ -618,7 +605,7 @@ private struct AgentConfiguredServerRow: View {
 
 private struct EmptyDetail: View {
     let hasServers: Bool
-    let addEntries: [MenuEntry]
+    let addServer: () -> Void
 
     var body: some View {
         VStack(spacing: Space.lg) {
@@ -634,25 +621,18 @@ private struct EmptyDetail: View {
                     .padding(.horizontal, Space.xl)
                     .padding(.vertical, Space.md)
                     .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.black.opacity(0.88)))
-                    .addServerTrigger(addEntries)
+                    .addServerTrigger(addServer)
             }
         }
     }
 }
 
 private extension View {
-    // A menu with a single row would only ask the user to pick the only choice there is,
-    // so the click runs that row instead.
-    @ViewBuilder
-    func addServerTrigger(_ entries: [MenuEntry]) -> some View {
-        if entries.count == 1, case .item(let item) = entries[0], let handler = item.handler {
-            Button(action: handler) {
-                contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .hoverLift()
-        } else {
-            hoverLift().appMenu { entries }
+    func addServerTrigger(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .hoverLift()
     }
 }

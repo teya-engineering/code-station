@@ -2,12 +2,12 @@ import Foundation
 import StationCore
 
 // One file that carries a person's setup to another Mac. It holds what they built up over
-// time - preferences, bots, the configuration, shortcuts, requests and the project list -
+// time - preferences, bots, shortcuts, requests and the project list -
 // and leaves out what only makes sense on this Mac: sessions, transcripts, worktrees and
 // anything kept in the Keychain.
 struct AppBackup: Codable, Equatable, Sendable {
     enum Part: String, Codable, CaseIterable, Identifiable, Sendable {
-        case preferences, bots, configuration, shortcuts, requests, projects
+        case preferences, bots, shortcuts, requests, projects
 
         var id: String { rawValue }
 
@@ -15,7 +15,6 @@ struct AppBackup: Codable, Equatable, Sendable {
             switch self {
             case .preferences: "Preferences"
             case .bots: "Bots"
-            case .configuration: "Configuration"
             case .shortcuts: "Shortcuts"
             case .requests: "Requests and environments"
             case .projects: "Projects and workspaces"
@@ -30,7 +29,6 @@ struct AppBackup: Codable, Equatable, Sendable {
             switch self {
             case .preferences: false
             case .bots: fileName.hasPrefix(AppBackup.botPrefix)
-            case .configuration: fileName == SiteDefaults.fileName
             case .shortcuts: fileName == "shortcuts.json"
             case .requests: fileName == "dispatch.json" || fileName == "dispatch-auth.json"
             case .projects: fileName == AppBackup.projectsFile
@@ -60,13 +58,12 @@ struct AppBackup: Codable, Equatable, Sendable {
 
     // MARK: - Export
 
-    static func make(configuration: Data,
-                     support: URL = AppPaths.support,
+    static func make(support: URL = AppPaths.support,
                      projectsURL: URL = ProjectStore.defaultStoreURL,
                      defaults: UserDefaults = .standard,
                      domain: String = AppPaths.bundleID,
                      now: Date = .now) throws -> AppBackup {
-        var files = [SiteDefaults.fileName: configuration]
+        var files: [String: Data] = [:]
         for name in ["shortcuts.json", "dispatch.json", "dispatch-auth.json"] {
             if let data = try PersistentFile.readIfPresent(support.appendingPathComponent(name)) {
                 files[name] = data
@@ -124,7 +121,7 @@ struct AppBackup: Codable, Equatable, Sendable {
     // to AppKit stay behind. Everything else is a choice the person made.
     static let machineKeys: Set<String> = [
         "selectedSessionID", "selectedProjectID", "selectedWorkspaceID",
-        Preferences.hasCompletedOnboarding.key, "siteDefaultsPath", "appUpdateLastCheck",
+        Preferences.hasCompletedOnboarding.key, "appUpdateLastCheck",
         "cachedAppUpdateRelease", Preferences.dismissedAppUpdateVersion.key,
         "dayRibbonEntranceDay"
     ]
@@ -132,7 +129,8 @@ struct AppBackup: Codable, Equatable, Sendable {
                                           "skillsLastRefresh"]
 
     // Retired settings can remain in older preferences and backups.
-    private static let retiredKeys: Set<String> = ["workingSetVisibility", "opensWorkingSetByDefault"]
+    private static let retiredKeys: Set<String> = ["workingSetVisibility", "opensWorkingSetByDefault",
+                                                   "siteDefaultsPath"]
 
     static func isPortable(_ key: String) -> Bool {
         !machineKeys.contains(key) && !retiredKeys.contains(key)
@@ -140,15 +138,6 @@ struct AppBackup: Codable, Equatable, Sendable {
     }
 
     // MARK: - Import
-
-    // A backup names its format at the top, and a team configuration never does, so one
-    // file chooser can take either.
-    static func isBackup(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return false }
-        return object["format"] as? String == formatName
-    }
 
     static func read(_ url: URL) throws -> AppBackup {
         let data: Data
@@ -231,7 +220,10 @@ struct AppBackup: Codable, Equatable, Sendable {
                 try PersistentFile.removeIfPresent(support.appendingPathComponent(name))
             }
         }
-        for (name, data) in files where name != Self.projectsFile {
+        // Only files a part still owns are restored, so a file the app no longer reads
+        // in an older backup is left out.
+        for (name, data) in files where name != Self.projectsFile
+            && Part.allCases.contains(where: { $0.owns(name) }) {
             // A name is only ever a file in the data folder, never a path out of it.
             guard name == URL(fileURLWithPath: name).lastPathComponent, !name.hasPrefix(".") else {
                 continue
@@ -239,9 +231,6 @@ struct AppBackup: Codable, Equatable, Sendable {
             let restored = name == "shortcuts.json"
                 ? try ShortcutStore.remappingProjects(in: data, using: projectIDs) : data
             try PersistentFile.write(restored, to: support.appendingPathComponent(name))
-        }
-        if files[SiteDefaults.fileName] != nil {
-            Preferences.setSiteDefaultsURL(nil, in: defaults)
         }
     }
 
@@ -320,10 +309,6 @@ struct AppBackup: Codable, Equatable, Sendable {
         case .bots:
             return counted(files.keys.count { Part.bots.owns($0) && $0.hasSuffix(".png") },
                            "picture")
-        case .configuration:
-            return files[SiteDefaults.fileName]
-                .flatMap { try? SiteDefaults.decode($0, from: URL(fileURLWithPath: SiteDefaults.fileName)) }
-                .map(\.summary) ?? "Shared configuration"
         case .shortcuts:
             return counted(count("shortcuts", in: "shortcuts.json"), "shortcut")
         case .requests:

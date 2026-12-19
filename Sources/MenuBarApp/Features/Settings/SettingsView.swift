@@ -363,7 +363,7 @@ struct SettingsView: View {
             mobileAccess
         case .advanced:
             VStack(alignment: .leading, spacing: Space.xxl) {
-                SiteConfigurationSection(skills: skills)
+                BackupSection().id(SettingsSearchTarget.advancedBackup.id)
                 ChoiceBlock("DIAGNOSTICS") {
                     SettingsCard {
                         log

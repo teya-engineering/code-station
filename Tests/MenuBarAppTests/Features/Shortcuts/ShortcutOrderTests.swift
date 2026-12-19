@@ -8,7 +8,7 @@ struct ShortcutOrderTests {
     private let scratch = ScratchDirectory(prefix: "shortcut-order-tests")
 
     private func store(_ url: URL) -> ShortcutStore {
-        ShortcutStore(storageURL: url, siteDefaults: SiteDefaults())
+        ShortcutStore(storageURL: url)
     }
 
     @Test func movesAnIDToAPosition() {
@@ -146,7 +146,7 @@ struct ShortcutLibraryOrderTests {
     // Settings shows only the shared shortcuts, so a move there must not shift a
     // project's own shortcut out of its place in the saved file.
     @Test func libraryMovesLeaveProjectShortcutsInPlace() throws {
-        let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"), siteDefaults: SiteDefaults())
+        let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
         let project = UUID()
         let build = try #require(store.add(name: "Build", text: "make"))
         let deploy = try #require(store.add(name: "Deploy", text: "make deploy", projectID: project))
@@ -171,13 +171,13 @@ struct ShortcutLibraryOrderTests {
         ]}
         """.utf8).write(to: url)
 
-        let store = ShortcutStore(storageURL: url, siteDefaults: SiteDefaults())
+        let store = ShortcutStore(storageURL: url)
         #expect(store.libraryShortcuts().map(\.id) == [review, build, lint])
         let saved = try String(contentsOf: url, encoding: .utf8)
         #expect(!saved.contains("favorite"))
 
         #expect(store.moveInLibrary(lint, to: 0))
-        let reloaded = ShortcutStore(storageURL: url, siteDefaults: SiteDefaults())
+        let reloaded = ShortcutStore(storageURL: url)
         #expect(reloaded.libraryShortcuts().map(\.id) == [lint, review, build])
     }
 

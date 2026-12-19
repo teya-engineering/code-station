@@ -34,9 +34,6 @@ Icon?
 # Worktrees the app creates at runtime
 .conductor/
 
-# Your own organisation's settings, folded into the bundle by build-app.sh
-/site-defaults.json
-
 # Personal distribution configuration and release wrapper
 /distribute-app.local.sh
 

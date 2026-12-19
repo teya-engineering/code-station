@@ -21,7 +21,7 @@ struct TerminalScrollbackSettingsTests {
         #expect(shell.screenText().contains("line-0\n"))
         follow(settings, shell: shell)
 
-        let view = SettingsView(skills: SkillsManager(preferences: preferences, siteSkills: { nil }))
+        let view = SettingsView(skills: SkillsManager(preferences: preferences))
             .environment(store)
             .environment(SessionRunner(store: store, preferences: preferences,
                                        persistentAgentSessions: false, paths: [:]))

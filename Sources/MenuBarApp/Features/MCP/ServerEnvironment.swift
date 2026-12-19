@@ -12,12 +12,11 @@ struct ServerEnvironmentChoice: Identifiable, Equatable {
 
     static let any = ServerEnvironmentChoice(tag: "", title: "Any")
 
-    // A tag the site file has stopped naming is kept on the end of the list, so a server
+    // A tag outside the known environments is kept on the end of the list, so a server
     // carrying one still shows what it says instead of reading as if it had none.
-    static func all(including tag: String = "",
-                    in defaults: SiteDefaults = .current) -> [ServerEnvironmentChoice] {
-        var choices = [any] + defaults.deployEnvironments.map {
-            ServerEnvironmentChoice(tag: $0.name, title: $0.label)
+    static func all(including tag: String = "") -> [ServerEnvironmentChoice] {
+        var choices = [any] + DeployEnvironment.all.map {
+            ServerEnvironmentChoice(tag: $0.name, title: $0.title)
         }
         if !tag.isEmpty, !choices.contains(where: { $0.tag == tag }) {
             choices.append(ServerEnvironmentChoice(tag: tag, title: tag))
@@ -25,8 +24,8 @@ struct ServerEnvironmentChoice: Identifiable, Equatable {
         return choices
     }
 
-    static func title(for tag: String, in defaults: SiteDefaults = .current) -> String {
-        all(including: tag, in: defaults).first { $0.tag == tag }?.title ?? any.title
+    static func title(for tag: String) -> String {
+        all(including: tag).first { $0.tag == tag }?.title ?? any.title
     }
 
     var subtitle: String {

@@ -3,7 +3,7 @@ import Testing
 @testable import MenuBarApp
 @testable import StationCore
 
-private let testEnvironment = ApiEnvironment(name: "test")
+private let testEnvironment = ApiEnvironment(DeployEnvironment.all[0])
 
 @Suite(.serialized)
 struct DispatchRunnerTests {
@@ -284,17 +284,17 @@ struct DispatchRunnerTests {
     private func authStore(in scratch: ScratchDirectory, session: URLSession,
                            grant: GrantType = .authorizationCodePKCE,
                            refreshToken: String? = "refresh") throws -> DispatchAuthStore {
-        let defaults = SiteDefaults(
-            dispatch: .init(oauth: .init(grant: grant, authURL: "https://id.example.test/authorize",
-                                         tokenURL: "https://id.example.test/token", clientID: "client")),
-            environments: [.init(name: testEnvironment.name)])
+        let config = OAuthConfig(grant: grant, authURL: "https://id.example.test/authorize",
+                                 tokenURL: "https://id.example.test/token", clientID: "client")
         let expired = OAuthToken(accessToken: "expired", refreshToken: refreshToken, tokenType: "Bearer",
-                                 expiresAt: .now, obtainedAt: .now, identity: defaults.dispatchOAuth.identity)
+                                 expiresAt: .now, obtainedAt: .now, identity: config.identity)
         let encoded = String(decoding: try PersistentFile.makeEncoder().encode(expired), as: UTF8.self)
         let keychain = KeychainClient(read: { [.dispatchToken(for: testEnvironment.name): encoded] },
                                       write: { _ in })
-        return DispatchAuthStore(storeURL: scratch.path("auth.json"), keychain: keychain,
-                                 siteDefaults: defaults, session: session, openInBrowser: { _ in })
+        let store = DispatchAuthStore(storeURL: scratch.path("auth.json"), keychain: keychain,
+                                      session: session, openInBrowser: { _ in })
+        store.setConfig(config, for: testEnvironment)
+        return store
     }
 
     private func stubConfiguration() -> URLSessionConfiguration {

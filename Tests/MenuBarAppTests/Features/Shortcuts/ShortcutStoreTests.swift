@@ -8,13 +8,10 @@ struct ShortcutStoreTests {
     private let scratch = ScratchDirectory(prefix: "shortcut-store-tests")
     private var url: URL { scratch.path("shortcuts.json") }
 
-    // The shortcuts a first run starts with come from the site file, and the tests run
-    // without one, so a fresh store is empty and writes nothing until it is edited.
-    @Test func startsFromTheSiteFileWhenNoFileExists() {
+    @Test func startsEmptyAndWritesNothingWhenNoFileExists() {
         let store = ShortcutStore(storageURL: url)
 
-        #expect(store.shortcuts.map(\.name)
-            == SiteDefaults.current.startingShortcuts.map(\.name))
+        #expect(store.shortcuts.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
@@ -469,7 +466,7 @@ struct ShortcutStoreTests {
     }
 
     private func emptyStore(_ url: URL) -> ShortcutStore {
-        ShortcutStore(storageURL: url, siteDefaults: SiteDefaults())
+        ShortcutStore(storageURL: url)
     }
 
 }

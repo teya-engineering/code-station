@@ -78,7 +78,6 @@ All docs live in [`docs/`](docs). The decisions behind how the app is built are 
 - [Agent sessions](docs/adrs/0002-agent-sessions.md)
 - [Projects, workspaces and worktrees](docs/adrs/0003-projects-workspaces-and-worktrees.md)
 - [Local data and processes](docs/adrs/0004-local-data-and-processes.md)
-- [Site configuration](docs/adrs/0005-site-configuration.md)
 - [Own design system](docs/adrs/0006-own-design-system.md)
 - [Dispatch requests](docs/adrs/0007-dispatch-requests.md)
 - [Evidence blocks](docs/adrs/0008-evidence-blocks.md)
@@ -93,7 +92,6 @@ All docs live in [`docs/`](docs). The decisions behind how the app is built are 
 Guides for working on specific areas:
 
 - [Design system](docs/design-system.md) - tokens, shared parts and motion. Read it before changing anything a person can see.
-- [Site configuration](docs/site-configuration.md) - the organisation settings file and every field in it.
 - [Releases](docs/releases.md) - how to cut a release or hand out a quick build.
 
 Read the ADR for an area before changing an established pattern. When a change alters a decision, update its ADR in the same change so it describes what is true now.

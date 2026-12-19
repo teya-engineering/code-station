@@ -39,8 +39,7 @@ enum SettingsSearchTarget: String, Hashable {
     case secondOpinionFocus
     case secondOpinionReading
     case secondOpinionAccess
-    case advancedConfiguration
-    case advancedImport
+    case advancedBackup
     case advancedSessionLog
     case advancedExperimental
     case mobileAccess
@@ -165,11 +164,7 @@ enum SettingsSearchIndex {
                "second opinion review context project files conversation chat answer design source html handoff theme comparison head branch defaults"),
         result("Use your MCP servers", .secondOpinion, .secondOpinionAccess,
                "second opinion review reviewer mcp servers tools access read only logs dashboards docs"),
-        result("Current configuration", .advanced, .advancedConfiguration,
-               "json environments api access credentials oauth shared defaults starter requests mcp presets skills marketplace shortcuts export backup"),
-        result("Import", .advanced, .advancedImport,
-               "import backup restore reset repository url github load choose file aspects team configuration"),
-        result("Move to another Mac", .advanced, .advancedImport,
+        result("Move to another Mac", .advanced, .advancedBackup,
                "export import backup restore laptop migrate transfer new computer"),
         result("Session log", .advanced, .advancedSessionLog,
                "system open reveal stuck diagnostics debug troubleshoot"),

@@ -115,11 +115,11 @@ struct TroubleshootDiagnosisStrip: View {
         .layoutPriority(1)
     }
 
-    // The deployment the brief named, looked up again so a renamed title in the site file
-    // shows as it is now. A session from before the name was kept shows no environment.
+    // The deployment the brief named, looked up by name. A session from before the name
+    // was kept, or one that names an environment the app no longer has, shows none.
     private var environment: TroubleshootEnvironment? {
         guard let name = session.troubleshootEnvironment else { return nil }
-        return TroubleshootEnvironment.all().first { $0.name == name }
+        return TroubleshootEnvironment.all.first { $0.name == name }
             ?? TroubleshootEnvironment(name: name, title: name)
     }
 }

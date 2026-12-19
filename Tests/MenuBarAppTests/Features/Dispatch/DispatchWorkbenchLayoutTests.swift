@@ -9,9 +9,9 @@ struct DispatchWorkbenchLayoutTests {
     @Test(arguments: [CGFloat(640), CGFloat(1020)], [false, true])
     @MainActor func workbenchFitsItsSheet(width: CGFloat, dark: Bool) async throws {
         let scratch = ScratchDirectory(prefix: "dispatch-layout")
-        let store = DispatchStore(storeURL: scratch.path("requests.json"), siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: scratch.path("requests.json"))
         let auth = DispatchAuthStore(storeURL: scratch.path("auth.json"),
-                                     keychain: KeychainClient(read: { [:] }, write: { _ in }), siteDefaults: SiteDefaults())
+                                     keychain: KeychainClient(read: { [:] }, write: { _ in }))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [WorkbenchPreviewProtocol.self]
         let runner = DispatchRunner(sessionConfiguration: configuration)

@@ -12,10 +12,9 @@ import StationCore
 @Observable
 final class DispatchAuthStore {
     var active: ApiEnvironment { didSet { if active != oldValue { saver.schedule() } } }
-    private(set) var environments: [ApiEnvironment]
+    let environments: [ApiEnvironment]
     private var configurations: [ApiEnvironment: OAuthConfig]
     private var environmentProperties: [String: [EnvironmentProperty]] = [:]
-    private var siteOAuth: OAuthConfig
 
     private(set) var tokens: [ApiEnvironment: OAuthToken] = [:]
     private(set) var basicPasswords: [UUID: String] = [:]
@@ -53,7 +52,7 @@ final class DispatchAuthStore {
     }
 
     init(storeURL: URL? = nil, keychain: KeychainClient = .live,
-         siteDefaults: SiteDefaults = .current, session: URLSession = .shared,
+         session: URLSession = .shared,
          openInBrowser: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.storeURL = storeURL ?? Self.defaultStoreURL()
         self.keychain = keychain
@@ -77,14 +76,9 @@ final class DispatchAuthStore {
             loadFailures.append(PersistentFile.loadMessage(for: self.storeURL, error: error))
         }
 
-        let environments = siteDefaults.deployEnvironments.map(ApiEnvironment.init)
-        let legacyNames = siteDefaults.dispatchEnvValues
-        let legacyStagingEnvironment = environments.first { $0.name == legacyNames.staging }
-            ?? environments.first { !$0.isDangerous }
-            ?? environments[0]
-        let legacyProductionEnvironment = environments.first { $0.name == legacyNames.production }
-            ?? environments.first { $0.isDangerous }
-            ?? environments.last!
+        let environments = DeployEnvironment.all.map(ApiEnvironment.init)
+        let legacyStagingEnvironment = environments.first { !$0.isDangerous } ?? environments[0]
+        let legacyProductionEnvironment = environments.first { $0.isDangerous } ?? environments.last!
         var configurations: [ApiEnvironment: OAuthConfig] =
             (saved?.configurations ?? [:]).reduce(into: [:]) { result, entry in
             let environment = environments.first { $0.name == entry.key }
@@ -96,7 +90,7 @@ final class DispatchAuthStore {
             configurations[legacyProductionEnvironment] = legacySaved.production
         }
         for environment in environments where configurations[environment] == nil {
-            configurations[environment] = siteDefaults.dispatchOAuth
+            configurations[environment] = OAuthConfig()
         }
 
         var tokens: [ApiEnvironment: OAuthToken] = [:]
@@ -147,7 +141,6 @@ final class DispatchAuthStore {
         active = environments.first { $0.name == activeName } ?? environments[0]
         self.environments = environments
         self.configurations = configurations
-        siteOAuth = siteDefaults.dispatchOAuth
         self.tokens = tokens
         basicPasswords = keychainValues.reduce(into: [:]) { passwords, entry in
             if let requestID = entry.key.basicPasswordRequestID {
@@ -213,65 +206,14 @@ final class DispatchAuthStore {
         ])
     }
 
-    func applySiteDefaults(_ defaults: SiteDefaults) {
-        updateEnvironments(from: defaults)
-        guard defaults.dispatch?.oauth != nil else {
-            save()
-            return
-        }
-        resetSiteAccess(to: defaults, updatingEnvironments: false)
-    }
-
-    func applyEnvironments(from defaults: SiteDefaults) {
-        updateEnvironments(from: defaults)
-        save()
-    }
-
-    // Unlike startup seeding, an explicit reset is allowed to clear shared provider
-    // fields. Secrets and the few personal transport choices never belong to the shared
-    // configuration and remain untouched.
-    func resetSiteAccess(to defaults: SiteDefaults) {
-        resetSiteAccess(to: defaults, updatingEnvironments: true)
-    }
-
-    private func resetSiteAccess(to defaults: SiteDefaults, updatingEnvironments: Bool) {
-        if updatingEnvironments { updateEnvironments(from: defaults) }
-        let oauth = defaults.dispatchOAuth
-        siteOAuth = oauth
-        // These fields are personal or are not represented by the site file. Importing
-        // shared provider settings must not silently reset them.
-        for environment in environments {
-            let current = config(for: environment)
-            var reset = oauth
-            reset.clientSecret = current.clientSecret
-            reset.state = current.state
-            reset.headerPrefix = current.headerPrefix
-            reset.clientAuth = current.clientAuth
-            configurations[environment] = reset
-        }
-        save()
-    }
-
     func config(for env: ApiEnvironment) -> OAuthConfig {
-        configurations[env] ?? siteOAuth
+        configurations[env] ?? OAuthConfig()
     }
 
     func setConfig(_ config: OAuthConfig, for env: ApiEnvironment) {
         guard configurations[env] != config else { return }
         configurations[env] = config
         saver.schedule()
-    }
-
-    private func updateEnvironments(from defaults: SiteDefaults) {
-        let updated = defaults.deployEnvironments.map(ApiEnvironment.init)
-        let removed = Set(environments).subtracting(updated)
-        for environment in removed { cancelAuthentication(environment) }
-        for environment in updated where configurations[environment] == nil {
-            configurations[environment] = defaults.dispatchOAuth
-        }
-        active = updated.first { $0.name == active.name } ?? updated[0]
-        environments = updated
-        siteOAuth = defaults.dispatchOAuth
     }
 
     func isAuthenticated(for env: ApiEnvironment) -> Bool {

@@ -174,7 +174,7 @@ struct TroubleshootTabView: View {
     }
 
     private var environmentMenu: [MenuEntry] {
-        let options: [MenuEntry] = TroubleshootEnvironment.all().map { option in
+        let options: [MenuEntry] = TroubleshootEnvironment.all.map { option in
             let name = option.title.lowercased() == option.name.lowercased() ? nil : option.name
             let danger = option.isDangerous
                 ? "the agent is told to keep every check read-only" : nil

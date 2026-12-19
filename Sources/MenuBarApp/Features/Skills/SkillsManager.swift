@@ -23,10 +23,9 @@ final class SkillsManager {
     @ObservationIgnored private let preferences: UserDefaults
 
     private var configurationRevision = 0
-    private let siteSkills: () -> SiteDefaults.Skills?
     private let persistExclusions: ([String]) throws -> Void
 
-    // Exclusions also cover legacy and site-provided sources, which can return on relaunch.
+    // Exclusions also cover the legacy single marketplace setting, which can return on relaunch.
     private var excludedMarketplaces: Set<String> {
         Set(preferences.stringArray(forKey: "skillsExcludedMarketplaces") ?? [])
     }
@@ -37,12 +36,6 @@ final class SkillsManager {
         if let selected = Preferences.skillsMarketplace(in: preferences), selected.isValid,
            !saved.contains(where: { $0.marketplace == selected.marketplace }) {
             saved.append(selected)
-        }
-        if let skills = siteSkills() {
-            let site = SkillMarketplaceConfiguration.siteDefault(skills)
-            if site.isValid, !saved.contains(where: { $0.marketplace == site.marketplace }) {
-                saved.insert(site, at: 0)
-            }
         }
         return saved.filter { !excludedMarketplaces.contains($0.marketplace) }
     }
@@ -87,12 +80,10 @@ final class SkillsManager {
 
     init(cacheURL: URL? = nil, preferences: UserDefaults = .standard,
          shelves: [SkillHost: SkillShelf] = SkillShelf.standard,
-         persistExclusions: (([String]) throws -> Void)? = nil,
-         siteSkills: @escaping () -> SiteDefaults.Skills? = { SiteDefaults.current.skills }) {
+         persistExclusions: (([String]) throws -> Void)? = nil) {
         cacheURLOverride = cacheURL
         self.shelves = shelves
         self.preferences = preferences
-        self.siteSkills = siteSkills
         self.persistExclusions = persistExclusions ?? { names in
             let key = "skillsExcludedMarketplaces"
             let previous = preferences.object(forKey: key)

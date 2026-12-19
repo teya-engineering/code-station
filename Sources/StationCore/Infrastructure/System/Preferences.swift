@@ -506,22 +506,6 @@ package enum Preferences {
         store.set(paths, forKey: "openInAddedAppPaths")
     }
 
-    // A saved external site file sits ahead of the conventional and bundled locations.
-    // Imported first-run configuration uses the conventional Application Support file.
-    package static func siteDefaultsURL(in store: UserDefaults = .standard) -> URL? {
-        store.string(forKey: "siteDefaultsPath").map {
-            URL(fileURLWithPath: $0).standardizedFileURL
-        }
-    }
-
-    package static func setSiteDefaultsURL(_ url: URL?, in store: UserDefaults = .standard) {
-        guard let url else {
-            store.removeObject(forKey: "siteDefaultsPath")
-            return
-        }
-        store.set(url.standardizedFileURL.path, forKey: "siteDefaultsPath")
-    }
-
     package static let secondOpinionPlacement = Preference("secondOpinionPlacement",
                                                    fallback: SecondOpinionPlacement.everywhere)
 

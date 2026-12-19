@@ -60,7 +60,7 @@ struct ShortcutLibraryTests {
     @Test func failedSaveKeepsTheLibraryAndDraftIntact() throws {
         let url = scratch.path("shortcuts.json")
         try Data("invalid".utf8).write(to: url)
-        let store = ShortcutStore(storageURL: url, siteDefaults: SiteDefaults())
+        let store = ShortcutStore(storageURL: url)
         let draft = ShortcutDraft(request: ShortcutEditorRequest())
         draft.value.name = "Build"
         draft.value.text = "make"
@@ -102,7 +102,7 @@ struct ShortcutLibraryTests {
     }
 
     @Test func typeFiltersSearchBothNamesAndBodiesAndKeepTheOrder() {
-        let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"), siteDefaults: SiteDefaults())
+        let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
         let command = Shortcut(name: "Review", text: "make review")
         let prompt = Shortcut(name: "Review changes", text: "Review the diff", kind: .prompt)
         let explain = Shortcut(name: "Explain", text: "Review this code", kind: .prompt)
@@ -114,7 +114,7 @@ struct ShortcutLibraryTests {
 
     @Test(arguments: [ShortcutKind.command, .prompt], [ColorScheme.light, .dark])
     func sheetKeepsItsWidthOverANarrowWindow(kind: ShortcutKind, appearance: ColorScheme) async throws {
-        let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"), siteDefaults: SiteDefaults())
+        let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
         let examples = [
             Shortcut(name: kind == .prompt ? "Review changes" : "Qwen 3",
                      text: kind == .prompt ? "Review the current diff for bugs, missing edge cases, and unclear behavior."

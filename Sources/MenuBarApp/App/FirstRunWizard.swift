@@ -44,14 +44,10 @@ struct FirstRunWizard: View {
     @State private var terminalAgent: AgentKind?
     @State private var terminalReturn = 0
 
-    let onSiteConfigurationLoaded: () -> Void
     let onFinish: () -> Void
 
-    init(initialAgent: AgentKind,
-         onSiteConfigurationLoaded: @escaping () -> Void,
-         onFinish: @escaping () -> Void) {
+    init(initialAgent: AgentKind, onFinish: @escaping () -> Void) {
         _setup = State(initialValue: FirstRunSetup(initialAgent: initialAgent))
-        self.onSiteConfigurationLoaded = onSiteConfigurationLoaded
         self.onFinish = onFinish
     }
 
@@ -65,7 +61,6 @@ struct FirstRunWizard: View {
                 terminalAgent = $0.agent
                 terminalAction = $0
             },
-            applyConfiguration: onSiteConfigurationLoaded,
             finish: finish)
             .sheet(item: $terminalAction, onDismiss: {
                 refresh(terminalAgent)
@@ -98,7 +93,6 @@ struct FirstRunWizardContent: View {
     var terminalReturn = 0
     let refresh: (AgentKind?) -> Void
     let openTerminal: (FirstRunWizard.TerminalAction) -> Void
-    let applyConfiguration: () -> Void
     let finish: (Bool) -> Void
 
     @Environment(DialogPresenter.self) private var dialogs
@@ -126,7 +120,6 @@ struct FirstRunWizardContent: View {
                         Group {
                             switch setup.step {
                             case .agent: agentSetup
-                            case .configuration: configurationSetup
                             case .project: projectSetup
                             }
                         }
@@ -141,19 +134,7 @@ struct FirstRunWizardContent: View {
                     scroll.scrollTo("top", anchor: .top)
                     headingFocused = true
                     focused = .primary
-                    announce("Step \(setup.step.rawValue + 1) of 3: \(setup.step.title)")
-                }
-                .onChange(of: setup.loader.failure) { _, failure in
-                    if let failure {
-                        scroll.scrollTo("import-result", anchor: .bottom)
-                        announce(failure)
-                    }
-                }
-                .onChange(of: setup.loader.selection) { _, selection in
-                    if let selection {
-                        scroll.scrollTo("import-result", anchor: .bottom)
-                        announce("Team settings loaded. \(selection.summary)")
-                    }
+                    announce("Step \(setup.step.rawValue + 1) of \(stepCount): \(setup.step.title)")
                 }
                 .onChange(of: setup.projectFailure) { _, failure in
                     if let failure {
@@ -180,9 +161,6 @@ struct FirstRunWizardContent: View {
                 .map { "\($0.title): \(new[$0]?.label ?? "Checking…")" }
             if !updates.isEmpty { announce(updates.joined(separator: ". ")) }
         }
-        .onChange(of: setup.loader.isLoading) { _, loading in
-            if loading { announce("Loading team settings") }
-        }
         .onChange(of: terminalReturn) { _, _ in
             returnsFocusToAgentAction = state == .checking
             if !returnsFocusToAgentAction { focused = .terminal }
@@ -194,7 +172,7 @@ struct FirstRunWizardContent: View {
             AppMark().frame(width: 37, height: 37).accessibilityHidden(true)
             Text("Teya Code Station").font(.logo(14, weight: 650))
             Spacer()
-            Text("Step \(setup.step.rawValue + 1) of 3")
+            Text("Step \(setup.step.rawValue + 1) of \(stepCount)")
                 .font(Typography.caption)
                 .foregroundStyle(.secondary)
         }
@@ -223,8 +201,10 @@ struct FirstRunWizardContent: View {
         .padding(.top, Space.xxl)
         .padding(.bottom, Space.md)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(setup.step.rawValue + 1) of 3: \(setup.step.title)")
+        .accessibilityLabel("Step \(setup.step.rawValue + 1) of \(stepCount): \(setup.step.title)")
     }
+
+    private var stepCount: Int { FirstRunSetup.Step.allCases.count }
 
     private func heading(_ title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: Space.md) {
@@ -419,54 +399,6 @@ struct FirstRunWizardContent: View {
         }
     }
 
-    private var configurationSetup: some View {
-        @Bindable var loader = setup.loader
-        return VStack(alignment: .leading, spacing: Space.xl) {
-            heading("Do you have team settings?",
-                    detail: "Bring in your team's tools and shortcuts, or start with your own setup.")
-            SettingsCard {
-                OptionRow(title: "Use my own setup", detail: "Add tools and team settings later in Settings.",
-                          selected: !setup.usesTeamSettings) { setup.usesTeamSettings = false }
-                    .disabled(loader.isLoading || setup.appliedConfiguration != nil)
-                    .accessibilityAddTraits(!setup.usesTeamSettings ? [.isSelected] : [])
-                SettingsRowDivider()
-                OptionRow(title: "Load my team's settings",
-                          detail: "Optional. Import from a GitHub repository or a JSON file.",
-                          selected: setup.usesTeamSettings) { setup.usesTeamSettings = true }
-                    .disabled(loader.isLoading)
-                    .accessibilityAddTraits(setup.usesTeamSettings ? [.isSelected] : [])
-            }
-            if setup.usesTeamSettings {
-                SourcePicker(repositoryURL: $loader.repositoryURL,
-                             repositoryTitle: "Load from GitHub",
-                             repositoryDetail: "Use your existing Git access.",
-                             placeholder: "https://github.com/your-team/settings",
-                             fileTitle: "Choose a file", fileDetail: "Choose a settings file on this Mac.",
-                             fileButton: "Choose JSON file", isLoading: loader.isLoading,
-                             loadRepository: loader.loadRepository,
-                             chooseFile: {
-                                 loader.chooseFile(message: "Choose your team's Code Station settings JSON file.")
-                             }, showsOneSource: true)
-                Group {
-                    if let failure = loader.failure {
-                        SourceFailure(failure, lineLimit: nil)
-                    } else if let selection = loader.selection {
-                        SourceLoaded(title: setup.appliedConfiguration == selection
-                                     ? "Team settings applied" : "Team settings loaded",
-                                     detail: "\(selection.sourceName): \(selection.summary)"
-                                     + (setup.appliedConfiguration == selection ? "" : ". Applied when you continue."))
-                    }
-                }
-                .id("import-result")
-                if setup.appliedConfiguration != nil {
-                    notice("Team settings have been applied. You can load another file here or adjust them later in Settings.")
-                }
-            } else {
-                notice("Team settings can include MCP presets, a skills marketplace, API setup, starter requests, and shortcuts. You do not need them to use Code Station.")
-            }
-        }
-    }
-
     private var projectSetup: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             heading("Open your first project",
@@ -499,12 +431,8 @@ struct FirstRunWizardContent: View {
                 }
                 .cardSurface(cornerRadius: Radius.floating)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
-                HStack(spacing: Space.xxl) {
-                    Label(setup.agentWasDeferred ? "Agent setup deferred" : "\(setup.selectedAgent.title) selected",
-                          systemImage: setup.agentWasDeferred ? "clock" : "checkmark")
-                    Label(setup.appliedConfiguration == nil ? "Personal setup" : "Team settings applied",
-                          systemImage: "checkmark")
-                }
+                Label(setup.agentWasDeferred ? "Agent setup deferred" : "\(setup.selectedAgent.title) selected",
+                      systemImage: setup.agentWasDeferred ? "clock" : "checkmark")
                 .font(.system(size: 11 * scale)).foregroundStyle(.secondary)
                 notice("Your project opens next. Create a session when you are ready to ask for your first change.")
             } else {
@@ -560,20 +488,11 @@ struct FirstRunWizardContent: View {
                 .focused($focused, equals: .primary)
             } else {
                 ActionButton(title: "Back", tone: .outlined, height: ControlHeight.xl) {
-                    setup.step = setup.step == .project ? .configuration : .agent
+                    setup.step = .agent
                 }
-                .disabled(setup.loader.isLoading)
-                if setup.step == .configuration {
-                    ActionButton(title: "Continue", tone: .green, height: ControlHeight.xl) {
-                        setup.continueFromConfiguration(didInstall: applyConfiguration)
-                    }
-                    .disabled(!setup.canContinueConfiguration)
+                ActionButton(title: "Open project", tone: .green, height: ControlHeight.xl) { finish(true) }
+                    .disabled(setup.projectURL == nil)
                     .focused($focused, equals: .primary)
-                } else {
-                    ActionButton(title: "Open project", tone: .green, height: ControlHeight.xl) { finish(true) }
-                        .disabled(setup.projectURL == nil)
-                        .focused($focused, equals: .primary)
-                }
             }
         }
         .padding(.horizontal, Space.xxxl)

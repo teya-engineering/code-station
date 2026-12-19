@@ -11,8 +11,7 @@ struct FirstRunLayoutTests {
     func keepsTheFooterInsideAShortWindow(step: FirstRunSetup.Step, scale: CGFloat) {
         let setup = FirstRunSetup(initialAgent: .codex)
         setup.step = step
-        setup.usesTeamSettings = true
-        setup.loader.failure = String(repeating: "The team configuration could not be saved. ", count: 8)
+        setup.projectFailure = String(repeating: "The project folder is no longer available. ", count: 8)
         let measurement = FirstRunMeasurement()
         let host = NSHostingView(rootView: FirstRunSizeProbe(report: { measurement.size = $0 }) {
             content(setup, state: .notInstalled)
@@ -38,14 +37,6 @@ struct FirstRunLayoutTests {
                 try capture(content(setup, state: state), dark: dark,
                             to: destination.appendingPathComponent("agent-\(state)-\(dark).png"))
             }
-            for team in [false, true] {
-                let setup = FirstRunSetup(initialAgent: .codex)
-                setup.step = .configuration
-                setup.usesTeamSettings = team
-                if team { setup.loader.failure = "The configuration could not be saved. Choose another file or try again." }
-                try capture(content(setup, state: .connected), dark: dark,
-                            to: destination.appendingPathComponent("team-\(team)-\(dark).png"))
-            }
             for selected in [false, true] {
                 let setup = FirstRunSetup(initialAgent: .codex)
                 setup.step = .project
@@ -67,7 +58,7 @@ struct FirstRunLayoutTests {
         FirstRunWizardContent(setup: setup,
                               readiness: [.claudeCode: .notInstalled, .codex: state, .copilot: .signInNeeded],
                               refresh: { _ in }, openTerminal: { _ in },
-                              applyConfiguration: {}, finish: { _ in })
+                              finish: { _ in })
     }
 
     private func capture(_ view: some View, dark: Bool, to url: URL,

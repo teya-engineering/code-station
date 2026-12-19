@@ -239,8 +239,7 @@ struct SessionScrollTests {
                     .environment(MobileAccessController(store: harness.store,
                                                         runner: harness.runner,
                                                         gitStats: GitStatsCache()))
-                    .environment(ShortcutStore(storageURL: harness.scratch.path("shortcuts.json"),
-                                               siteDefaults: SiteDefaults()))
+                    .environment(ShortcutStore(storageURL: harness.scratch.path("shortcuts.json")))
                     .environment(GlobalCommandPaletteController())
                     .appOverlays())
             hosting.sizingOptions = []

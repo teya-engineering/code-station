@@ -1,6 +1,6 @@
 import Foundation
 
-// One of the deployments the site file names, as a diagnosis sees it.
+// One of the deployments, as a diagnosis sees it.
 package struct TroubleshootEnvironment: Identifiable, Equatable, Sendable {
     package let name: String
     package let title: String
@@ -12,9 +12,9 @@ package struct TroubleshootEnvironment: Identifiable, Equatable, Sendable {
         self.isDangerous = isDangerous
     }
 
-    package init(_ environment: SiteDefaults.Environment) {
+    package init(_ environment: DeployEnvironment) {
         self.init(name: environment.name,
-                  title: environment.label,
+                  title: environment.title,
                   isDangerous: environment.isDangerous)
     }
 
@@ -26,11 +26,11 @@ package struct TroubleshootEnvironment: Identifiable, Equatable, Sendable {
         title.lowercased() == name.lowercased() ? name : "\(title) (\(name))"
     }
 
-    package static func all(in defaults: SiteDefaults = .current) -> [TroubleshootEnvironment] {
-        defaults.deployEnvironments.map(TroubleshootEnvironment.init)
+    package static var all: [TroubleshootEnvironment] {
+        DeployEnvironment.all.map(TroubleshootEnvironment.init)
     }
 
-    package static func live(in defaults: SiteDefaults = .current) -> [TroubleshootEnvironment] {
-        all(in: defaults).filter(\.isDangerous)
+    package static var live: [TroubleshootEnvironment] {
+        all.filter(\.isDangerous)
     }
 }

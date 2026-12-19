@@ -8,7 +8,7 @@ struct DispatchWorkbenchTests {
 
     @Test @MainActor func restoresSelectionTabsExpansionAndPaneSize() throws {
         let file = scratch.path("requests.json")
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let request = store.add(SavedRequest(name: "Selected"))
         store.workbench.requestTab = .auth
         store.workbench.responseTab = .table
@@ -17,28 +17,28 @@ struct DispatchWorkbenchTests {
         store.togglePin(request.id)
         store.save()
 
-        let reopened = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let reopened = DispatchStore(storeURL: file)
         #expect(reopened.selected?.id == request.id)
         #expect(reopened.selected?.isPinned == true)
         #expect(reopened.workbench == store.workbench)
         reopened.remove(request.id)
-        #expect(DispatchStore(storeURL: file, siteDefaults: SiteDefaults()).selected == nil)
+        #expect(DispatchStore(storeURL: file).selected == nil)
     }
 
     @Test @MainActor func readsOldCollectionsAndDiscardsStaleSelection() throws {
         let file = scratch.path("old.json")
         try Data(#"{"folders":[],"requests":[{"name":"Old request"}]}"#.utf8).write(to: file)
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         #expect(store.requests.count == 1)
         #expect(store.requests[0].isPinned == false)
         #expect(store.workbench.requestTab == .parameters)
         store.selectedID = UUID()
         store.save()
-        #expect(DispatchStore(storeURL: file, siteDefaults: SiteDefaults()).selectedID == nil)
+        #expect(DispatchStore(storeURL: file).selectedID == nil)
     }
 
     @Test @MainActor func searchMatchesNameMethodAndURLWithoutChangingFolderStateOrManualOrder() {
-        let store = DispatchStore(storeURL: scratch.path("search.json"), siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: scratch.path("search.json"))
         let folder = store.addFolder(named: "Payments")
         let first = store.add(SavedRequest(name: "List cafés", url: "https://example.test/payments"), to: folder.id)
         let second = store.add(SavedRequest(name: "Create", method: .post, url: "https://example.test/create"), to: folder.id)

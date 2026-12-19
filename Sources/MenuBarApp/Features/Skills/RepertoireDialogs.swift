@@ -15,12 +15,11 @@ struct AddMarketplaceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             SourcePicker(repositoryURL: $repository,
-                         repositoryTitle: "Git repository", repositoryDetail: "",
                          placeholder: "https://github.com/org/marketplace.git",
-                         fileTitle: "Local file", fileDetail: "", fileButton: "Choose marketplace file",
+                         fileButton: "Choose marketplace file",
                          isLoading: loading || manager.isBusy,
                          loadRepository: checkRepository, chooseFile: chooseFile,
-                         showsOneSource: true, repositoryButton: "Check marketplace",
+                         repositoryButton: "Check marketplace",
                          repositoryHelp: "Use an HTTPS or SSH Git URL. The repository must contain .claude-plugin/marketplace.json.",
                          localFileHelp: "Choose a marketplace JSON file on this Mac.",
                          repositoryChoice: "Git repository", fileChoice: "Local file",

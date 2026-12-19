@@ -169,40 +169,6 @@ package final class ConfigStore {
 
     // MARK: - Mutations
 
-    package func upsert(preset: SiteDefaults.MCP.Preset,
-                environmentValues: [String: String] = [:],
-                headerValues: [String: String] = [:]) {
-        let name = preset.name
-        // The sheet says why and does not offer Add, so this only stops a caller that
-        // skipped it.
-        guard ServerName.isValid(name) else { return }
-        var server = Server(
-            name: name,
-            environmentTag: preset.environmentTag,
-            command: preset.command,
-            args: preset.args ?? [],
-            url: preset.url,
-            type: preset.type,
-            env: preset.env?.map {
-                EnvVar(key: $0.key, value: environmentValues[$0.key] ?? $0.value)
-            } ?? [],
-            headers: preset.headers?.map {
-                EnvVar(key: $0.key, value: headerValues[$0.key] ?? $0.value)
-            } ?? [],
-            disabled: false)
-        if let i = servers.firstIndex(where: { $0.name == name }) {
-            // A preset has no OAuth client, and the one set by hand belongs to the
-            // provider's address, so it stays while the address does.
-            if server.isRemote, servers[i].url == server.url { server.oauth = servers[i].oauth }
-            servers[i] = server
-        } else {
-            servers.append(server)
-            servers.sort { $0.name < $1.name }
-        }
-        selectedID = name
-        save()
-    }
-
     package func setEnvironment(_ tag: String, for id: Server.ID) {
         guard let i = servers.firstIndex(where: { $0.id == id }),
               servers[i].environmentTag != tag else { return }

@@ -431,19 +431,6 @@ struct AppPathsTests {
         #expect(Preferences.hiddenHeaderButtons(in: defaults) == [.preview])
     }
 
-    @Test func storesAndResetsAnExternalSiteConfigurationPath() throws {
-        let defaults = scratchDefaults()
-        let selected = URL(fileURLWithPath: "/tmp/../tmp/team-defaults.json")
-
-        Preferences.setSiteDefaultsURL(selected, in: defaults)
-
-        #expect(Preferences.siteDefaultsURL(in: defaults)?.path == "/tmp/team-defaults.json")
-
-        Preferences.setSiteDefaultsURL(nil, in: defaults)
-        #expect(Preferences.siteDefaultsURL(in: defaults) == nil)
-        #expect(defaults.object(forKey: "siteDefaultsPath") == nil)
-    }
-
     @Test @MainActor func onboardingIsOnlyCompletedAfterTheWizardFinishes() throws {
         let defaults = scratchDefaults()
         let settings = AppSettings(agentAvatarURL: root.appendingPathComponent("avatar.png"),

@@ -7,10 +7,6 @@ if [ "$#" -gt 0 ]; then shift; fi
 APP_NAME="Teya Code Station"
 BUNDLE_ID="com.teya.code-station"
 
-# The organisation settings folded into the bundle. Override this path to select another
-# file; a build with no file is left unconfigured.
-SITE_DEFAULTS="${SITE_DEFAULTS:-site-defaults.json}"
-
 ./Scripts/swiftpm.sh build -c "$CONFIG" "$@"
 BIN="$(./Scripts/swiftpm.sh build -c "$CONFIG" "$@" --show-bin-path)/MenuBarApp"
 
@@ -23,16 +19,6 @@ cp "$BIN" "$APP/Contents/MacOS/MenuBarApp"
 # finds them again once they sit in its Resources folder.
 cp -R "$(dirname "$BIN")/MenuBarApp_MenuBarApp.bundle" "$APP/Contents/Resources/"
 cp -R "$(dirname "$BIN")/MenuBarApp_StationCore.bundle" "$APP/Contents/Resources/"
-
-# A bundle carrying settings is an app that is already set up for whoever it is handed
-# to. The app looks for one fixed name, so whichever file was chosen arrives under it.
-if [ -f "$SITE_DEFAULTS" ]; then
-    RESOURCE_BUNDLE="$APP/Contents/Resources/MenuBarApp_StationCore.bundle"
-    if [ -d "$RESOURCE_BUNDLE/Contents/Resources" ]; then
-        RESOURCE_BUNDLE="$RESOURCE_BUNDLE/Contents/Resources"
-    fi
-    cp "$SITE_DEFAULTS" "$RESOURCE_BUNDLE/site-defaults.json"
-fi
 
 # Regenerate the icon if it is missing, so a fresh clone still gets a Dock icon.
 [ -f Resources/AppIcon.icns ] || swift make-icon.swift

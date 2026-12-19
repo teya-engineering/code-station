@@ -15,9 +15,9 @@ struct ApiEnvironment: Identifiable, Hashable, Sendable {
         self.isDangerous = isDangerous
     }
 
-    init(_ environment: SiteDefaults.Environment) {
+    init(_ environment: DeployEnvironment) {
         self.init(name: environment.name,
-                  label: environment.label,
+                  label: environment.title,
                   isDangerous: environment.isDangerous)
     }
 

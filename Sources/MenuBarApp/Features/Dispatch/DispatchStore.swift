@@ -18,7 +18,6 @@ final class DispatchStore {
         set { workbench.selectedID = newValue }
     }
     private var expandedFolderIDs: Set<UUID> = []
-    private var importedSiteRequestIDs: Set<UUID> = []
 
     // One height for the whole tool, so the pane keeps its size across requests.
     // It lives here rather than in the view, which is remade on every selection.
@@ -38,72 +37,9 @@ final class DispatchStore {
 
     var selected: SavedRequest? { requests.first { $0.id == selectedID } }
 
-    var siteConfigurationRequests: [SiteDefaults.DispatchConfig.Request] {
-        requests.compactMap { request in
-            guard importedSiteRequestIDs.contains(request.id) else { return nil }
-            return SiteDefaults.DispatchConfig.Request(name: request.name,
-                                                       method: request.method,
-                                                       url: request.url)
-        }
-    }
-
-    init(storeURL: URL? = nil, siteDefaults: SiteDefaults = .current) {
+    init(storeURL: URL? = nil) {
         self.storeURL = storeURL ?? Self.defaultStoreURL()
-        load(siteDefaults)
-    }
-
-    func applySiteDefaults(_ defaults: SiteDefaults) {
-        // Without a saved collection, the requests in memory came from the previously
-        // loaded site file and can be replaced. A saved collection belongs to the user,
-        // so an explicit import adds only starter requests it does not already contain.
-        guard FileManager.default.fileExists(atPath: storeURL.path) else {
-            folders = [.default]
-            requests = []
-            seed(from: defaults)
-            save()
-            return
-        }
-
-        var changed = false
-        for var request in defaults.dispatchRequests {
-            guard importedSiteRequestIDs.insert(request.id).inserted else { continue }
-            let alreadySaved = requests.contains {
-                $0.name == request.name && $0.method == request.method && $0.url == request.url
-            }
-            if !alreadySaved {
-                request.folderID = RequestFolder.defaultID
-                requests.append(request)
-            }
-            changed = true
-        }
-        guard changed else { return }
-        expandedFolderIDs.insert(RequestFolder.defaultID)
-        save()
-    }
-
-    // A reset replaces the requests owned by site configuration and leaves requests the
-    // user created in Dispatch alone. The tracked IDs also include site requests the user
-    // deleted, so a reset can restore them without mistaking personal requests for defaults.
-    func resetSiteRequests(to defaults: SiteDefaults) {
-        if let selectedID, importedSiteRequestIDs.contains(selectedID) {
-            self.selectedID = nil
-        }
-        requests.removeAll { importedSiteRequestIDs.contains($0.id) }
-        seed(from: defaults)
-        save()
-    }
-
-    // The site file's starter requests go into Default and are remembered as imported,
-    // so a reset can tell them from the user's own. Default opens when there is
-    // something in it to see.
-    private func seed(from defaults: SiteDefaults) {
-        let siteRequests = defaults.dispatchRequests
-        importedSiteRequestIDs = Set(siteRequests.map(\.id))
-        for var request in siteRequests {
-            request.folderID = RequestFolder.defaultID
-            requests.append(request)
-        }
-        if !siteRequests.isEmpty { expandedFolderIDs.insert(RequestFolder.defaultID) }
+        load()
     }
 
     private static func defaultStoreURL() -> URL {
@@ -298,12 +234,8 @@ final class DispatchStore {
             // Written in folder order rather than set order, so a save that changes
             // nothing writes the same bytes every time.
             let openFolderIDs = folders.map(\.id).filter(expandedFolderIDs.contains)
-            let importedIDs = importedSiteRequestIDs.sorted {
-                $0.uuidString < $1.uuidString
-            }
             try PersistentFile.saveJSON(SavedRequestCollection(folders: folders,
                                                                requests: requests,
-                                                               importedSiteRequestIDs: importedIDs,
                                                                expandedFolderIDs: openFolderIDs,
                                                                workbench: workbench),
                                         to: storeURL)
@@ -316,7 +248,7 @@ final class DispatchStore {
         }
     }
 
-    private func load(_ defaults: SiteDefaults) {
+    private func load() {
         let data: Data?
         do {
             data = try PersistentFile.readIfPresent(storeURL)
@@ -330,7 +262,6 @@ final class DispatchStore {
         guard let data else {
             loadError = nil
             folders = [.default]
-            seed(from: defaults)
             return
         }
 
@@ -339,14 +270,12 @@ final class DispatchStore {
         if let saved = try? decoder.decode(SavedRequestCollection.self, from: data) {
             folders = saved.folders
             requests = saved.requests
-            importedSiteRequestIDs = Set(saved.importedSiteRequestIDs)
             openFolderIDs = saved.expandedFolderIDs
             workbench = saved.workbench
         } else if let saved = try? decoder.decode([SavedRequest].self, from: data) {
             // A file from before folders existed is a bare list of requests.
             folders = []
             requests = saved
-            importedSiteRequestIDs = []
         } else {
             loadError = "The request file at \(storeURL.path) could not be parsed. Fix or remove it before saving changes."
             folders = [.default]
@@ -371,7 +300,6 @@ final class DispatchStore {
         // Folders open closed. Only the ones the user left open come back open, and a
         // folder that has since been deleted is dropped.
         expandedFolderIDs = Set(openFolderIDs).intersection(folderIDs)
-        applySiteDefaults(defaults)
     }
 
     private func validFolderID(_ folderID: UUID?) -> UUID {

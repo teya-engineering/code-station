@@ -6,12 +6,11 @@ import StationCore
 @Observable
 final class FirstRunSetup {
     enum Step: Int, CaseIterable {
-        case agent, configuration, project
+        case agent, project
 
         var title: String {
             switch self {
             case .agent: "Connect an agent"
-            case .configuration: "Team setup"
             case .project: "Open a project"
             }
         }
@@ -19,47 +18,17 @@ final class FirstRunSetup {
 
     var step = Step.agent
     var selectedAgent: AgentKind
-    var usesTeamSettings = false
     var projectURL: URL?
     var projectFailure: String?
     private(set) var agentWasDeferred = false
-    private(set) var appliedConfiguration: SiteConfigurationSelection?
-    let loader: SiteConfigurationLoader
 
-    init(initialAgent: AgentKind, loader: SiteConfigurationLoader = SiteConfigurationLoader()) {
+    init(initialAgent: AgentKind) {
         selectedAgent = initialAgent
-        self.loader = loader
     }
 
     func continueFromAgent(readiness: AgentReadiness, deferSetup: Bool = false) {
         guard readiness == .connected || deferSetup else { return }
         agentWasDeferred = deferSetup
-        step = .configuration
-    }
-
-    var canContinueConfiguration: Bool {
-        !loader.isLoading && (!usesTeamSettings || loader.selection != nil)
-    }
-
-    func continueFromConfiguration(
-        install: (SiteConfigurationSelection) throws -> Void = {
-            try SiteConfigurationImporter.install($0)
-        },
-        didInstall: () -> Void
-    ) {
-        guard canContinueConfiguration else { return }
-        if usesTeamSettings, let selection = loader.selection,
-           selection != appliedConfiguration {
-            do {
-                try install(selection)
-            } catch {
-                loader.failure = error.localizedDescription
-                return
-            }
-            appliedConfiguration = selection
-            loader.failure = nil
-            didInstall()
-        }
         step = .project
     }
 

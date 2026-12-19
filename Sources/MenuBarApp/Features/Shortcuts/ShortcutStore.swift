@@ -27,7 +27,6 @@ final class ShortcutStore {
     // written to JSON as a flat list of keys and values rather than as an object.
     private struct Persisted: Codable {
         var shortcuts: [Shortcut]
-        var importedSiteShortcutIDs: [UUID]?
         var projectOrders: [String: [UUID]]?
         var sessionOrders: [String: [UUID]]?
         // Files written before order decided the button could star shortcuts to keep them
@@ -40,13 +39,11 @@ final class ShortcutStore {
         }
 
         enum CodingKeys: String, CodingKey {
-            case shortcuts, importedSiteShortcutIDs, projectOrders, sessionOrders
+            case shortcuts, projectOrders, sessionOrders
         }
 
-        init(shortcuts: [Shortcut], importedSiteShortcutIDs: [UUID],
-             projectOrders: [UUID: [UUID]], sessionOrders: [UUID: [UUID]]) {
+        init(shortcuts: [Shortcut], projectOrders: [UUID: [UUID]], sessionOrders: [UUID: [UUID]]) {
             self.shortcuts = shortcuts
-            self.importedSiteShortcutIDs = importedSiteShortcutIDs
             self.projectOrders = projectOrders.isEmpty ? nil : Self.encode(projectOrders)
             self.sessionOrders = sessionOrders.isEmpty ? nil : Self.encode(sessionOrders)
         }
@@ -56,8 +53,6 @@ final class ShortcutStore {
             shortcuts = try container.decode([Shortcut].self, forKey: .shortcuts)
             starred = Set(try container.decode([Star].self, forKey: .shortcuts)
                 .filter { $0.favorite == true }.map(\.id))
-            importedSiteShortcutIDs = try container.decodeIfPresent([UUID].self,
-                                                                    forKey: .importedSiteShortcutIDs)
             projectOrders = try container.decodeIfPresent([String: [UUID]].self, forKey: .projectOrders)
             sessionOrders = try container.decodeIfPresent([String: [UUID]].self, forKey: .sessionOrders)
         }
@@ -81,7 +76,7 @@ final class ShortcutStore {
         }
     }
 
-    private(set) var shortcuts: [Shortcut] = SiteDefaults.current.startingShortcuts
+    private(set) var shortcuts: [Shortcut] = []
     private(set) var states: [ShortcutRun: State] = [:]
     private(set) var logs: [ShortcutRun: String] = [:]
     // How long each run's last finish took. Kept beside the state rather than inside it,
@@ -97,54 +92,14 @@ final class ShortcutStore {
     private(set) var sessionOrders: [UUID: [Shortcut.ID]] = [:]
     private(set) var loadError: String?
     private(set) var saveError: String?
-    private var importedSiteShortcutIDs = Set(SiteDefaults.current.startingShortcuts.map(\.id))
 
     let storageURL: URL
     @ObservationIgnored private var tasks: [ShortcutRun: Task<Void, Never>] = [:]
     @ObservationIgnored private var runTokens: [ShortcutRun: UUID] = [:]
 
-    init(storageURL: URL? = nil, siteDefaults: SiteDefaults = .current) {
+    init(storageURL: URL? = nil) {
         self.storageURL = storageURL ?? AppPaths.supportFile("shortcuts.json")
-        shortcuts = siteDefaults.startingShortcuts
-        importedSiteShortcutIDs = Set(siteDefaults.startingShortcuts.map(\.id))
-        load(siteDefaults: siteDefaults)
-    }
-
-    func applySiteDefaults(_ defaults: SiteDefaults) {
-        let siteShortcuts = defaults.startingShortcuts
-        // Unsaved shortcuts came from the previously loaded site file. Once the user has
-        // a saved collection, imports merge into it instead of replacing personal commands.
-        guard FileManager.default.fileExists(atPath: storageURL.path) else {
-            shortcuts = siteShortcuts
-            importedSiteShortcutIDs = Set(siteShortcuts.map(\.id))
-            save()
-            return
-        }
-
-        var savedIDs = Set(shortcuts.map(\.id))
-        var added = false
-        for shortcut in siteShortcuts {
-            importedSiteShortcutIDs.insert(shortcut.id)
-            if savedIDs.insert(shortcut.id).inserted {
-                shortcuts.append(shortcut)
-                added = true
-            }
-        }
-        if added { save() }
-    }
-
-    // Site shortcuts have stable IDs derived from their contents, which lets a reset
-    // replace only that collection and preserve personal and project shortcuts.
-    func resetSiteShortcuts(to defaults: SiteDefaults) {
-        let removed = importedSiteShortcutIDs
-        for id in removed { stopEveryRun(of: id) }
-        shortcuts.removeAll { removed.contains($0.id) }
-        for id in removed { forgetRuns(of: id) }
-
-        let siteShortcuts = defaults.startingShortcuts
-        importedSiteShortcutIDs = Set(siteShortcuts.map(\.id))
-        shortcuts.append(contentsOf: siteShortcuts)
-        save()
+        load()
     }
 
     // Counted over the shortcuts the asking screen shows rather than over every saved
@@ -181,14 +136,6 @@ final class ShortcutStore {
     static func matches(_ shortcut: Shortcut, query: String, kind: ShortcutKind?) -> Bool {
         (kind == nil || shortcut.kind == kind)
             && (query.isBlank || (shortcut.name + " " + shortcut.text).localizedStandardContains(query.trimmed))
-    }
-
-    var siteConfigurationShortcuts: [SiteDefaults.ShortcutEntry] {
-        shortcuts.compactMap { shortcut in
-            guard shortcut.kind == .command, importedSiteShortcutIDs.contains(shortcut.id) else { return nil }
-            return SiteDefaults.ShortcutEntry(name: shortcut.name, command: shortcut.text,
-                                              icon: shortcut.icon)
-        }
     }
 
     func shortcuts(for projectID: UUID) -> [Shortcut] {
@@ -381,7 +328,7 @@ final class ShortcutStore {
 
     // A file that cannot be read and one that cannot be understood are told apart, since
     // the first is about permissions and the second about what is in it.
-    func load(siteDefaults: SiteDefaults = .current) {
+    func load() {
         let data: Data?
         do {
             data = try PersistentFile.readIfPresent(storageURL)
@@ -391,8 +338,7 @@ final class ShortcutStore {
         }
 
         guard let data else {
-            shortcuts = siteDefaults.startingShortcuts
-            importedSiteShortcutIDs = Set(shortcuts.map(\.id))
+            shortcuts = []
             projectOrders = [:]
             sessionOrders = [:]
             loadError = nil
@@ -411,8 +357,6 @@ final class ShortcutStore {
             let starred = persisted.starred
             shortcuts = persisted.shortcuts.filter { starred.contains($0.id) }
                 + persisted.shortcuts.filter { !starred.contains($0.id) }
-            importedSiteShortcutIDs = Set(persisted.importedSiteShortcutIDs
-                ?? siteDefaults.startingShortcuts.map(\.id))
             projectOrders = Persisted.decode(persisted.projectOrders)
             sessionOrders = Persisted.decode(persisted.sessionOrders)
             loadError = nil
@@ -431,10 +375,9 @@ final class ShortcutStore {
         }
 
         do {
-            let importedIDs = importedSiteShortcutIDs.sorted { $0.uuidString < $1.uuidString }
             try PersistentFile.saveJSON(
-                Persisted(shortcuts: shortcuts, importedSiteShortcutIDs: importedIDs,
-                          projectOrders: projectOrders, sessionOrders: sessionOrders),
+                Persisted(shortcuts: shortcuts, projectOrders: projectOrders,
+                          sessionOrders: sessionOrders),
                 to: storageURL)
             saveError = nil
             return true

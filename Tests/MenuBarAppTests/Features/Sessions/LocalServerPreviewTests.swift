@@ -384,7 +384,7 @@ struct LocalServerPreviewPageTests {
             session = store.newSession(in: project.id, seed: .init(agent: .codex))
             let preferences = scratchDefaults()
             settings = AppSettings(agentAvatarURL: scratch.path("avatar.png"), preferences: preferences)
-            shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"), siteDefaults: SiteDefaults())
+            shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
             previews.open(address)
             preview = try #require(previews.selected)
             window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1000, height: 800),

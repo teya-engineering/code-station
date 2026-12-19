@@ -76,12 +76,12 @@ struct SettingsSearchTests {
         #expect(result.target == .secondOpinionPlacement)
     }
 
-    @Test func findsEnvironmentCredentials() throws {
-        let result = try #require(SettingsSearchIndex.results(for: "environment credentials").first)
+    @Test func findsTheBackup() throws {
+        let result = try #require(SettingsSearchIndex.results(for: "backup").first)
 
-        #expect(result.title == "Current configuration")
+        #expect(result.title == "Move to another Mac")
         #expect(result.tab == .advanced)
-        #expect(result.target == .advancedConfiguration)
+        #expect(result.target == .advancedBackup)
     }
 
     @Test func sessionBehaviourLivesInTheSessionsTab() {

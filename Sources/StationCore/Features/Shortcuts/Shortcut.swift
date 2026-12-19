@@ -115,10 +115,10 @@ package struct ShortcutPlacement: Identifiable, Equatable, Sendable {
 }
 
 extension Shortcut {
-    // A name that came from a saved file or a site configuration rather than from the
-    // picker. A symbol this build does not have would draw as an empty gap, so anything
-    // the system cannot render is treated as no icon at all. Without AppKit there is
-    // nothing to ask, so a name is kept as it is.
+    // A name that came from a saved file rather than from the picker. A symbol this
+    // build does not have would draw as an empty gap, so anything the system cannot
+    // render is treated as no icon at all. Without AppKit there is nothing to ask, so a
+    // name is kept as it is.
     package static func drawableIcon(_ symbol: String?) -> String? {
         guard let symbol = symbol?.trimmed, !symbol.isEmpty else { return nil }
         #if canImport(AppKit)

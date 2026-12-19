@@ -6,7 +6,7 @@ Code Station needs one place that explains how the app is built and why. A new p
 
 ## Decision
 
-All docs live in `docs/`. Decisions live in `docs/adrs/`, one file per topic, named `NNNN-short-title.md`. Guides that explain how to use or extend something, such as the design system or site configuration, sit next to them in `docs/`.
+All docs live in `docs/`. Decisions live in `docs/adrs/`, one file per topic, named `NNNN-short-title.md`. Guides that explain how to use or extend something, such as the design system or releases, sit next to them in `docs/`.
 
 An ADR is short and high level. It has three parts:
 

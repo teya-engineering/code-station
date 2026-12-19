@@ -57,15 +57,10 @@ struct PersistenceSafetyTests {
         #expect(restored.body == comment.body)
     }
 
-    private var grafanaPreset: SiteDefaults.MCP.Preset {
-        .init(name: "grafana-platform-dev",
-              environment: "dev",
-              command: "mcp-grafana",
-              env: [
-                .init(key: "GRAFANA_URL", value: "https://grafana.example"),
-                .init(key: "GRAFANA_SERVICE_ACCOUNT_TOKEN", value: ""),
-              ])
-    }
+    private let grafanaServer = """
+    { "grafana-platform-dev": { "command": "mcp-grafana", "environment": "dev",
+      "env": { "GRAFANA_URL": "https://grafana.example", "GRAFANA_SERVICE_ACCOUNT_TOKEN": "token" } } }
+    """
 
     @Test func absentFilesCanBeReadAndRemoved() throws {
         let file = scratch.path("missing.json")
@@ -97,8 +92,7 @@ struct PersistenceSafetyTests {
         let store = ConfigStore(configURL: file)
         #expect(store.loadError != nil)
 
-        store.upsert(preset: grafanaPreset,
-                     environmentValues: ["GRAFANA_SERVICE_ACCOUNT_TOKEN": "must stay in memory"])
+        _ = try? store.importJSON(grafanaServer)
 
         #expect(store.saveError != nil)
         #expect(try Data(contentsOf: file) == malformed)
@@ -110,8 +104,7 @@ struct PersistenceSafetyTests {
         failures.failWrites(to: file)
         let store = ConfigStore(configURL: file, files: failures.client)
 
-        store.upsert(preset: grafanaPreset,
-                     environmentValues: ["GRAFANA_SERVICE_ACCOUNT_TOKEN": "token"])
+        try store.importJSON(grafanaServer)
 
         #expect(store.saveError != nil)
         #expect(!FileManager.default.fileExists(atPath: file.path))
@@ -185,7 +178,7 @@ struct PersistenceSafetyTests {
         let malformed = Data("not request json".utf8)
         try malformed.write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         #expect(store.loadError != nil)
 
         store.add(SavedRequest(name: "Must stay in memory"))
@@ -196,7 +189,7 @@ struct PersistenceSafetyTests {
 
     @Test func dispatchWriteFailureIsReportedAndCanBeRetried() throws {
         let file = scratch.path("dispatch.json")
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
 
         // A file sits where the store's folder should be, so the write cannot land.
         try FileManager.default.removeItem(at: directory)
@@ -210,7 +203,7 @@ struct PersistenceSafetyTests {
 
         #expect(store.save())
         #expect(store.saveError == nil)
-        #expect(DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        #expect(DispatchStore(storeURL: file)
             .requests.contains { $0.name == "Retained request" })
     }
 
@@ -220,8 +213,7 @@ struct PersistenceSafetyTests {
         try malformed.write(to: file)
 
         let store = DispatchAuthStore(storeURL: file,
-                                      keychain: .empty,
-                                      siteDefaults: SiteDefaults())
+                                      keychain: .empty)
         #expect(store.loadError != nil)
 
         let environment = store.environments[0]
@@ -238,8 +230,7 @@ struct PersistenceSafetyTests {
         keychain.shouldFailWrites = true
         let store = DispatchAuthStore(
             storeURL: scratch.path("dispatch-auth.json"),
-            keychain: keychain.client,
-            siteDefaults: SiteDefaults())
+            keychain: keychain.client)
         let environment = store.environments[0]
         var config = store.config(for: environment)
         config.clientSecret = "secret"
@@ -268,8 +259,7 @@ struct PersistenceSafetyTests {
                              as: UTF8.self)
         let keychain = KeychainStub(values: [.stagingToken: encoded])
 
-        let store = DispatchAuthStore(storeURL: file, keychain: keychain.client,
-                                      siteDefaults: SiteDefaults())
+        let store = DispatchAuthStore(storeURL: file, keychain: keychain.client)
         let staging = try #require(store.environments.first { $0.name == "staging" })
         #expect(store.isAuthenticated(for: staging))
 
@@ -277,8 +267,7 @@ struct PersistenceSafetyTests {
         #expect(keychain.value(for: .stagingToken) == nil)
         #expect(keychain.value(for: .dispatchToken(for: "staging")) == nil)
 
-        let reopened = DispatchAuthStore(storeURL: file, keychain: keychain.client,
-                                         siteDefaults: SiteDefaults())
+        let reopened = DispatchAuthStore(storeURL: file, keychain: keychain.client)
         #expect(!reopened.isAuthenticated(for: staging))
     }
 
@@ -290,8 +279,7 @@ struct PersistenceSafetyTests {
 
         let store = DispatchAuthStore(
             storeURL: scratch.path("dispatch-auth.json"),
-            keychain: keychain.client,
-            siteDefaults: SiteDefaults())
+            keychain: keychain.client)
 
         #expect(keychain.readAttempts == 1)
         #expect(store.config(for: store.environments[0]).clientSecret == "staging-secret")
@@ -313,8 +301,7 @@ struct PersistenceSafetyTests {
         let keychain = KeychainStub()
         let store = DispatchAuthStore(
             storeURL: scratch.path("dispatch-auth.json"),
-            keychain: keychain.client,
-            siteDefaults: SiteDefaults())
+            keychain: keychain.client)
         let staging = store.environments[0]
         var stagingConfig = store.config(for: staging)
         stagingConfig.clientSecret = "staging-secret"
@@ -330,88 +317,51 @@ struct PersistenceSafetyTests {
         #expect(keychain.value(for: .dispatchClientSecret(for: "production")) == "production-secret")
     }
 
-    @Test func keepsSettingsForEveryConfiguredEnvironment() throws {
+    @Test func keepsSettingsForEveryEnvironment() throws {
         let file = scratch.path("dispatch-auth.json")
         let keychain = KeychainStub()
-        let defaults = SiteDefaults(
-            dispatch: .init(oauth: .init(tokenURL: "https://id.example/token",
-                                         clientID: "shared-client")),
-            environments: [
-                .init(name: "dev", title: "Development"),
-                .init(name: "prd", title: "Production", danger: true),
-                .init(name: "shared", title: "Shared")
-            ])
-        let store = DispatchAuthStore(storeURL: file,
-                                      keychain: keychain.client,
-                                      siteDefaults: defaults)
+        let store = DispatchAuthStore(storeURL: file, keychain: keychain.client)
 
-        #expect(store.environments.map(\.name) == ["dev", "prd", "shared"])
-        #expect(store.environments.map(\.label) == ["Development", "Production", "Shared"])
-        #expect(store.environments.map(\.isDangerous) == [false, true, false])
+        #expect(store.environments.map(\.name) == ["staging", "production"])
+        #expect(store.environments.map(\.isDangerous) == [false, true])
 
-        let shared = try #require(store.environments.first { $0.name == "shared" })
-        var sharedConfig = store.config(for: shared)
-        sharedConfig.clientID = "shared-environment-client"
-        sharedConfig.clientSecret = "shared-secret"
-        store.setConfig(sharedConfig, for: shared)
-        store.active = shared
+        let production = try #require(store.environments.first { $0.name == "production" })
+        var config = store.config(for: production)
+        config.clientID = "production-client"
+        config.clientSecret = "production-secret"
+        store.setConfig(config, for: production)
+        store.active = production
 
         #expect(store.save())
-        #expect(keychain.value(for: .dispatchClientSecret(for: "shared")) == "shared-secret")
+        #expect(keychain.value(for: .dispatchClientSecret(for: "production")) == "production-secret")
 
-        let restored = DispatchAuthStore(storeURL: file,
-                                         keychain: keychain.client,
-                                         siteDefaults: defaults)
-        let restoredShared = try #require(restored.environments.first { $0.name == "shared" })
-        #expect(restored.active == restoredShared)
-        #expect(restored.config(for: restoredShared).clientID == "shared-environment-client")
-        #expect(restored.config(for: restoredShared).clientSecret == "shared-secret")
-
-        var changedDefaults = defaults
-        changedDefaults.environments = [
-            .init(name: "sandbox", title: "Sandbox"),
-            .init(name: "live", title: "Live", danger: true)
-        ]
-        restored.applyEnvironments(from: changedDefaults)
-
-        #expect(restored.environments.map(\.name) == ["sandbox", "live"])
-        #expect(restored.active.name == "sandbox")
-        #expect(restored.config(for: restored.active).clientID == "shared-client")
+        let restored = DispatchAuthStore(storeURL: file, keychain: keychain.client)
+        #expect(restored.active == production)
+        #expect(restored.config(for: production).clientID == "production-client")
+        #expect(restored.config(for: production).clientSecret == "production-secret")
     }
 
-    @Test func migratesFixedOAuthSlotsToConfiguredEnvironmentNames() throws {
+    @Test func migratesFixedOAuthSlotsToTheEnvironments() throws {
         let file = scratch.path("dispatch-auth.json")
         try JSONEncoder().encode(PreviousDispatchAuth(
             active: "production",
-            staging: OAuthConfig(clientID: "development-client"),
+            staging: OAuthConfig(clientID: "staging-client"),
             production: OAuthConfig(clientID: "production-client")))
             .write(to: file)
         let keychain = KeychainStub(values: [
-            .stagingClientSecret: "development-secret",
+            .stagingClientSecret: "staging-secret",
             .productionClientSecret: "production-secret"
         ])
-        let defaults = SiteDefaults(
-            dispatch: .init(oauth: .init(clientID: "shared-client"),
-                            environments: .init(staging: "dev", production: "prd")),
-            environments: [
-                .init(name: "dev", title: "Development"),
-                .init(name: "prd", title: "Production", danger: true),
-                .init(name: "shared", title: "Shared")
-            ])
 
-        let store = DispatchAuthStore(storeURL: file,
-                                      keychain: keychain.client,
-                                      siteDefaults: defaults)
-        let dev = try #require(store.environments.first { $0.name == "dev" })
-        let prd = try #require(store.environments.first { $0.name == "prd" })
-        let shared = try #require(store.environments.first { $0.name == "shared" })
+        let store = DispatchAuthStore(storeURL: file, keychain: keychain.client)
+        let staging = try #require(store.environments.first { $0.name == "staging" })
+        let production = try #require(store.environments.first { $0.name == "production" })
 
-        #expect(store.active == prd)
-        #expect(store.config(for: dev).clientID == "development-client")
-        #expect(store.config(for: dev).clientSecret == "development-secret")
-        #expect(store.config(for: prd).clientID == "production-client")
-        #expect(store.config(for: prd).clientSecret == "production-secret")
-        #expect(store.config(for: shared).clientID == "shared-client")
+        #expect(store.active == production)
+        #expect(store.config(for: staging).clientID == "staging-client")
+        #expect(store.config(for: staging).clientSecret == "staging-secret")
+        #expect(store.config(for: production).clientID == "production-client")
+        #expect(store.config(for: production).clientSecret == "production-secret")
     }
 
     @Test func metadataEditsSavePendingTranscriptsOffTheMainThread() async throws {

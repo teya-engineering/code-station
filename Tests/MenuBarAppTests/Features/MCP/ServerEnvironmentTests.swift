@@ -52,42 +52,6 @@ struct ServerEnvironmentTests {
         #expect(configs.servers.map(\.environmentTag) == ["dev"])
     }
 
-    @Test func aPresetTagsTheServerItAdds() throws {
-        let (configs, file) = try store(#"{ "mcpServers": {} }"#)
-
-        configs.upsert(preset: .init(name: "grafana-shared-shared",
-                                     environment: "shared",
-                                     command: "mcp-grafana",
-                                     env: [
-                                        .init(key: "GRAFANA_URL",
-                                              value: "https://grafana.example"),
-                                        .init(key: "GRAFANA_SERVICE_ACCOUNT_TOKEN", value: ""),
-                                     ]),
-                       environmentValues: ["GRAFANA_SERVICE_ACCOUNT_TOKEN": "glsa_test"])
-
-        #expect(ConfigStore(configURL: file).servers.map(\.environmentTag) == ["shared"])
-    }
-
-    @Test func aRemotePresetAddsItsConnectionAndRequestedHeader() throws {
-        let (configs, file) = try store(#"{ "mcpServers": {} }"#)
-
-        configs.upsert(
-            preset: .init(name: "knowledge",
-                          title: "Knowledge base",
-                          environment: "dev",
-                          url: "https://mcp.example/mcp",
-                          type: "http",
-                          headers: [.init(key: "Authorization", value: "")]),
-            headerValues: ["Authorization": "Bearer test"])
-
-        let server = try #require(ConfigStore(configURL: file).servers.first)
-        #expect(server.name == "knowledge")
-        #expect(server.environmentTag == "dev")
-        #expect(server.url == "https://mcp.example/mcp")
-        #expect(server.headers.map(\.key) == ["Authorization"])
-        #expect(server.headers.map(\.value) == ["Bearer test"])
-    }
-
     @Test func pastedServersTakeTheChosenEnvironmentUnlessTheyNameOne() throws {
         let (configs, _) = try store(#"{ "mcpServers": {} }"#)
 
@@ -105,24 +69,17 @@ struct ServerEnvironmentTests {
     }
 
     @Test func thePickerOffersEveryEnvironmentAndAnAnyChoice() {
-        let site = SiteDefaults(environments: [
-            .init(name: "dev", title: "Dev"),
-            .init(name: "prd", title: "Prod", danger: true),
-        ])
-
-        #expect(ServerEnvironmentChoice.all(in: site).map(\.title) == ["Any", "Dev", "Prod"])
-        #expect(ServerEnvironmentChoice.all(in: site).map(\.tag) == ["", "dev", "prd"])
-        #expect(ServerEnvironmentChoice.title(for: "prd", in: site) == "Prod")
-        #expect(ServerEnvironmentChoice.title(for: "", in: site) == "Any")
+        #expect(ServerEnvironmentChoice.all().map(\.title) == ["Any", "Staging", "Production"])
+        #expect(ServerEnvironmentChoice.all().map(\.tag) == ["", "staging", "production"])
+        #expect(ServerEnvironmentChoice.title(for: "production") == "Production")
+        #expect(ServerEnvironmentChoice.title(for: "") == "Any")
     }
 
-    // A server tagged for something the file has stopped naming has to keep saying so,
-    // or the picker would quietly report it as belonging everywhere.
+    // A server tagged for something the app does not name has to keep saying so, or the
+    // picker would quietly report it as belonging everywhere.
     @Test func aTagNothingNamesStaysOnThePicker() {
-        let site = SiteDefaults(environments: [.init(name: "dev", title: "Dev")])
-
-        #expect(ServerEnvironmentChoice.all(including: "sbx", in: site).map(\.tag)
-            == ["", "dev", "sbx"])
-        #expect(ServerEnvironmentChoice.title(for: "sbx", in: site) == "sbx")
+        #expect(ServerEnvironmentChoice.all(including: "sbx").map(\.tag)
+            == ["", "staging", "production", "sbx"])
+        #expect(ServerEnvironmentChoice.title(for: "sbx") == "sbx")
     }
 }

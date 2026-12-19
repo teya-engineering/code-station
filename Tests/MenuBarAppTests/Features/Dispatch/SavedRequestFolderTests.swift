@@ -11,7 +11,7 @@ struct SavedRequestFolderTests {
         let oldRequest = SavedRequest(name: "Existing", url: "https://example.test")
         try JSONEncoder().encode([oldRequest]).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
 
         #expect(store.folders == [.default])
         #expect(store.requests[0].id == oldRequest.id)
@@ -22,7 +22,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func persistsFoldersAndKeepsRequestsWhenAFolderIsRemoved() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let request = store.add(SavedRequest(name: "Create payment"))
         let folder = store.addFolder(named: "Payments")
         store.move(request.id, to: folder.id)
@@ -45,7 +45,7 @@ struct SavedRequestFolderTests {
             requests: [SavedRequest(name: "Unknown folder", folderID: unknownFolderID)])
         try JSONEncoder().encode(saved).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let newRequest = store.add()
 
         #expect(store.folders == [.default])
@@ -57,7 +57,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func defaultFolderCannotBeRenamedOrRemoved() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let request = store.add()
 
         store.renameFolder(RequestFolder.defaultID, to: "Other")
@@ -76,14 +76,14 @@ struct SavedRequestFolderTests {
         try JSONEncoder().encode(saved).write(to: file)
 
         // A file written before folders remembered their state opens everything closed.
-        let first = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let first = DispatchStore(storeURL: file)
         #expect(!first.isExpanded(RequestFolder.defaultID))
         #expect(!first.isExpanded(opened.id))
 
         first.toggleFolder(opened.id)
         first.save()
 
-        let second = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let second = DispatchStore(storeURL: file)
         #expect(second.isExpanded(opened.id))
         #expect(!second.isExpanded(closed.id))
         #expect(!second.isExpanded(RequestFolder.defaultID))
@@ -92,7 +92,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func aDeletedFolderIsForgottenRatherThanReopened() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let folder = store.addFolder(named: "Payments")
         #expect(store.isExpanded(folder.id))
         store.removeFolder(folder.id)
@@ -105,7 +105,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func deletingTheSelectedRequestLeavesTheDetailEmpty() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let first = store.add(SavedRequest(name: "First"))
         store.add(SavedRequest(name: "Second"))
         store.selectedID = first.id
@@ -119,7 +119,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func reorderingPlacesARequestBesideAnotherAndTakesItsFolder() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let first = store.add(SavedRequest(name: "First"))
         let second = store.add(SavedRequest(name: "Second"))
         let third = store.add(SavedRequest(name: "Third"))
@@ -144,7 +144,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func movingIntoAFolderPutsTheRequestLast() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let moved = store.add(SavedRequest(name: "Moved"))
         let folder = store.addFolder(named: "Payments")
         store.add(SavedRequest(name: "Already there"), to: folder.id)
@@ -157,7 +157,7 @@ struct SavedRequestFolderTests {
     @Test @MainActor func renamingTrimsTheNameAndIgnoresABlankOne() throws {
         try JSONEncoder().encode(SavedRequestCollection()).write(to: file)
 
-        let store = DispatchStore(storeURL: file, siteDefaults: SiteDefaults())
+        let store = DispatchStore(storeURL: file)
         let request = store.add(SavedRequest(name: "Old"))
 
         store.rename(request.id, to: "  Create payment  ")

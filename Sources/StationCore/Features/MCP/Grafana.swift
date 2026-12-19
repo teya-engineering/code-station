@@ -10,7 +10,7 @@ package enum Grafana {
     package static let tokenKey = "GRAFANA_SERVICE_ACCOUNT_TOKEN"
 
     // Pull the environment back out of a "grafana-<scope>-<env>" name. Reading the name
-    // rather than the site file means a server somebody added by hand is labelled too.
+    // means a server somebody added by hand is labelled too.
     // The environment is the last part and the scope is everything before it, so a scope
     // with a hyphen of its own, like "non-platform", still reads.
     package static func environment(from name: String) -> String? { parts(of: name)?.environment }

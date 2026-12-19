@@ -401,8 +401,7 @@ private final class SidebarHarness {
             .environment(runner)
             .environment(settings)
             .environment(\.pressAndHoldMouseInput, mouse.input)
-            .environment(ShortcutStore(storageURL: scratch.path("shortcuts.json"),
-                                       siteDefaults: SiteDefaults()))
+            .environment(ShortcutStore(storageURL: scratch.path("shortcuts.json")))
             .environment(AppUpdateChecker(installedVersion: nil, preferences: preferences))
             .environment(WorkingTreeWatch(inspect: { _ in 0 }))
             .environment(OrphanedWorktreeMonitor())
@@ -414,8 +413,7 @@ private final class SidebarHarness {
             .environment(ConfigStore(configURL: scratch.path("config.json")))
             .environment(DockerService())
             .environment(DispatchAuthStore(storeURL: scratch.path("dispatch-auth.json"),
-                                           keychain: KeychainClient(read: { [:] }, write: { _ in }),
-                                           siteDefaults: SiteDefaults()))
+                                           keychain: KeychainClient(read: { [:] }, write: { _ in })))
             // Explicit scroll animations bypass the view transaction and need AppKit's animation clock.
             .environment(\._accessibilityReduceMotion, reduceMotion)
             .transaction { $0.disablesAnimations = reduceMotion }

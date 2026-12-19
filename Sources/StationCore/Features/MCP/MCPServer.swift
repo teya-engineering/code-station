@@ -133,7 +133,7 @@ extension OAuthClient {
 package struct Server: Identifiable, Equatable {
     package var id: String { name }
     package var name: String
-    // Which deployment this server talks to, as one of the site file's environment names.
+    // Which deployment this server talks to, as one of the app's environment names.
     // Empty means every one of them, which is where a server nobody has tagged belongs.
     package var environmentTag: String = ""
     package var command: String?
@@ -183,10 +183,7 @@ package struct Server: Identifiable, Equatable {
     package var deployEnvironment: String? { environmentTag.isEmpty ? nil : environmentTag }
 
     package var description: String {
-        if let preset = SiteDefaults.current.mcpPreset(named: name) {
-            return "\(preset.label) MCP server."
-        }
-        return isRemote ? "Remote \(transport) MCP server." : "MCP server."
+        isRemote ? "Remote \(transport) MCP server." : "MCP server."
     }
 }
 

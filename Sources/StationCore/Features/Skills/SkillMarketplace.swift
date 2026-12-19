@@ -69,13 +69,6 @@ package struct SkillMarketplaceConfiguration: Codable, Equatable, Sendable {
 
     package var isLocalFile: Bool { sourceKind == .localFile }
     package var isValid: Bool { !source.isBlank && !marketplace.isBlank }
-
-    package static func siteDefault(_ skills: SiteDefaults.Skills) -> Self {
-        Self(source: skills.repository,
-             sourceKind: skills.sourceKind ?? .gitRepository,
-             marketplace: skills.marketplace,
-             label: skills.name)
-    }
 }
 
 // The agents that install plugins from the marketplace. Claude Code, Codex and Copilot

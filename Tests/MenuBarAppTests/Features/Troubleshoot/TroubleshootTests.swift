@@ -4,11 +4,6 @@ import Testing
 @testable import StationCore
 
 struct TroubleshootTests {
-    private static let site = SiteDefaults(environments: [
-        .init(name: "dev", title: "Dev"),
-        .init(name: "prd", title: "Prod", danger: true),
-        .init(name: "shared", title: "Shared"),
-    ])
     private static let dev = TroubleshootEnvironment(name: "dev", title: "Dev")
     private static let prod = TroubleshootEnvironment(name: "prd", title: "Prod",
                                                       isDangerous: true)
@@ -234,7 +229,7 @@ struct TroubleshootTests {
     @Test func liveEnvironmentsStayReadOnlyWhicheverEnvironmentIsPicked() {
         for environment in [nil, Self.dev, Self.shared] {
             let request = TroubleshootRequest(problem: "Latency doubled", environment: environment,
-                                              liveEnvironments: TroubleshootEnvironment.live(in: Self.site),
+                                              liveEnvironments: [Self.prod],
                                               projects: ["api"], mcpServersEnabled: true,
                                               agent: .claudeCode)
             #expect(request.customInstructions.contains(
@@ -242,11 +237,10 @@ struct TroubleshootTests {
         }
     }
 
-    // The pills come from the file, and the prompt names the deployment the way the
-    // agent will meet it rather than only the way it reads on screen.
-    @Test func thePickerAndThePromptFollowTheSiteFile() {
-        #expect(TroubleshootEnvironment.all(in: Self.site).map(\.title)
-            == ["Dev", "Prod", "Shared"])
+    // The prompt names the deployment the way the agent will meet it rather than only
+    // the way it reads on screen.
+    @Test func thePromptNamesTheDeployment() {
+        #expect(TroubleshootEnvironment.live.map(\.name) == ["production"])
         #expect(Self.prod.promptTitle == "Prod (prd)")
         #expect(Self.dev.promptTitle == "dev")
         #expect(!Self.shared.isDangerous)

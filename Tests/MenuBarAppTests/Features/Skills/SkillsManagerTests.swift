@@ -29,7 +29,7 @@ struct SkillsManagerTests {
         try repository.write(".claude-plugin/marketplace.json", #"{"name":"preview","plugins":[{"name":"tools","description":"Tools"}]}"#)
         try repository.commit("Add marketplace")
         let defaults = scratchDefaults()
-        let manager = SkillsManager(cacheURL: scratch.path("preview-cache"), preferences: defaults, siteSkills: { nil })
+        let manager = SkillsManager(cacheURL: scratch.path("preview-cache"), preferences: defaults)
         let (source, catalogue) = try await manager.previewMarketplace(gitRepository: repository.path)
         #expect(source.marketplace == "preview")
         #expect(catalogue.plugins.count == 1)
@@ -52,7 +52,7 @@ struct SkillsManagerTests {
         let port = try await server.start()
         defer { server.stop() }
         let defaults = scratchDefaults()
-        let manager = SkillsManager(cacheURL: scratch.path("sign-in-cache"), preferences: defaults, siteSkills: { nil })
+        let manager = SkillsManager(cacheURL: scratch.path("sign-in-cache"), preferences: defaults)
 
         let failure = await #expect(throws: GitSignInRequired.self) {
             _ = try await manager.previewMarketplace(gitRepository: "http://127.0.0.1:\(port)/org/repo.git")
@@ -100,20 +100,6 @@ struct SkillsManagerTests {
         #expect(restored.marketplaceConfigurations.contains(second))
         try restored.removeMarketplace(second)
         #expect(!restored.marketplaceConfigurations.contains(second))
-    }
-
-    @Test @MainActor func removingSiteDefaultLeavesAnEmptyRepertoireAfterRestart() throws {
-        let defaults = scratchDefaults()
-        let site = SiteDefaults.Skills(name: "Team", marketplace: "team", repository: "https://example.com/team.git")
-        let source = SkillMarketplaceConfiguration.siteDefault(site)
-        let manager = SkillsManager(preferences: defaults, siteSkills: { site })
-        #expect(manager.marketplaceConfigurations == [source])
-        try manager.removeMarketplace(source)
-        let restored = SkillsManager(preferences: defaults, siteSkills: { site })
-        #expect(!restored.isConfigured)
-        #expect(restored.marketplaceConfigurations.isEmpty)
-        try restored.saveMarketplace(source)
-        #expect(restored.marketplaceConfigurations == [source])
     }
 
     @Test @MainActor func failedRemovalKeepsSourceAndPackages() throws {
@@ -310,19 +296,6 @@ struct SkillsManagerTests {
             marketplace: "local-engineering",
             label: "local-engineering"))
         #expect(marketplace.plugins.map(\.name) == ["backend-specialist"])
-    }
-
-    @Test func siteConfigurationKeepsALocalMarketplaceSource() {
-        let skills = SiteDefaults.Skills(name: "Local Engineering",
-                                         marketplace: "local-engineering",
-                                         repository: "/tmp/marketplace.json",
-                                         sourceKind: .localFile)
-
-        #expect(SkillMarketplaceConfiguration.siteDefault(skills)
-            == SkillMarketplaceConfiguration(source: "/tmp/marketplace.json",
-                                              sourceKind: .localFile,
-                                              marketplace: "local-engineering",
-                                              label: "Local Engineering"))
     }
 
     @Test func rejectsInvalidLocalMarketplaceFile() throws {

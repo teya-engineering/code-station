@@ -315,23 +315,6 @@ struct ServerOAuthTests {
         #expect(!args.contains("--callback-port"))
     }
 
-    // A preset has no client, so adding it again over a server at the same address must
-    // not drop the one set by hand. A preset at a new address is a new server.
-    @Test func addingAPresetAgainKeepsTheClientWhileTheAddressStays() throws {
-        let (store, _) = try emptyStore()
-        let preset = SiteDefaults.MCP.Preset(name: "chat", url: "https://mcp.example.com/mcp", type: "http")
-        store.upsert(preset: preset)
-        try store.setConnection(url: nil, variables: [],
-                                oauth: (clientId: "example-client-id", callbackPort: "3118"), for: "chat")
-
-        store.upsert(preset: preset)
-        #expect(store.servers.first?.oauth == client)
-
-        store.upsert(preset: SiteDefaults.MCP.Preset(name: "chat", url: "https://mcp.example.com/other",
-                                                     type: "http"))
-        #expect(store.servers.first?.oauth == nil)
-    }
-
     // MARK: - Agents that cannot hold one
 
     @Test func codexAndCopilotAreNotRegisteredWithAServerTheyCouldNotSignInTo() {

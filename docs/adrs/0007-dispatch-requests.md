@@ -2,7 +2,7 @@
 
 ## Context
 
-Dispatch sends saved HTTP requests to the environments an organisation runs. One request list serves every environment, so the same request can go to a test system or a live one. Two things go wrong easily: a request goes to the wrong place, or the address on screen is not the address that is sent.
+Dispatch sends saved HTTP requests to a staging and a production environment. One request list serves every environment, so the same request can go to a test system or a live one. Two things go wrong easily: a request goes to the wrong place, or the address on screen is not the address that is sent.
 
 ## Decision
 

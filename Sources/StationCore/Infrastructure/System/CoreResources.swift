@@ -1,6 +1,6 @@
 import Foundation
 
-// The engine's own files: the page a phone loads and the site defaults a build carries.
+// The engine's own files, such as the page a phone loads.
 // An installed app keeps this bundle in `Contents/Resources`, and SwiftPM's own
 // `Bundle.module` only looks beside the executable and at the path it was built at, so
 // the app's copy is tried first.

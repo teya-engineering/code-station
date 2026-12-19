@@ -23,8 +23,7 @@ struct AppBackupTests {
     }
 
     private func export() throws -> AppBackup {
-        let data = try AppBackup.make(configuration: Data("{}\n".utf8),
-                                      support: oldMac.url,
+        let data = try AppBackup.make(support: oldMac.url,
                                       projectsURL: oldMac.path("projects.json"),
                                       defaults: try preferences(oldDomain),
                                       domain: oldDomain).encoded()
@@ -69,7 +68,6 @@ struct AppBackupTests {
         #expect(backup.files["review-comments.json"] == nil)
 
         let new = try preferences(newDomain)
-        new.set("/Users/new/site.json", forKey: "siteDefaultsPath")
         try apply(backup)
 
         #expect(new.string(forKey: "appearance") == "dark")
@@ -81,7 +79,6 @@ struct AppBackupTests {
         #expect(try Data(contentsOf: newMac.path("shortcuts.json")) == Data("shortcuts".utf8))
         #expect(try Data(contentsOf: newMac.path("dispatch.json")) == Data("requests".utf8))
         #expect(try Data(contentsOf: newMac.path("agent-avatar-2.png")) == Data("bot".utf8))
-        #expect(FileManager.default.fileExists(atPath: newMac.path(SiteDefaults.fileName).path))
 
         let index = try readIndex(newMac.path("projects.json"))
         #expect(index.projects.map(\.id) == [project.id])
@@ -264,23 +261,17 @@ struct AppBackupTests {
         #expect(throws: ImportError.self) { try AppBackup.read(future) }
     }
 
-    @Test func tellsABackupFromATeamConfiguration() throws {
-        let team = newMac.path("site-defaults.json")
-        try Data(#"{"environments": [], "shortcuts": []}"#.utf8).write(to: team)
-        #expect(!AppBackup.isBackup(team))
-        #expect(!AppBackup.isBackup(newMac.path("missing.json")))
+    // Older backups can hold files the app no longer reads, such as a team settings
+    // file. Those are left out rather than written into the data folder.
+    @Test func leavesOutFilesNoPartOwns() throws {
+        defer { UserDefaults().removePersistentDomain(forName: newDomain) }
+        let backup = AppBackup(createdAt: .now, files: ["shortcuts.json": Data("saved".utf8),
+                                                        "site-defaults.json": Data("{}".utf8)])
+        try backup.apply(support: newMac.url, projectsURL: newMac.path("projects.json"),
+                         defaults: try preferences(newDomain))
 
-        let backup = try export()
-        let file = newMac.path("backup.json")
-        try backup.encoded().write(to: file)
-        #expect(AppBackup.isBackup(file))
-
-        // A backup from a newer app still counts, so the import explains why it cannot
-        // be read instead of treating it as a broken team configuration.
-        var newer = backup
-        newer.version = AppBackup.currentVersion + 1
-        try newer.encoded().write(to: file)
-        #expect(AppBackup.isBackup(file))
+        #expect(try Data(contentsOf: newMac.path("shortcuts.json")) == Data("saved".utf8))
+        #expect(!FileManager.default.fileExists(atPath: newMac.path("site-defaults.json").path))
     }
 
     @Test func aStagedImportIsAppliedOnceAtLaunch() throws {
@@ -299,7 +290,7 @@ struct AppBackupTests {
     @Test func machineKeysStayBehind() {
         #expect(AppBackup.machineKeys == [
             "selectedSessionID", "selectedProjectID", "selectedWorkspaceID",
-            "hasCompletedOnboarding", "siteDefaultsPath", "appUpdateLastCheck",
+            "hasCompletedOnboarding", "appUpdateLastCheck",
             "cachedAppUpdateRelease", "dismissedAppUpdateVersion", "dayRibbonEntranceDay"
         ])
     }

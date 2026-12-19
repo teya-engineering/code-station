@@ -14,8 +14,7 @@ struct SidebarBulkActionTests {
 
     init() {
         (store, scratch) = TestStore.make()
-        shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"),
-                                  siteDefaults: SiteDefaults())
+        shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
     }
 
     // MARK: - Selecting

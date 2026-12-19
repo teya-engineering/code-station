@@ -313,8 +313,7 @@ struct RootView: View {
         case .cleanupWaiting:
             CleanupReviewView(status: cleanup.status) { self.sheet = .cleanupGoing }
         case .onboarding:
-            FirstRunWizard(initialAgent: runner.catalog.agent,
-                           onSiteConfigurationLoaded: applySiteConfiguration) {
+            FirstRunWizard(initialAgent: runner.catalog.agent) {
                 settings.completeOnboarding()
                 self.sheet = nil
             }
@@ -353,10 +352,6 @@ struct RootView: View {
         if let persistenceError {
             return Attention(title: "Storage needs attention", message: persistenceError)
         }
-        if let siteDefaultsFailure = SiteDefaults.current.loadFailure {
-            return Attention(title: "Site configuration needs attention",
-                             message: siteDefaultsFailure)
-        }
         if let sessionCleanupError = cleanup.sessionCleanupError {
             return Attention(title: "Session cleanup needs attention", message: sessionCleanupError)
         }
@@ -394,13 +389,6 @@ struct RootView: View {
             }
             await skills.refreshIfNeeded(every: interval)
         }
-    }
-
-    private func applySiteConfiguration() {
-        let defaults = SiteDefaults.current
-        dispatch.applySiteDefaults(defaults)
-        dispatchAuth.applySiteDefaults(defaults)
-        shortcuts.applySiteDefaults(defaults)
     }
 
     private var detail: some View {
