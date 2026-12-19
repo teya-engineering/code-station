@@ -190,8 +190,7 @@ struct FileReferenceTests {
                 host.view.frame = CGRect(x: 0, y: 0, width: width, height: 800)
                 for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                     window.appearance = NSAppearance(named: appearance)
-                    try await Task.sleep(for: .milliseconds(100))
-                    host.view.layoutSubtreeIfNeeded()
+                    await waitForLayout(host.view)
                     #expect(host.sizeThatFits(in: CGSize(width: width, height: 800)).width <= width)
                     #expect(textViews(host.view).allSatisfy { !$0.isEditable })
                     if let directory = ProcessInfo.processInfo.environment["FILE_REFERENCE_REVIEW_DIRECTORY"] {
@@ -256,7 +255,7 @@ struct FileReferenceTests {
         let anchor = FrameAnchor.fromTop(text.convert(rect, to: host.view), in: host.view)
         #expect(abs(menus.origin.x - anchor.minX) < 1)
         #expect(abs(menus.origin.y - anchor.maxY - Space.sm) < 1)
-        try await Task.sleep(for: .milliseconds(300))
+        await waitForLayout(host.view)
         try capture(host.view, name: "file-menu")
         let preview = try #require(menus.entries.compactMap { entry -> MenuItem? in
             if case .item(let item) = entry, item.label == "Preview" { return item }
@@ -266,7 +265,7 @@ struct FileReferenceTests {
         #expect(dialogs.current?.isModal == true)
         #expect(!menus.isOpen)
         #expect(await waitUntil { textViews(host.view).contains { $0.string.contains("Read this document") } })
-        try await Task.sleep(for: .milliseconds(400))
+        await waitForLayout(host.view)
         try capture(host.view, name: "opened-preview")
         #expect(textViews(host.view).allSatisfy { !$0.isEditable })
         if ProcessInfo.processInfo.environment["FILE_REFERENCE_INTERACTIVE"] == "1" {

@@ -40,7 +40,7 @@ struct ViewedReviewLayoutTests {
         reviews.viewed.mark(key, change: initial, text: "first edit\n", in: session)
         #expect(await waitUntil { navigation.viewedTally?.isDone == true })
         navigation.hideViewed = true
-        try await Task.sleep(for: .milliseconds(300))
+        await waitForLayout(host.view)
         try capture("viewed")
 
         try repo.write("README.md", "other edit\n")
@@ -49,7 +49,7 @@ struct ViewedReviewLayoutTests {
         let edited = try #require(navigation.snapshots[repo.path]?.reviewChanges["README.md"])
         #expect(edited != initial)
         #expect(reviews.viewed.state(key, change: edited, in: session).isEdited)
-        try await Task.sleep(for: .milliseconds(300))
+        await waitForLayout(host.view)
         try capture("edited")
 
         navigation.showingHistory = true

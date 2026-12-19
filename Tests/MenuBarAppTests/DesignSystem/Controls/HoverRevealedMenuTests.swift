@@ -10,12 +10,11 @@ struct HoverRevealedMenuTests {
         let model = RowModel()
         let (window, button) = mount(model)
         defer { window.close() }
-        await settle(window)
+        #expect(await layoutSettles(window.contentView) { button.frame() != nil })
 
         try click(try #require(button.frame()), in: window)
-        await settle(window)
+        #expect(await layoutSettles(window.contentView) { model.rowClicks == 1 })
 
-        #expect(model.rowClicks == 1)
         #expect(!model.presenter.isOpen)
     }
 
@@ -24,13 +23,12 @@ struct HoverRevealedMenuTests {
         model.hovering = true
         let (window, button) = mount(model)
         defer { window.close() }
-        await settle(window)
+        #expect(await layoutSettles(window.contentView) { button.frame() != nil })
 
         try click(try #require(button.frame()), in: window)
-        await settle(window)
+        #expect(await layoutSettles(window.contentView) { model.presenter.isOpen })
 
         #expect(model.rowClicks == 0)
-        #expect(model.presenter.isOpen)
     }
 
     private func mount(_ model: RowModel) -> (NSWindow, FrameAnchor) {
@@ -49,13 +47,6 @@ struct HoverRevealedMenuTests {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         return (window, button)
-    }
-
-    private func settle(_ window: NSWindow) async {
-        for _ in 0..<10 {
-            try? await Task.sleep(for: .milliseconds(20))
-            window.contentView?.layoutSubtreeIfNeeded()
-        }
     }
 
     private func click(_ frame: CGRect, in window: NSWindow) throws {

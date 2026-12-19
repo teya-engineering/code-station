@@ -48,7 +48,7 @@ struct WorkspaceExplorerTests {
         hosting.view.frame = NSRect(x: 0, y: 0, width: 1000, height: 700)
         window.layoutIfNeeded()
         if let destination = ProcessInfo.processInfo.environment["WORKSPACE_REVIEW_DIRECTORY"] {
-            try await Task.sleep(for: .milliseconds(200))
+            await waitForLayout(hosting.view)
             for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 window.appearance = NSAppearance(named: appearance)
                 hosting.view.layoutSubtreeIfNeeded()

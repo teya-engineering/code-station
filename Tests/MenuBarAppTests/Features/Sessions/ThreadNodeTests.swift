@@ -32,24 +32,21 @@ struct ThreadNodeTests {
         let phase = Phase(.running)
         let (window, host) = mount(phase)
         defer { window.close() }
-        try await settle(0.4)
+        await waitForLayout(host)
 
         phase.value = .idle
-        try await settle(0.8)
-        #expect(isSwollen(host), "the watched finish still plays its close")
-
-        try await settle(ThreadNode.settleDelay)
-        #expect(!isSwollen(host))
+        #expect(await waitUntil(timeout: .seconds(5)) { isSwollen(host) }, "the watched finish still plays its close")
+        #expect(await waitUntil(timeout: .seconds(5)) { !isSwollen(host) })
     }
 
     @Test func anUnreadFinishKeepsItsTick() async throws {
         let phase = Phase(.running)
         let (window, host) = mount(phase)
         defer { window.close() }
-        try await settle(0.4)
+        await waitForLayout(host)
 
         phase.value = .finished
-        try await settle(ThreadNode.settleDelay + 0.6)
+        try await Task.sleep(for: .seconds(ThreadNode.settleDelay + 0.6))
         #expect(isSwollen(host))
     }
 
@@ -63,12 +60,6 @@ struct ThreadNodeTests {
         window.center()
         window.orderFront(nil)
         return (window, host)
-    }
-
-    // Waits by suspending rather than spinning the run loop, so the view's own tasks get
-    // the main actor while the test waits.
-    private func settle(_ seconds: Double) async throws {
-        try await Task.sleep(for: .seconds(seconds))
     }
 
     private func isSwollen(_ view: NSView) -> Bool {

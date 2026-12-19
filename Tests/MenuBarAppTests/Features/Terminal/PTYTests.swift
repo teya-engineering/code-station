@@ -188,15 +188,16 @@ struct PTYTests {
         try startShell(pty)
 
         // Wait for the first prompt so the shell has settled before anything is judged.
-        pty.write(Data("echo ready\r".utf8))
-        #expect(await collector.waitFor("ready"))
-        try? await Task.sleep(for: .milliseconds(200))
+        pty.write(Data("printf 'shell-%s\\n' ready\r".utf8))
+        #expect(await collector.waitFor("shell-ready"))
         pty.sampleBusy()
         #expect(pty.sampleBusy() == false, "a shell sitting at its prompt is not busy")
 
-        pty.write(Data("sleep 3\r".utf8))
+        // Keep the child alive until the monitor sees it, even on a busy machine.
+        pty.write(Data("/usr/bin/head -n 1\r".utf8))
         #expect(await waitUntil(timeout: .seconds(5)) { pty.sampleBusy() }, "a running command makes it busy")
 
+        pty.write(Data("\r".utf8))
         #expect(await waitUntil { !pty.sampleBusy() }, "it stops being busy when the command ends")
     }
 
@@ -224,16 +225,17 @@ extension PTYTests {
                       environment: ProcessInfo.processInfo.environment,
                       columns: 80, rows: 24)
 
-        pty.write(Data("echo ready\r".utf8))
-        #expect(await collector.waitFor("ready"))
+        pty.write(Data("printf 'shell-%s\\n' ready\r".utf8))
+        #expect(await collector.waitFor("shell-ready"))
         // This zsh loads the user's own rc files, which may still be starting helpers
         // when the prompt first appears. Those drop out of the busy signal on their own,
         // so idle is waited for rather than read off a single sample.
         #expect(await waitUntil(timeout: .seconds(3)) { !pty.sampleBusy() },
                 "a zsh sitting at its prompt is not busy")
 
-        pty.write(Data("sleep 3\r".utf8))
+        pty.write(Data("/usr/bin/head -n 1\r".utf8))
         #expect(await waitUntil(timeout: .seconds(5)) { pty.sampleBusy() }, "a running command lights the tab")
+        pty.write(Data("\r".utf8))
         #expect(await waitUntil { !pty.sampleBusy() }, "and it goes quiet again")
     }
 }

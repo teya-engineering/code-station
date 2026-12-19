@@ -391,7 +391,7 @@ struct JSONTextViewTests {
         box.text = #"{"a":1}"#
         host.rootView = JSONPayloadEditor(text: binding, formatRequest: 1)
         host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await waitUntil { box.text == "{\n  \"a\": 1\n}" })
         func textView(in view: NSView) -> JSONTextView? {
             if let found = view as? JSONTextView { return found }
             return view.subviews.lazy.compactMap(textView(in:)).first
@@ -523,7 +523,7 @@ struct JSONTextViewTests {
         #expect(view.string == "{" + body + "}")
         // AppKit tells of an undo only through the text storage; the box catches up on
         // it at the end of the turn of the run loop.
-        try await Task.sleep(for: .milliseconds(20))
+        await finishStorageEdits()
         // A read at once leaves a formattable check waiting; a deferred one does not.
         view.flushFormattableCheck()
         #expect(view.status.formattable)
@@ -551,10 +551,15 @@ struct JSONTextViewTests {
         window.makeFirstResponder(view)
         type(#"{"a": 1}"#, into: view)
         #expect(box.text == #"{"a": 1}"#)
-        try await Task.sleep(for: .milliseconds(20))
+        await finishStorageEdits()
         try #require(view.undoManager).undo()
-        try await Task.sleep(for: .milliseconds(20))
+        #expect(await waitUntil { box.text.isEmpty })
         #expect(view.string.isEmpty)
-        #expect(box.text.isEmpty)
+    }
+
+    private func finishStorageEdits() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 }

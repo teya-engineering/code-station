@@ -57,10 +57,7 @@ struct SessionResizeTests {
 
         for width: CGFloat in [1400, 1180, 960, 1050, 1400, 960] {
             window.setContentSize(NSSize(width: width, height: 700))
-            for _ in 0..<4 {
-                try await Task.sleep(for: .milliseconds(20))
-                hosting.view.layoutSubtreeIfNeeded()
-            }
+            #expect(await layoutSettles(hosting.view) { sidebar.frame() != nil })
             let sidebarFrame = try #require(sidebar.frame())
             let detailFrame = try #require(detail.frame())
             #expect(abs(sidebarFrame.minX) < 1)

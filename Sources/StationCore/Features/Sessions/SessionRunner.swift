@@ -141,6 +141,7 @@ package final class SessionRunner {
         [UUID: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private let stalledAfter: TimeInterval
     @ObservationIgnored private let stallCheckInterval: Duration
+    @ObservationIgnored private let taskRefreshInterval: Duration
     // How long a held-open turn may sit with none of its tasks reporting before the wait
     // is called stuck. Longer than the stall threshold because a wait is legitimately
     // quiet: the turn has answered, and a build or a test run owes nothing until it ends.
@@ -188,6 +189,7 @@ package final class SessionRunner {
          discoveredModels: [AgentKind: [ModelChoice.Option]] = [:],
          stalledAfter: TimeInterval = 5 * 60,
          stallCheckInterval: Duration = .seconds(5),
+         taskRefreshInterval: Duration = .seconds(5),
          waitingStaleAfter: TimeInterval = 10 * 60,
          memoryLimit: (() -> UInt64)? = nil,
          automaticRecapsEnabled: (() -> Bool)? = nil,
@@ -207,6 +209,7 @@ package final class SessionRunner {
         } ?? AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences)
         self.stalledAfter = stalledAfter
         self.stallCheckInterval = stallCheckInterval
+        self.taskRefreshInterval = taskRefreshInterval
         self.waitingStaleAfter = waitingStaleAfter
         self.memoryLimit = memoryLimit ?? { Preferences.sessionMemoryLimit.read(in: preferences).bytes() }
         self.midTurnPromptDelivery = midTurnPromptDelivery
@@ -1933,9 +1936,9 @@ package final class SessionRunner {
             }
         }
         if let connection {
-            turn.taskRefresh = Task { [weak self] in
+            turn.taskRefresh = Task { [weak self, taskRefreshInterval] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: taskRefreshInterval)
                     guard !Task.isCancelled else { return }
                     if !connection.refreshTasks() {
                         self?.requestStop(sessionID, .failed("Could not refresh the agent's background tasks."))

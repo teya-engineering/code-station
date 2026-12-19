@@ -418,7 +418,7 @@ struct LocalServerPreviewPageTests {
 
         private func load(_ page: LocalServerPreview) async throws {
             #expect(await waitUntil { page.phase == .showing && !page.webView.isLoading })
-            try await settle()
+            #expect(await layoutSettles(hosting.view) { page.webView.window === window })
         }
 
         // The Chat tab with the app on it, or another tab with the app out of sight. It is
@@ -487,13 +487,6 @@ struct LocalServerPreviewPageTests {
             try click(preview.webView.convert(point, to: nil), holding: modifiers)
         }
 
-        func settle() async throws {
-            for _ in 0..<20 {
-                try await Task.sleep(for: .milliseconds(20))
-                hosting.view.layoutSubtreeIfNeeded()
-            }
-        }
-
         func close() {
             window.close()
             window.contentViewController = nil
@@ -527,12 +520,10 @@ struct LocalServerPreviewPageTests {
             #expect(pane.pageFocused)
 
             pane.show(app: false)
-            try await pane.settle()
-            #expect(page.window == nil)
+            #expect(await layoutSettles(pane.window.contentView) { page.window == nil })
             #expect(!pane.pageFocused)
             pane.show(app: true)
-            try await pane.settle()
-            #expect(page.window === pane.window)
+            #expect(await layoutSettles(pane.window.contentView) { page.window === pane.window })
             #expect(try await page.evaluateJavaScript(name) as? String == "Ada")
             #expect(pane.preview.phase == .showing)
             _ = try await page.evaluateJavaScript("history.pushState(null, '', '/billing')")
@@ -540,9 +531,8 @@ struct LocalServerPreviewPageTests {
             pane.window.makeFirstResponder(page)
             #expect(pane.pageFocused)
             pane.preview.phase = .unreachable
-            try await pane.settle()
+            #expect(await layoutSettles(pane.window.contentView) { !pane.pageFocused })
             #expect(pane.window.firstResponder !== page)
-            #expect(!pane.pageFocused)
 
             pane.close()
             // A closed page keeps its policy until it is gone, or WebKit hands a link it
@@ -641,7 +631,7 @@ struct LocalServerPreviewPageTests {
         #expect(asked.count == 4)
         try pane.click(page: CGPoint(x: 100, y: 40))
         try #require(await waitUntil { asked.count == 5 }, "Save requests: \(asked)")
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         try #require(await waitUntil { !page.isLoading && !pane.preview.coordinator.provisional })
         #expect(asked.count == 5)
         #expect(pane.preview.phase == .showing)
@@ -667,25 +657,23 @@ struct LocalServerPreviewPageTests {
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
 
         try pane.click(.picker)
-        try await pane.settle()
-        #expect(!conversation.minimized)
+        #expect(await layoutSettles(pane.window.contentView) { !conversation.minimized })
         #expect(conversation.handle(press, frontmost: pane.window) === press)
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         #expect(!conversation.minimized)
         // A message over the page rests the picker, so the same press shrinks the panel, and
         // when the page comes back the pick has to bring the conversation back by itself.
         pane.preview.phase = .unreachable
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         _ = conversation.handle(press, frontmost: pane.window)
-        try await pane.settle()
-        #expect(conversation.minimized)
+        #expect(await layoutSettles(pane.window.contentView) { conversation.minimized })
         pane.preview.phase = .showing
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         try pane.click(save)
         #expect(await waitUntil { !pane.draft.attachments.isEmpty })
         let crop = try #require(pane.draft.attachments.first)
         defer { try? FileManager.default.removeItem(at: crop.url) }
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
 
         #expect(crop.name.hasPrefix("selection-"))
         #expect(!conversation.minimized)
@@ -709,7 +697,7 @@ struct LocalServerPreviewPageTests {
         #expect(pane.addressFocused)
         field.insertText("http://", replacementRange: field.selectedRange())
         try pane.press("\r", keyCode: 36)
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         #expect(pane.window.firstResponder === field)
         #expect(field.string == "http://")
         #expect(pane.addressFocused)
@@ -755,12 +743,11 @@ struct LocalServerPreviewPageTests {
         pane.preview.open(url("http://localhost:5173/"))
         pane.preview.coordinator.loadedGeneration = pane.preview.reloadGeneration
         pane.preview.phase = .unreachable
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         #expect(pane.preview.canGoBack)
         try pane.click(.back)
-        try await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) { pane.preview.phase == .showing })
 
-        #expect(pane.preview.phase == .showing)
         #expect(pane.preview.address == url("http://localhost:\(port)/settings"))
         #expect(!pane.preview.canGoForward)
         #expect(try await page.evaluateJavaScript("document.body.innerText") as? String == "Settings")
@@ -786,9 +773,8 @@ struct LocalServerPreviewPageTests {
         // The first tab, the home page's, is in the strip between the bar and the page.
         try pane.click(CGPoint(x: 20, y: (top + 800 - 42) / 2))
         #expect(await waitUntil { pane.previews.selected === home })
-        try await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) { home.webView.window != nil })
         #expect(home.phase == .showing)
-        #expect(home.webView.window != nil)
         #expect(other.webView.window == nil)
         #expect(try await home.webView.evaluateJavaScript("window.work") as? String == "home draft")
         #expect(try await other.webView.evaluateJavaScript("window.work") as? String == "other draft")
@@ -798,10 +784,9 @@ struct LocalServerPreviewPageTests {
         pane.window.makeFirstResponder(home.webView)
         #expect(pane.pageFocused)
         pane.previews.select(other)
-        try await pane.settle()
-        #expect(!pane.pageFocused)
+        #expect(await layoutSettles(pane.window.contentView) { !pane.pageFocused })
         _ = try await home.webView.evaluateJavaScript(export)
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         #expect(asked.isEmpty)
         _ = try await other.webView.evaluateJavaScript(export)
         #expect(await waitUntil { asked == ["export.csv"] })
@@ -812,8 +797,7 @@ struct LocalServerPreviewPageTests {
         let field = try #require(pane.window.firstResponder as? NSTextView)
         field.insertText("/team", replacementRange: field.selectedRange())
         pane.previews.select(home)
-        try await pane.settle()
-        #expect(field.string == "http://localhost:3000/settings")
+        #expect(await layoutSettles(pane.window.contentView) { field.string == "http://localhost:3000/settings" })
         #expect(try await answer(to: cursor, in: home.webView, awaiting: "crosshair") == "crosshair")
         #expect(try await answer(to: cursor, in: other.webView, awaiting: "auto") == "auto")
     }
@@ -830,7 +814,7 @@ struct LocalServerPreviewPageTests {
             released = other.webView
             pane.previews.close(other)
         }
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         #expect(pane.previews.selected === pane.preview)
         #expect(await waitUntil { released == nil })
 
@@ -873,7 +857,7 @@ struct LocalServerPreviewPageTests {
         for link in links {
             let pane = try await Pane(app: app, at: address)
             defer { pane.close() }
-            try await pane.settle()
+            await waitForLayout(pane.window.contentView)
             #expect(pane.previews.pages.count == 1)
             try pane.click(page: CGPoint(x: 100, y: link.y), holding: link.holding)
             #expect(await waitUntil { pane.previews.pages.count == 2 }, "\(link.path)")
@@ -885,7 +869,7 @@ struct LocalServerPreviewPageTests {
         defer { pane.close() }
         var opened: [URL] = []
         pane.preview.coordinator.openInBrowser = { opened.append($0) }
-        try await pane.settle()
+        await waitForLayout(pane.window.contentView)
         try pane.click(page: CGPoint(x: 100, y: 440))
         #expect(await waitUntil { opened == [url("https://example.com/docs")] })
         #expect(pane.previews.pages.count == 1)

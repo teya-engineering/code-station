@@ -17,7 +17,7 @@ struct TitleBarAreaTests {
         #expect(TitleBarDoubleClick.reading(action: nil, minimizes: true) == .minimize)
     }
 
-    @Test func onlyTheEmptyPartOfTheTopBandActsAsTheTitleBar() {
+    @Test func onlyTheEmptyPartOfTheTopBandActsAsTheTitleBar() async {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
                               styleMask: [.titled, .closable, .resizable],
                               backing: .buffered, defer: false)
@@ -37,8 +37,7 @@ struct TitleBarAreaTests {
             Color.clear
         })
         window.contentView = content
-        content.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        await waitForLayout(content)
 
         // Points are from the top left of the content, the way the view lays itself out.
         func hit(_ x: CGFloat, _ y: CGFloat) -> NSView? {
@@ -52,7 +51,7 @@ struct TitleBarAreaTests {
     }
 
     // The window answers a double-click on the clear strip above the band itself.
-    @Test func aDoubleClickOnTheThinStripAboveTheBandZoomsTheWindow() {
+    @Test func aDoubleClickOnTheThinStripAboveTheBandZoomsTheWindow() async {
         let window = TitleBarWindow(contentRect: NSRect(x: 100, y: 100, width: 600, height: 400),
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                     backing: .buffered, defer: false)
@@ -72,7 +71,7 @@ struct TitleBarAreaTests {
                                                     eventNumber: 0, clickCount: clicks, pressure: 1)!)
             }
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        #expect(await layoutSettles(window.contentView) { window.frame != before })
         #expect(window.frame != before, "the window did not zoom")
     }
 }

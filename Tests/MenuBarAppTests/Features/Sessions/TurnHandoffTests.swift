@@ -53,13 +53,13 @@ struct TurnHandoffTests {
 
 @MainActor
 struct TurnHandoffLayoutTests {
-    @Test func completeAndStoppedHandoffsWrapInsideANarrowTranscript() {
+    @Test func completeAndStoppedHandoffsWrapInsideANarrowTranscript() async {
         for outcome: TurnEnding.Outcome in [.finished, .stopped, .failed] {
             for reviewed in [false, true] {
-                let wide = measure(width: 600, outcome: outcome, reviewed: reviewed)
+                let wide = await measure(width: 600, outcome: outcome, reviewed: reviewed)
                 #expect(abs(wide.height - 42) < 1)
                 #expect(wide.width <= 600)
-                let narrow = measure(width: 300, outcome: outcome, reviewed: reviewed)
+                let narrow = await measure(width: 300, outcome: outcome, reviewed: reviewed)
                 #expect(narrow.width <= 300)
                 #expect(narrow.height > 42)
                 #expect(narrow.height <= 122)
@@ -67,14 +67,14 @@ struct TurnHandoffLayoutTests {
         }
     }
 
-    @Test func noChangesStaysCompact() {
-        let noChanges = measure(width: 300, changes: false)
+    @Test func noChangesStaysCompact() async {
+        let noChanges = await measure(width: 300, changes: false)
         #expect(abs(noChanges.height - 42) < 1)
         #expect(noChanges.width <= 300)
     }
 
     private func measure(width: CGFloat, outcome: TurnEnding.Outcome = .finished,
-                         reviewed: Bool = false, changes: Bool = true) -> CGSize {
+                         reviewed: Bool = false, changes: Bool = true) async -> CGSize {
         let measured = Measurement()
         let ending = TurnEnding(started: Date(timeIntervalSinceReferenceDate: 0),
                                 ended: Date(timeIntervalSinceReferenceDate: 321), outcome: outcome)
@@ -95,10 +95,7 @@ struct TurnHandoffLayoutTests {
         window.contentView = view
         window.center()
         view.frame = CGRect(x: 0, y: 0, width: width, height: 240)
-        for _ in 0..<4 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-            view.layoutSubtreeIfNeeded()
-        }
+        #expect(await layoutSettles(view) { measured.size.height > 0 })
         return measured.size
     }
 

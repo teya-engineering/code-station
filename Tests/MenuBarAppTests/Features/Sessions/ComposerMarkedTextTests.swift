@@ -41,17 +41,17 @@ struct ComposerMarkedTextTests {
         let view: TextArea.EditorView
         private let window: NSWindow
 
-        init() {
+        init() async throws {
             let hosting = NSHostingView(rootView: Host(model: model))
             hosting.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
             window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless],
                               backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = hosting
-            Self.settle()
-            view = Self.editor(in: hosting)!
+            #expect(await layoutSettles(hosting) { Self.editor(in: hosting) != nil })
+            view = try #require(Self.editor(in: hosting))
             window.makeFirstResponder(view)
-            Self.settle()
+            await waitForLayout(hosting)
         }
 
         func close() {
@@ -60,19 +60,15 @@ struct ComposerMarkedTextTests {
         }
 
         // The keys a dead key sends: the mark first, then the committed text.
-        func pressDeadKey(_ mark: String) {
+        func pressDeadKey(_ mark: String) async {
             view.setMarkedText(mark, selectedRange: NSRange(location: (mark as NSString).length, length: 0),
                                replacementRange: NSRange(location: NSNotFound, length: 0))
-            Self.settle()
+            await waitForLayout(window.contentView)
         }
 
-        func commit(_ text: String) {
+        func commit(_ text: String) async {
             view.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
-            Self.settle()
-        }
-
-        static func settle() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            await waitForLayout(window.contentView)
         }
 
         private static func editor(in view: NSView) -> TextArea.EditorView? {
@@ -81,38 +77,37 @@ struct ComposerMarkedTextTests {
         }
     }
 
-    @Test func keepsADeadKeyMarkWhileItWaitsForTheNextKey() {
-        let field = Field()
+    @Test func keepsADeadKeyMarkWhileItWaitsForTheNextKey() async throws {
+        let field = try await Field()
         defer { field.close() }
 
-        field.pressDeadKey("`")
+        await field.pressDeadKey("`")
 
         #expect(field.view.hasMarkedText())
         #expect(field.view.string == "`")
         #expect(field.model.text == "")
     }
 
-    @Test func committingTheMarkPutsItInTheDraft() {
-        let field = Field()
+    @Test func committingTheMarkPutsItInTheDraft() async throws {
+        let field = try await Field()
         defer { field.close() }
 
-        field.pressDeadKey("`")
-        field.commit("`")
+        await field.pressDeadKey("`")
+        await field.commit("`")
 
         #expect(!field.view.hasMarkedText())
         #expect(field.view.string == "`")
         #expect(field.model.text == "`")
     }
 
-    @Test func aDraftChangedWhileAMarkWaitsStillReplacesTheField() {
-        let field = Field()
+    @Test func aDraftChangedWhileAMarkWaitsStillReplacesTheField() async throws {
+        let field = try await Field()
         defer { field.close() }
 
-        field.pressDeadKey("`")
+        await field.pressDeadKey("`")
         field.model.text = "recalled prompt"
-        Field.settle()
+        #expect(await layoutSettles(field.view) { field.view.string == "recalled prompt" })
 
         #expect(!field.view.hasMarkedText())
-        #expect(field.view.string == "recalled prompt")
     }
 }

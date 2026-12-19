@@ -50,8 +50,7 @@ struct DispatchWorkbenchLayoutTests {
             #expect(host.fittingSize.height <= 660)
             if let directory = ProcessInfo.processInfo.environment["DISPATCH_SNAPSHOT_DIR"] {
                 window.orderFront(nil)
-                try await Task.sleep(for: .milliseconds(350))
-                host.layoutSubtreeIfNeeded()
+                await waitForLayout(host)
                 let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: image)
                 let data = try #require(image.representation(using: .png, properties: [:]))
@@ -60,7 +59,6 @@ struct DispatchWorkbenchLayoutTests {
                 try data.write(to: folder.appendingPathComponent("dispatch-\(Int(width))-\(dark ? "dark" : "light")-\(tab.rawValue).png"))
             }
         }
-
     }
 }
 

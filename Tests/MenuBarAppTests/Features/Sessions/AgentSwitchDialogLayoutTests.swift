@@ -82,8 +82,7 @@ struct AgentSwitchDialogLayoutTests {
             window.center()
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             host.frame = NSRect(origin: .zero, size: size)
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
+            await waitForLayout(host)
 
             let fitting = host.fittingSize
             #expect(fitting.width == FormMetrics.sheetWidth)
@@ -93,8 +92,7 @@ struct AgentSwitchDialogLayoutTests {
             if let folder = ProcessInfo.processInfo.environment["AGENT_SWITCH_PREVIEWS"] {
                 window.setContentSize(fitting)
                 host.frame = NSRect(origin: .zero, size: fitting)
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(800))
+                await waitForLayout(host)
                 let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)

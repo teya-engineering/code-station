@@ -113,8 +113,8 @@ struct ChangeReceiptTests {
         #expect(ChangeMap.layout([], width: 300).slices.isEmpty)
     }
 
-    @MainActor @Test func theListKeepsOneHeightHoweverBigTheBranch() {
-        func height(of files: [File]) -> CGFloat {
+    @MainActor @Test func theListKeepsOneHeightHoweverBigTheBranch() async {
+        func height(of files: [File]) async -> CGFloat {
             var height: CGFloat = 0
             let list = SecondOpinionChangeList(receipt: ChangeReceipt(files: files), filter: .constant(""), open: { _ in })
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -123,15 +123,15 @@ struct ChangeReceiptTests {
             let host = NSHostingView(rootView: list)
             host.frame = NSRect(x: 0, y: 0, width: ReviewMetrics.askWidth, height: 1200)
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            #expect(await layoutSettles(host) { height > 0 })
             return height
         }
-        let sixty = height(of: branch)
-        let wider = height(of: branch + (0..<140).map { file("Sources/MenuBarApp/Features/Changes/More\($0).swift") })
+        let sixty = await height(of: branch)
+        let wider = await height(of: branch + (0..<140).map { file("Sources/MenuBarApp/Features/Changes/More\($0).swift") })
 
         #expect(sixty > ReviewMetrics.receiptListHeight)
         #expect(abs(sixty - wider) < 1, "\(sixty) vs \(wider)")
         // A flat list of a few files hugs its rows rather than holding the full height.
-        #expect(height(of: Array(branch.prefix(5))) < ControlHeight.md * 6)
+        #expect(await height(of: Array(branch.prefix(5))) < ControlHeight.md * 6)
     }
 }

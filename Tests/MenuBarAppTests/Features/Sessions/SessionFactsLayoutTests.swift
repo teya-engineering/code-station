@@ -42,24 +42,21 @@ struct SessionFactsLayoutTests {
         let (window, host) = show(facts: facts, sessionID: sessionID, chip: chip, monitor: monitor,
                                   reduceMotion: reduceMotion)
         defer { window.close() }
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { chip.frame() != nil })
         try click(try #require(chip.frame()), in: window)
-        await settle(host.view)
-        #expect(findPreview(in: host.view) != nil)
+        #expect(await layoutSettles(host.view) { findPreview(in: host.view) != nil })
         try click(try #require(chip.frame()), in: window)
-        await settle(host.view)
-        #expect(findPreview(in: host.view) == nil)
+        #expect(await layoutSettles(host.view) { findPreview(in: host.view) == nil })
         try click(try #require(chip.frame()), in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { findBoundary(in: host.view) != nil })
         let boundary = try #require(findBoundary(in: host.view))
         let outside = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: CGPoint(x: 20, y: 20), modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         boundary.mouseDownOutside(outside)
-        await settle(host.view)
-        #expect(findPreview(in: host.view) == nil)
+        #expect(await layoutSettles(host.view) { findPreview(in: host.view) == nil })
         try click(try #require(chip.frame()), in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { findPreview(in: host.view) != nil })
         let preview = try #require(findPreview(in: host.view))
         let scroll = try #require(findScrolls(in: host.view).first)
         #expect((scroll.documentView?.bounds.height ?? 0) <= scroll.contentView.bounds.height + 1)
@@ -71,7 +68,7 @@ struct SessionFactsLayoutTests {
         ] {
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.setContentSize(size)
-            await settle(host.view)
+            await waitForLayout(host.view)
             let frame = FrameAnchor.fromTop(preview.convert(preview.bounds, to: host.view), in: host.view)
             #expect(frame.minX >= 0)
             #expect(frame.maxX <= size.width)
@@ -81,8 +78,7 @@ struct SessionFactsLayoutTests {
         }
 
         try click(try #require(chip.frame()), in: window)
-        await settle(host.view)
-        #expect(findPreview(in: host.view) == nil)
+        #expect(await layoutSettles(host.view) { findPreview(in: host.view) == nil })
     }
 
     // A session that has opened a long run of pull requests scrolls them in their own
@@ -109,13 +105,13 @@ struct SessionFactsLayoutTests {
         let (window, host) = show(facts: facts, sessionID: UUID(), chip: chip, monitor: monitor,
                                   reduceMotion: false)
         defer { window.close() }
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { chip.frame() != nil })
         try click(try #require(chip.frame()), in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { findPreview(in: host.view) != nil })
 
         for size in [CGSize(width: 1100, height: 800), CGSize(width: 960, height: 640)] {
             window.setContentSize(size)
-            await settle(host.view)
+            await waitForLayout(host.view)
             let scrolls = findScrolls(in: host.view)
             let body = try #require(scrolls.first { outer in
                 scrolls.contains { $0 !== outer && $0.isDescendant(of: outer) }
@@ -175,13 +171,6 @@ struct SessionFactsLayoutTests {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try #require(bitmap.representation(using: .png, properties: [:]))
             .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<15 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     private func findPreview(in view: NSView) -> NSView? {

@@ -124,10 +124,7 @@ struct ActivitySpineLayoutTests {
             window.center()
             window.orderFront(nil)
             defer { window.close() }
-            for _ in 0..<10 {
-                try await Task.sleep(for: .milliseconds(10))
-                hosting.layoutSubtreeIfNeeded()
-            }
+            await waitForLayout(hosting)
             func descendants(_ view: NSView) -> [NSView] {
                 view.subviews + view.subviews.flatMap(descendants)
             }

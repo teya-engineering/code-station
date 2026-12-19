@@ -11,7 +11,7 @@ import Testing
 // and only swells once a parent hands it the room.
 @MainActor
 struct PromptSuggestionStripSizeTests {
-    @Test func staysOneRowTallInASpaceThatOffersFarMore() {
+    @Test func staysOneRowTallInASpaceThatOffersFarMore() async {
         for hasDraft in [false, true] {
             let measured = Measured()
             let pane = VStack(spacing: 0) {
@@ -32,12 +32,8 @@ struct PromptSuggestionStripSizeTests {
             defer { window.close() }
             window.contentView = view
             view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
-            for _ in 0..<4 {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-                view.layoutSubtreeIfNeeded()
-            }
+            #expect(await layoutSettles(view) { measured.height > 0 })
 
-            #expect(measured.height > 0)
             #expect(measured.height <= 48)
         }
     }

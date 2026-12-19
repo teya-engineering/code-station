@@ -44,16 +44,16 @@ struct AttachProjectSheetTests {
         window.layoutIfNeeded()
 
         #expect(await waitUntil { window.firstResponder is NSTextView })
-        await settle(host.view, rounds: 40)
+        await waitForLayout(host.view)
         try snapshot(host.view, named: "attach-choose-\(reduceMotion)")
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.insertText("engin", replacementRange: NSRange(location: NSNotFound, length: 0))
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { editor.string == "engin" })
         try snapshot(host.view, named: "attach-search-\(reduceMotion)")
 
         editor.insertNewline(nil)
         #expect(await waitUntil { !(window.firstResponder is NSTextView) })
-        await settle(host.view, rounds: 40)
+        await waitForLayout(host.view)
         try snapshot(host.view, named: "attach-setup-\(reduceMotion)")
         // Nothing is attached until Attach is pressed.
         #expect(attached.isEmpty)
@@ -89,9 +89,9 @@ struct AttachProjectSheetTests {
         #expect(await waitUntil { window.firstResponder is NSTextView })
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.insertText(other.name, replacementRange: NSRange(location: NSNotFound, length: 0))
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { editor.string == other.name })
         editor.insertNewline(nil)
-        await settle(host.view, rounds: 40)
+        #expect(await layoutSettles(host.view) { !(window.firstResponder is NSTextView) })
         try snapshot(host.view, named: "attach-new-workspace-removal")
 
         let returnKey = try #require(NSEvent.keyEvent(
@@ -130,11 +130,11 @@ struct AttachProjectSheetTests {
         #expect(await waitUntil { window.firstResponder is NSTextView })
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.insertText("payments", replacementRange: NSRange(location: NSNotFound, length: 0))
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { editor.string == "payments" })
         try snapshot(host.view, named: "attach-no-match")
         // Return has nothing to pick, so the search stays where it is.
         editor.insertNewline(nil)
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(window.firstResponder is NSTextView)
     }
 
@@ -144,12 +144,5 @@ struct AttachProjectSheetTests {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try #require(bitmap.representation(using: .png, properties: [:]))
             .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
-    }
-
-    private func settle(_ view: NSView, rounds: Int = 15) async {
-        for _ in 0..<rounds {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 }

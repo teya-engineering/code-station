@@ -37,31 +37,25 @@ struct ComposerFocusFlagTests {
         let window: NSWindow
         let editor: TextArea.EditorView
 
-        init() throws {
+        init() async throws {
             let hosting = NSHostingView(rootView: Host(model: model))
             hosting.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
             window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless],
                               backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = hosting
-            Self.wait()
+            #expect(await layoutSettles(hosting) { Self.editor(in: hosting) != nil })
             editor = try #require(Self.editor(in: hosting))
             window.makeFirstResponder(editor)
-            settle()
+            await waitForLayout(hosting)
             // What a dialog opening over the chat does: the flag goes, the cursor stays.
             model.focused = false
-            settle()
+            await waitForLayout(hosting)
         }
 
         func close() {
             window.close()
             window.contentView = nil
-        }
-
-        func settle() { Self.wait() }
-
-        static func wait() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
 
         private static func editor(in view: NSView) -> TextArea.EditorView? {
@@ -70,8 +64,8 @@ struct ComposerFocusFlagTests {
         }
     }
 
-    @Test func typingInTheBoxTurnsTheFlagBackOn() throws {
-        let field = try Field()
+    @Test func typingInTheBoxTurnsTheFlagBackOn() async throws {
+        let field = try await Field()
         defer { field.close() }
         #expect(field.window.firstResponder === field.editor)
         #expect(!field.model.focused)
@@ -82,14 +76,14 @@ struct ComposerFocusFlagTests {
                                                 charactersIgnoringModifiers: "a",
                                                 isARepeat: false, keyCode: 0))
         field.editor.keyDown(with: key)
-        field.settle()
+        await waitForLayout(field.editor)
 
         #expect(field.model.focused)
         #expect(field.model.text == "a")
     }
 
-    @Test func anImagePastedWhileTheFlagIsOffIsAttached() throws {
-        let field = try Field()
+    @Test func anImagePastedWhileTheFlagIsOffIsAttached() async throws {
+        let field = try await Field()
         defer { field.close() }
         let pasteboard = NSPasteboard(name: .init("composer-focus-\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
@@ -103,7 +97,7 @@ struct ComposerFocusFlagTests {
         field.editor.pasteboard = pasteboard
 
         field.editor.paste(nil)
-        field.settle()
+        await waitForLayout(field.editor)
 
         #expect(field.model.pasted.count == 1)
         #expect(field.model.pasted.first?.pathExtension == "png")
@@ -115,21 +109,21 @@ struct ComposerFocusFlagTests {
     // Something else can take the cursor while the window is not key, such as a sheet
     // closing over it. The field still holds the flag, so it takes the cursor back when
     // the window is key again.
-    @Test func theFieldTakesTheCursorBackWhenItsWindowBecomesKey() throws {
-        let field = try Field()
+    @Test func theFieldTakesTheCursorBackWhenItsWindowBecomesKey() async throws {
+        let field = try await Field()
         defer { field.close() }
         field.model.focused = true
-        field.settle()
+        await waitForLayout(field.editor)
         #expect(field.window.firstResponder === field.editor)
         #expect(!field.window.isKeyWindow)
 
         field.window.makeFirstResponder(nil)
-        field.settle()
+        await waitForLayout(field.editor)
         #expect(field.window.firstResponder !== field.editor)
         #expect(field.model.focused)
 
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: field.window)
-        field.settle()
+        await waitForLayout(field.editor)
 
         #expect(field.window.firstResponder === field.editor)
     }

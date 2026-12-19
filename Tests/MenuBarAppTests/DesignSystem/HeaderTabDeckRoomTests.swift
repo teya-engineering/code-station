@@ -27,7 +27,7 @@ struct HeaderTabDeckRoomTests {
         }
     }
 
-    @Test func theDeckAsksForOneWidthBeforeAndAfterItIsDrawn() {
+    @Test func theDeckAsksForOneWidthBeforeAndAfterItIsDrawn() async {
         for hasContent in [nil, false, true] {
             let deck = NSHostingView(rootView: HeaderTabDeck(
                 tabs: tabs(selecting: "Chat", changesHaveContent: hasContent))
@@ -35,30 +35,31 @@ struct HeaderTabDeckRoomTests {
             let asked = deck.fittingSize.width
             #expect(asked > 0)
 
-            draw(deck)
+            await draw(deck)
             #expect(deck.fittingSize.width == asked)
         }
     }
 
     // The chosen tab is marked by a line under it rather than by anything that takes room,
     // so choosing a destination moves the line and nothing else.
-    @Test func choosingATabDoesNotMoveTheRailBesideIt() {
+    @Test func choosingATabDoesNotMoveTheRailBesideIt() async {
         let chat = NSHostingView(rootView: HeaderTabDeck(tabs: tabs(selecting: "Chat")))
         let explorer = NSHostingView(rootView: HeaderTabDeck(tabs: tabs(selecting: "Explorer")))
-        draw(chat)
-        draw(explorer)
+        await draw(chat)
+        await draw(explorer)
         #expect(chat.fittingSize.width == explorer.fittingSize.width)
     }
 
-    @Test func contentAndSelectionKeepTheSameWidth() {
-        let widths = [false, true].flatMap { hasContent in
-            ["Chat", "Design"].map { selected in
+    @Test func contentAndSelectionKeepTheSameWidth() async {
+        var widths: [CGFloat] = []
+        for hasContent in [false, true] {
+            for selected in ["Chat", "Design"] {
                 var destinations = tabs(selecting: selected, changesHaveContent: hasContent)
                 destinations[1].hasContent = hasContent
                 let deck = NSHostingView(rootView: HeaderTabDeck(tabs: destinations)
                     .environment(TooltipPresenter()))
-                draw(deck)
-                return deck.fittingSize.width
+                await draw(deck)
+                widths.append(deck.fittingSize.width)
             }
         }
         #expect(widths.allSatisfy { $0 == widths.first })
@@ -70,15 +71,16 @@ struct HeaderTabDeckRoomTests {
     @Test(arguments: [HeaderTabLineCounts(added: 412, removed: 271),
                       HeaderTabLineCounts(added: 18_349, removed: 0),
                       HeaderTabLineCounts(added: 3, removed: 183_499)])
-    func lineCountsDoNotChangeTheDecksWidth(counts: HeaderTabLineCounts) {
-        let widths = ["Chat", "Changes", "Explorer"].map { selected in
+    func lineCountsDoNotChangeTheDecksWidth(counts: HeaderTabLineCounts) async {
+        var widths: [CGFloat] = []
+        for selected in ["Chat", "Changes", "Explorer"] {
             let deck = NSHostingView(rootView: HeaderTabDeck(
                 tabs: tabs(selecting: selected, lineCounts: counts))
                 .environment(TooltipPresenter()))
             let asked = deck.fittingSize.width
-            draw(deck)
+            await draw(deck)
             #expect(deck.fittingSize.width == asked)
-            return asked
+            widths.append(asked)
         }
         #expect(widths.allSatisfy { $0 == widths.first })
 
@@ -98,17 +100,14 @@ struct HeaderTabDeckRoomTests {
         #expect(HeaderTabLineCounts.short(183_499) == "183k")
     }
 
-    private func draw(_ view: NSView) {
+    private func draw(_ view: NSView) async {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 40),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = view
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 40)
-        for _ in 0..<4 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-            view.layoutSubtreeIfNeeded()
-        }
+        await waitForLayout(view)
     }
 
     @Test func scrollingKeepsTheSelectedTabVisibleWhenResizedOrChanged() async throws {
@@ -123,7 +122,7 @@ struct HeaderTabDeckRoomTests {
 
         for width: CGFloat in [400, 250, 450] {
             window.setContentSize(NSSize(width: width, height: 40))
-            await settle(hosting.view)
+            #expect(await layoutSettles(hosting.view) { scrollView(in: hosting.view)?.documentView != nil })
             let scroll = try #require(scrollView(in: hosting.view))
             let document = try #require(scroll.documentView)
             #expect(abs(scroll.contentView.bounds.width - width) < 1)
@@ -131,16 +130,9 @@ struct HeaderTabDeckRoomTests {
         }
 
         hosting.rootView = HeaderTabDeck(tabs: tabs(selecting: "Chat"), scrollable: true)
-        await settle(hosting.view)
+        await waitForLayout(hosting.view)
         let scroll = try #require(scrollView(in: hosting.view))
         #expect(abs(scroll.documentVisibleRect.minX) < 1)
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<4 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     private func scrollView(in view: NSView) -> NSScrollView? {

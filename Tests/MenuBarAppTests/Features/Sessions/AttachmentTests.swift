@@ -275,9 +275,8 @@ struct AttachmentTests {
         host.layoutSubtreeIfNeeded()
         // The picture is read off disk in the background, so its real size only arrives
         // a beat after the view does.
-        try await Task.sleep(for: .milliseconds(500))
+        #expect(await layoutSettles(host) { measured.value == 543 })
         host.layoutSubtreeIfNeeded()
-        #expect(measured.value == 543)
 
         host.frame = NSRect(x: 0, y: 0, width: 300, height: 400)
         host.layoutSubtreeIfNeeded()

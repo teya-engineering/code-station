@@ -52,7 +52,7 @@ struct MarkdownToolbarTests {
         try fixture.choose("Revert changes")
         #expect(fixture.dialogs.current?.title == "Revert your changes?")
         #expect(fixture.dialogs.current?.isModal == true)
-        try await Task.sleep(for: .seconds(Motion.controlDuration))
+        await waitForLayout(fixture.host.view)
         #expect(fixture.window.performKeyEquivalent(with: try fixture.key("\u{1b}", code: 53)))
         #expect(fixture.dialogs.current == nil)
         try await fixture.openMenu("Markdown mode")
@@ -62,7 +62,7 @@ struct MarkdownToolbarTests {
         try fixture.choose("Preview")
 
         let save = try fixture.key("s", code: 1, modifiers: .command)
-        try await Task.sleep(for: .seconds(Motion.controlDuration))
+        await waitForLayout(fixture.host.view)
         #expect(fixture.window.performKeyEquivalent(with: save))
         #expect(await waitUntil { repo.read("README.md") == draft })
         #expect(await waitUntil { fixture.memory.place(for: repo.path)?.documents.edits[node.path] == nil })
@@ -206,7 +206,7 @@ struct MarkdownToolbarTests {
         func anchor(_ label: String) -> NSView? { views(host.view).first { $0.identifier?.rawValue == label } }
 
         func openMenu(_ label: String) async throws {
-            try await Task.sleep(for: .seconds(Motion.controlDuration))
+            #expect(await layoutSettles(host.view) { anchor(label) != nil && !menus.isOpen })
             try click(label)
             try #require(await waitUntil(timeout: .seconds(3)) { menus.isOpen })
         }
@@ -238,8 +238,7 @@ struct MarkdownToolbarTests {
 
         func snapshot(_ name: String) async throws {
             guard let directory = ProcessInfo.processInfo.environment["EXPLORER_REVIEW_DIRECTORY"] else { return }
-            try await Task.sleep(for: .seconds(Motion.controlDuration))
-            host.view.layoutSubtreeIfNeeded()
+            await waitForLayout(host.view)
             let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))
             host.view.cacheDisplay(in: host.view.bounds, to: bitmap)
             try #require(bitmap.representation(using: .png, properties: [:])).write(to:

@@ -39,7 +39,7 @@ struct SecondOpinionFindingsLayoutTests {
                 host.view.frame = NSRect(origin: .zero, size: size)
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 window.layoutIfNeeded()
-                try await Task.sleep(for: .milliseconds(100))
+                await waitForLayout(host.view)
                 #expect(host.view.fittingSize.width <= width)
                 if let folder = ProcessInfo.processInfo.environment["WORKSPACE_REVIEW_DIRECTORY"] {
                     let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))

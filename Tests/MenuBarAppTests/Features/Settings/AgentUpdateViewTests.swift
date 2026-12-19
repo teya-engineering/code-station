@@ -40,12 +40,12 @@ struct AgentUpdateViewTests {
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(update.isOutOfDate)
         try snapshot(host.view, state: "out-of-date", reduceMotion: reduceMotion)
 
         try click(CGPoint(x: 90, y: 141), in: window)
-        await settle(host.view)
+        await waitForLayout(host.view)
         try snapshot(host.view, state: "details", reduceMotion: reduceMotion)
         #expect(update.installedVersion == "0.153.4")
     }
@@ -60,13 +60,6 @@ struct AgentUpdateViewTests {
                 with: type, location: location, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                 clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
-        }
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<15 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
         }
     }
 

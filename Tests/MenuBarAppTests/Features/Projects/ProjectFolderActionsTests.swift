@@ -50,8 +50,7 @@ struct ProjectFolderActionsTests {
             menus.entries.compactMap { if case .item(let item) = $0 { item } else { nil } }
         }
 
-        try await Task.sleep(for: .milliseconds(200))
-        host.view.layoutSubtreeIfNeeded()
+        await waitForLayout(host.view)
         try click(NSPoint(x: 728, y: 730))
         try #require(await waitUntil { fetchButton() != nil })
         try await capture("changes")

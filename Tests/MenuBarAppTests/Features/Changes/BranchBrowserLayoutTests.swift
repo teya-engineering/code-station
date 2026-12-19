@@ -23,7 +23,8 @@ struct BranchBrowserLayoutTests {
                                 isModal: true, framesItself: true, fitsWindow: true))
             let hosting = NSHostingController(rootView: Theme.background
                 .overlay { DialogHost() }.overlay { ContextMenuHost() }
-                .environment(dialogs).environment(MenuPresenter()).environment(TooltipPresenter()))
+                .environment(dialogs).environment(MenuPresenter()).environment(TooltipPresenter())
+                .environment(\._accessibilityReduceMotion, false))
             hosting.sizingOptions = []
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
                                   styleMask: [.titled], backing: .buffered, defer: false)
@@ -32,15 +33,13 @@ struct BranchBrowserLayoutTests {
             window.contentViewController = hosting
             window.center()
             window.layoutIfNeeded()
-            for _ in 0..<8 {
-                _ = await Git.offMain { true }
-                try await Task.sleep(for: .milliseconds(100))
-                hosting.view.layoutSubtreeIfNeeded()
+            func readingRepository(_ view: NSView) -> Bool {
+                view is BreathingCircleView || view.subviews.contains(where: readingRepository)
             }
+            #expect(await layoutSettles(hosting.view) { !readingRepository(hosting.view) })
             for height: CGFloat in [760, 540] {
                 window.setContentSize(NSSize(width: 1000, height: height))
-                hosting.view.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(100))
+                await waitForLayout(hosting.view)
                 let size = hosting.sizeThatFits(in: CGSize(width: 1000, height: height))
                 #expect(size.width <= 1000)
                 #expect(size.height <= height)

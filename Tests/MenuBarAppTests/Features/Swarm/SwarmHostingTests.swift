@@ -230,8 +230,7 @@ struct SwarmHostingTests {
 
         fixture.busy = []
         fixture.swarms.turnEnded(swarm.id)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(fixture.settled == [host.id])
+        #expect(await waitUntil { fixture.settled == [host.id] })
         #expect(!fixture.swarms.isTeamAtWork(host.id))
     }
 

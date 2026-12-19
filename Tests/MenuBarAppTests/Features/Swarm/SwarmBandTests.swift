@@ -337,16 +337,17 @@ struct SwarmBandRenderingTests {
         for width in [1200.0, 900.0, 620.0, 480.0] {
             window.setContentSize(CGSize(width: width, height: 700))
             fixture.swarms.setBandTucked(false, for: coordinator.id)
-            await settle(host.view)
-            #expect(abs(room.chat.width - width) < 1)
             let height = width == 480 ? SwarmMetrics.bandSummary : SwarmMetrics.band
-            #expect(abs(room.chat.height - (host.view.bounds.height - height)) < 1)
+            #expect(await layoutSettles(host.view) {
+                abs(room.chat.width - width) < 1 && abs(room.chat.height - (host.view.bounds.height - height)) < 1
+            })
             try capture(host.view, name: "band-\(Int(width))", reduceMotion: reduceMotion)
 
             fixture.swarms.setBandTucked(true, for: coordinator.id)
-            await settle(host.view)
-            #expect(abs(room.chat.width - width) < 1)
-            #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandTucked)) < 1)
+            #expect(await layoutSettles(host.view) {
+                abs(room.chat.width - width) < 1
+                    && abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandTucked)) < 1
+            })
             try capture(host.view, name: "band-tucked-\(Int(width))", reduceMotion: reduceMotion)
         }
 
@@ -354,12 +355,11 @@ struct SwarmBandRenderingTests {
         window.setContentSize(CGSize(width: 1200, height: 700))
         fixture.swarms.setBandTucked(false, for: coordinator.id)
         model.openBoard(row: Swarm.FeedItem.postID(1))
-        await settle(host.view)
-        #expect(abs(room.chat.width - 1200) < 1)
+        #expect(await layoutSettles(host.view) { abs(room.chat.width - 1200) < 1 })
         #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.band)) < 1)
         try capture(host.view, name: "band-board", reduceMotion: reduceMotion)
         model.toggleMember("api-contract")
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(abs(room.chat.width - 1200) < 1)
         try capture(host.view, name: "band-card", reduceMotion: reduceMotion)
 
@@ -384,12 +384,11 @@ struct SwarmBandRenderingTests {
         window.setContentSize(CGSize(width: 620, height: 700))
         host.rootView = screen(try loadTeam())
         model.toggleTeam()
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { abs(room.chat.width - 620) < 1 })
         #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandSummary)) < 1)
-        #expect(abs(room.chat.width - 620) < 1)
         try capture(host.view, name: "band-team", reduceMotion: reduceMotion)
         model.toggleMember("worker-28")
-        await settle(host.view)
+        await waitForLayout(host.view)
         try capture(host.view, name: "band-previous-member", reduceMotion: reduceMotion)
 
         fixture.busy = []
@@ -397,12 +396,10 @@ struct SwarmBandRenderingTests {
         model.openBoard(row: Loom.receiptID)
         host.rootView = screen(try loadTeam())
         window.setContentSize(CGSize(width: 480, height: 700))
-        await settle(host.view)
-        #expect(abs(room.chat.width - 480) < 1)
+        #expect(await layoutSettles(host.view) { abs(room.chat.width - 480) < 1 })
         #expect(abs(room.chat.height - (host.view.bounds.height - SwarmMetrics.bandFinished)) < 1)
         try capture(host.view, name: "band-finished", reduceMotion: reduceMotion)
     }
-
 
     // Return in the brief moves on to the team, never past a blank brief, and the swarm
     // starts only from the last step.
@@ -431,28 +428,28 @@ struct SwarmBandRenderingTests {
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { window.firstResponder is NSTextView })
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { swarms.openDraft(for: lead.id)?.refusal != nil })
         #expect(fixture.begun.isEmpty && swarms.openDraft(for: lead.id)?.refusal != nil)
         #expect(model.step == .brief)
         editor.insertText("Add retries.", replacementRange: editor.selectedRange())
         editor.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
         editor.insertText("Test timeouts.", replacementRange: editor.selectedRange())
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(swarms.openDraft(for: lead.id)?.task == "Add retries.\nTest timeouts.")
         #expect(fixture.begun.isEmpty)
         try capture(host.view, name: "wizard-brief", reduceMotion: false)
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { model.step == .team })
         #expect(model.step == .team && fixture.begun.isEmpty)
         try capture(host.view, name: "wizard-team", reduceMotion: false)
         let start = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
         #expect(window.performKeyEquivalent(with: start))
-        await settle(host.view)
+        await waitForLayout(host.view)
         // The swarm gets a coordinator of its own, so the session it was started from
         // leads nothing.
         #expect(await waitUntil { swarms.hosted(by: lead.id).count == 1 })
@@ -539,7 +536,7 @@ struct SwarmBandRenderingTests {
         #expect(log.work.count == 3)
         let id = Swarm.FeedItem.postID(post.number)
         player.inspect(log.events[log.index(of: id)], in: log)
-        await settle(host.view)
+        await waitForLayout(host.view)
         try capture(host.view, name: "canvas-timeline", reduceMotion: reduceMotion)
         func press(_ key: String, code: UInt16) throws {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -554,32 +551,25 @@ struct SwarmBandRenderingTests {
         #expect(player.live)
         player.seek(log.events.count - 1, in: log)
         player.inspect(log.events[log.index(of: id)], in: log)
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(player.selection == id && player.chosen(in: log)?.post == post)
         window.setContentSize(CGSize(width: 480, height: 660))
         player.pick("delivery")
         player.pick("tests")
         player.pick("verifier")
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(player.member == "verifier" && player.selection == nil && player.flight == nil)
         try capture(host.view, name: "canvas-member", reduceMotion: reduceMotion)
         var draft = SwarmDraft(lead: .codex, installed: [.codex, .claudeCode])
         draft.workers = 8
         host.rootView = screen(draft: draft)
-        await settle(host.view)
+        await waitForLayout(host.view)
         try capture(host.view, name: "canvas-narrow-team", reduceMotion: reduceMotion)
         window.setContentSize(CGSize(width: 1240, height: 740))
         draft.workers = nil
         host.rootView = screen(draft: draft)
-        await settle(host.view)
+        await waitForLayout(host.view)
         try capture(host.view, name: "canvas-team", reduceMotion: reduceMotion)
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {

@@ -226,12 +226,6 @@ struct DesignConversationViewTests {
         func descendants(_ view: NSView) -> [NSView] {
             view.subviews + view.subviews.flatMap(descendants)
         }
-        func settle() async throws {
-            for _ in 0..<20 {
-                try await Task.sleep(for: .milliseconds(20))
-                hosting.view.layoutSubtreeIfNeeded()
-            }
-        }
         func click(_ point: CGPoint) throws {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point,
@@ -239,7 +233,7 @@ struct DesignConversationViewTests {
                     context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
             }
         }
-        try await settle()
+        await waitForLayout(hosting.view)
         let observer = try #require(descendants(hosting.view).compactMap {
             $0 as? DesignConversationDismissal.ObserverView
         }.first)
@@ -259,8 +253,7 @@ struct DesignConversationViewTests {
         viewport.pan(by: CGSize(width: 40, height: 20))
         let manualFrame = viewport.viewport.contentFrame
         try click(CGPoint(x: openingTab.midX, y: openingTab.midY))
-        try await settle()
-        #expect(!observer.minimized)
+        #expect(await layoutSettles(hosting.view) { !observer.minimized && observer.bounds.height == 326 })
         #expect(!observer.expanded)
         #expect(observer.bounds.size == CGSize(width: 880, height: 326))
         #expect(viewport.viewport.contentFrame == manualFrame)
@@ -287,8 +280,7 @@ struct DesignConversationViewTests {
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         #expect(observer.handle(transcriptPress, frontmost: window) === transcriptPress)
-        try await settle()
-        #expect(observer.expanded)
+        #expect(await layoutSettles(hosting.view) { observer.expanded })
         #expect(viewport.viewport.contentFrame == manualFrame)
         #expect(await waitUntil {
             hosting.view.layoutSubtreeIfNeeded()
@@ -304,18 +296,16 @@ struct DesignConversationViewTests {
         // back to the end as the panel grows, racing the restore of the reading position.
         NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: transcript)
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: transcript)
-        try await settle()
+        await waitForLayout(hosting.view)
         let readingPosition = transcript.documentVisibleRect
         let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
             context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
             isARepeat: false, keyCode: 53))
         #expect(observer.handle(escape, frontmost: window) == nil)
-        try await settle()
-        #expect(!observer.expanded)
-        #expect(window.firstResponder !== composer)
+        #expect(await layoutSettles(hosting.view) { !observer.expanded && window.firstResponder !== composer })
         store.append(ChatMessage(role: .assistant, text: "A response while the panel is folded."), to: session.id)
-        try await settle()
+        await waitForLayout(hosting.view)
         #expect(!observer.expanded)
         #expect(runner.composer.draft(session.id).text == "Keep this draft")
         for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -325,8 +315,7 @@ struct DesignConversationViewTests {
                 isARepeat: false, keyCode: 49))
             window.sendEvent(space)
         }
-        try await settle()
-        #expect(observer.expanded)
+        #expect(await layoutSettles(hosting.view) { observer.expanded })
         // The position comes back once the panel has finished growing, which takes longer
         // on a slow machine.
         #expect(await waitUntil { abs(transcript.documentVisibleRect.minY - readingPosition.minY) < 1 })
@@ -337,18 +326,18 @@ struct DesignConversationViewTests {
         #expect(selectedText.selectedRange() == NSRange(location: 2, length: 4))
         let attachment = Attachment(url: scratch.path("reference.png"))
         runner.composer.attach([attachment], to: session.id)
-        try await settle()
+        await waitForLayout(hosting.view)
         let expandedFrame = observer.convert(observer.bounds, to: nil)
         try click(CGPoint(x: expandedFrame.maxX + 2, y: expandedFrame.maxY + 2))
-        try await settle()
-        #expect(!observer.expanded)
-        #expect(observer.bounds.height == 326)
+        #expect(await layoutSettles(hosting.view) { !observer.expanded && observer.bounds.height == 326 })
         let outside = try #require(NSEvent.mouseEvent(with: .leftMouseDown,
             location: CGPoint(x: canvasFrame.minX + 20, y: canvasFrame.maxY - 20),
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         #expect(observer.handle(outside, frontmost: window) === outside)
-        try await settle()
+        #expect(await layoutSettles(hosting.view) {
+            observer.minimized && observer.bounds.height == DesignConversationLayout.minimizedSize.height
+        })
         #expect(!observer.expanded)
         #expect(observer.minimized)
         #expect(viewport.viewport.contentFrame == manualFrame)
@@ -363,15 +352,14 @@ struct DesignConversationViewTests {
         #expect(abs(viewport.viewport.contentFrame.maxY
                     - viewport.bounds.height + DesignConversationLayout.minimizedCanvasGutter) < 1)
         try click(CGPoint(x: tab.midX, y: tab.midY))
-        try await settle()
-        #expect(!observer.minimized)
+        #expect(await layoutSettles(hosting.view) { !observer.minimized && observer.bounds.height == 326 })
         #expect(!observer.expanded)
         #expect(observer.bounds.height == 326)
         #expect(runner.composer.draft(session.id).text == "Keep this draft")
         #expect(runner.composer.draft(session.id).attachments == [attachment])
         for width: CGFloat in [480, 700, 1000] {
             window.setContentSize(CGSize(width: width, height: 800))
-            try await settle()
+            await waitForLayout(hosting.view)
             let panel = observer.convert(observer.bounds, to: nil)
             let canvas = viewport.convert(viewport.bounds, to: nil)
             #expect(panel.minX >= canvas.minX && panel.maxX <= canvas.maxX)
@@ -381,13 +369,12 @@ struct DesignConversationViewTests {
                 modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             _ = observer.handle(outside, frontmost: window)
-            try await settle()
+            #expect(await layoutSettles(hosting.view) { observer.minimized })
             let pill = observer.convert(observer.bounds, to: nil)
-            #expect(observer.minimized)
             #expect(abs(pill.minY - canvas.minY - 12) < 1)
             #expect(pill.minX >= canvas.minX && pill.maxX <= canvas.maxX)
             try click(CGPoint(x: pill.midX, y: pill.midY))
-            try await settle()
+            #expect(await layoutSettles(hosting.view) { !observer.minimized })
         }
     }
 
@@ -430,13 +417,7 @@ struct DesignConversationViewTests {
         func descendants(_ view: NSView) -> [NSView] {
             view.subviews + view.subviews.flatMap(descendants)
         }
-        func settle() async throws {
-            for _ in 0..<40 {
-                try await Task.sleep(for: .milliseconds(20))
-                hosting.view.layoutSubtreeIfNeeded()
-            }
-        }
-        try await settle()
+        await waitForLayout(hosting.view)
         let observer = try #require(descendants(hosting.view).compactMap {
             $0 as? DesignConversationDismissal.ObserverView
         }.first)
@@ -448,7 +429,7 @@ struct DesignConversationViewTests {
             context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
             isARepeat: false, keyCode: 53))
         #expect(observer.handle(escape, frontmost: window) === escape)
-        try await settle()
+        await waitForLayout(hosting.view)
         #expect(observer.expanded)
 
         try "body { color: black; }".write(to: directory.appendingPathComponent("style.css"),
@@ -458,23 +439,21 @@ struct DesignConversationViewTests {
             {"screens":[{"id":"home","title":"Home","path":"\(screen.lastPathComponent)"}]}
             """.write(to: directory.appendingPathComponent("design.json"),
                       atomically: true, encoding: .utf8)
-        try await settle()
-        #expect(observer.expanded)
-        #expect(!observer.minimized)
-        #expect(!observer.enabled)
+        // The watcher polls every 400 ms. A manifest alone must leave the panel open
+        // through a scan before the HTML file arrives.
+        let changed = await waitUntil(timeout: .milliseconds(800)) {
+            !observer.expanded || observer.minimized || observer.enabled
+        }
+        #expect(!changed)
 
         try "<!doctype html><html><body><h1>First design</h1></body></html>"
             .write(to: screen, atomically: true, encoding: .utf8)
-        try await settle()
-        #expect(!observer.expanded)
+        #expect(await layoutSettles(hosting.view) { observer.enabled && !observer.expanded })
         #expect(!observer.minimized)
-        #expect(observer.enabled)
 
         try FileManager.default.removeItem(at: screen)
-        try await settle()
-        #expect(observer.expanded)
+        #expect(await layoutSettles(hosting.view) { !observer.enabled && observer.expanded })
         #expect(!observer.minimized)
-        #expect(!observer.enabled)
     }
 
     // Starting a turn swaps the empty canvas for a "Building" one. The panel over it has to
@@ -516,22 +495,15 @@ struct DesignConversationViewTests {
         func composers() -> [NSTextView] {
             descendants(hosting.view).compactMap { $0 as? NSTextView }.filter(\.isEditable)
         }
-        func settle() async throws {
-            for _ in 0..<20 {
-                try await Task.sleep(for: .milliseconds(20))
-                hosting.view.layoutSubtreeIfNeeded()
-            }
-        }
-        try await settle()
+        #expect(await layoutSettles(hosting.view) { !composers().isEmpty })
         let composer = try #require(composers().first)
         let panel = try #require(descendants(hosting.view).compactMap {
             $0 as? DesignConversationDismissal.ObserverView
         }.first)
 
         runner.send("Improve this screen", sessionID: session.id)
-        try await settle()
+        #expect(await layoutSettles(hosting.view) { runner.state(session.id).isBusy })
 
-        #expect(runner.state(session.id).isBusy)
         #expect(composers().map(ObjectIdentifier.init) == [ObjectIdentifier(composer)])
         #expect(descendants(hosting.view).contains { $0 === panel })
     }

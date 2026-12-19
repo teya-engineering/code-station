@@ -218,7 +218,7 @@ struct SecondOpinionAskCardLayoutTests {
                     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     window.center()
                     window.layoutIfNeeded()
-                    try await Task.sleep(for: .milliseconds(100))
+                    await waitForLayout(host.view)
                     if let folder = ProcessInfo.processInfo.environment["WORKSPACE_REVIEW_DIRECTORY"] {
                         let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))
                         host.view.cacheDisplay(in: host.view.bounds, to: bitmap)
@@ -232,7 +232,7 @@ struct SecondOpinionAskCardLayoutTests {
         }
     }
 
-    @Test func formFieldsFillTheColumnAndLongModelNamesWrap() {
+    @Test func formFieldsFillTheColumnAndLongModelNamesWrap() async {
         for width: CGFloat in [296, 456] {
             var labelFrame = CGRect.zero
             var fieldFrame = CGRect.zero
@@ -254,7 +254,7 @@ struct SecondOpinionAskCardLayoutTests {
             let host = NSHostingView(rootView: row)
             host.frame = NSRect(x: 0, y: 0, width: width, height: 300)
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            #expect(await layoutSettles(host) { !fieldFrame.isEmpty && !effortFrame.isEmpty })
             #expect(abs(fieldFrame.maxX - width) < 1)
             #expect(abs(effortFrame.maxX - width) < 1)
             #expect(abs(modelFrame.width - effortFrame.width) < 1)
@@ -268,7 +268,7 @@ struct SecondOpinionAskCardLayoutTests {
         }
     }
 
-    @Test func everySubjectFitsThePopoverHeight() {
+    @Test func everySubjectFitsThePopoverHeight() async {
         let answer = ChatSecondOpinion.Subject(kind: .answer, id: "answer:1",
                                                text: String(repeating: "A long answer. ", count: 60), request: "Ask.")
         let files = (0..<12).map { SecondOpinionAskFacts.File(root: "/repo", path: "src/File\($0).swift",
@@ -295,7 +295,7 @@ struct SecondOpinionAskCardLayoutTests {
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(x: 0, y: 0, width: 1400, height: 1200)
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            #expect(await layoutSettles(host) { height > 0 })
             heights[stop] = height
         }
         #expect(heights.count == 5)

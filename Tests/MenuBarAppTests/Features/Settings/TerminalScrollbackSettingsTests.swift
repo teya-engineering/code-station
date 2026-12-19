@@ -61,7 +61,7 @@ struct TerminalScrollbackSettingsTests {
         try press("\r", keyCode: 36, in: window)
         try pressArrow(up: true, in: window)
         try pressArrow(up: false, in: window)
-        try await Task.sleep(for: .milliseconds(100))
+        await waitForLayout(hosting.view)
         #expect(editor.string == "1")
         #expect(settings.terminalScrollback == 10_000)
         #expect(Preferences.terminalScrollback.read(in: preferences) == 10_000)
@@ -182,7 +182,7 @@ struct TerminalScrollbackSettingsTests {
     private func type(_ text: String, in editor: NSTextView) async throws {
         for character in text {
             editor.insertText(String(character), replacementRange: editor.selectedRange())
-            try await Task.sleep(for: .milliseconds(30))
+            await Task.yield()
         }
     }
 

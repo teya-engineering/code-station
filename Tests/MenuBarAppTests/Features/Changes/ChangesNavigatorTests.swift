@@ -82,8 +82,7 @@ struct ChangesLayoutTests {
         for width: CGFloat in [1000, 600] {
             let size = CGSize(width: width, height: 700)
             window.setContentSize(size)
-            try await Task.sleep(for: .milliseconds(200))
-            host.view.layoutSubtreeIfNeeded()
+            await waitForLayout(host.view)
             #expect(host.sizeThatFits(in: size).width <= width)
             #expect(navigation.history(for: repo.path).commit?.id == commit.id)
             if let folder = ProcessInfo.processInfo.environment["WORKSPACE_REVIEW_DIRECTORY"] {
@@ -181,8 +180,7 @@ struct ChangesLayoutTests {
         switcher.request = ChangesNavigatorItem(root: second.path, path: "README.md")
         switcher.root = second.path
         #expect(await waitUntil { navigation.selections[second.path]?.activeID == "README.md" })
-        try await Task.sleep(for: .milliseconds(200))
-        hosting.view.layoutSubtreeIfNeeded()
+        await waitForLayout(hosting.view)
 
         let after = try #require(navigator())
         #expect(after === scrollView)

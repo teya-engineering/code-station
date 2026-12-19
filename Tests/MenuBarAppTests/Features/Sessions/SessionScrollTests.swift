@@ -14,15 +14,15 @@ struct SessionScrollTests {
         pane.terminals.reveal(scope, directory: pane.harness.scratch.url.path)
         let scroll = try await pane.transcript()
         pane.scroll(scroll, awayFromBottom: 500)
-        await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.distanceFromBottom(scroll) > 100)
         let distance = pane.distanceFromBottom(scroll)
         let size = scroll.frame.size
         pane.terminals.setMaximized(true, for: scope)
-        await pane.settle()
+        await waitForLayout(pane.view)
         #expect(scroll.frame.size == size)
         pane.terminals.setMaximized(false, for: scope)
-        await pane.settle()
+        await waitForLayout(pane.view)
         let restored = try #require(pane.views.compactMap { $0 as? NSScrollView }.first {
             !($0.documentView is NSTextView)
                 && $0.contentView.documentRect.height > $0.documentVisibleRect.height + 1000
@@ -41,15 +41,13 @@ struct SessionScrollTests {
         let message = try #require(messages.last)
         let state = pane.harness.runner.state(sessionID)
         find.open(query: "parser", in: messages)
-        await pane.settle()
-        #expect(find.summary == "No matches")
+        #expect(await layoutSettles(pane.view) { find.summary == "No matches" })
         let jump = find.jumpRequest
 
         pane.harness.store.updateMessage(message.id, in: sessionID) {
             $0.text += "\n\nThe **parser** is ready."
         }
-        await pane.settle()
-        #expect(find.summary == "1 of 1")
+        #expect(await layoutSettles(pane.view) { find.summary == "1 of 1" })
         #expect(find.currentMatch?.messageID == message.id)
         #expect(find.jumpRequest == jump + 1)
 
@@ -58,8 +56,7 @@ struct SessionScrollTests {
         pane.harness.store.updateMessage(message.id, in: sessionID) {
             $0.text += " The parser tests pass."
         }
-        await pane.settle()
-        #expect(find.summary == "1 of 2")
+        #expect(await layoutSettles(pane.view) { find.summary == "1 of 2" })
         #expect(find.currentMatch == selected)
         #expect(find.jumpRequest == firstJump)
         find.move(by: 1)
@@ -114,8 +111,7 @@ struct SessionScrollTests {
                 clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
             pane.window.sendEvent(event)
         }
-        await pane.settle()
-        #expect(pane.distanceFromBottom(scroll) > 1000)
+        #expect(await layoutSettles(pane.view) { pane.distanceFromBottom(scroll) > 1000 })
     }
 
     @Test(arguments: [false, true])
@@ -133,17 +129,16 @@ struct SessionScrollTests {
             : "Start the next turn"
         for prompt in [firstPrompt, "Queue another prompt"] {
             pane.scroll(scroll, awayFromBottom: 300)
-            await pane.settle()
+            await waitForLayout(pane.view)
             #expect(pane.distanceFromBottom(scroll) > 100)
 
             pane.harness.runner.composer.editDraft(pane.harness.session.id) { $0.text = prompt }
-            await pane.settle()
+            #expect(await layoutSettles(pane.view) { editor.string == prompt })
             #expect(editor.delegate?.textView?(
                 editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
-            await pane.settle()
+            #expect(await layoutSettles(pane.view) { abs(pane.distanceFromBottom(scroll)) < 2 })
 
             #expect(pane.harness.runner.composer.draft(pane.harness.session.id).isEmpty)
-            #expect(abs(pane.distanceFromBottom(scroll)) < 2)
         }
 
         #expect(pane.harness.store.transcript(of: pane.harness.session.id)
@@ -159,20 +154,19 @@ struct SessionScrollTests {
         let message = try #require(pane.harness.store.transcript(of: pane.harness.session.id).last)
 
         pane.scroll(scroll, awayFromBottom: 300)
-        await pane.settle()
+        await waitForLayout(pane.view)
         pane.harness.store.updateMessage(message.id, in: pane.harness.session.id) {
             $0.text += "\n\nMore text while reading an earlier message."
         }
-        await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.distanceFromBottom(scroll) > 100)
 
         pane.scroll(scroll, awayFromBottom: 12)
-        await pane.settle()
+        await waitForLayout(pane.view)
         pane.harness.store.updateMessage(message.id, in: pane.harness.session.id) {
             $0.text += "\n\nMore text while following the conversation."
         }
-        await pane.settle()
-        #expect(abs(pane.distanceFromBottom(scroll)) < 2)
+        #expect(await layoutSettles(pane.view) { abs(pane.distanceFromBottom(scroll)) < 2 })
     }
 
     // A mouse wheel moves the transcript without any live-scroll notification, and must
@@ -191,12 +185,12 @@ struct SessionScrollTests {
         // observer is asked to read the position the way a wheel event would ask it.
         let observer = try #require(pane.views.compactMap { $0 as? TranscriptScrollObserverView }.first)
         observer.readPosition()
-        await pane.settle()
+        await waitForLayout(pane.view)
 
         pane.harness.store.updateMessage(message.id, in: pane.harness.session.id) {
             $0.text += "\n\nMore text while reading an earlier message."
         }
-        await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.distanceFromBottom(scroll) > 100)
     }
 
@@ -274,11 +268,17 @@ struct SessionScrollTests {
         }
 
         func transcript() async throws -> NSScrollView {
-            await settle()
-            let scroll = try #require(views.compactMap { $0 as? NSScrollView }.first {
-                !($0.documentView is NSTextView)
-                    && $0.contentView.documentRect.height > $0.documentVisibleRect.height + 1000
+            func transcriptView() -> NSScrollView? {
+                views.compactMap { $0 as? NSScrollView }.first {
+                    !($0.documentView is NSTextView)
+                        && $0.contentView.documentRect.height > $0.documentVisibleRect.height + 1000
+                }
+            }
+            #expect(await layoutSettles(view) {
+                guard let scroll = transcriptView() else { return false }
+                return abs(distanceFromBottom(scroll)) < 2
             })
+            let scroll = try #require(transcriptView())
             #expect(abs(distanceFromBottom(scroll)) < 2)
             return scroll
         }
@@ -303,13 +303,6 @@ struct SessionScrollTests {
                                             object: scroll)
             NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification,
                                             object: scroll)
-        }
-
-        func settle() async {
-            for _ in 0..<20 {
-                try? await Task.sleep(for: .milliseconds(20))
-                view.layoutSubtreeIfNeeded()
-            }
         }
     }
 }

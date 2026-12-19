@@ -179,9 +179,8 @@ struct HTMLPreviewTranscriptTests {
         host.rootView = content(marker + "\nMore explanation arriving after the preview.")
         window.setContentSize(CGSize(width: 360, height: 700))
         host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await layoutSettles(host) { preview.frame.width <= 360 })
         #expect(webView(in: host) === preview)
-        #expect(preview.frame.width <= 360)
         #expect(try await preview.evaluateJavaScript("document.getElementById('counter').textContent") as? String == "1")
     }
 }

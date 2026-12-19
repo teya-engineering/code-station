@@ -32,29 +32,17 @@ struct ModelMenuControlTests {
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        await settle(host.view)
-
-        // The pills sit in a row along the bottom. Each is tried in turn until the one
-        // that opens the two columns is found.
-        let barY = host.view.bounds.height - Space.xxl - ControlHeight.md / 2
-        var list: CGRect?
-        var pill: CGPoint?
-        for x in stride(from: Space.xxl + Space.lg, to: 600, by: 20) {
-            try click(CGPoint(x: x, y: barY), in: window)
-            await settle(host.view)
-            if let scroll = scrollView(in: host.view) {
-                let frame = frame(of: scroll, in: host.view)
-                if frame.width == PairedMenuMetrics.width - 2 * Space.sm {
-                    list = frame
-                    pill = CGPoint(x: x, y: barY)
-                    break
-                }
-            }
-            try escape(in: window)
-            await settle(host.view)
+        func modelPill(in view: NSView) -> NSView? {
+            if view.identifier?.rawValue.hasPrefix("The model this session will use") == true { return view }
+            return view.subviews.lazy.compactMap { modelPill(in: $0) }.first
         }
-        let menu = try #require(list)
-        let opener = try #require(pill)
+        #expect(await layoutSettles(host.view) { modelPill(in: host.view) != nil })
+        let pill = frame(of: try #require(modelPill(in: host.view)), in: host.view)
+        let opener = CGPoint(x: pill.midX, y: pill.midY)
+        try click(opener, in: window)
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
+        let menu = frame(of: try #require(scrollView(in: host.view)), in: host.view)
+        #expect(menu.width == PairedMenuMetrics.width - 2 * Space.sm)
         let column = (menu.width - PairedMenuMetrics.wireGap) / 2
         func row(_ index: Int, partner: Bool) -> CGPoint {
             CGPoint(x: menu.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
@@ -65,12 +53,10 @@ struct ModelMenuControlTests {
         func pick(_ index: Int, partner: Bool, reopen: Bool = true) async throws {
             if reopen {
                 try click(opener, in: window)
-                await settle(host.view)
-                #expect(scrollView(in: host.view) != nil)
+                #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
             }
             try click(row(index, partner: partner), in: window)
-            await settle(host.view)
-            #expect(scrollView(in: host.view) == nil)
+            #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
         }
 
         // Sonnet, the fourth model, then Opus, the third advisor.
@@ -83,17 +69,10 @@ struct ModelMenuControlTests {
         try await pick(2, partner: false)
         #expect(harness.store.session(id)?.settings?.model == "opus")
         try click(opener, in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
         try click(row(3, partner: true), in: window)
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(harness.store.session(id)?.settings?.advisorModel == "opus")
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<20 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     private func scrollView(in view: NSView) -> NSScrollView? {
@@ -103,13 +82,6 @@ struct ModelMenuControlTests {
 
     private func frame(of view: NSView, in content: NSView) -> CGRect {
         FrameAnchor.fromTop(view.convert(view.bounds, to: content), in: content)
-    }
-
-    private func escape(in window: NSWindow) throws {
-        _ = window.performKeyEquivalent(with: try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
-            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
     }
 
     // A click at a point measured from the top left of the window's content.

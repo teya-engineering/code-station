@@ -55,8 +55,7 @@ struct ExplorerPresentationTests {
             #expect(hosting.sizeThatFits(in: CGSize(width: width, height: 700)).width <= width)
             for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 window.appearance = NSAppearance(named: appearance)
-                try await Task.sleep(for: .milliseconds(100))
-                hosting.view.layoutSubtreeIfNeeded()
+                await waitForLayout(hosting.view)
                 if let destination = ProcessInfo.processInfo.environment["EXPLORER_REVIEW_DIRECTORY"] {
                     let bitmap = try #require(hosting.view.bitmapImageRepForCachingDisplay(in: hosting.view.bounds))
                     hosting.view.cacheDisplay(in: hosting.view.bounds, to: bitmap)
@@ -89,7 +88,7 @@ struct ExplorerPresentationTests {
         editor.insertText("another draft", replacementRange: editor.selectedRange())
         try "external edit".write(to: selected.url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: selected.path)
-        try await Task.sleep(for: .milliseconds(100))
+        await waitForLayout(hosting.view)
         #expect(window.performKeyEquivalent(with: saveEvent))
         #expect(await waitUntil { dialogs.current?.title == "The file has changed" })
         #expect(try String(contentsOf: selected.url, encoding: .utf8) == "external edit")

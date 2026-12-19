@@ -214,13 +214,9 @@ struct OldSessionsSheetTests {
         }
     }
 
-    private func settle() {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-    }
-
     // Three rows give way to one folded card, so the sheet gets shorter. The group header
     // stays either way, which is what keeps the snooze on screen and reversible.
-    @Test func snoozingAProjectFoldsItsRowsIntoOneCard() throws {
+    @Test func snoozingAProjectFoldsItsRowsIntoOneCard() async throws {
         let (store, _) = TestStore.make()
         let alpha = try TestStore.project(in: store, named: "alpha")
         let beta = try TestStore.project(in: store, named: "beta")
@@ -230,25 +226,24 @@ struct OldSessionsSheetTests {
         let window = sheet(store)
         defer { window.close() }
         let content = try #require(window.contentView)
-        settle()
+        await waitForLayout(content)
         let listed = content.fittingSize.height
         #expect(listed > 0)
 
         store.snoozeCleanup(forProject: alpha.id)
-        settle()
+        #expect(await layoutSettles(content) { content.fittingSize.height < listed })
         let folded = content.fittingSize.height
 
         #expect(folded < listed)
 
         // Waking puts the rows back exactly as they were.
         store.wakeCleanup(forProject: alpha.id)
-        settle()
-        #expect(content.fittingSize.height == listed)
+        #expect(await layoutSettles(content) { content.fittingSize.height == listed })
     }
 
     // Every project snoozed is still a sheet worth showing: the groups stay, each with its
     // way back, so nothing has to be remembered to undo it.
-    @Test func snoozingEveryProjectLeavesTheGroupsOnScreen() throws {
+    @Test func snoozingEveryProjectLeavesTheGroupsOnScreen() async throws {
         let (store, _) = TestStore.make()
         let alpha = try TestStore.project(in: store, named: "alpha")
         agedSessions(2, in: alpha, store: store)
@@ -256,11 +251,11 @@ struct OldSessionsSheetTests {
         let window = sheet(store)
         defer { window.close() }
         let content = try #require(window.contentView)
-        settle()
+        await waitForLayout(content)
         let listed = content.fittingSize.height
 
         store.snoozeCleanup(forProject: alpha.id)
-        settle()
+        #expect(await layoutSettles(content) { content.fittingSize.height != listed })
         let snoozed = content.fittingSize.height
 
         // The folded card and the note that nothing is being cleared, rather than an
@@ -269,8 +264,7 @@ struct OldSessionsSheetTests {
         #expect(snoozed != listed)
 
         store.wakeCleanup(forProject: alpha.id)
-        settle()
-        #expect(content.fittingSize.height == listed)
+        #expect(await layoutSettles(content) { content.fittingSize.height == listed })
     }
 }
 

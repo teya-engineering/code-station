@@ -6,15 +6,13 @@ import Testing
 
 @MainActor
 struct ContextMenuTests {
-    @Test func menuScrollViewCapsLongContentAndShrinksWithItsContent() {
+    @Test func menuScrollViewCapsLongContentAndShrinksWithItsContent() async {
         let model = MenuContentHeight(500)
         let host = NSHostingView(rootView: ResizingMenuContent(model: model))
         #expect(host.fittingSize.height == 300)
 
         model.value = 120
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-
-        #expect(host.fittingSize.height == 120)
+        #expect(await waitUntil { host.fittingSize.height == 120 })
     }
 
     @Test func menuItemsMatchFiltersByNameOrSubtitle() {

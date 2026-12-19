@@ -113,7 +113,7 @@ struct ShortcutLibraryTests {
     }
 
     @Test(arguments: [ShortcutKind.command, .prompt], [ColorScheme.light, .dark])
-    func sheetKeepsItsWidthOverANarrowWindow(kind: ShortcutKind, appearance: ColorScheme) throws {
+    func sheetKeepsItsWidthOverANarrowWindow(kind: ShortcutKind, appearance: ColorScheme) async throws {
         let store = ShortcutStore(storageURL: scratch.path("shortcuts.json"), siteDefaults: SiteDefaults())
         let examples = [
             Shortcut(name: kind == .prompt ? "Review changes" : "Qwen 3",
@@ -135,8 +135,7 @@ struct ShortcutLibraryTests {
         window.center()
         window.contentView = host
         window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        host.layoutSubtreeIfNeeded()
+        await waitForLayout(host)
         #expect(host.fittingSize.width == 960)
         #expect(host.frame.height <= 780)
         if let directory = ProcessInfo.processInfo.environment["SHORTCUT_SNAPSHOTS"],

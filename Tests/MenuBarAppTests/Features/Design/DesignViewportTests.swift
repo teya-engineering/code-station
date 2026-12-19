@@ -189,13 +189,6 @@ struct DesignWebViewportTests {
             }
             Issue.record("Design web content did not finish loading")
         }
-
-        func settle() async throws {
-            for _ in 0..<4 {
-                try await Task.sleep(for: .milliseconds(30))
-                view.layoutSubtreeIfNeeded()
-            }
-        }
     }
 
     private let html = """
@@ -216,7 +209,7 @@ struct DesignWebViewportTests {
         #expect(try await pane.webView.evaluateJavaScript("window.innerWidth") as? Int == 1440)
 
         pane.view.zoom(by: 2, at: CGPoint(x: 400, y: 300))
-        try await pane.settle()
+        await waitForLayout(pane.view)
         #expect(try await pane.webView.evaluateJavaScript("window.innerWidth") as? Int == 1440)
         #expect(pane.webView.pageZoom == 1)
 
@@ -224,7 +217,7 @@ struct DesignWebViewportTests {
         pane.view.layoutSubtreeIfNeeded()
         #expect(pane.view.viewport.scale == 1)
         pane.view.fit()
-        try await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.view.viewport.scale == 0.25)
         #expect(try await pane.webView.evaluateJavaScript("window.innerWidth") as? Int == 1440)
     }
@@ -234,8 +227,7 @@ struct DesignWebViewportTests {
         let scratch = ScratchDirectory()
         defer { pane.close() }
         try await pane.load(html, from: scratch.url)
-        try await pane.settle()
-        #expect(pane.view.viewport.contentSize == CGSize(width: 1440, height: 900))
+        #expect(await layoutSettles(pane.view) { pane.view.viewport.contentSize == CGSize(width: 1440, height: 900) })
         #expect(pane.view.viewport.scale == 0.5)
         #expect(pane.view.convert(pane.webView.bounds, from: pane.webView)
                 == CGRect(x: 0, y: 75, width: 720, height: 450))
@@ -245,8 +237,7 @@ struct DesignWebViewportTests {
             .replacingOccurrences(of: "1100px", with: "700px")
             .replacingOccurrences(of: "650px", with: "450px")
         try await pane.load(smaller, from: scratch.url)
-        try await pane.settle()
-        #expect(pane.view.viewport.contentSize == CGSize(width: 1000, height: 700))
+        #expect(await layoutSettles(pane.view) { pane.view.viewport.contentSize == CGSize(width: 1000, height: 700) })
         #expect(pane.view.viewport.isFitted)
     }
 
@@ -259,8 +250,7 @@ struct DesignWebViewportTests {
             main { width: 100%; height: 1400px; }
             </style><main>Long page</main>
             """)
-        try await pane.settle()
-        #expect(pane.view.viewport.contentSize == CGSize(width: 1440, height: 1400))
+        #expect(await layoutSettles(pane.view) { pane.view.viewport.contentSize == CGSize(width: 1440, height: 1400) })
         #expect(try await pane.webView.evaluateJavaScript("window.innerWidth") as? Int == 1440)
         #expect(try await pane.webView.evaluateJavaScript("window.innerHeight") as? Int == 1400)
     }
@@ -278,7 +268,7 @@ struct DesignWebViewportTests {
             do not break across pages.</p>
             """)
         pane.view.zoom(by: 2, at: CGPoint(x: 360, y: 300))
-        try await pane.settle()
+        await waitForLayout(pane.view)
         let metrics = """
             (() => {
               const copy = document.getElementById('copy');
@@ -290,7 +280,7 @@ struct DesignWebViewportTests {
         let original = try #require(try await pane.webView.evaluateJavaScript(metrics) as? [String: Double])
         for scale: CGFloat in [0.65, 0.17, 0.1, 4, 1] {
             pane.view.zoom(by: scale / pane.view.viewport.scale, at: CGPoint(x: 360, y: 300))
-            try await pane.settle()
+            await waitForLayout(pane.view)
             let displayed = pane.view.convert(pane.webView.bounds, from: pane.webView)
             #expect(abs(displayed.width - 1440 * scale) < 0.001)
             #expect(abs(displayed.height - 900 * scale) < 0.001)
@@ -307,10 +297,10 @@ struct DesignWebViewportTests {
         defer { pane.close() }
         try await pane.load("<!doctype html><style>body { margin: 0 }</style><p>Responsive</p>")
         pane.view.zoom(by: 1.5, at: CGPoint(x: 360, y: 300))
-        try await pane.settle()
+        await waitForLayout(pane.view)
         #expect(try await pane.webView.evaluateJavaScript("window.innerWidth") as? Int == 720)
         pane.view.frame.size = CGSize(width: 480, height: 600)
-        try await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.view.viewport.scale == 1.5)
         #expect(try await pane.webView.evaluateJavaScript("window.innerWidth") as? Int == 480)
     }
@@ -324,9 +314,9 @@ struct DesignWebViewportTests {
             p { margin: 0; }
             </style><p>Viewport-dependent overflow</p>
             """)
-        try await pane.settle()
+        await waitForLayout(pane.view)
         let measured = pane.view.viewport.contentSize
-        try await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.view.viewport.contentSize == measured)
         #expect(measured.width <= 740)
         #expect(measured.height <= 620)
@@ -370,7 +360,7 @@ struct DesignWebViewportTests {
               mouse('click', 160, 140, 0);
             })();
             """)
-        try await pane.settle()
+        await waitForLayout(pane.view)
         #expect(pane.view.viewport.origin == CGPoint(x: origin.x + 60, y: origin.y + 40))
         #expect(try await pane.webView.evaluateJavaScript("window.clicks") as? Int == 0)
         _ = try await pane.webView.evaluateJavaScript("document.getElementById('target').click()")
@@ -436,9 +426,9 @@ struct DesignWebViewportTests {
             body { margin: 0; height: 200vh; }
             </style><main>Long page</main>
             """)
-        try await pane.settle()
+        await waitForLayout(pane.view)
         pane.view.zoom(by: 0.6 / pane.view.viewport.scale, at: CGPoint(x: 360, y: 300))
-        try await pane.settle()
+        await waitForLayout(pane.view)
         let original = pane.view.viewport
         #expect(original.origin.y < 0)
         let receiver = ScrollReceiver(frame: pane.webView.bounds)
@@ -473,7 +463,7 @@ struct DesignWebViewportTests {
             body { margin: 0; width: 200vw; height: 200vh; }
             </style><main>Wide and tall page</main></html>
             """)
-        try await pane.settle()
+        await waitForLayout(pane.view)
         let left = direction == "rtl" ? -100000 : 0
         let right = direction == "rtl" ? 0 : 100000
         for (position, deltas) in [
@@ -533,7 +523,7 @@ struct DesignWebViewportTests {
         pane.coordinator.onSelection = { selection = $0 }
         try await pane.load(html)
         pane.view.zoom(by: scale / pane.view.viewport.scale, at: CGPoint(x: 360, y: 300))
-        try await pane.settle()
+        await waitForLayout(pane.view)
         let viewport = pane.view.viewport
         pane.coordinator.setSelection(true, in: pane.webView)
         _ = try await pane.webView.evaluateJavaScript("""
@@ -547,7 +537,7 @@ struct DesignWebViewportTests {
               target.click();
             })();
             """)
-        try await pane.settle()
+        #expect(await layoutSettles(pane.view) { selection != nil })
         #expect(pane.view.viewport == viewport)
         #expect(selection?.selector == "#target")
         #expect(selection?.rect == CGRect(x: 1100, y: 650, width: 200, height: 80))

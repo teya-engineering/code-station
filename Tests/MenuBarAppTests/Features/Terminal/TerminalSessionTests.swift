@@ -81,14 +81,13 @@ struct TerminalSessionTests {
         session.start()
         defer { session.stop() }
 
-        session.send("echo ready\r")
-        #expect(await waitUntil {
-            session.screenText().contains("ready")
-        })
+        session.send("printf 'shell-%s\\n' ready\r")
+        #expect(await waitUntil { session.screenText().contains("shell-ready") })
         #expect(await waitUntil(timeout: .seconds(3)) { session.isBusy == false })
 
-        session.send("sleep 3\r")
+        session.send("/usr/bin/head -n 1\r")
         #expect(await waitUntil(timeout: .seconds(5)) { session.isBusy }, "a running command lights the tab")
+        session.send("\r")
         #expect(await waitUntil { !session.isBusy }, "the tab goes quiet again")
     }
 
@@ -97,19 +96,18 @@ struct TerminalSessionTests {
         session.start()
         defer { session.stop() }
 
-        session.send("echo ready\r")
-        #expect(await waitUntil {
-            session.screenText().contains("ready")
-        })
+        session.send("printf 'shell-%s\\n' ready\r")
+        #expect(await waitUntil { session.screenText().contains("shell-ready") })
 
         session.setBusyMonitoring(false)
-        session.send("sleep 3\r")
+        session.send("/usr/bin/head -n 1\r")
         try? await Task.sleep(for: .milliseconds(1_200))
         #expect(!session.isBusy, "a hidden drawer does not poll its shell")
 
         session.setBusyMonitoring(true)
         #expect(await waitUntil(timeout: .seconds(2)) { session.isBusy },
                 "showing the drawer refreshes the command state")
+        session.send("\r")
         #expect(await waitUntil { !session.isBusy })
     }
 

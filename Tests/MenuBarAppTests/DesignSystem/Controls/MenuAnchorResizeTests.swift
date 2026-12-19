@@ -26,10 +26,10 @@ struct MenuAnchorResizeTests {
         NSApp.activate(ignoringOtherApps: true)
         defer { window.close() }
 
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { button.frame() != nil })
         let initialButton = try #require(button.frame())
         try click(initialButton, in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
         let menu = try #require(scrollView(in: host.view))
         let initialMenu = frame(of: menu, in: host.view)
         #expect(abs(initialMenu.maxY - initialButton.minY + 4) < 1)
@@ -42,7 +42,7 @@ struct MenuAnchorResizeTests {
         ] {
             model.showsWarning = warning
             window.setContentSize(size)
-            await settle(host.view)
+            await waitForLayout(host.view)
             let control = try #require(button.frame())
             let menuFrame = frame(of: menu, in: host.view)
             #expect(abs(menuFrame.maxY - control.minY + 4) < 1)
@@ -61,16 +61,8 @@ struct MenuAnchorResizeTests {
 
         let menuFrame = frame(of: menu, in: host.view)
         try click(CGRect(x: menuFrame.midX, y: menuFrame.midY, width: 0, height: 0), in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
         #expect(model.selected == .codex)
-        #expect(scrollView(in: host.view) == nil)
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<15 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     private func scrollView(in view: NSView) -> NSScrollView? {

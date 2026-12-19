@@ -20,40 +20,28 @@ struct FocusBoundaryTests {
         host.view.frame = CGRect(x: 0, y: 0, width: 500, height: 400)
         window.center()
         defer { window.close() }
-        await settle(host.view)
+        await waitForLayout(host.view)
         model.requested = .outside
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { model.focused == .outside })
         model.open = true
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { boundary(in: host.view) != nil })
         let boundary = try #require(boundary(in: host.view))
         model.requested = .first
-        await settle(host.view)
-        #expect(model.focused == .first)
+        #expect(await layoutSettles(host.view) { model.focused == .first })
         window.recalculateKeyViewLoop()
         #expect(boundary.move(backward: false))
-        await settle(host.view)
-        #expect(model.focused == .second)
+        #expect(await layoutSettles(host.view) { model.focused == .second })
         #expect(boundary.move(backward: false))
-        await settle(host.view)
-        #expect(model.focused == .first)
+        #expect(await layoutSettles(host.view) { model.focused == .first })
         #expect(boundary.move(backward: true))
-        await settle(host.view)
-        #expect(model.focused == .second)
+        #expect(await layoutSettles(host.view) { model.focused == .second })
         model.open = false
-        await settle(host.view)
-        #expect(model.focused == .outside)
+        #expect(await layoutSettles(host.view) { model.focused == .outside })
     }
 
     private func boundary(in view: NSView) -> FocusBoundary.BoundaryView? {
         if let boundary = view as? FocusBoundary.BoundaryView { return boundary }
         return view.subviews.lazy.compactMap { boundary(in: $0) }.first
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<5 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 }
 

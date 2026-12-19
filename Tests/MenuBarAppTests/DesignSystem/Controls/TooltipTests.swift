@@ -66,19 +66,16 @@ struct TooltipTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentViewController = hosting
-        await settle(hosting.view)
+        await waitForLayout(hosting.view)
 
         hosting.rootView = source("Design has content", focused: true)
-        await settle(hosting.view)
-        #expect(presenter.current?.title == "Design has content")
+        #expect(await layoutSettles(hosting.view) { presenter.current?.title == "Design has content" })
 
         hosting.rootView = source("No design content", focused: true)
-        await settle(hosting.view)
-        #expect(presenter.current?.title == "No design content")
+        #expect(await layoutSettles(hosting.view) { presenter.current?.title == "No design content" })
 
         hosting.rootView = source("No design content", focused: false)
-        await settle(hosting.view)
-        #expect(presenter.current == nil)
+        #expect(await layoutSettles(hosting.view) { presenter.current == nil })
     }
 
     @Test func descriptionCanBeReopenedByActivationWithoutChangingFocus() async {
@@ -94,15 +91,13 @@ struct TooltipTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentViewController = hosting
-        await settle(hosting.view)
+        await waitForLayout(hosting.view)
 
         hosting.rootView = source(activation: 1)
-        await settle(hosting.view)
-        #expect(presenter.current?.title == "Full description")
+        #expect(await layoutSettles(hosting.view) { presenter.current?.title == "Full description" })
         presenter.hideAll()
         hosting.rootView = source(activation: 2)
-        await settle(hosting.view)
-        #expect(presenter.current?.title == "Full description")
+        #expect(await layoutSettles(hosting.view) { presenter.current?.title == "Full description" })
         presenter.hideAll()
     }
 
@@ -124,13 +119,6 @@ struct TooltipTests {
         presenter.hide(owner: chart)
         #expect(!presenter.isShowing(owner: chart))
         #expect(presenter.current == nil)
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<4 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     @Test func plainTooltipHidesAsSoonAsItsSourceIsExited() {

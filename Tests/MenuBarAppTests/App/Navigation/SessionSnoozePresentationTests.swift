@@ -120,7 +120,7 @@ struct SessionSnoozePresentationTests {
                 window.center()
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
-                try await Task.sleep(for: .milliseconds(350))
+                await waitForLayout(host)
                 host.layoutSubtreeIfNeeded()
                 let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)

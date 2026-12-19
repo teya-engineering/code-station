@@ -24,13 +24,12 @@ struct PairedMenuTests {
                   hasTurns: true, advisor: advisor).menu()
     }
 
-    private func size(of menu: PairedMenu) -> CGSize {
+    private func size(of menu: PairedMenu) async -> CGSize {
         let host = NSHostingView(rootView: PairedMenuView(menu: menu, maxHeight: 700, dismiss: {})
             .environment(TooltipPresenter()))
         // The list measures its rows on the first pass and takes their height on the next.
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        #expect(await layoutSettles(host) { host.fittingSize.height < 700 })
         return host.fittingSize
     }
 
@@ -40,26 +39,26 @@ struct PairedMenuTests {
             .frame(width: width)).fittingSize.height
     }
 
-    @Test func fiveRowsASideStayUnderTheHeightTheDesignAllows() {
-        let size = size(of: menu("opus", ModelMenu.Advisor(saved: .none)))
+    @Test func fiveRowsASideStayUnderTheHeightTheDesignAllows() async {
+        let size = await size(of: menu("opus", ModelMenu.Advisor(saved: .none)))
         #expect(size.width == PairedMenuMetrics.width)
         #expect(size.height <= 340)
     }
 
-    @Test func rowsAreAsTallAsTheDesignAsks() {
-        let five = size(of: menu("opus", ModelMenu.Advisor(saved: .none)))
-        let six = size(of: menu("sonnet", ModelMenu.Advisor(appDefault: "opus", saved: .none)))
+    @Test func rowsAreAsTallAsTheDesignAsks() async {
+        let five = await size(of: menu("opus", ModelMenu.Advisor(saved: .none)))
+        let six = await size(of: menu("sonnet", ModelMenu.Advisor(appDefault: "opus", saved: .none)))
         #expect(six.height - five.height == PairedMenuMetrics.row)
     }
 
-    @Test func aLongCaptionIsCutShortAndNeverWidensTheMenu() {
+    @Test func aLongCaptionIsCutShortAndNeverWidensTheMenu() async {
         let long = String(repeating: "A caption that runs on and on. ", count: 8)
         for partner in [false, true] {
             var plain = menu("opus", partner ? ModelMenu.Advisor(saved: .none) : nil, agent: partner ? .claudeCode : .codex)
-            let before = size(of: plain)
+            let before = await size(of: plain)
             plain.lead.rows[1].caption = long
             plain.lead.rows[1].label = long
-            #expect(size(of: plain) == before)
+            #expect(await size(of: plain) == before)
         }
     }
 
@@ -71,8 +70,11 @@ struct PairedMenuTests {
         }
     }
 
-    @Test func everyStateIsTheSameSize() {
-        let sizes = Self.states.map { size(of: menu($0.model, $0.advisor)) }
+    @Test func everyStateIsTheSameSize() async {
+        var sizes: [CGSize] = []
+        for state in Self.states {
+            sizes.append(await size(of: menu(state.model, state.advisor)))
+        }
         #expect(Set(sizes.map(\.height)).count == 1)
         #expect(Set(sizes.map(\.width)).count == 1)
     }
@@ -93,12 +95,12 @@ struct PairedMenuTests {
         }
     }
 
-    @Test func aLoneColumnIsHalfAsWideAndItsSentencesFitItsFoot() {
+    @Test func aLoneColumnIsHalfAsWideAndItsSentencesFitItsFoot() async {
         let width = PairedMenuMetrics.width / 2 - 2 * (Space.sm + Space.md)
         let fourLines = height(of: PairedMenu.Line("1\n2\n3\n4"), width: width)
         for agent in AgentKind.allCases where !agent.takesAdvisor {
             let menu = menu(nil, nil, agent: agent)
-            #expect(size(of: menu).width == PairedMenuMetrics.width / 2)
+            #expect(await size(of: menu).width == PairedMenuMetrics.width / 2)
             for line in [menu.summary] + menu.lead.rows.map(\.hint) {
                 #expect(height(of: line, width: width) <= fourLines, "\(agent.title): \(line.text)")
             }
@@ -159,7 +161,7 @@ struct PairedMenuTests {
 
         func open() async throws -> (Int, Bool) -> CGPoint {
             try click(try #require(button.frame()).center, in: window)
-            await settle(host.view)
+            #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
             let list = frame(of: try #require(scrollView(in: host.view)), in: host.view)
             let column = (list.width - PairedMenuMetrics.wireGap) / 2
             return { index, partner in
@@ -169,41 +171,31 @@ struct PairedMenuTests {
         }
 
         // Sonnet on the left lands and closes the menu.
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { button.frame() != nil })
         var row = try await open()
         try click(row(3, false), in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
         #expect(model.model == "sonnet")
-        #expect(scrollView(in: host.view) == nil)
 
         // So does Fable on the right.
         row = try await open()
         try click(row(1, true), in: window)
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
         #expect(model.advisor == "fable")
-        #expect(scrollView(in: host.view) == nil)
 
         // Under Opus the Sonnet advisor is dimmed, so a click on it changes nothing and
         // the menu stays.
         model.model = "opus"
-        await settle(host.view)
+        await waitForLayout(host.view)
         row = try await open()
         try click(row(3, true), in: window)
-        await settle(host.view)
+        await waitForLayout(host.view)
         #expect(model.advisor == "fable")
         #expect(scrollView(in: host.view) != nil)
 
         // Escape closes it.
         try press("\u{1b}", code: 53, in: window)
-        await settle(host.view)
-        #expect(scrollView(in: host.view) == nil)
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<20 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
     }
 
     private func scrollView(in view: NSView) -> NSScrollView? {
@@ -259,7 +251,7 @@ struct PairedMenuTests {
                 window.contentView = host
                 window.center()
                 window.orderFront(nil)
-                try await Task.sleep(for: .milliseconds(600))
+                await waitForLayout(host)
                 let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try #require(bitmap.representation(using: .png, properties: [:]))

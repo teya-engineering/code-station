@@ -36,7 +36,7 @@ struct ExplorerHeaderTests {
         window.layoutIfNeeded()
         #expect(await waitUntil { self.editor(in: hosting.view)?.string == draft })
 
-        try await Task.sleep(for: .seconds(Motion.revealDuration))
+        await waitForLayout(hosting.view)
 
         func verify(width: CGFloat, suffix: String = "") throws {
             window.setContentSize(NSSize(width: width, height: 700))
@@ -99,7 +99,7 @@ struct ExplorerHeaderTests {
         try #require(await waitUntil(timeout: .seconds(3)) {
             self.views(in: hosting.view).contains { $0.identifier?.rawValue == "Close file details" }
         })
-        try await Task.sleep(for: .seconds(Motion.revealDuration))
+        await waitForLayout(hosting.view)
         try verify(width: 1100, suffix: "-details")
         try verify(width: 1000, suffix: "-details")
         try verify(width: 871, suffix: "-details")
@@ -116,7 +116,7 @@ struct ExplorerHeaderTests {
         #expect(window.performKeyEquivalent(with: save))
         #expect(await waitUntil { memory.place(for: root.path)?.documents.edits[node.path] == nil })
         #expect(try String(contentsOf: url, encoding: .utf8) == draft)
-        try await Task.sleep(for: .seconds(Motion.revealDuration))
+        await waitForLayout(hosting.view)
         #expect(!window.performKeyEquivalent(with: save))
         try verify(width: 320, suffix: "-saved")
     }

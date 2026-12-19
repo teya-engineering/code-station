@@ -252,8 +252,7 @@ struct DesignSecondOpinionWebTests {
         #expect(pin["top"] as? Double == 39)
 
         _ = try await webView.evaluateJavaScript("document.querySelector('[data-code-station-pins] button').click()")
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(clicked == "n1")
+        #expect(await waitUntil { clicked == "n1" })
 
         _ = try await webView.evaluateJavaScript("window.__codeStationHidePins(true)")
         #expect(try await webView.evaluateJavaScript(

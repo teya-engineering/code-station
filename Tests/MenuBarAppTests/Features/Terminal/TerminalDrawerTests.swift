@@ -12,29 +12,31 @@ struct TerminalDrawerTests {
         defer { pane.close() }
         let snapshots = ProcessInfo.processInfo.environment["TERMINAL_REVIEW_DIRECTORY"]
         if snapshots != nil { pane.window.orderFront(nil) }
-        await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) { pane.state.drawer.frame() != nil })
         let original = try #require(pane.state.drawer.frame())
         #expect(try #require(pane.state.page.frame()?.height) > 0)
         try pane.snapshot("normal", reduceMotion: reduceMotion, directory: snapshots)
 
         pane.terminals.setMaximized(true, for: pane.scope)
-        try await Task.sleep(for: .milliseconds(60))
-        try pane.snapshot("growing", reduceMotion: reduceMotion, directory: snapshots)
-        await pane.settle()
-        #expect(pane.state.page.frame()?.height == 0)
+        if snapshots != nil {
+            try await Task.sleep(for: .milliseconds(60))
+            try pane.snapshot("growing", reduceMotion: reduceMotion, directory: snapshots)
+        }
+        #expect(await layoutSettles(pane.window.contentView) { pane.state.page.frame()?.height == 0 })
         #expect(pane.state.drawer.frame()?.height == pane.window.contentView?.bounds.height)
         try pane.snapshot("maximized", reduceMotion: reduceMotion, directory: snapshots)
 
         pane.terminals.setMaximized(false, for: pane.scope)
-        await pane.settle()
-        #expect(pane.state.drawer.frame() == original)
+        #expect(await layoutSettles(pane.window.contentView) { pane.state.drawer.frame() == original })
         try pane.snapshot("restored", reduceMotion: reduceMotion, directory: snapshots)
     }
 
     @Test func changingTheShortcutUpdatesBothTheWindowAndTheShell() async throws {
         let pane = Pane()
         defer { pane.close() }
-        await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) {
+            pane.terminals.selection(for: pane.scope)?.surface != nil
+        })
         let surface = try #require(pane.terminals.selection(for: pane.scope)?.surface)
         let original = try press("~", [.control, .shift], in: pane.window)
         let replacement = try press("m", [.command, .option], in: pane.window)
@@ -42,7 +44,7 @@ struct TerminalDrawerTests {
         #expect(pane.terminals.isMaximized(pane.scope))
 
         pane.state.keys.set(KeyCombo("m", [.command, .option]), for: .maximizeTerminal)
-        await pane.settle()
+        await waitForLayout(pane.window.contentView)
         pane.window.makeFirstResponder(nil)
         #expect(!pane.state.handler.take(original, from: pane.window, frontmost: pane.window))
         #expect(TerminalSurface.route(original, claimsKeys: true, drawerKeys: surface.drawerKeys,
@@ -53,7 +55,7 @@ struct TerminalDrawerTests {
                                      maximizeKeys: surface.maximizeKeys) == .maximize)
 
         pane.state.keys.set(nil, for: .maximizeTerminal)
-        await pane.settle()
+        await waitForLayout(pane.window.contentView)
         pane.window.makeFirstResponder(nil)
         #expect(!pane.state.handler.take(original, from: pane.window, frontmost: pane.window))
         #expect(!pane.state.handler.take(replacement, from: pane.window, frontmost: pane.window))
@@ -61,7 +63,7 @@ struct TerminalDrawerTests {
                                      maximizeKeys: surface.maximizeKeys) == .shell)
 
         pane.state.keys.reset(.maximizeTerminal)
-        await pane.settle()
+        await waitForLayout(pane.window.contentView)
         pane.window.makeFirstResponder(nil)
         #expect(pane.state.handler.take(original, from: pane.window, frontmost: pane.window))
         #expect(pane.terminals.isMaximized(pane.scope))
@@ -71,14 +73,14 @@ struct TerminalDrawerTests {
     func overlaysAndDisabledControlsBlockMaximizing(blocker: String) async throws {
         let pane = Pane()
         defer { pane.close() }
-        await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) { pane.state.dialogs != nil && pane.state.menus != nil })
         let dialogs = try #require(pane.state.dialogs)
         let menus = try #require(pane.state.menus)
         let surface = try #require(pane.terminals.selection(for: pane.scope)?.surface)
         let event = try press("~", [.control, .shift], in: pane.window)
         #expect(pane.state.handler.take(event, from: pane.window, frontmost: pane.window))
         pane.terminals.setMaximized(false, for: pane.scope)
-        await pane.settle()
+        await waitForLayout(pane.window.contentView)
 
         switch blocker {
         case "dialog":
@@ -88,7 +90,7 @@ struct TerminalDrawerTests {
         case "menu": menus.show([.item("Action") {}], at: .zero)
         default: pane.state.disabled = true
         }
-        await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) { !surface.claimsKeys })
         pane.window.makeFirstResponder(nil)
         #expect(!pane.state.handler.take(event, from: pane.window, frontmost: pane.window))
         #expect(!pane.terminals.isMaximized(pane.scope))
@@ -98,7 +100,7 @@ struct TerminalDrawerTests {
         dialogs.dismiss()
         menus.dismiss()
         pane.state.disabled = false
-        await pane.settle()
+        #expect(await layoutSettles(pane.window.contentView) { surface.claimsKeys })
         pane.window.makeFirstResponder(nil)
         #expect(pane.state.handler.take(event, from: pane.window, frontmost: pane.window))
         #expect(pane.terminals.isMaximized(pane.scope))
@@ -175,13 +177,6 @@ struct TerminalDrawerTests {
             window.setContentSize(NSSize(width: 800, height: 600))
             host.view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
             window.center()
-        }
-
-        func settle() async {
-            for _ in 0..<15 {
-                try? await Task.sleep(for: .milliseconds(20))
-                window.contentView?.layoutSubtreeIfNeeded()
-            }
         }
 
         func close() {

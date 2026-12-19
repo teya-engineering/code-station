@@ -32,14 +32,13 @@ import Testing
             window.setContentSize(NSSize(width: width, height: 700))
             for mode in MarkdownEditorMode.allCases {
                 draft.mode = mode
-                try await Task.sleep(for: .milliseconds(350))
-                host.view.layoutSubtreeIfNeeded()
+                await waitForLayout(host.view)
                 #expect(host.sizeThatFits(in: CGSize(width: width, height: 700)).width <= width)
                 #expect(draft.source == original)
                 if mode == .preview { #expect(textViews(host.view).allSatisfy { !$0.isEditable }) }
                 if let directory = ProcessInfo.processInfo.environment["EXPLORER_REVIEW_DIRECTORY"] {
                     window.appearance = NSAppearance(named: reduceMotion ? .darkAqua : .aqua)
-                    try await Task.sleep(for: .milliseconds(60))
+                    await waitForLayout(host.view)
                     let bitmap = try #require(host.view.bitmapImageRepForCachingDisplay(in: host.view.bounds))
                     host.view.cacheDisplay(in: host.view.bounds, to: bitmap)
                     try #require(bitmap.representation(using: .png, properties: [:])).write(to:

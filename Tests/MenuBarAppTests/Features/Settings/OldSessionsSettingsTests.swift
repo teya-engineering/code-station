@@ -33,7 +33,7 @@ struct OldSessionsSettingsTests {
             for reason in CleanupRule.allRules {
                 settings.oldSessionForceDelete[reason] = ForceDelete(isOn: outcome == .askThenDelete)
             }
-            await settle()
+            await waitForLayout(host.view)
             #expect(CleanupRule.allRules.allSatisfy {
                 OldSessionOutcome(of: $0, in: settings.cleanupRule) == outcome
             })
@@ -48,16 +48,16 @@ struct OldSessionsSettingsTests {
         let before = host.view.fittingSize
         settings.oldSessionDays = 1
         settings.oldSessionForceDelete[nil] = ForceDelete(isOn: true, extraDays: 1)
-        await settle()
+        await waitForLayout(host.view)
         #expect(host.view.fittingSize == before)
 
         window.appearance = NSAppearance(named: .darkAqua)
         settings.oldSessionAskReasons = [.uncommittedChanges, .snoozed]
         settings.oldSessionForceDelete[.snoozed] = ForceDelete(isOn: false)
-        await settle()
+        await waitForLayout(host.view)
         try capture(host.view, named: "mixed-dark-\(Int(width))")
         window.appearance = NSAppearance(named: .aqua)
-        await settle()
+        await waitForLayout(host.view)
         try capture(host.view, named: "mixed-light-\(Int(width))")
     }
 
@@ -82,7 +82,7 @@ struct OldSessionsSettingsTests {
         window.center()
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        await settle()
+        #expect(await layoutSettles(host.view) { dayFields(in: host.view).count == CleanupRule.allRules.count })
 
         // One day field per rule while every rule asks first, and no deadline field.
         let fields = dayFields(in: host.view)
@@ -94,18 +94,17 @@ struct OldSessionsSettingsTests {
         let field = fields[row]
         let button = CGPoint(x: field.maxX + 120, y: field.midY)
         try click(button, in: window)
-        await settle()
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
         let menu = try #require(scrollView(in: host.view))
         let menuFrame = FrameAnchor.fromTop(menu.convert(menu.bounds, to: host.view), in: host.view)
         try capture(host.view, named: "menu-open")
 
         // Three rows of one height: the last is "Ask, then delete anyway".
         try click(CGPoint(x: menuFrame.midX, y: menuFrame.minY + menuFrame.height * 5 / 6), in: window)
-        await settle()
+        #expect(await layoutSettles(host.view) { dayFields(in: host.view).count == CleanupRule.allRules.count + 1 })
         #expect(OldSessionOutcome(of: .unpushedCommits, in: settings.cleanupRule) == .askThenDelete)
         #expect(settings.oldSessionAskReasons.contains(.unpushedCommits))
         #expect(settings.oldSessionForceDelete[.unpushedCommits]?.isOn == true)
-        #expect(dayFields(in: host.view).count == CleanupRule.allRules.count + 1)
         try capture(host.view, named: "after-pick")
 
         // The note that reports the change takes it back. Its button is at the end of
@@ -114,21 +113,20 @@ struct OldSessionsSettingsTests {
         for x in stride(from: CGFloat(620), to: 400, by: -10)
         where OldSessionOutcome(of: .unpushedCommits, in: settings.cleanupRule) != .ask {
             try click(CGPoint(x: x, y: noteMidY), in: window)
-            try? await Task.sleep(for: .milliseconds(100))
+            await Task.yield()
         }
-        await settle()
+        #expect(await layoutSettles(host.view) { dayFields(in: host.view).count == CleanupRule.allRules.count })
         #expect(OldSessionOutcome(of: .unpushedCommits, in: settings.cleanupRule) == .ask)
         #expect(settings.oldSessionForceDelete[.unpushedCommits]?.isOn != true)
-        #expect(dayFields(in: host.view).count == CleanupRule.allRules.count)
         try capture(host.view, named: "after-undo")
 
         // "Delete it" turns auto-delete on and leaves the stored deadline alone.
         settings.oldSessionForceDelete[.unpushedCommits] = ForceDelete(isOn: true, extraDays: 4)
-        await settle()
+        await waitForLayout(host.view)
         try click(button, in: window)
-        await settle()
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
         try click(CGPoint(x: menuFrame.midX, y: menuFrame.minY + menuFrame.height / 6), in: window)
-        await settle()
+        #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
         #expect(OldSessionOutcome(of: .unpushedCommits, in: settings.cleanupRule) == .delete)
         #expect(!settings.oldSessionAskReasons.contains(.unpushedCommits))
         #expect(settings.oldSessionForceDelete[.unpushedCommits] == ForceDelete(isOn: true, extraDays: 4))
@@ -139,22 +137,21 @@ struct OldSessionsSettingsTests {
         #expect(footer.status?.text == "All changes saved")
         let undo = try #require(footer.status?.undo)
         undo()
-        await settle()
+        #expect(await layoutSettles(host.view) { footer.status?.undo == nil })
         #expect(OldSessionOutcome(of: .unpushedCommits, in: settings.cleanupRule) == .askThenDelete)
-        #expect(footer.status?.undo == nil)
 
         // Arrow keys step a focused day field, and focus brings the lifeline to its row.
         // Snoozed is the last rule and asks first, so its day field is the last one.
         window.makeFirstResponder(try #require(textFields(in: host.view).last))
-        await settle()
+        await waitForLayout(host.view)
         try capture(host.view, named: "after-focus")
         try press(126, in: window)
-        await settle()
+        await waitForLayout(host.view)
         #expect(settings.cleanupRule.age(for: .snoozed) == OldSessions.defaultDays + 1)
         try press(125, in: window)
-        await settle()
+        await waitForLayout(host.view)
         try press(125, in: window)
-        await settle()
+        await waitForLayout(host.view)
         #expect(settings.cleanupRule.age(for: .snoozed) == OldSessions.defaultDays - 1)
         try capture(host.view, named: "after-keys")
     }
@@ -207,10 +204,6 @@ struct OldSessionsSettingsTests {
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                 clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
         }
-    }
-
-    private func settle() async {
-        try? await Task.sleep(for: .milliseconds(500))
     }
 
     private func capture(_ view: NSView, named name: String) throws {

@@ -230,6 +230,7 @@ final class RunnerHarness {
         runner = SessionRunner(store: store, preferences: scratch.preferences.store, persistentAgentSessions: persistentAgentSessions, paths: [agent: executable.path],
                                stalledAfter: stalledAfter,
                                stallCheckInterval: stallCheckInterval,
+                               taskRefreshInterval: .milliseconds(100),
                                waitingStaleAfter: waitingStaleAfter,
                                memoryLimit: { memoryLimit },
                                automaticRecapsEnabled: automaticRecapsEnabled,

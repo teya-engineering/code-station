@@ -24,8 +24,7 @@ struct PushReviewLayoutTests {
         window.setContentSize(size)
         window.center()
         window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(350))
-        host.view.layoutSubtreeIfNeeded()
+        await waitForLayout(host.view)
         #expect(host.view.bounds.size == size)
         #expect(host.sizeThatFits(in: size).height <= size.height)
         if let folder = ProcessInfo.processInfo.environment["WORKSPACE_REVIEW_DIRECTORY"] {
@@ -68,8 +67,7 @@ struct PushReviewLayoutTests {
                 #expect(model.phase == phase)
                 for size in [CGSize(width: 1000, height: 760), CGSize(width: 640, height: 440)] {
                     window.setContentSize(size)
-                    try await Task.sleep(for: .milliseconds(180))
-                    host.view.layoutSubtreeIfNeeded()
+                    await waitForLayout(host.view)
                     let measured = host.sizeThatFits(in: size)
                     #expect(measured.width <= size.width)
                     #expect(measured.height <= size.height)

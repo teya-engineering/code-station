@@ -22,13 +22,13 @@ struct RetainedPaneTests {
         host.view.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         window.center()
         defer { window.close(); window.contentViewController = nil; state.handler.stop(); state.monitor.stop() }
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { state.draft != nil })
         let draft = try #require(state.draft)
         draft.message = "Keep the current work"
         draft.excluded = ["other.swift"]
         let comment = CommentDraft(anchor: .init(side: .new, line: 1), path: "file.swift", text: "Keep this note")
         state.comment?.wrappedValue = comment
-        await settle(host.view)
+        await waitForLayout(host.view)
         let size = try #require(content.frame()?.size)
         let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
                                                 modifierFlags: .command, timestamp: 0,
@@ -38,16 +38,15 @@ struct RetainedPaneTests {
         #expect(state.handler.take(event, from: window, frontmost: window))
 
         state.hidden = true
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { allocation.frame()?.height == 0 })
         #expect(content.frame()?.size == size)
-        #expect(allocation.frame()?.height == 0)
         #expect(!state.handler.take(event, from: window, frontmost: window))
         #expect(!state.monitor.isEnabled)
         #expect(state.appearances == 1)
         #expect(state.disappearances == 0)
 
         state.hidden = false
-        await settle(host.view)
+        #expect(await layoutSettles(host.view) { state.monitor.isEnabled })
         #expect(content.frame()?.size == size)
         #expect(state.draft === draft)
         #expect(state.draft?.message == "Keep the current work")
@@ -56,13 +55,6 @@ struct RetainedPaneTests {
         #expect(state.appearances == 1)
         #expect(state.handler.take(event, from: window, frontmost: window))
         #expect(state.monitor.isEnabled)
-    }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<20 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
     }
 
     @MainActor @Observable

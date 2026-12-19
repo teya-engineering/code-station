@@ -18,21 +18,21 @@ struct CleanupStripSizeTests {
     }
 
     // The wordiest card: both lines, with the countdown taking room the text cannot have.
-    @Test func theWordiestCardKeepsEachLineToOneRow() {
+    @Test func theWordiestCardKeepsEachLineToOneRow() async {
         let status = OldSessionSweep.Status(
             deletion: .init(at: Date().addingTimeInterval(59 * 60), sessions: 128,
                             worktrees: 12),
             parked: parked(96, reasons: [.uncommittedChanges])
                 + parked(88, reasons: [.unread]))
 
-        let height = measuredHeight(of: CleanupStrip(status: status, onReview: { _ in }))
+        let height = await measuredHeight(of: CleanupStrip(status: status, onReview: { _ in }))
 
         #expect(height > 0)
         #expect(height <= 104, "the card wrapped to \(height)pt in the sidebar column")
     }
 
     // All three lines at once, with the deadline taking room from the red line's text.
-    @Test func theDeadlineLineKeepsToOneRowBetweenTheOtherTwo() {
+    @Test func theDeadlineLineKeepsToOneRowBetweenTheOtherTwo() async {
         let deadline = ForceDeadline(from: Date().addingTimeInterval(-86_400),
                                      at: Date().addingTimeInterval(21 * 3_600))
         let forced = (0..<128).map { _ in
@@ -44,10 +44,10 @@ struct CleanupStripSizeTests {
                             worktrees: 12),
             parked: forced + parked(88, reasons: [.unread]))
 
-        let all = measuredHeight(of: CleanupStrip(status: status, onReview: { _ in }))
-        let alone = measuredHeight(of: CleanupStrip(
+        let all = await measuredHeight(of: CleanupStrip(status: status, onReview: { _ in }))
+        let alone = await measuredHeight(of: CleanupStrip(
             status: .init(parked: forced), onReview: { _ in }))
-        let waits = measuredHeight(of: CleanupStrip(
+        let waits = await measuredHeight(of: CleanupStrip(
             status: .init(parked: parked(3, reasons: [.unread])), onReview: { _ in }))
 
         #expect(alone == waits, "the deadline line drew \(alone)pt against \(waits)pt")
@@ -56,18 +56,18 @@ struct CleanupStripSizeTests {
 
     // A card with one line is the same height whichever line it is, so the bottom bar
     // does not jump as the countdown ends and only the waiting line is left.
-    @Test func eitherLineAloneIsTheSameHeight() {
-        let goes = measuredHeight(of: CleanupStrip(
+    @Test func eitherLineAloneIsTheSameHeight() async {
+        let goes = await measuredHeight(of: CleanupStrip(
             status: .init(deletion: .init(at: Date().addingTimeInterval(600), sessions: 4)),
             onReview: { _ in }))
-        let waits = measuredHeight(of: CleanupStrip(
+        let waits = await measuredHeight(of: CleanupStrip(
             status: .init(parked: parked(3, reasons: [.unread])), onReview: { _ in }))
 
         #expect(goes > 0)
         #expect(goes == waits, "the countdown line drew \(goes)pt against \(waits)pt")
     }
 
-    private func measuredHeight(of strip: CleanupStrip) -> CGFloat {
+    private func measuredHeight(of strip: CleanupStrip) async -> CGFloat {
         let measured = Measured()
         let column = VStack(spacing: 0) {
             strip.background(GeometryReader { proxy in
@@ -84,10 +84,7 @@ struct CleanupStripSizeTests {
         defer { window.close() }
         window.contentView = view
         view.frame = NSRect(x: 0, y: 0, width: Self.column, height: 400)
-        for _ in 0..<4 {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-            view.layoutSubtreeIfNeeded()
-        }
+        #expect(await layoutSettles(view) { measured.height > 0 })
         return measured.height
     }
 

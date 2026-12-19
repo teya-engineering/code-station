@@ -29,40 +29,35 @@ struct SidebarNavigationTests {
         Preferences.setSidebarExpansion([project.id: false])
         Preferences.setCollapsedSidebarGroups([.projects])
         harness.mount()
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { Preferences.sidebarExpansion()[project.id] == true })
 
-        #expect(Preferences.sidebarExpansion()[project.id] == true)
         #expect(!Preferences.collapsedSidebarGroups().contains(.projects))
         try harness.snapshot("expanded-light")
 
         try harness.click(x: 25, yFromTop: 179)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { Preferences.sidebarExpansion()[project.id] == false })
         #expect(harness.store.selection == .session(session.id))
-        #expect(Preferences.sidebarExpansion()[project.id] == false)
         try harness.snapshot("collapsed-light")
 
         try harness.click(x: 25, yFromTop: 179)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { Preferences.sidebarExpansion()[project.id] == true })
         #expect(harness.store.selection == .session(session.id))
-        #expect(Preferences.sidebarExpansion()[project.id] == true)
         try harness.click(x: 25, yFromTop: 179)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { Preferences.sidebarExpansion()[project.id] == false })
 
         harness.store.append(ChatMessage(role: .assistant, text: "Streaming continues"), to: session.id)
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         #expect(Preferences.sidebarExpansion()[project.id] == false)
 
         harness.store.selectSession(session.id)
-        await harness.settle()
-        #expect(Preferences.sidebarExpansion()[project.id] == true)
+        #expect(await layoutSettles(harness.hosting?.view) { Preferences.sidebarExpansion()[project.id] == true })
         harness.window?.appearance = NSAppearance(named: .darkAqua)
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         try harness.snapshot("expanded-dark")
 
         try harness.click(x: 100, yFromTop: 194)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { harness.store.selectedProjectID == project.id })
         #expect(harness.store.selection == nil)
-        #expect(harness.store.selectedProjectID == project.id)
         #expect(Preferences.sidebarExpansion()[project.id] == true)
         // A click on the row is already where the eye is, so nothing is pointed out.
         #expect(harness.store.navigation.sidebarHighlight == nil)
@@ -86,19 +81,21 @@ struct SidebarNavigationTests {
         harness.settings.projectGrouping = .flat
         harness.store.selectHome()
         harness.mount()
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         #expect(try #require(harness.scrollView).documentVisibleRect.minY == 0)
 
         // What the command palette does: the row is chosen from a screen of its own, so
         // the rail has to travel to it.
         harness.store.selectWorkspace(workspace.id)
         #expect(harness.store.navigation.sidebarHighlight == workspace.id)
-        // Caught inside the blink, so the snapshot shows the row wearing its green.
-        try? await Task.sleep(for: .milliseconds(120))
-        harness.hosting?.view.layoutSubtreeIfNeeded()
-        try harness.snapshot("workspace-pointed-out")
+        if ProcessInfo.processInfo.environment["SIDEBAR_SNAPSHOT_DIRECTORY"] != nil {
+            // Capture the row during the blink.
+            try await Task.sleep(for: .milliseconds(120))
+            harness.hosting?.view.layoutSubtreeIfNeeded()
+            try harness.snapshot("workspace-pointed-out")
+        }
 
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         let scroll = try #require(harness.scrollView)
         let document = try #require(scroll.documentView)
         // The workspace sorts last, so the rail has to travel to the bottom of the list.
@@ -118,11 +115,11 @@ struct SidebarNavigationTests {
         harness.settings.projectGrouping = .flat
         harness.store.selectHome()
         harness.mount()
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
 
         let project = projects[12]
         harness.store.selectProject(project.id)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { (harness.scrollView?.documentVisibleRect.minY ?? 0) > 0 })
         let scroll = try #require(harness.scrollView)
         let landed = scroll.documentVisibleRect.minY
         #expect(landed > 0)
@@ -130,7 +127,7 @@ struct SidebarNavigationTests {
         // The new card is drawn right under the row that was just clicked, so the rail
         // has no reason to travel anywhere for it.
         let session = try harness.store.insertSession(in: project.id).get()
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         #expect(harness.store.selection == .session(session.id))
         #expect(scroll.documentVisibleRect.minY == landed)
     }
@@ -148,7 +145,7 @@ struct SidebarNavigationTests {
         Preferences.setSidebarExpansion([project.id: true])
         harness.store.selectHome()
         harness.mount()
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
 
         // See-more is the last row of the list, so it sits just above the list's own
         // bottom padding.
@@ -158,17 +155,19 @@ struct SidebarNavigationTests {
                                                   y: document.isFlipped ? document.bounds.maxY : 0),
                                           to: nil)
         try harness.click(x: listBottom.x, yFromTop: 820 - listBottom.y - 24)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) {
+            document.bounds.height > scroll.documentVisibleRect.height * 2
+        })
         #expect(scroll.documentVisibleRect.minY == 0)
-        #expect(document.bounds.height > scroll.documentVisibleRect.height * 2)
 
+        // The oldest card is the last one in the list.
         let target = try #require(harness.store.standaloneSessions(for: project.id).last)
         harness.store.selectSession(target.id)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) {
+            scroll.documentVisibleRect.maxY >= document.bounds.maxY - 14
+        })
         #expect(harness.store.selection == .session(target.id))
         #expect(harness.store.navigation.sessionToReveal == nil)
-        // The oldest card is the last one in the list.
-        #expect(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 14)
     }
 
     @Test func aWorkerSharesItsCoordinatorsCardOnlyInTheSameUnfilteredList() async throws {
@@ -242,16 +241,15 @@ struct SidebarNavigationTests {
         harness.settings.projectGrouping = .flat
         harness.store.selectHome()
         harness.mount(reduceMotion: reduceMotion)
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         let scroll = try #require(harness.scrollView)
         #expect(scroll.documentVisibleRect.minY == 0)
 
         harness.store.selectSession(worker.id)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { scroll.documentVisibleRect.minY > 0 })
         #expect(harness.store.selection == .session(worker.id))
         #expect(harness.store.navigation.sessionOpenRequest?.sessionID == worker.id)
         #expect(harness.store.navigation.sessionToReveal == nil)
-        #expect(scroll.documentVisibleRect.minY > 0)
         try harness.snapshot(reduceMotion ? "grouped-worker-reduced" : "grouped-worker")
     }
 
@@ -279,10 +277,10 @@ struct SidebarNavigationTests {
         harness.store.selectHome()
         Preferences.setSidebarExpansion([workspace.id: false])
         harness.mount()
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
 
         harness.store.selectSession(session.id)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { (harness.scrollView?.documentVisibleRect.minY ?? 0) > 0 })
         #expect(Preferences.sidebarExpansion()[workspace.id] == true)
         let scroll = try #require(harness.scrollView)
         #expect(scroll.documentVisibleRect.minY > 0)
@@ -293,20 +291,18 @@ struct SidebarNavigationTests {
 
         harness.settings.projectSort = .lastUsed
         harness.settings.projectGrouping = .kind
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         #expect(harness.store.sidebarDestination == SidebarDestination(containerID: workspace.id,
                                                                         sessionID: session.id))
         try harness.openFilter()
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { harness.window?.firstResponder is NSTextView })
         let editor = try #require(harness.window?.firstResponder as? NSTextView)
         editor.insertText("no-such-project", replacementRange: NSRange(location: NSNotFound, length: 0))
-        await harness.settle()
-        #expect(harness.scrollView == nil)
+        #expect(await layoutSettles(harness.hosting?.view) { harness.scrollView == nil })
         try harness.snapshot("filtered-out")
 
         try harness.click(x: 100, yFromTop: 172)
-        await harness.settle()
-        #expect(harness.scrollView != nil)
+        #expect(await layoutSettles(harness.hosting?.view) { harness.scrollView != nil })
         #expect(harness.store.selection == .session(session.id))
         #expect(Preferences.sidebarExpansion()[workspace.id] == true)
     }
@@ -328,26 +324,25 @@ struct SidebarNavigationTests {
         harness.store.selectProject(project.id)
         Preferences.setSidebarExpansion([project.id: true])
         harness.mount(reduceMotion: reduceMotion)
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         try harness.snapshot("hold-before")
 
         try await harness.hold(x: 200, yFromTop: 240)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { harness.picks.ids == [second.id] })
         try harness.snapshot("hold-after")
         #expect(harness.picks.ids == [second.id])
         #expect(harness.store.selection == nil)
 
         try harness.click(x: 200, yFromTop: 300)
-        await harness.settle()
+        #expect(await layoutSettles(harness.hosting?.view) { harness.picks.ids == [first.id, second.id] })
         try harness.snapshot("hold-second")
         #expect(harness.picks.ids == [first.id, second.id])
         #expect(harness.store.selection == nil)
 
         try harness.click(x: 280, yFromTop: 128)
-        await harness.settle()
-        #expect(harness.picks.ids.isEmpty)
+        #expect(await layoutSettles(harness.hosting?.view) { harness.picks.ids.isEmpty })
         try harness.click(x: 200, yFromTop: 300)
-        await harness.settle()
+        await waitForLayout(harness.hosting?.view)
         #expect(harness.store.selection == .session(first.id))
     }
 }
@@ -424,13 +419,6 @@ private final class SidebarHarness {
         self.window = window
     }
 
-    func settle() async {
-        for _ in 0..<20 {
-            try? await Task.sleep(for: .milliseconds(20))
-            hosting?.view.layoutSubtreeIfNeeded()
-        }
-    }
-
     func close() {
         window?.close()
         window?.contentViewController = nil
@@ -480,5 +468,4 @@ private final class SidebarHarness {
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
     }
-
 }

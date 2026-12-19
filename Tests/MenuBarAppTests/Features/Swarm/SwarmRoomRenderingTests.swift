@@ -62,7 +62,7 @@ struct SwarmRoomRenderingTests {
         defer { window.close() }
         for width in [1200.0, 860.0, 620.0, 480.0] {
             window.setContentSize(CGSize(width: width, height: 200))
-            await settle(view)
+            #expect(await layoutSettles(view) { abs(frame.size.width - width) < 1 })
             #expect(abs(frame.size.width - width) < 1, "width \(width)")
             #expect(abs(frame.size.height - SwarmMetrics.rail) <= 1, "width \(width)")
             try capture(view, name: "rail-\(Int(width))", reduceMotion: reduceMotion)
@@ -117,7 +117,7 @@ struct SwarmRoomRenderingTests {
 
         for width in [1144.0, 520.0] {
             window.setContentSize(CGSize(width: width, height: 720))
-            await settle(view)
+            #expect(await layoutSettles(view) { abs(frame.size.width - width) < 1 })
             #expect(abs(frame.size.width - width) < 1, "width \(width)")
             #expect(abs(frame.size.height - view.bounds.height) < 1, "width \(width)")
             try capture(view, name: "room-\(Int(width))", reduceMotion: reduceMotion)
@@ -129,12 +129,12 @@ struct SwarmRoomRenderingTests {
         let log = SwarmActivity(live, messages: { fixture.store.messages(of: $0) })
         let event = log.events[log.index(of: Swarm.FeedItem.postID(brief.number))]
         model.roomPlayback.toggle(event, in: log)
-        await settle(view)
+        #expect(await layoutSettles(view) { abs(frame.size.width - 1144) < 1 })
         #expect(model.roomPlayback.opened(in: log)?.post == brief)
         #expect(abs(frame.size.height - view.bounds.height) < 1)
         try capture(view, name: "room-row-open", reduceMotion: reduceMotion)
         model.roomPlayback.pick("relay")
-        await settle(view)
+        await waitForLayout(view)
         #expect(model.roomPlayback.member == "relay" && model.roomPlayback.selection == nil)
         try capture(view, name: "room-member", reduceMotion: reduceMotion)
     }
@@ -176,7 +176,7 @@ struct SwarmRoomRenderingTests {
         .environment(\._accessibilityReduceMotion, reduceMotion)
         let (window, view) = window(card, size: CGSize(width: 266, height: 260), dark: reduceMotion)
         defer { window.close() }
-        await settle(view)
+        #expect(await layoutSettles(view) { frame.size.height > 0 })
 
         let line = SwarmMetrics.crewStrip + 1
         #expect(frame.size.height > line * CGFloat(SwarmMetrics.cardLines))
@@ -186,13 +186,6 @@ struct SwarmRoomRenderingTests {
 
     @Observable final class Frame { var size = CGSize.zero }
     @Observable final class Focus { var on = false }
-
-    private func settle(_ view: NSView) async {
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .milliseconds(20))
-            view.layoutSubtreeIfNeeded()
-        }
-    }
 
     private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {
         guard let directory = ProcessInfo.processInfo.environment["SWARM_REVIEW_DIRECTORY"] else { return }

@@ -21,7 +21,6 @@ struct TransientNoteTests {
         #expect(note.text == "Second")
         #expect(note.icon == "checkmark")
 
-        try await Task.sleep(for: .seconds(0.9))
-        #expect(note.text == nil)
+        #expect(await waitUntil(timeout: .seconds(3)) { note.text == nil })
     }
 }
