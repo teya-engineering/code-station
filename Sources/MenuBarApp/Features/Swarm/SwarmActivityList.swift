@@ -8,6 +8,8 @@ import StationCore
 struct SwarmActivityList: View {
     let data: SwarmRunData
     let compact: Bool
+    // The room the list keeps after its last row.
+    var endRoom = Space.xl
     let inspect: (SwarmActivity.Event) -> Void
 
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
@@ -71,7 +73,7 @@ struct SwarmActivityList: View {
                             }
                         }
                         .padding(.horizontal, Space.lg)
-                        .padding(.bottom, Space.xl)
+                        .padding(.bottom, endRoom)
                         .motion(Motion.control, value: playback.filter)
                     }
                 }

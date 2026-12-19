@@ -326,7 +326,7 @@ struct LocalServerPreviewPage: View {
                                        openChange: openChange,
                                        runInShell: runInShell,
                                        showInExplorer: showInExplorer)
-                        .padding(DesignConversationLayout.inset(in: geometry.size))
+                        .padding(FloatingConversationLayout.inset(in: geometry.size))
                 }
             }
         }
@@ -574,9 +574,9 @@ struct LocalServerPreviewPage: View {
 
     private func messageRoom(in size: CGSize) -> CGFloat {
         guard !conversationExpanded else { return 0 }
-        let conversation = DesignConversationLayout.size(in: size, expanded: false,
+        let conversation = FloatingConversationLayout.size(in: size, expanded: false,
                                                          minimized: conversationMinimized)
-        return conversation.height + DesignConversationLayout.inset(in: size)
+        return conversation.height + FloatingConversationLayout.inset(in: size)
     }
 
     private var reloadButton: some View {

@@ -292,10 +292,9 @@ enum SwarmCanvasMetrics {
     // The width under which the header and the rows of Activity fold onto two lines.
     static let compact: CGFloat = 600
     static let column: CGFloat = 192
-    // The coordinator's column beside Activity, and the pane width under which it goes
-    // back under Activity.
-    static let coordinator: CGFloat = 404
-    static let split: CGFloat = 900
+    // The widest a line of the thread with the coordinator runs, when its panel takes
+    // the whole room.
+    static let thread: CGFloat = 760
     // The columns of a row in Activity: its run time, and who it is from.
     static let author: CGFloat = 168
     static let stamp: CGFloat = 40
@@ -469,9 +468,9 @@ enum SwarmMetrics {
     static let rail: CGFloat = 46
     static let stopName: CGFloat = 192
     static let stopNameTight: CGFloat = 96
-    // The tallest the coordinator's thread stands over a room's composer in a pane too
-    // narrow for a column of its own, so the board keeps most of the pane.
-    static let roomReplies: CGFloat = 220
+    // The tallest the queue stands over a room's composer, so the thread with the
+    // coordinator keeps some of the panel.
+    static let roomQueue: CGFloat = 162
 }
 
 // A post thrown from one head to another: how high its arc rises over the heads (a share
