@@ -37,6 +37,7 @@ struct SessionResizeTests {
             }
             .environment(store)
             .environment(runner)
+            .environment(SessionEngine(store: store, runner: runner, gitStats: GitStatsCache()))
             .environment(TerminalStore())
             .environment(settings)
             .environment(GitStatsCache())
