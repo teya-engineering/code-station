@@ -66,11 +66,11 @@ struct SwarmCanvasTests {
         #expect(!Swarm.transcript(of: log.events.compactMap(\.post)).contains("private output"))
 
         let player = SwarmPlayback()
-        player.seek(first, in: log, automatic: true)
-        #expect(player.playing && !player.live)
+        player.seek(first, in: log)
+        #expect(!player.live)
         player.pick("tests")
         player.pick("delivery")
-        #expect(!player.playing && player.chosen(in: log) == nil)
+        #expect(player.chosen(in: log) == nil)
         player.filter = .messages
         player.query = "TIMEOUTS"
         player.inspect(request, in: log)
@@ -81,8 +81,8 @@ struct SwarmCanvasTests {
         #expect(player.cursor == action.id && player.filter == .all && player.query.isEmpty)
         player.pick("delivery")
         #expect(player.member == nil && player.flight == nil)
-        player.seek(last, in: log, automatic: true)
-        #expect(player.live && !player.playing)
+        player.seek(last, in: log)
+        #expect(player.live)
         #expect(player.chosen(in: log)?.post == reply)
     }
 

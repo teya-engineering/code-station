@@ -181,10 +181,6 @@ struct SwarmInspector: View {
                 if data.members.showsCommands, let end {
                     ActionButton(title: "End swarm…", tone: .caution(marked: true), action: end)
                 }
-                ActionButton(title: "Replay the run", tone: .outlined, icon: "backward.end") {
-                    data.playback.panel = nil
-                    data.playback.seek(0, in: data.log, automatic: true)
-                }
                 ActionButton(title: "View changes", tone: .green) { data.playback.panel = .changes }
             }
         }
@@ -232,7 +228,6 @@ struct SwarmEventDetail: View {
                     Text("Go live to review pending requests.").foregroundStyle(.secondary)
                     if !data.playback.live {
                         ActionButton(title: "Go live", tone: .outlined, icon: "dot.radiowaves.left.and.right") {
-                            data.playback.playing = false
                             data.playback.cursor = nil
                         }
                     }

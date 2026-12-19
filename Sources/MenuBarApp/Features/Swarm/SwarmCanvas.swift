@@ -89,7 +89,6 @@ struct SwarmCanvas<Side: View>: View {
         .onDisappear {
             for id in held { store.release(id, for: .swarm(holder)) }
             held = []
-            playback.playing = false
         }
     }
 
@@ -137,7 +136,6 @@ struct SwarmCanvas<Side: View>: View {
     // Another swarm is set up over the owning session's chat, so the board gives way.
     private func new() {
         guard let owner else { return }
-        playback.playing = false
         playback.flight = nil
         model.closeAll()
         swarms.setOpenRoom(nil, for: owner)

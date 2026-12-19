@@ -354,7 +354,6 @@ final class SwarmPlayback {
     var filter = SwarmActivity.Filter.all
     var query = ""
     var searching = false
-    var playing = false
     var flight: UUID?
     // The event under the pointer, whose routes light on the timeline.
     var hovered: String?
@@ -398,7 +397,6 @@ final class SwarmPlayback {
         query = ""
         searching = false
         filter = .all
-        playing = false
     }
 
     func pick(_ name: String) {
@@ -408,7 +406,6 @@ final class SwarmPlayback {
     }
 
     func inspect(_ event: SwarmActivity.Event, in log: SwarmActivity) {
-        playing = false
         if event.request != nil {
             cursor = nil
         } else if log.index(of: event.id) > log.index(of: cursor) {
@@ -426,12 +423,11 @@ final class SwarmPlayback {
         panel = .history
     }
 
-    func seek(_ index: Int, in log: SwarmActivity, automatic: Bool = false) {
+    func seek(_ index: Int, in log: SwarmActivity) {
         clear()
         let last = log.events.count - 1
         let event = log.events[min(max(0, index), last)]
         cursor = index >= last ? nil : event.id
-        playing = automatic && !live
         if !dragging && event.post != nil { flight = UUID() }
     }
 }

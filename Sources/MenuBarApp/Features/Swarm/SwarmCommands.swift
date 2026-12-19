@@ -94,7 +94,6 @@ struct SwarmCommands: View {
 
     private func end() {
         guard let swarms else { return }
-        playback.playing = false
         SwarmActions.confirmEnd(swarm, sessionID: sessionID, store: store, swarms: swarms, dialogs: dialogs,
                                 began: { model.beginEnding(nil) }, failed: { model.cancelEnding() })
     }

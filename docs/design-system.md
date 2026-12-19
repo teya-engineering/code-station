@@ -246,7 +246,6 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.confetti` | One burst of confetti, for work that is finished. Once, never a loop. |
 | `Motion.flowPeriod` | One step of the dashes that run down a line while its owner works. Core Animation plays it. |
 | `Motion.smokeSweepDuration`, `Motion.smokeLife` | A surface going up in smoke: how long the front takes to cross it, and how long a puff hangs in the air. |
-| `Motion.replayBeat` | How long replay holds a board post so the reader can follow it to its recipients. |
 | `Motion.doneHold` | How long a button keeps the words that say its work is done before its panel closes. |
 | `Motion.jumpHold` | How long the ring round the target of a jump stays before it fades. |
 | `Motion.wash`, `Motion.washDuration`, `Motion.drawCurve` | A wash fading off words just put into a field, or off a reading that has just changed. `wash` is the SwiftUI curve. `drawCurve` is `Motion.draw`'s curve for Core Animation. |
