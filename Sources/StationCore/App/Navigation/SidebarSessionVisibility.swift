@@ -13,8 +13,7 @@ package enum SidebarSessionLimit: Hashable, Sendable, RawRepresentable {
     // that it is treated as parked, and the card goes back under See more.
     package static let uncommittedWindow: TimeInterval = 2 * 60 * 60
 
-    // Saved as a number, with zero for dynamic, so a number saved before dynamic existed
-    // still reads as the same choice.
+    // Saved as a number, with zero for dynamic.
     package init(rawValue: Int) {
         self = rawValue == 0 ? .dynamic : .fixed(Self.clamped(rawValue))
     }

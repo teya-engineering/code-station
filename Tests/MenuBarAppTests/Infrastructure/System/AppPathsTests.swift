@@ -212,9 +212,10 @@ struct AppPathsTests {
             #expect(Preferences.sidebarSessionLimit.read(in: defaults) == limit)
         }
 
-        // A number saved before dynamic existed reads back as the same fixed choice.
-        defaults.set(4, forKey: "sidebarSessionLimit")
-        #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .fixed(4))
+        // A fixed count saved by a release without the dynamic choice is ignored.
+        let older = scratchDefaults()
+        older.set(4, forKey: "sidebarSessionLimit")
+        #expect(Preferences.sidebarSessionLimit.read(in: older) == .dynamic)
 
         Preferences.sidebarSessionLimit.write(.fixed(1), in: defaults)
         #expect(Preferences.sidebarSessionLimit.read(in: defaults) == .fixed(2))

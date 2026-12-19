@@ -143,8 +143,10 @@ package enum Preferences {
         store.set(groups.map(\.rawValue), forKey: "collapsedSidebarGroups")
     }
 
+    // Kept under its own key so a fixed count saved by an older release, which had no
+    // dynamic choice, is left behind and everyone starts on dynamic.
     package static let sidebarSessionLimit = Preference(
-        "sidebarSessionLimit", fallback: SidebarSessionLimit.dynamic)
+        "sidebarSessionsShown", fallback: SidebarSessionLimit.dynamic)
 
     // The hidden buttons are saved rather than the shown ones, so a button added in a
     // later release appears until the person turns it off.

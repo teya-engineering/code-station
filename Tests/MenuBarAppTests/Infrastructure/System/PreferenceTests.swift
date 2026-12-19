@@ -62,10 +62,10 @@ struct PreferenceTests {
         Preferences.oldSessionDays.write(7, in: store)
         #expect(store.object(forKey: "oldSessionDays") as? Int == 7)
 
-        store.set(-3, forKey: "sidebarSessionLimit")
+        store.set(-3, forKey: "sidebarSessionsShown")
         #expect(Preferences.sidebarSessionLimit.read(in: store) == .fixed(2))
 
-        store.set(99, forKey: "sidebarSessionLimit")
+        store.set(99, forKey: "sidebarSessionsShown")
         #expect(Preferences.sidebarSessionLimit.read(in: store) == .fixed(10))
 
         store.set(0, forKey: "statsRemovedSessionDays")
