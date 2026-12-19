@@ -24,7 +24,7 @@ A command from another device can arrive late. The session may have been deleted
 
 **A client on the socket can open a shell; the phone cannot.** A shell runs in the session's folder on the machine that owns it, and its output streams to the client as it arrives. A shell runs any command at all, with no permission prompt in the way. Anyone on the socket already signed in to that machine with SSH to open the tunnel, so a shell gives them nothing they did not have. The phone is only paired, so it is never offered one. A client has one shell at a time, and it is hung up when the client leaves the session or disconnects, so a client that goes away never leaves a shell running.
 
-**The Mac's chat uses the engine, just like the phone.** The Mac's own chat starts, sends, stops and answers through the engine, with no setting to turn it off, so the path a remote client uses is tried every day. Other places that send prompts, such as Design, the swarm band and Home, still call the runner.
+**The Mac's chat uses the engine, just like the phone.** The Mac's own chat sends, stops and answers through the engine, with no setting to turn it off, so the path a remote client uses is tried every day. Other places that send prompts, such as Design, the swarm band and Home, still call the runner.
 
 ## Consequences
 
