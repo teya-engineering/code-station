@@ -730,11 +730,7 @@ extension SessionView {
                                        askForSecondOpinion(session, on: plan, anchor: messages.last(where: { !$0.isEmpty })?.id)
                                    }
                                } : nil) { answer in
-                if let engine = commandEngine {
-                    engine.answer(request.id, with: answer, in: sessionID)
-                } else {
-                    runner.answer(request, with: answer, sessionID: sessionID)
-                }
+                engine.answer(request.id, with: answer, in: sessionID)
             }
             .subjectRail(planID != nil && secondOpinion.ask?.stop == .answer
                          && secondOpinion.ask?.chatSubject?.id == planID)

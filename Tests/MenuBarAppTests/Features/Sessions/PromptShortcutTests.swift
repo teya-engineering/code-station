@@ -154,6 +154,7 @@ struct PromptShortcutTests {
         let host = NSHostingView(rootView: ComposerHarness(sessionID: session.id)
             .environment(store)
             .environment(runner)
+            .environment(SessionEngine(store: store, runner: runner, gitStats: GitStatsCache()))
             .environment(settings)
             .environment(\._accessibilityReduceMotion, reduceMotion)
             .appOverlays())

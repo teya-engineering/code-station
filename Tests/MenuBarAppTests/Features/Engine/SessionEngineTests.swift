@@ -64,6 +64,18 @@ struct SessionEngineTests {
         #expect(!fixture.runner.state(fixture.session.id).isBusy)
     }
 
+    @Test func instructionsWithNoTextAreStillSent() async throws {
+        let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
+        defer { fixture.tearDown() }
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
+        let id = fixture.session.id
+
+        #expect(engine.send("", customInstructions: "Keep it short", to: id).refusal == nil)
+        #expect(await waitUntil {
+            fixture.store.transcript(of: id).contains { $0.text.contains("Keep it short") }
+        })
+    }
+
     @Test func anAnswerMustMeetTheQuestionThatIsWaiting() async throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }
