@@ -434,6 +434,37 @@ struct SwarmRoomRenderingTests {
         try capture(view, name: "handover-delivered", reduceMotion: reduceMotion)
     }
 
+    // Opening a room draws it once on the session's old band, and the session then gives
+    // the room a new one. The new band's review must still be checked.
+    @Test func aRoomChecksItsHandoverAgainOnANewBand() async throws {
+        let fixture = SwarmFixture(paths: [.claudeCode: "/claude"])
+        defer { fixture.tearDown() }
+        let (_, project) = try fixture.repository(named: "app")
+        let (host, swarm) = try await fixture.hosted(in: project)
+        _ = try await fixture.swarms.call("swarm_report", arguments: SwarmJSON([
+            "summary": "Nothing changed", "decisions": "None", "open": "Nothing",
+        ]), from: Swarm.coordinatorName, in: swarm.id).get()
+        let live = try #require(fixture.swarms.swarm(swarm.id))
+        #expect(live.canHandBack)
+        fixture.swarms.setOpenRoom(swarm.id, for: host.id)
+        let band = Band()
+        let settings = AppSettings(agentAvatarURL: fixture.scratch.path("avatar.png"),
+                                   preferences: fixture.scratch.preferences.store)
+        let room = BandedRoom(swarm: live, band: band)
+            .environment(fixture.store).environment(fixture.runner).environment(fixture.swarms!)
+            .environment(SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache()))
+            .environment(settings)
+            .appOverlays()
+        let (window, view) = window(room, size: CGSize(width: 1160, height: 750), dark: false)
+        defer { window.close() }
+        try #require(await layoutSettles(view) { !band.model.roomPlayback.review.loading })
+        band.model = SwarmBandModel()
+        let replaced = band.model.roomPlayback.review
+        #expect(replaced.loading)
+        #expect(await layoutSettles(view) { !replaced.loading })
+        #expect(replaced.blocker(for: live, in: fixture.swarms) == nil)
+    }
+
     @Test func viewInChatRevealsAReceiptOutsideTheOpeningPage() async throws {
         let fixture = SwarmFixture(paths: [.claudeCode: "/claude"])
         defer { fixture.tearDown() }
@@ -603,6 +634,18 @@ struct SwarmRoomRenderingTests {
 
     @Observable final class Frame { var size = CGSize.zero }
     @Observable final class Focus { var on = false }
+    @MainActor @Observable final class Band { var model = SwarmBandModel() }
+
+    private struct BandedRoom: View {
+        let swarm: Swarm
+        let band: Band
+        @State private var focused = false
+
+        var body: some View {
+            SwarmRoom(swarm: swarm, model: band.model, conversation: SwarmRoomConversation(),
+                      composerFocused: $focused, close: {})
+        }
+    }
     final class Shown { var size: RailToolSize? }
 
     private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {

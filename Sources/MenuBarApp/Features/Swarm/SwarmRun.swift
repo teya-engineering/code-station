@@ -82,7 +82,9 @@ struct SwarmRun<Side: View>: View {
             .motion(pending == nil ? Motion.leave : Motion.reveal, value: pending?.request.instanceID)
             .headerNote(note, top: Space.md, trailing: Space.pane)
         }
-        .task(id: reviewRequest) {
+        // A room's playback is replaced as the room opens, after the first load has already
+        // gone to the old one, so the review it holds is part of what the load is for.
+        .task(id: ReviewLoad(review: ObjectIdentifier(playback.review), request: reviewRequest)) {
             guard let request = reviewRequest else { return }
             await playback.review.load(request)
         }
@@ -399,6 +401,11 @@ struct SwarmRun<Side: View>: View {
         .padding(.trailing, Space.lg)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
+}
+
+private struct ReviewLoad: Equatable {
+    let review: ObjectIdentifier
+    let request: SwarmReview.Request?
 }
 
 extension SwarmRun where Side == EmptyView {
