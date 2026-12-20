@@ -252,6 +252,12 @@ final class AppSettings {
         }
     }
 
+    var spellCheckEnabled: Bool {
+        didSet {
+            Preferences.spellCheckEnabled.write(spellCheckEnabled, in: preferences)
+        }
+    }
+
     var engineServerEnabled: Bool {
         didSet {
             Preferences.engineServerEnabled.write(engineServerEnabled, in: preferences)
@@ -344,6 +350,7 @@ final class AppSettings {
         sessionRecapsEnabled = Preferences.sessionRecapsEnabled(in: preferences)
         sessionTitlesEnabled = Preferences.sessionTitlesEnabled.read(in: preferences)
         promptSuggestionsEnabled = Preferences.promptSuggestionsEnabled.read(in: preferences)
+        spellCheckEnabled = Preferences.spellCheckEnabled.read(in: preferences)
         engineServerEnabled = Preferences.engineServerEnabled.read(in: preferences)
         remoteMacEnabled = Preferences.remoteMacEnabled.read(in: preferences)
         remoteMacSSHHost = Preferences.remoteMacSSHHost.read(in: preferences) ?? ""

@@ -327,6 +327,7 @@ struct SettingsView: View {
         case .general:
             VStack(alignment: .leading, spacing: Space.xxl) {
                 system.id(SettingsSearchTarget.generalSystem.id)
+                writing.id(SettingsSearchTarget.generalWriting.id)
                 sidebar.id(SettingsSearchTarget.generalSidebar.id)
                 skillRefresh.id(SettingsSearchTarget.generalSkills.id)
                 statsRetention.id(SettingsSearchTarget.generalStats.id)
@@ -972,6 +973,20 @@ struct SettingsView: View {
     ]
 
     // MARK: - System
+
+    private var writing: some View {
+        @Bindable var settings = settings
+        return ChoiceBlock("WRITING") {
+            SettingsCard {
+                SettingsToggleRow(
+                    "Check spelling as you type",
+                    detail: "Underlines misspelt words in prompts, replies and commit messages, using the dictionary macOS shares with Notes and Mail. Words are never corrected for you, and code, paths and commands are left alone. Right-click an underlined word for suggestions.",
+                    isOn: $settings.spellCheckEnabled)
+                    .padding(.horizontal, Space.lg)
+                    .padding(.vertical, Space.lg)
+            }
+        }
+    }
 
     private var system: some View {
         ChoiceBlock("SYSTEM") {

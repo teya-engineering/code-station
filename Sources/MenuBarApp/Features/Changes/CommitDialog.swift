@@ -96,7 +96,7 @@ struct CommitDialogView: View {
     @State private var keys = WindowKeyHandler(handlesTyping: true)
     @State private var dialogID: UUID?
     @State private var showsFiles = false
-    @FocusState private var messageFocused: Bool
+    @State private var messageFocused = false
     @AccessibilityFocusState private var errorFocused: Bool
 
     var body: some View {
@@ -142,8 +142,8 @@ struct CommitDialogView: View {
 
     private var messageField: some View {
         AppTextEditor(text: Binding(get: { model.message }, set: { model.message = $0 }),
-                      placeholder: "Describe what changed. The first line is the summary.", minHeight: 110)
-            .focused($messageFocused)
+                      placeholder: "Describe what changed. The first line is the summary.", minHeight: 110,
+                      isFocused: $messageFocused)
             .disabled(model.isCommitting)
             .accessibilityLabel("Commit message for " + repository)
             .overlay(alignment: .bottomTrailing) {

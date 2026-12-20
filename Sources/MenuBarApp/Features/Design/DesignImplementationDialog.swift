@@ -10,6 +10,9 @@ struct DesignImplementationDialog: View {
     @State private var keys = WindowKeyHandler(handlesTyping: true)
     @State private var dialogID: UUID?
     @FocusState private var focus: Field?
+    // The guidance is AppKit's text, which SwiftUI's focus cannot reach, so its focus is
+    // held apart and read as one more field by the tab order.
+    @State private var guidanceFocused = false
 
     private enum Field: Hashable {
         case change, agent, model, effort, permissions, reset, guidance, implement, cancel
@@ -65,9 +68,9 @@ struct DesignImplementationDialog: View {
                 }
                 AppTextEditor(text: $draft.text,
                               placeholder: "For example: use the second checkout option and keep the current navigation.",
-                              minHeight: FormMetrics.guidanceHeight)
+                              minHeight: FormMetrics.guidanceHeight,
+                              isFocused: $guidanceFocused)
                     .frame(height: FormMetrics.guidanceHeight)
-                    .focused($focus, equals: .guidance)
                     .accessibilityLabel("Additional implementation context, optional")
                     .disabled(draft.isStarting)
                 Label("Your design conversation stays in the Design tab.", systemImage: "link")
@@ -313,9 +316,12 @@ struct DesignImplementationDialog: View {
             fields.append(.guidance)
             if draft.canStart { fields.append(.implement) }
             fields.append(.cancel)
-            let index = focus.flatMap { fields.firstIndex(of: $0) } ?? 0
+            let current = guidanceFocused ? .guidance : focus
+            let index = current.flatMap { fields.firstIndex(of: $0) } ?? 0
             let step = event.modifierFlags.contains(.shift) ? fields.count - 1 : 1
-            focus = fields[(index + step) % fields.count]
+            let next = fields[(index + step) % fields.count]
+            guidanceFocused = next == .guidance
+            focus = next == .guidance ? nil : next
             return true
         }
         if event.keyCode == 36 || event.keyCode == 76 {
