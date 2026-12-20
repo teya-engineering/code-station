@@ -31,20 +31,24 @@ struct StationScene<Content: View>: View {
     }
 
     private var painting: some View {
-        // Hung on a clear base so the filled painting crops to the banner instead of
-        // widening it. A narrow window crops both sides, which keeps the train and the
-        // station near the middle in view.
-        Color.clear
-            .overlay {
-                ZStack {
-                    Self.paint(StationSceneArt.day)
-                    Self.paint(StationSceneArt.night)
-                        .opacity(isNight ? 1 : 0)
-                        .motion(Motion.ring, value: isNight)
-                }
+        // The painting always covers the banner at its own shape, so a narrow window
+        // crops both sides and keeps the train and the station near the middle in view.
+        // The sky rides on the same frame, so the birds and stars stay where they were
+        // painted to be.
+        GeometryReader { proxy in
+            let size = StationSceneArt.paintingSize(covering: proxy.size)
+            ZStack {
+                Self.paint(StationSceneArt.day)
+                Self.paint(StationSceneArt.night)
+                    .opacity(isNight ? 1 : 0)
+                    .motion(Motion.ring, value: isNight)
+                StationSky(isNight: isNight)
             }
-            .clipped()
-            .accessibilityHidden(true)
+            .frame(width: size.width, height: size.height)
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+        .clipped()
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -67,6 +71,14 @@ enum StationSceneArt {
 
     private static func load(_ name: String) -> NSImage? {
         AppResources.bundle.url(forResource: name, withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
+    }
+
+    // Both paintings are three times as wide as they are tall.
+    static let aspectRatio: CGFloat = 3
+
+    static func paintingSize(covering banner: CGSize) -> CGSize {
+        let width = max(banner.width, banner.height * aspectRatio)
+        return CGSize(width: width, height: width / aspectRatio)
     }
 
     // The banner keeps close to the painting's own shape on a wide window, and stops
