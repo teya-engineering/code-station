@@ -146,6 +146,9 @@ package final class SessionRunner {
     // is called stuck. Longer than the stall threshold because a wait is legitimately
     // quiet: the turn has answered, and a build or a test run owes nothing until it ends.
     @ObservationIgnored private let waitingStaleAfter: TimeInterval
+    // How long a CLI that reported a failed turn gets to exit on its own before its
+    // process group is ended for it.
+    @ObservationIgnored private let failedExitGrace: Duration
     // Nothing on screen shows the timer, so it is kept out of the record and unobserved,
     // the same as the Codex context refreshes.
     @ObservationIgnored private var waitWatchdogs: [UUID: Task<Void, Never>] = [:]
@@ -187,6 +190,7 @@ package final class SessionRunner {
          stallCheckInterval: Duration = .seconds(5),
          taskRefreshInterval: Duration = .seconds(5),
          waitingStaleAfter: TimeInterval = 10 * 60,
+         failedExitGrace: Duration = .seconds(5),
          memoryLimit: (() -> UInt64)? = nil,
          automaticRecapsEnabled: (() -> Bool)? = nil,
          automaticTitlesEnabled: (() -> Bool)? = nil,
@@ -207,6 +211,7 @@ package final class SessionRunner {
         self.stallCheckInterval = stallCheckInterval
         self.taskRefreshInterval = taskRefreshInterval
         self.waitingStaleAfter = waitingStaleAfter
+        self.failedExitGrace = failedExitGrace
         self.memoryLimit = memoryLimit ?? { Preferences.sessionMemoryLimit.read(in: preferences).bytes() }
         self.midTurnPromptDelivery = midTurnPromptDelivery
             ?? { Preferences.midTurnPromptDelivery.read(in: preferences) }
@@ -2565,11 +2570,33 @@ package final class SessionRunner {
                 if turn.endingWait { stopStartedGroups(sessionID, reason: "wait ended by hand") }
                 endHold(turn, sessionID: sessionID)
                 turn.closeInput()
+                if isError { endIfStillRunning(sessionID, token: turn.token) }
             }
         }
         if turn.stopRequested {
             records[sessionID]?.asked = []
             setState(.stopping, for: sessionID)
+        }
+    }
+
+    // Claude Code does not exit while a background shell it started is still running,
+    // even after its input closes. A failed turn will run no follow-up for that shell,
+    // and a long-lived one, such as an emulator or a dev server, would keep the session
+    // showing as running with no word that it failed. Ending the process group lets the
+    // turn finish as the failure it is. No stop is recorded, so the CLI's own error is
+    // what the session shows and what the notification says.
+    private func endIfStillRunning(_ sessionID: UUID, token: UUID) {
+        let grace = failedExitGrace
+        Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            guard let self, let turn = self.turn(sessionID, token),
+                  !turn.stopRequested, turn.exitStatus == nil else { return }
+            SessionLog.note("ending a failed turn whose process did not exit", session: sessionID)
+            let processGroup = turn.processGroup
+            CommandRunner.signalProcessGroup(processGroup, signal: SIGTERM)
+            try? await Task.sleep(for: .milliseconds(500))
+            guard self.turn(sessionID, token)?.exitStatus == nil else { return }
+            CommandRunner.signalProcessGroup(processGroup, signal: SIGKILL)
         }
     }
 

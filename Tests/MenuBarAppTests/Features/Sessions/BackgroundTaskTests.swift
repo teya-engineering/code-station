@@ -341,6 +341,31 @@ struct BackgroundTaskTests {
         #expect(fixture.runner.waitingSince(fixture.session.id) != nil)
     }
 
+    // A failed turn runs no follow-up for its background shells, but the CLI still will
+    // not exit while one is alive. An emulator or a dev server never ends on its own, so
+    // the turn has to be ended for it, as the failure it is, and the person told so.
+    @MainActor @Test func aFailedTurnEndsEvenWhileABackgroundShellRuns() async throws {
+        let notifier = EndingNotifier()
+        let harness = try RunnerHarness(agent: .claudeCode, script: """
+        printf '%s\\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t1","task_type":"local_bash","description":"emulator"}]}'
+        printf '%s\\n' '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit."}'
+        cat > /dev/null
+        while :; do sleep 3600; done
+        """, failedExitGrace: .milliseconds(200))
+        defer { harness.tearDown() }
+        harness.runner.notifier = notifier
+        harness.runner.send("start", sessionID: harness.session.id)
+
+        #expect(await waitUntil {
+            if case .failed = harness.runner.state(harness.session.id) { return true }
+            return false
+        })
+        guard case .failed(let message) = harness.runner.state(harness.session.id) else { return }
+        #expect(message.contains("You have hit your limit."))
+        #expect(notifier.failures.count == 1)
+        #expect(notifier.failures.first?.contains("You have hit your limit.") == true)
+    }
+
     // One of two tasks ending is not the end of the wait, and what is on screen has to
     // follow the list down rather than keep reporting the set the result arrived with.
     @MainActor @Test func followsTheTaskListDownWhileItWaits() async throws {
@@ -883,4 +908,16 @@ struct BackgroundTaskTests {
         #expect(grown.model == "claude-fable-5")
         #expect(grown.contextWindow == 1_000_000)
     }
+}
+
+@MainActor
+private final class EndingNotifier: SessionNotifier {
+    var failures: [String] = []
+    func turnEnded(sessionID: UUID, sessionTitle: String, failure: String?) {
+        if let failure { failures.append(failure) }
+    }
+    func secondOpinionReady(sessionID: UUID, sessionTitle: String) {}
+    func needsInput(sessionID: UUID, sessionTitle: String, request: PermissionRequest) {}
+    func waitWentStale(sessionID: UUID, sessionTitle: String, tasks: [BackgroundTask]) {}
+    func clear(sessionID: UUID) {}
 }
