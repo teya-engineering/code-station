@@ -541,6 +541,10 @@ package enum Preferences {
 
     package static let sessionTitlesEnabled = Preference("sessionTitlesEnabled", fallback: false)
 
+    // On from the start: the system's own underline, never a correction, so it costs
+    // nothing and changes nothing that was typed.
+    package static let spellCheckEnabled = Preference("spellCheckEnabled", fallback: true)
+
     // Mobile access exposes live session control to another device, so it stays off until
     // someone deliberately turns it on.
     package static let mobileAccessEnabled = Preference("mobileAccessEnabled", fallback: false)
