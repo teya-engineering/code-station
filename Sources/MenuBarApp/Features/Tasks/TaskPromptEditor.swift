@@ -40,6 +40,8 @@ private struct PromptTextView: NSViewRepresentable {
     let fontSize: CGFloat
     let onHeightChange: (CGFloat) -> Void
     let onFocusChange: (Bool) -> Void
+    @Environment(MenuPresenter.self) var menus: MenuPresenter?
+    @Environment(AppSettings.self) var settings: AppSettings?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -62,6 +64,7 @@ private struct PromptTextView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.isVerticallyResizable = false
         textView.setAccessibilityLabel("Prompt sent on every run")
+        textView.configureProse()
         textView.string = text
         textView.applyParagraphStyle()
         textView.refreshHoles()
@@ -70,6 +73,8 @@ private struct PromptTextView: NSViewRepresentable {
 
     func updateNSView(_ textView: HoleTextView, context: Context) {
         context.coordinator.parent = self
+        textView.checksSpelling = settings?.spellCheckEnabled ?? Preferences.spellCheckEnabled.fallback
+        textView.onContextMenu = menus.map { menus in { entries, point in menus.show(entries, at: point) } }
         // Only when the text moved on its own; writing back what was just typed would
         // drop the insertion point.
         if textView.string != text {
@@ -120,7 +125,7 @@ private struct PromptTextView: NSViewRepresentable {
         }
     }
 
-    final class HoleTextView: NSTextView {
+    final class HoleTextView: ProseTextView {
         weak var coordinator: Coordinator?
 
         func applyParagraphStyle() {

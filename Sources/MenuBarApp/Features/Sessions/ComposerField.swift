@@ -197,6 +197,8 @@ struct TextArea: NSViewRepresentable {
     var accessibilityLabel = "Prompt"
     let animatesKeyword: Bool
     let onHeightChange: (CGFloat) -> Void
+    @Environment(MenuPresenter.self) var menus: MenuPresenter?
+    @Environment(AppSettings.self) var settings: AppSettings?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -258,6 +260,8 @@ struct TextArea: NSViewRepresentable {
         textView.commandNames = commandNames
         textView.animatesKeyword = animatesKeyword
         textView.marks = marks
+        textView.checksSpelling = settings?.spellCheckEnabled ?? Preferences.spellCheckEnabled.fallback
+        textView.onContextMenu = menus.map { menus in { entries, point in menus.show(entries, at: point) } }
         // After the colour above, which is written into the text and takes the keyword's
         // own colours off it.
         textView.refreshHighlights()
@@ -317,6 +321,12 @@ struct TextArea: NSViewRepresentable {
             textView.animatesKeyword = parent.animatesKeyword
             textView.commandNames = parent.commandNames
             textView.marks = parent.marks
+            textView.configureProse()
+            // The keyword is coloured letter by letter, which would wipe an underline
+            // from under it on every frame, and it is not a word to check anyway.
+            textView.additionalSkips = { [weak textView] text in
+                textView?.highlightsKeyword == true ? ThinkingKeyword.ranges(in: text) : []
+            }
             textView.refreshHighlights()
             parent.link?.textView = textView
 
@@ -467,12 +477,14 @@ struct TextArea: NSViewRepresentable {
         }
     }
 
-    final class EditorView: NSTextView {
+    final class EditorView: ProseTextView {
         weak var coordinator: Coordinator?
 
         // Temporary attributes belong to the layout manager, so highlighting does not
         // change the prompt, enter the undo history, or colour the text typed after it.
-        var highlightsKeyword = false
+        var highlightsKeyword = false {
+            didSet { if highlightsKeyword != oldValue { invalidateSkips() } }
+        }
         var animatesKeyword = true
         var commandNames = SlashCommandNames()
         var marks = ComposerMarks()

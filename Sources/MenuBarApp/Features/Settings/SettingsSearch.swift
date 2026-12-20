@@ -6,6 +6,7 @@ enum SettingsSearchTarget: String, Hashable {
     case generalStats
     case generalSkills
     case generalSystem
+    case generalWriting
     case sessionsMidTurnPrompts
     case sessionsSuggestions
     case sessionsRecaps
@@ -72,6 +73,8 @@ enum SettingsSearchIndex {
                "system launch log in startup"),
         result("Check for updates", .general, .generalSystem,
                "system update upgrade new version release install latest"),
+        result("Check spelling as you type", .general, .generalWriting,
+               "spell spelling check checker typo typos dictionary misspelled underline prompt writing"),
         result("Sessions shown", .general, .generalSidebar,
                "sidebar recent project workspace see more limit dynamic running uncommitted"),
         result("Skills refresh", .general, .generalSkills,
