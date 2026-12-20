@@ -20,6 +20,45 @@ struct BusyLoopTests {
         #expect(ring.loops.isEmpty)
     }
 
+    // Each bar runs a step behind the one before, so the row moves as a wave.
+    @Test func theWorkWavesLoopOnlyWhileTheyMoveAndRunInAWave() throws {
+        let waves = WorkWavesView(frame: NSRect(x: 0, y: 0, width: 14, height: 12))
+        waves.update(colour: .black, moving: true)
+        #expect(waves.loops == Array(repeating: "wave", count: WorkWaves.heights.count))
+        let bars = try #require(waves.layer?.sublayers)
+        let first = try #require(bars[0].animation(forKey: "wave"))
+        let second = try #require(bars[1].animation(forKey: "wave"))
+        #expect(abs(second.timeOffset - first.timeOffset - WorkWavesView.lag) < 0.001)
+
+        waves.update(colour: .black, moving: false)
+        #expect(waves.loops.isEmpty)
+    }
+
+    // One dot runs each route, and a route that ends takes its dot with it.
+    @Test func travellingDotsKeepOneDotForEachRoute() throws {
+        let dots = TravellingDotsView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let route = CGMutablePath()
+        route.move(to: .zero)
+        route.addLine(to: CGPoint(x: 100, y: 50))
+        let other = CGMutablePath()
+        other.move(to: CGPoint(x: 0, y: 100))
+        other.addLine(to: CGPoint(x: 200, y: 0))
+
+        dots.update(routes: [route, other], colour: .black, rim: .white)
+        #expect(dots.loops == ["travel", "travel"])
+        let travel = try #require(dots.layer?.sublayers?.first?.animation(forKey: "travel")
+            as? CAAnimationGroup)
+        let move = try #require(travel.animations?.first as? CAKeyframeAnimation)
+        #expect(move.path == route)
+
+        dots.update(routes: [other], colour: .black, rim: .white)
+        #expect(dots.loops == ["travel"])
+        #expect(dots.layer?.sublayers?.count == 1)
+
+        dots.update(routes: [], colour: .black, rim: .white)
+        #expect(dots.loops.isEmpty)
+    }
+
     @Test func theRunSpinnerLoopsOnlyWhileItMoves() {
         let spinner = RunSpinnerView(frame: NSRect(x: 0, y: 0, width: 11, height: 11))
         spinner.update(moving: true)

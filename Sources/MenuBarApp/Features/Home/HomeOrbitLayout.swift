@@ -307,7 +307,7 @@ struct OrbitLayout {
 
 // When each part of the orbit arrives as it builds itself up, in seconds from the start:
 // the ring from the top down both sides, then the wires out to each project and its tile,
-// then the wires on to each session and its pill, and only then the moving dashes.
+// then the wires on to each session and its pill, and only then the moving dots.
 struct OrbitOpening {
     // The pills are what Home is opened to click, so the whole order is played at this
     // share of its natural pace. Each part still moves at its own speed; it only starts

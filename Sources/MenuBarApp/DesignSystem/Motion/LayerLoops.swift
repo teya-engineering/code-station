@@ -791,3 +791,89 @@ struct PulsingDot: View {
             }
     }
 }
+
+// Five thin bars that rise and fall out of step, for a session at work on a line that
+// names it. Under Reduce Motion the bars stand still at their full heights, which still
+// reads as a working mark beside the word.
+struct WorkWaves: View {
+    var colour: Color = Theme.dotOn
+
+    static let heights: [CGFloat] = [4, 8, 12, 7, 4]
+    static let barWidth: CGFloat = 1.6
+    static let gap: CGFloat = 1.4
+    static var width: CGFloat {
+        CGFloat(heights.count) * barWidth + CGFloat(heights.count - 1) * gap
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        WorkWavesLayer(colour: colour, moving: !reduceMotion)
+            .frame(width: Self.width, height: Self.heights.max() ?? 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct WorkWavesLayer: NSViewRepresentable {
+    let colour: Color
+    let moving: Bool
+
+    func makeNSView(context: Context) -> WorkWavesView { WorkWavesView() }
+
+    func updateNSView(_ view: WorkWavesView, context: Context) {
+        view.update(colour: colour.resolve(in: context.environment).cgColor, moving: moving)
+    }
+}
+
+final class WorkWavesView: LoopLayerView {
+    // One rise and one fall.
+    static let period: TimeInterval = 1.6
+    // How far each bar runs behind the one before it, so the row moves as a wave.
+    static let lag: TimeInterval = 0.26
+
+    private let bars: [CALayer] = WorkWaves.heights.map { _ in CALayer() }
+    private var moving = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        bars.forEach { layer?.addSublayer($0) }
+    }
+
+    var loops: [String] { bars.flatMap { $0.animationKeys() ?? [] } }
+
+    func update(colour: CGColor, moving: Bool) {
+        LayerLoop.still {
+            bars.forEach { $0.backgroundColor = colour }
+        }
+        guard moving != self.moving else { return }
+        self.moving = moving
+        restartLoops()
+    }
+
+    override func layoutLayers() {
+        for (index, bar) in bars.enumerated() {
+            let height = WorkWaves.heights[index]
+            bar.bounds = CGRect(x: 0, y: 0, width: WorkWaves.barWidth, height: height)
+            bar.cornerRadius = WorkWaves.barWidth / 2
+            bar.position = CGPoint(x: CGFloat(index) * (WorkWaves.barWidth + WorkWaves.gap) + WorkWaves.barWidth / 2,
+                                   y: bounds.midY)
+        }
+    }
+
+    override func restartLoops() {
+        for (index, bar) in bars.enumerated() {
+            bar.removeAnimation(forKey: "wave")
+            guard moving else { continue }
+            let wave = CAKeyframeAnimation(keyPath: "transform.scale.y")
+            wave.values = [0.45, 1.02, 0.77]
+            wave.keyTimes = [0, 0.6, 1]
+            wave.duration = Self.period / 2
+            wave.autoreverses = true
+            wave.timingFunction = LayerLoop.swingCurve
+            let loop = LayerLoop.repeating(wave, period: Self.period)
+            loop.timeOffset += Double(index) * Self.lag
+            bar.add(loop, forKey: "wave")
+        }
+    }
+}

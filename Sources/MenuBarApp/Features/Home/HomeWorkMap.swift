@@ -175,12 +175,16 @@ struct HomeWorkMapView: View {
     let opening: Bool
     let onOpened: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Each replay builds the orbit again from nothing, so it plays its opening once more.
+    @State private var replays = 0
+
     static let reflow = Animation.smooth(duration: 0.3)
 
     var body: some View {
         let layout = map.layout(width: width)
         VStack(alignment: .leading, spacing: Space.lg) {
-            heading
+            heading(layout)
             // Only the work or the window's width changes the layout, never a click, so a
             // new layout takes its place without any motion.
             ZStack(alignment: .topLeading) {
@@ -190,7 +194,8 @@ struct HomeWorkMapView: View {
                 case .orbit:
                     OrbitMap(map: map, width: width, hasChanges: hasChanges, workTime: workTime,
                              open: open, answer: answer, reveal: reveal,
-                             opening: opening, onOpened: onOpened)
+                             opening: opening || replays > 0, onOpened: onOpened)
+                        .id(replays)
                 case .board:
                     HomeBoard(map: map, width: width, hasChanges: hasChanges, open: open,
                               answer: answer, reveal: reveal)
@@ -216,8 +221,14 @@ struct HomeWorkMapView: View {
         .accessibilityLabel("Work map")
     }
 
-    private var heading: some View {
+    private func heading(_ layout: HomeWorkMap.Layout) -> some View {
         HStack(spacing: Space.lg) {
+            // Under Reduce Motion the orbit has no opening to play, so there is nothing to replay.
+            if layout == .orbit && !reduceMotion {
+                GlyphButton(icon: "arrow.counterclockwise", side: ControlHeight.sm) { replays += 1 }
+                    .appTooltip("Replay the map")
+                    .accessibilityLabel("Replay the map")
+            }
             Spacer(minLength: 12)
             if map.active.isEmpty {
                 Text("Nothing running")

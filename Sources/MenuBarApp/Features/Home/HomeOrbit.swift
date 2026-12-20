@@ -262,10 +262,10 @@ private struct OrbitMoreChip: View {
     }
 }
 
-// The lines from the ring to each project and on to its sessions. A line flows while what
-// it leads to is running, and stands still otherwise, so motion on the map always means
-// work is happening. The flow is played by Core Animation, so a map full of running work
-// costs nothing between frames.
+// The lines from the ring to each project and on to its sessions. A dot runs from the
+// ring through the project to every running session, and nothing moves on a line
+// otherwise, so motion on the map always means work is happening. The dots are played by
+// Core Animation, so a map full of running work costs nothing between frames.
 private struct OrbitWires: View {
     let wires: [OrbitLayout.Wire]
     var built = true
@@ -279,14 +279,18 @@ private struct OrbitWires: View {
 
     var body: some View {
         let reached = wires.filter { phoneLit.contains($0.id) }
-        let flowing = reduceMotion ? [] : wires.filter { $0.kind == .running && !phoneLit.contains($0.id) }
+        let flowing = reduceMotion ? [] : wires.filter {
+            $0.kind == .running && $0.session != nil && !phoneLit.contains($0.id)
+        }
         let lit = flowing.filter { OrbitSpotlight.opacity(spotlight, group: $0.group, session: $0.session) == 1 }
         let dim = flowing.filter { OrbitSpotlight.opacity(spotlight, group: $0.group, session: $0.session) < 1 }
         ZStack {
             ForEach(wires) { wire in
+                let hot = spotlight != nil
+                    && OrbitSpotlight.opacity(spotlight, group: wire.group, session: wire.session) == 1
                 wire.connector
                     .trim(from: 0, to: built ? 1 : 0)
-                    .stroke(Self.colour(wire.kind), style: Self.style(wire))
+                    .stroke(Self.colour(wire.kind), style: Self.style(wire, hot: hot))
                     .animation(reduceMotion ? nil : OrbitOpening.draw.speed(1.2).delay(opening?.wire(wire) ?? 0),
                                value: built)
                     .opacity(OrbitSpotlight.opacity(spotlight, group: wire.group, session: wire.session))
@@ -304,10 +308,10 @@ private struct OrbitWires: View {
             }
             Group {
                 if !lit.isEmpty {
-                    FlowingWires(paths: Self.paths(lit), colour: Theme.dotOn)
+                    TravellingDots(routes: routes(lit), colour: Theme.dotOn, rim: Theme.card)
                 }
                 if !dim.isEmpty {
-                    FlowingWires(paths: Self.paths(dim), colour: Theme.dotOn)
+                    TravellingDots(routes: routes(dim), colour: Theme.dotOn, rim: Theme.card)
                         .opacity(0.2)
                 }
             }
@@ -318,10 +322,21 @@ private struct OrbitWires: View {
         .accessibilityHidden(true)
     }
 
-    // One path for each line width, since a layer strokes every line it holds the same. The
-    // moving dashes are a little heavier than the line they run along.
-    static func paths(_ wires: [OrbitLayout.Wire]) -> [CGFloat: CGPath] {
-        Dictionary(grouping: wires, by: { width($0) + 0.6 }).mapValues(path)
+    // The whole way from the ring to each session: out along its project's wire, across
+    // the tile, which hides the dot as it passes, and on along the session's own wire.
+    private func routes(_ leaves: [OrbitLayout.Wire]) -> [CGPath] {
+        leaves.map { leaf in
+            let route = CGMutablePath()
+            if let trunk = wires.first(where: { $0.trunk && $0.group == leaf.group }) {
+                route.move(to: trunk.start)
+                route.addCurve(to: trunk.end, control1: trunk.control1, control2: trunk.control2)
+                route.addLine(to: leaf.start)
+            } else {
+                route.move(to: leaf.start)
+            }
+            route.addCurve(to: leaf.end, control1: leaf.control1, control2: leaf.control2)
+            return route
+        }
     }
 
     static func path(_ wires: [OrbitLayout.Wire]) -> CGPath {
@@ -335,15 +350,17 @@ private struct OrbitWires: View {
     static func colour(_ kind: OrbitLayout.Wire.Kind) -> Color {
         switch kind {
         case .attention: Theme.attention.opacity(0.7)
-        case .running: Theme.dotOn.opacity(0.38)
+        case .running: Theme.dotOn.opacity(0.55)
         case .quiet: Theme.accent.opacity(0.22)
         }
     }
 
     static func width(_ wire: OrbitLayout.Wire) -> CGFloat { wire.trunk ? 1.6 : 1.2 }
 
-    static func style(_ wire: OrbitLayout.Wire) -> StrokeStyle {
-        let width = width(wire)
+    // A line that leads to what the pointer rests on is drawn heavier, so its route
+    // stands out from the dimmed rest.
+    static func style(_ wire: OrbitLayout.Wire, hot: Bool = false) -> StrokeStyle {
+        let width = width(wire) + (hot ? 1 : 0)
         return switch wire.kind {
         case .attention: StrokeStyle(lineWidth: width)
         case .running: StrokeStyle(lineWidth: width, lineCap: .round)
@@ -420,6 +437,8 @@ private struct OrbitSessionPill: View {
     @State private var settles = 0
 
     private static let cornerRadius: CGFloat = 10
+    // Room for the widest mark, so titles line up down a column whatever each session is doing.
+    private static let markWidth = WorkWaves.width
 
     var body: some View {
         let needs = live.needsAttention
@@ -427,7 +446,7 @@ private struct OrbitSessionPill: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 HStack(spacing: Space.md) {
-                    MapLight(tone: live.tone)
+                    mark
                     Text(live.session.title)
                         .font(Typography.detail.weight(needs ? .semibold : .medium))
                         .lineLimit(1)
@@ -447,7 +466,7 @@ private struct OrbitSessionPill: View {
                         .font(Typography.caption)
                         .foregroundStyle(Theme.attentionText)
                         .lineLimit(1)
-                        .padding(.leading, Space.xl)
+                        .padding(.leading, Self.markWidth + Space.md)
                 }
             }
             .padding(.horizontal, Space.lg)
@@ -468,6 +487,7 @@ private struct OrbitSessionPill: View {
             .animation(entrance, value: built)
         }
         .buttonStyle(.plain)
+        .hoverLift(hovering)
         .onPointerHover {
             hovering = $0
             point($0)
@@ -483,6 +503,20 @@ private struct OrbitSessionPill: View {
                             + (onPhone ? ", open on phone" : ""))
         .accessibilityHint("Shows this session's card")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // A running session shows its work as moving bars, the rest a light in their colour.
+    private var mark: some View {
+        let working = live.tone == .running
+        return ZStack {
+            if working {
+                WorkWaves().transition(.opacity)
+            } else {
+                MapLight(tone: live.tone).transition(.opacity)
+            }
+        }
+        .frame(width: Self.markWidth)
+        .motion(Motion.control, value: working)
     }
 
     // What the session is asking for, or what it has left to review.

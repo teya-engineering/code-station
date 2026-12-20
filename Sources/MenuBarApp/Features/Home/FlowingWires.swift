@@ -76,3 +76,78 @@ final class FlowingWiresView: LoopLayerView {
         line.add(LayerLoop.repeating(flow, period: period), forKey: "flow")
     }
 }
+
+// One dot for each route, running its whole length again and again. It fades in as it
+// leaves and out as it arrives, so the loop has no visible seam. Each dot sets off a
+// little after the one before, so dots on routes that share a stretch do not travel as one.
+struct TravellingDots: NSViewRepresentable {
+    let routes: [CGPath]
+    let colour: Color
+    // The ring round each dot, cut from the surface under it so the dot reads over its line.
+    let rim: Color
+
+    func makeNSView(context: Context) -> TravellingDotsView { TravellingDotsView() }
+
+    func updateNSView(_ view: TravellingDotsView, context: Context) {
+        view.update(routes: routes, colour: colour.resolve(in: context.environment).cgColor,
+                    rim: rim.resolve(in: context.environment).cgColor)
+    }
+}
+
+final class TravellingDotsView: LoopLayerView {
+    static let period: TimeInterval = 2.4
+    static let stagger: TimeInterval = 0.4
+    static let radius: CGFloat = 3.5
+    static let rimWidth: CGFloat = 1.4
+
+    private var dots: [CAShapeLayer] = []
+    private var routes: [CGPath] = []
+
+    var loops: [String] { dots.flatMap { $0.animationKeys() ?? [] } }
+
+    func update(routes: [CGPath], colour: CGColor, rim: CGColor) {
+        LayerLoop.still {
+            while dots.count > routes.count { dots.removeLast().removeFromSuperlayer() }
+            while dots.count < routes.count { dots.append(addDot()) }
+            for dot in dots {
+                dot.fillColor = colour
+                dot.strokeColor = rim
+            }
+        }
+        guard routes != self.routes else { return }
+        self.routes = routes
+        restartLoops()
+    }
+
+    override func restartLoops() {
+        for (index, dot) in dots.enumerated() {
+            dot.removeAnimation(forKey: "travel")
+            guard index < routes.count else { continue }
+            let move = CAKeyframeAnimation(keyPath: "position")
+            move.path = routes[index]
+            move.calculationMode = .paced
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0, 1, 1, 0]
+            fade.keyTimes = [0, 0.12, 0.88, 1]
+            let travel = CAAnimationGroup()
+            travel.animations = [move, fade]
+            travel.duration = Self.period
+            let loop = LayerLoop.repeating(travel, period: Self.period)
+            loop.timeOffset += Double(index) * Self.stagger
+            dot.add(loop, forKey: "travel")
+        }
+    }
+
+    private func addDot() -> CAShapeLayer {
+        let dot = CAShapeLayer()
+        let side = 2 * Self.radius
+        dot.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        dot.path = CGPath(ellipseIn: dot.bounds, transform: nil)
+        dot.lineWidth = Self.rimWidth
+        // Hidden at rest, so a dot with no loop never sits stranded at a corner.
+        dot.opacity = 0
+        dot.contentsScale = window?.backingScaleFactor ?? 2
+        layer?.addSublayer(dot)
+        return dot
+    }
+}
