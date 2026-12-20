@@ -79,30 +79,36 @@ struct HomeView: View {
         let map = HomeWorkMap(sessions: standing.sessions)
         return GeometryReader { geometry in
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.xxxl) {
-                    introduction(map)
-                    // The page's padding and the card's own come off the width.
-                    HomeWorkMapView(map: map,
-                                    width: geometry.size.width - 48 - 40,
-                                    hasChanges: { hasChanges(in: $0.session) },
-                                    workTime: workTime,
-                                    open: { live, destination in
-                                        store.selectSession(live.id, destination: destination)
-                                    },
-                                    answer: answer,
-                                    reveal: reveal,
-                                    opening: !mapOpened,
-                                    onOpened: { mapOpened = true })
-                        // A session card on the map can hang below it, over the next section.
-                        .zIndex(1)
-                        // The opening belongs to opening Home. Whatever the map first
-                        // shows has had its chance, so an orbit that only appears later,
-                        // when work starts in the background, arrives already built.
-                        .onAppear { mapOpened = true }
-                    glance(standing)
-                    resume(standing)
+                VStack(spacing: 0) {
+                    StationScene(height: StationSceneArt.bannerHeight(forWidth: geometry.size.width)) {
+                        introduction(map)
+                            .frame(maxWidth: geometry.size.width * 0.42, alignment: .leading)
+                            .padding(.horizontal, Space.xxxl)
+                    }
+                    VStack(alignment: .leading, spacing: Space.xxxl) {
+                        // The page's padding and the card's own come off the width.
+                        HomeWorkMapView(map: map,
+                                        width: geometry.size.width - 48 - 40,
+                                        hasChanges: { hasChanges(in: $0.session) },
+                                        workTime: workTime,
+                                        open: { live, destination in
+                                            store.selectSession(live.id, destination: destination)
+                                        },
+                                        answer: answer,
+                                        reveal: reveal,
+                                        opening: !mapOpened,
+                                        onOpened: { mapOpened = true })
+                            // A session card on the map can hang below it, over the next section.
+                            .zIndex(1)
+                            // The opening belongs to opening Home. Whatever the map first
+                            // shows has had its chance, so an orbit that only appears later,
+                            // when work starts in the background, arrives already built.
+                            .onAppear { mapOpened = true }
+                        glance(standing)
+                        resume(standing)
+                    }
+                    .padding(Space.xxxl)
                 }
-                .padding(Space.xxxl)
             }
         }
     }
@@ -110,9 +116,11 @@ struct HomeView: View {
     private func introduction(_ map: HomeWorkMap) -> some View {
         VStack(alignment: .leading, spacing: Space.md) {
             Text("Your work, in motion.").font(.serif(36, .medium))
+                .fixedSize(horizontal: false, vertical: true)
             Text("\(map.progressSummary). "
                  + (map.waiting.isEmpty ? "You're all caught up." : "\(map.waiting.count) need your attention."))
                 .font(Typography.body).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

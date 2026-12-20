@@ -168,16 +168,19 @@ struct FirstRunWizardContent: View {
     }
 
     private var header: some View {
-        HStack(spacing: Space.lg) {
-            AppMark().frame(width: 37, height: 37).accessibilityHidden(true)
-            Text("Teya Code Station").font(.logo(14, weight: 650))
-            Spacer()
-            Text("Step \(setup.step.rawValue + 1) of \(stepCount)")
-                .font(Typography.caption)
-                .foregroundStyle(.secondary)
+        StationScene(height: 168) {
+            VStack(alignment: .leading, spacing: Space.lg) {
+                HStack(spacing: Space.md) {
+                    AppMark().frame(width: 30, height: 30).accessibilityHidden(true)
+                    Text("Teya Code Station").font(.logo(14, weight: 650))
+                }
+                Text("Welcome to\nCode Station")
+                    .font(.serif(30 * scale, .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 40)
         }
-        .padding(.horizontal, Space.xxxl)
-        .headerBand()
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     private var stepIndicator: some View {
@@ -195,6 +198,10 @@ struct FirstRunWizardContent: View {
                 }
             }
             Spacer(minLength: 0)
+            Text("Step \(setup.step.rawValue + 1) of \(stepCount)")
+                .font(Typography.caption)
+                .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
         }
         .motion(Motion.control, value: setup.step)
         .padding(.horizontal, 40)

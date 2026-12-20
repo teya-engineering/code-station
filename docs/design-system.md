@@ -376,6 +376,7 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 
 | Need | Use |
 | --- | --- |
+| A painted banner at the top of a welcoming screen, such as Home or the first-run setup | `StationScene(height:)` (`Layout/StationScene.swift`): the train at a hillside station, crossfading to its night painting in the dark appearance with `Motion.ring`. Lay the words over it on the left, where the painting is open sky; they rise into place with `Motion.arrive`, or fade with Reduce Motion. Size it on a full-width page with `StationSceneArt.bannerHeight(forWidth:)`. Keep it to a page's opening, not a working pane. |
 | The name of a sheet, dialog or screen | `SheetTitle`: a `TitleMark`, the name and a `CountBadge`, with room for actions on the right |
 | A count beside a name | `CountBadge`. Lands with `Motion.pop` and fades out at zero. |
 | When a transcript entry happened | `TimeStamp(date:step:)` (`Layout/TimeStamp.swift`): a tertiary mono caption in the format picked in Settings → Appearance, with the full day and second on hover. It reads `\.transcriptTimestamps` and draws nothing when stamps are off, when the date is unknown, or, for a step, when the person chose messages only. A row that puts something next to the stamp, such as a `·`, checks `stamps.shows(date, step:)` first, so the two never disagree. The day the stamps count from comes from `CalendarDay`, so "today" turns into "yesterday" at midnight. |
