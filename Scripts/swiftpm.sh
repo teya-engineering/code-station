@@ -8,28 +8,13 @@ esac
 
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 
-# The package has two executables, so a bare `run` would make SwiftPM refuse to
-# choose. Run the app unless the caller named a product, which is the first word
-# that is neither an option nor the value of an option that takes one.
+# The package has more than one executable, so a bare `run` would make SwiftPM
+# refuse to choose. Run the app unless the caller named a product.
 if [ "$ACTION" = run ]; then
-    PRODUCT=""
-    EXPECT_VALUE=0
-    for ARG in "$@"; do
-        if [ "$EXPECT_VALUE" = 1 ]; then EXPECT_VALUE=0; continue; fi
-        case "$ARG" in
-            -c|-j|-X*|-debug-info-format|--configuration|--jobs|--package-path|\
-            --cache-path|--config-path|--security-path|--scratch-path|--build-path|\
-            --swift-sdks-path|--toolset|--pkg-config-path|--manifest-cache|--netrc-file|\
-            --resolver-fingerprint-checking|--resolver-signing-entity-checking|\
-            --default-registry-url|--triple|--sdk|--toolchain|--swift-sdk|--arch|\
-            --sanitize|--explicit-target-dependency-import-check|--build-system|\
-            --experimental-codesize-profile-output-dir|--traits)
-                EXPECT_VALUE=1 ;;
-            -*) ;;
-            *) PRODUCT="$ARG"; break ;;
-        esac
-    done
-    if [ -z "$PRODUCT" ]; then set -- "$@" MenuBarApp; fi
+    case " $* " in
+        *" MenuBarApp "*|*" station-engine "*) ;;
+        *) set -- "$@" MenuBarApp ;;
+    esac
 fi
 
 # AppKit uses the linked SDK version to choose behaviour such as sheet resizing.
