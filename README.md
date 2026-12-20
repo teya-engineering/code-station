@@ -48,11 +48,13 @@ open "build/Teya Code Station.app"
 
 The build script creates an ad-hoc signed release bundle at `build/Teya Code Station.app`. You can move it to `/Applications` for normal use. The app bundle is required for the Start at Login setting.
 
-For a quick development run without creating an app bundle:
+For a quick development run of the app without creating an app bundle:
 
 ```bash
 ./Scripts/swiftpm.sh run --disable-sandbox
 ```
+
+To run `station-engine` instead, name it after the options: `./Scripts/swiftpm.sh run --disable-sandbox station-engine`.
 
 ## Run sessions on another machine
 
