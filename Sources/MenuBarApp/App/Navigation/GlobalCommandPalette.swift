@@ -584,7 +584,7 @@ struct GlobalCommandPalette: View {
         var found: [GlobalCommandItem] = []
         let selectedSessionID: UUID? = switch store.selection {
         case .session(let id): id
-        case .home, .remote, .workspace, nil: nil
+        case .home, .remote, .tools, .docker, .workspace, nil: nil
         }
 
         for session in store.sidebarSessions.sorted(by: { $0.lastActivity > $1.lastActivity }) {

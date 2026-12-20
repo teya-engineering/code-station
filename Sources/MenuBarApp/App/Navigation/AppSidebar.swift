@@ -1463,6 +1463,12 @@ struct AppSidebar: View {
                     .appMenu(edge: .top, matchWidth: true, addMenu)
                     .accessibilityLabel("Add a project, workspace, or task")
 
+                ActionButton(title: "Tools", tone: .outlined, height: ControlHeight.xl,
+                             size: Typography.Size.body, icon: "square.grid.2x2", fills: true) {
+                    store.selectTools()
+                }
+                .accessibilityLabel("Open the tools")
+
                 SettingsButton(showsUpdate: skills.updateCount > 0
                                || appUpdates.availableRelease != nil)
                     .toolsMenu(tools, skills: skills, edge: .top)
@@ -1588,7 +1594,7 @@ struct AppSidebar: View {
                 return .workspace(workspace)
             }
             return store.project(session.projectID).map(Container.project)
-        case .home, .remote:
+        case .home, .remote, .tools, .docker:
             return nil
         case nil:
             return store.selectedProject.map(Container.project)

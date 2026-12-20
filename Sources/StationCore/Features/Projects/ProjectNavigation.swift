@@ -45,6 +45,8 @@ package final class ProjectNavigation {
         switch selection {
         case .home: .home
         case .remote: .remote
+        case .tools: .tools
+        case .docker: .docker
         case .session(let id): .session(id)
         case .workspace(let id): .workspace(id)
         case nil: selectedProjectID.map(NavigationPlace.project)

@@ -39,6 +39,26 @@ struct NavigationHistoryTests {
         #expect(!store.canGoForward)
     }
 
+    // Docker is reached through the library, so Back from it must land on the library
+    // and then on the session the person came from.
+    @Test func theToolsLibraryAndDockerAreStopsOnTheTrail() throws {
+        let project = try TestStore.project(in: store, named: "api")
+        let session = store.newSession(in: project.id)
+
+        store.selectSession(session.id)
+        store.selectTools()
+        store.selectDocker()
+
+        #expect(store.selectedProject == nil)
+        #expect(store.goBack())
+        #expect(store.selection == .tools)
+        #expect(store.goBack())
+        #expect(store.selection == .session(session.id))
+        #expect(store.goForward())
+        #expect(store.goForward())
+        #expect(store.selection == .docker)
+    }
+
     @Test func arrivingSomewhereNewDropsWhatWasAhead() throws {
         let project = try TestStore.project(in: store, named: "api")
         let first = store.newSession(in: project.id)

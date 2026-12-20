@@ -56,6 +56,9 @@ package enum SidebarSelection: Hashable {
     case home
     // The sessions on another machine, reached through its engine socket.
     case remote
+    // The library of tools, and the Docker page opened from it.
+    case tools
+    case docker
     case session(UUID)
     case workspace(UUID)
 }

@@ -284,9 +284,9 @@ struct RootView: View {
     }
 
     // The tools and settings that open over the window. Each is a setup job rather than a
-    // place to sit, which is why none of them is a pane of its own.
+    // place to sit. Docker is the exception: it is watched while work runs, so it is a page.
     enum Sheet: Identifiable {
-        case servers, skills, docker, settings, dispatch, shortcuts
+        case servers, skills, settings, dispatch, shortcuts
         case oldSessions, cleanupGoing, cleanupDeadline, cleanupWaiting, onboarding
 
         var id: Self { self }
@@ -296,7 +296,6 @@ struct RootView: View {
         switch sheet {
         case .servers: ConfigManagerView()
         case .skills: SkillsView(manager: skills)
-        case .docker: DockerView()
         case .settings: SettingsView(skills: skills, initialTarget: settingsTarget,
                                      initialAgent: settingsAgent)
         case .dispatch: DispatchView()
@@ -324,7 +323,7 @@ struct RootView: View {
     private var tools: ToolsMenuActions {
         ToolsMenuActions(configureServers: { sheet = .servers },
                          openSkills: { sheet = .skills },
-                         openDocker: { sheet = .docker },
+                         openDocker: { store.selectDocker() },
                          openDispatch: { sheet = .dispatch },
                          openShortcuts: { sheet = .shortcuts },
                          openSettings: { sheet = .settings },
@@ -398,6 +397,12 @@ struct RootView: View {
                 home
             case .remote:
                 RemoteMacView()
+                    .transition(.headerPage(reduceMotion: reduceMotion))
+            case .tools:
+                ToolsView(actions: tools, skills: skills)
+                    .transition(.headerPage(reduceMotion: reduceMotion))
+            case .docker:
+                DockerView()
                     .transition(.headerPage(reduceMotion: reduceMotion))
             case .session(let id):
                 let opening = store.sessionOpenRequest?.sessionID == id

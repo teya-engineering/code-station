@@ -35,7 +35,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         }
 
         // A sheet is a window of its own, asked about every key before the window under it.
-        var isSheet: Bool { self == .docker || self == .dispatch }
+        var isSheet: Bool { self == .dispatch }
 
         func overlaps(_ other: Area) -> Bool {
             self == other || parent == other || other.parent == self
@@ -246,15 +246,15 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
                  keys: KeyCombo("b", [.command, .option]), scope: .pane(.explorer, firstClaim: true), canChange: true)
         case .searchDocker:
             Info(title: "Filter Docker", detail: "Type a name or an image to narrow the list.",
-                 keys: KeyCombo("f"), scope: .pane(.docker), canChange: true)
+                 keys: KeyCombo("f"), scope: .pane(.docker, firstClaim: true), canChange: true)
         case .switchDockerKind:
             Info(title: "Switch list", detail: "Show containers, images, volumes or networks.",
-                 keys: nil, scope: .pane(.docker),
+                 keys: nil, scope: .pane(.docker, firstClaim: true),
                  alsoKeys: (1...DockerKind.allCases.count).map { KeyCombo("\($0)") },
                  label: "⌘ 1 … ⌘ \(DockerKind.allCases.count)")
         case .deleteDockerSelection:
             Info(title: "Delete the picked ones", detail: "Remove the containers, images or volumes picked in the list.",
-                 keys: KeyCombo(KeyCombo.delete, []), scope: .pane(.docker))
+                 keys: KeyCombo(KeyCombo.delete, []), scope: .pane(.docker, firstClaim: true))
         case .findRequest:
             Info(title: "Find a request", detail: "Search the saved requests in Dispatch. ⌃ K works too.",
                  keys: KeyCombo("k"), scope: .pane(.dispatch), canChange: true,

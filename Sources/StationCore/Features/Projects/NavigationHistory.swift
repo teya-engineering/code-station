@@ -6,6 +6,8 @@ import Foundation
 package enum NavigationPlace: Hashable {
     case home
     case remote
+    case tools
+    case docker
     case project(UUID)
     case session(UUID)
     case workspace(UUID)

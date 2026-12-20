@@ -2,15 +2,15 @@ import AppKit
 import SwiftUI
 import StationCore
 
-// The Docker sheet does two jobs: show what is running, and get disk space back. The rail
-// picks a kind and shows where the disk went; the table beside it lists that kind with a
-// box on every line, so a whole run of things can be acted on at once.
+// The Docker page does two jobs: show what is running, and get disk space back. The card
+// at the top says where the disk went; the tabs under it pick a kind, and the table lists
+// that kind with a box on every line, so a whole run of things can be acted on at once.
 struct DockerView: View {
     @Environment(DockerService.self) private var docker
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
+    @Environment(ProjectStore.self) private var store
     @Environment(\.keyBindings) private var keyBindings
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Filter: String {
@@ -30,23 +30,32 @@ struct DockerView: View {
     @State private var animatesRows = false
     @State private var note = TransientNote()
     @State private var keys = WindowKeyHandler(handlesTyping: true)
+    @State private var pictureArrived = false
+    @State private var hoveredTab: DockerKind?
     @FocusState private var searchFocused: Bool
+    @Namespace private var tabTrack
 
     private static let standalone = "standalone"
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            HStack(spacing: 0) {
-                rail
-                Hairline(axis: .vertical)
-                pane
+            VStack(spacing: Space.xl) {
+                hero
+                if isDown {
+                    notRunning
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    tabs
+                    pane
+                }
             }
-            SheetFooter(title: "Shift-click picks a range, ⌘A picks everything shown.") {
-                dismiss()
-            }
+            .padding(.horizontal, Space.xxxl)
+            .padding(.top, Space.xxxl)
+            .padding(.bottom, Space.xl)
+            .motion(Motion.reveal, value: isDown)
         }
-        .frame(width: 1000, height: 680)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .headerNote(note, top: Theme.headerHeight + 8, trailing: Space.xxl)
         .background(WindowKeyAnchor(handler: keys))
@@ -72,10 +81,20 @@ struct DockerView: View {
     }
 
     private var isUp: Bool { docker.containers.hasLoaded && docker.containers.failure == nil }
+    private var isDown: Bool { docker.containers.hasLoaded && docker.containers.failure != nil }
 
     private var header: some View {
-        HStack(spacing: Space.lg) {
-            Text("Docker").font(Typography.display)
+        HStack(spacing: Space.md) {
+            ToolsBreadcrumb { store.selectTools() }
+            Image(systemName: "chevron.right")
+                .font(Typography.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+            Text("Docker")
+                .font(Typography.display)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer()
+
             HStack(spacing: Space.sm) {
                 Circle().fill(engine.colour).frame(width: 6, height: 6)
                 Text(engine.text)
@@ -84,14 +103,11 @@ struct DockerView: View {
             .font(Typography.caption.weight(.semibold))
             .foregroundStyle(isUp ? Theme.accent : Theme.secondaryText)
             .padding(.horizontal, Space.md)
-            .frame(height: 22)
-            .background(isUp ? Theme.accent.opacity(0.1) : Theme.field, in: RoundedRectangle(cornerRadius: Radius.inset))
+            .frame(height: ControlHeight.xs)
+            .background(isUp ? Theme.accent.opacity(0.1) : Theme.field, in: Capsule())
             .motion(Motion.control, value: engine.text)
             .accessibilityElement(children: .combine)
 
-            Spacer()
-
-            searchField
             GlyphButton(icon: "arrow.clockwise", tint: Theme.accent) {
                 Task {
                     await docker.refresh(sizes: true)
@@ -102,10 +118,10 @@ struct DockerView: View {
             .accessibilityLabel("Refresh")
 
             ActionButton(title: safeToFree > 0 ? "Clean up  \(DockerSize.text(safeToFree))" : "Clean up",
-                         tone: .outlined, icon: "sparkles", action: cleanUp)
+                         tone: .green, height: ControlHeight.md, icon: "sparkles", action: cleanUp)
                 .disabled(!isUp)
         }
-        .padding(.horizontal, Space.xxl)
+        .padding(.horizontal, Space.xxxl)
         .headerBand()
     }
 
@@ -124,7 +140,7 @@ struct DockerView: View {
                     .font(Typography.micro)
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, Space.xs)
-                    .padding(.vertical, 1.5)
+                    .padding(.vertical, Space.xxs)
                     .overlay(RoundedRectangle(cornerRadius: Radius.tag).stroke(Theme.border))
             } else {
                 Button { query = "" } label: {
@@ -138,30 +154,14 @@ struct DockerView: View {
             }
         }
         .padding(.horizontal, Space.md)
-        .frame(width: 240, height: 32)
+        .frame(width: 240, height: ControlHeight.lg)
         .background(Theme.field, in: RoundedRectangle(cornerRadius: Radius.control))
         .overlay(RoundedRectangle(cornerRadius: Radius.control)
             .stroke(searchFocused ? Theme.accent.opacity(0.5) : Theme.border))
         .motion(Motion.hover, value: searchFocused)
     }
 
-    // MARK: - Rail
-
-    private var rail: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            ForEach(DockerKind.allCases) { item in
-                railItem(item)
-            }
-            Spacer(minLength: 12)
-            diskCard
-        }
-        .padding(Space.lg)
-        .frame(width: 216)
-        .frame(maxHeight: .infinity)
-        .background(Theme.sidebar)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Docker resources")
-    }
+    // MARK: - Where the disk went
 
     private func railSubtitle(_ item: DockerKind) -> String {
         switch item {
@@ -187,59 +187,6 @@ struct DockerView: View {
         }
     }
 
-    private func railItem(_ item: DockerKind) -> some View {
-        let current = kind == item
-        let restarting = item == .containers ? docker.containers.items.count { $0.state == .restarting } : 0
-        return Button { switchKind(item) } label: {
-            HStack(spacing: Space.md) {
-                Image(systemName: item.icon)
-                    .font(Typography.body.weight(.medium))
-                    .foregroundStyle(current ? Theme.onFill : Theme.accent)
-                    .frame(width: 30, height: 30)
-                    .background(current ? Theme.accentFill : Theme.field, in: RoundedRectangle(cornerRadius: Radius.control))
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(item.title).font(Typography.body.weight(.semibold))
-                    Group {
-                        if !docker.containers.hasLoaded {
-                            RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field).frame(width: 80, height: 8)
-                        } else if !isUp {
-                            Text("Not available")
-                        } else {
-                            Text(railSubtitle(item)).contentTransition(.numericText())
-                        }
-                    }
-                    .font(Typography.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if isUp {
-                    HStack(spacing: Space.xs) {
-                        if restarting > 0 {
-                            BreathingCircle(colour: Theme.attention, restingOpacity: 1, fullOpacity: 0.35)
-                                .frame(width: 6, height: 6)
-                        }
-                        Text("\(count(item))").contentTransition(.numericText())
-                    }
-                    .font(Typography.label)
-                    .monospacedDigit()
-                    .foregroundStyle(restarting > 0 ? Theme.attentionText : Theme.secondaryText)
-                    .appTooltip(restarting > 0 ? "\(counted(restarting, "container keeps", plural: "containers keep")) restarting" : "\(item.amount(count(item)))")
-                }
-            }
-            .padding(Space.md)
-            .background(current ? Theme.card : .clear, in: RoundedRectangle(cornerRadius: Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(current ? Theme.border : .clear))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
-            .motion(Motion.control, value: current)
-        }
-        .buttonStyle(.plain)
-        .hoverFill(cornerRadius: Radius.card)
-        .accessibilityLabel("\(item.title), \(count(item))")
-        .accessibilityHint("⌘\(item.rawValue + 1)")
-        .accessibilityAddTraits(current ? .isSelected : [])
-    }
-
     private var diskSegments: [(title: String, bytes: Int64, colour: Color, part: DockerDiskUsage.Part)] {
         [("Images", docker.disk.images, Theme.chartSeries[0], .images),
          ("Volumes", docker.disk.volumes, Theme.chartSeries[2], .volumes),
@@ -251,48 +198,75 @@ struct DockerView: View {
         docker.disk.unknown.contains(segment.part) ? "-" : DockerSize.text(segment.bytes)
     }
 
-    private var diskCard: some View {
+    // The harbour sits on the right of the card and fades into it, so the readings on the
+    // left stay on plain paper.
+    private var hero: some View {
+        HStack(spacing: 0) {
+            heroReadings
+                .padding(Space.xxl)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            GeometryReader { proxy in
+                ToolScenePicture(scene: .docker)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                 .init(color: .black, location: 0.35)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .opacity(pictureArrived ? 1 : 0)
+                    .offset(x: pictureArrived || reduceMotion ? 0 : Space.xl)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .containerRelativeFrame(.horizontal) { width, _ in width * ToolsMetrics.heroPictureShare }
+        }
+        .frame(minHeight: ToolsMetrics.heroHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+        .onAppear {
+            guard !pictureArrived else { return }
+            withAnimation(reduceMotion ? Motion.reveal : Motion.arrive) { pictureArrived = true }
+        }
+    }
+
+    @ViewBuilder private var heroReadings: some View {
         VStack(alignment: .leading, spacing: Space.md) {
             Text("Docker on this Mac")
-                .font(Typography.caption.weight(.semibold))
-                .foregroundStyle(Theme.secondaryText)
+                .font(Typography.display)
+                .lineLimit(1)
             if !docker.containers.hasLoaded {
-                RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field).frame(width: 110, height: 22)
-                RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field).frame(height: 6)
+                RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field).frame(width: 220, height: 14)
+                RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.field).frame(height: 8)
             } else if !isUp {
-                Text("Waiting for Docker").font(Typography.detail).foregroundStyle(Theme.secondaryText)
+                Text("Waiting for Docker").font(Typography.body).foregroundStyle(Theme.secondaryText)
             } else {
-                Text(DockerSize.text(docker.disk.total))
-                    .font(Typography.display)
-                    .contentTransition(.numericText())
+                HStack(spacing: Space.md) {
+                    Text("\(DockerSize.text(docker.disk.total)) on disk")
+                        .font(Typography.body.weight(.semibold))
+                        .contentTransition(.numericText())
+                    Text(railSubtitle(.containers))
+                        .font(Typography.detail)
+                        .foregroundStyle(Theme.secondaryText)
+                        .contentTransition(.numericText())
+                }
+                .lineLimit(1)
                 diskMeter
-                VStack(spacing: Space.xs) {
+                HStack(alignment: .top, spacing: Space.xl) {
                     ForEach(diskSegments, id: \.title) { segment in
-                        HStack(spacing: Space.sm) {
-                            RoundedRectangle(cornerRadius: 2).fill(segment.colour).frame(width: 8, height: 8)
-                            Text(segment.title)
-                            Spacer(minLength: 4)
-                            Text(diskFigure(segment)).monospacedDigit()
+                        VStack(alignment: .leading, spacing: Space.xxs) {
+                            HStack(spacing: Space.xs) {
+                                Circle().fill(segment.colour).frame(width: 7, height: 7)
+                                Text(segment.title)
+                                    .font(Typography.caption)
+                                    .foregroundStyle(Theme.secondaryText)
+                            }
+                            Text(diskFigure(segment))
+                                .font(Typography.label)
+                                .monospacedDigit()
                                 .contentTransition(.numericText())
                         }
-                        .font(Typography.detail)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
                     }
-                }
-                Hairline()
-                if safeToFree > 0 {
-                    HStack(spacing: Space.xs) {
-                        (Text(DockerSize.text(safeToFree)).fontWeight(.semibold) + Text(" is safe to free"))
-                            .font(Typography.detail)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                        Spacer(minLength: 2)
-                        InlineLink(title: "Clean up", size: Typography.Size.detail, action: cleanUp)
-                    }
-                } else if docker.disk.failure == nil {
-                    Label("Nothing to free", systemImage: "checkmark")
-                        .font(Typography.detail.weight(.medium))
-                        .foregroundStyle(Theme.dotOnText)
                 }
                 if let failure = docker.disk.failure {
                     Label("Docker could not measure everything", systemImage: "exclamationmark.triangle")
@@ -301,13 +275,15 @@ struct DockerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .appTooltip(failure)
                         .transition(.fadeIn)
+                } else if safeToFree == 0 {
+                    Label("Nothing to free", systemImage: "checkmark")
+                        .font(Typography.detail.weight(.medium))
+                        .foregroundStyle(Theme.dotOnText)
+                        .transition(.fadeIn)
                 }
             }
         }
-        .padding(Space.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.floating))
-        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+        .motion(Motion.reveal, value: docker.containers.hasLoaded)
     }
 
     // One bar split by kind, drawn rather than built from `Meter`s, since its parts share
@@ -324,7 +300,7 @@ struct DockerView: View {
                 Spacer(minLength: 0)
             }
         }
-        .frame(height: 7)
+        .frame(height: 8)
         .background(Theme.field, in: Capsule())
         .motion(Motion.draw, value: docker.disk)
         .accessibilityElement()
@@ -332,19 +308,78 @@ struct DockerView: View {
         .accessibilityValue(diskSegments.map { "\($0.title) \(diskFigure($0))" }.joined(separator: ", "))
     }
 
+    // MARK: - Tabs
+
+    private var tabs: some View {
+        HStack(alignment: .bottom, spacing: Space.xl) {
+            ForEach(DockerKind.allCases) { item in
+                tab(item)
+            }
+            Spacer()
+            searchField
+                .padding(.bottom, Space.sm)
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+        .motion(Motion.control, value: kind)
+    }
+
+    private func tab(_ item: DockerKind) -> some View {
+        let current = kind == item
+        let lit = current || hoveredTab == item
+        let restarting = item == .containers ? docker.containers.items.count { $0.state == .restarting } : 0
+        return Button { switchKind(item) } label: {
+            HStack(spacing: Space.sm) {
+                Image(systemName: item.icon)
+                    .font(Typography.body.weight(.medium))
+                Text(item.title)
+                    .font(Typography.body.weight(.semibold))
+                if isUp {
+                    HStack(spacing: Space.xs) {
+                        if restarting > 0 {
+                            BreathingCircle(colour: Theme.attention, restingOpacity: 1, fullOpacity: 0.35)
+                                .frame(width: 6, height: 6)
+                        }
+                        Text("\(count(item))").contentTransition(.numericText())
+                    }
+                    .font(Typography.micro)
+                    .monospacedDigit()
+                    .foregroundStyle(restarting > 0 ? Theme.attentionText : Theme.secondaryText)
+                    .padding(.horizontal, Space.sm)
+                    .padding(.vertical, Space.xxs)
+                    .background(current ? Theme.accent.opacity(0.12) : Theme.field, in: Capsule())
+                }
+            }
+            .foregroundStyle(current ? Theme.accent : lit ? Color.primary : Theme.secondaryText)
+            .padding(.horizontal, Space.xs)
+            .padding(.bottom, Space.md)
+            .overlay(alignment: .bottom) {
+                if current {
+                    Rectangle()
+                        .fill(Theme.accent)
+                        .frame(height: ToolsMetrics.tabUnderline)
+                        .matchedGeometryEffect(id: "underline", in: tabTrack)
+                }
+            }
+            .contentShape(Rectangle())
+            .motion(Motion.hover, value: lit)
+        }
+        .buttonStyle(.plain)
+        .onPointerHover { hoveredTab = $0 ? item : (hoveredTab == item ? nil : hoveredTab) }
+        .accessibilityLabel("\(item.title), \(count(item)), \(railSubtitle(item))")
+        .accessibilityHint("⌘\(item.rawValue + 1)")
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
     // MARK: - Pane
 
-    @ViewBuilder private var pane: some View {
-        Group {
-            if docker.containers.hasLoaded, docker.containers.failure != nil {
-                notRunning
-            } else {
-                VStack(spacing: Space.lg) {
-                    toolbar
-                    table
-                }
-                .padding(Space.xxl)
-            }
+    private var pane: some View {
+        VStack(spacing: Space.lg) {
+            toolbar
+            table
+            Text("Shift-click picks a range, ⌘A picks everything shown.")
+                .font(Typography.caption)
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -354,7 +389,7 @@ struct DockerView: View {
         return PaneMessage(icon: "power",
                            title: installed ? "Docker is not running" : "Docker is not installed",
                            detail: installed
-                               ? "Start Docker. This sheet connects on its own once the engine is up."
+                               ? "Start Docker. This page connects on its own once the engine is up."
                                : "Install Docker, then come back here.") {
             // An engine that is up but fails the list looks the same as one that is down,
             // so what docker said is the only way to tell them apart.

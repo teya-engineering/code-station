@@ -365,7 +365,7 @@ package final class ProjectStore {
         switch selection {
         case .workspace(let id): workspace(id)
         case .session(let id): session(id)?.workspaceID.flatMap(workspace)
-        case .home, .remote, nil: nil
+        case .home, .remote, .tools, .docker, nil: nil
         }
     }
 
@@ -379,7 +379,7 @@ package final class ProjectStore {
             return workspace(id).map { SidebarDestination(containerID: $0.id) }
         case nil:
             return selectedProjectID.flatMap(project).map { SidebarDestination(containerID: $0.id) }
-        case .home, .remote:
+        case .home, .remote, .tools, .docker:
             return nil
         }
     }
@@ -387,7 +387,7 @@ package final class ProjectStore {
     package var selectedProject: Project? {
         switch selection {
         case .session(let id): return session(id).flatMap { project($0.projectID) }
-        case .home, .remote, .workspace: return nil
+        case .home, .remote, .tools, .docker, .workspace: return nil
         case nil: return selectedProjectID.flatMap(project)
         }
     }
@@ -406,6 +406,16 @@ package final class ProjectStore {
 
     package func selectRemote() {
         selection = .remote
+        navigation.arrived()
+    }
+
+    package func selectTools() {
+        selection = .tools
+        navigation.arrived()
+    }
+
+    package func selectDocker() {
+        selection = .docker
         navigation.arrived()
     }
 
@@ -473,6 +483,8 @@ package final class ProjectStore {
             switch place {
             case .home: selectHome()
             case .remote: selectRemote()
+            case .tools: selectTools()
+            case .docker: selectDocker()
             case .project(let id): selectProject(id)
             case .session(let id): selectSession(id, destination: lastTab(of: id))
             case .workspace(let id): selectWorkspace(id)
@@ -492,7 +504,7 @@ package final class ProjectStore {
 
     private func stillExists(_ place: NavigationPlace) -> Bool {
         switch place {
-        case .home, .remote: true
+        case .home, .remote, .tools, .docker: true
         case .project(let id): project(id) != nil
         case .session(let id): session(id) != nil
         case .workspace(let id): workspace(id) != nil

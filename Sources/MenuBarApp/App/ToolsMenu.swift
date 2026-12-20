@@ -6,8 +6,8 @@ import StationCore
 // the name - the count, the environment, whether the model server is up - so folding them
 // away costs a click but not the glance.
 //
-// Two places offer it: the cog closing the sidebar, and Home. They wear different labels
-// around the same menu, which is why the entries are built here instead of in either.
+// The cog closing the sidebar offers it. The Tools page beside it shows the same tools as
+// painted cards, with the same reading under each name.
 struct ToolsMenuActions {
     let configureServers: () -> Void
     let openSkills: () -> Void
@@ -138,7 +138,15 @@ private struct ToolsMenuModifier: ViewModifier {
                      action: { actions.openAgentUpdate(agent) })
     }
 
-    private var dockerDetail: (text: String, colour: Color?) {
+    private var dockerDetail: (text: String, colour: Color?) { ToolReadings.docker(docker) }
+    private var shortcutsDetail: (text: String, colour: Color?) { ToolReadings.shortcuts(shortcuts) }
+}
+
+// The one line under each tool's name, shared by the menu and the Tools page so the two
+// never disagree about how a tool stands.
+enum ToolReadings {
+    @MainActor
+    static func docker(_ docker: DockerService) -> (text: String, colour: Color?) {
         let containers = docker.containers
         guard containers.hasLoaded else { return ("checking…", nil) }
         guard containers.failure == nil else { return ("unavailable", Theme.deletion) }
@@ -149,7 +157,8 @@ private struct ToolsMenuModifier: ViewModifier {
 
     // The card speaks for the screen it opens, which is the Mac's own list. A project's
     // shortcuts report on the strip inside its sessions instead.
-    private var shortcutsDetail: (text: String, colour: Color?) {
+    @MainActor
+    static func shortcuts(_ shortcuts: ShortcutStore) -> (text: String, colour: Color?) {
         let mac = shortcuts.macShortcuts
         let running = shortcuts.runningCount(of: mac)
         if running > 0 { return ("\(running) running", Theme.addition) }
