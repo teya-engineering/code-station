@@ -14,14 +14,14 @@ CI builds, tests and releases with the Xcode named in `.xcode-version`. Use the 
 
 The app has four Swift package dependencies, which Swift Package Manager resolves automatically: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), [SwiftNIO](https://github.com/apple/swift-nio), [Yams](https://github.com/jpsim/Yams) and [swift-markdown](https://github.com/swiftlang/swift-markdown).
 
-Build and run the executable:
+Build and run the app:
 
 ```bash
 ./Scripts/swiftpm.sh build --disable-sandbox
 ./Scripts/swiftpm.sh run --disable-sandbox
 ```
 
-`Scripts/swiftpm.sh` uses SwiftPM's default build system and records the installed SDK version in the binary, which keeps AppKit's sheet resizing behaviour consistent. It forwards extra options to SwiftPM.
+`Scripts/swiftpm.sh` uses SwiftPM's default build system and records the installed SDK version in the binary, which keeps AppKit's sheet resizing behaviour consistent. It forwards extra options to SwiftPM. `run` starts the app unless you name another product after the options, so `./Scripts/swiftpm.sh run --disable-sandbox station-engine` runs the engine, and anything after the product goes to the program.
 
 Create the app bundle used for normal manual testing:
 
