@@ -34,12 +34,133 @@ struct SkillsView: View {
     @State private var showingMarketplaces = false
     @State private var sourceFilter: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let presentation: ToolForm
 
-    init(manager: SkillsManager) {
+    init(manager: SkillsManager, presentation: ToolForm = .sheet) {
         _manager = State(initialValue: manager)
+        self.presentation = presentation
     }
 
     var body: some View {
+        switch presentation {
+        case .sheet: sheet
+        case .page: page
+        }
+    }
+
+    // MARK: - Page
+
+    private var page: some View {
+        VStack(spacing: 0) {
+            ToolPageHeader(title: "Skills") {
+                if manager.isConfigured {
+                    TimelineView(.periodic(from: .now, by: 60)) { _ in
+                        Text(refreshStatus.prefix(1).capitalized + refreshStatus.dropFirst())
+                            .font(Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    refreshButton(tone: .outlined)
+                }
+            }
+            VStack(alignment: .leading, spacing: Space.xl) {
+                ToolBanner(scene: .skills, title: "Repertoire",
+                           subtitle: "Install skills for each agent across all projects.")
+                pageViewRow
+                if showingMarketplaces {
+                    MarketplaceManagementView(manager: manager, add: addMarketplace) { source in
+                        sourceFilter = source.marketplace
+                        query = ""
+                        filter = .all
+                        showingMarketplaces = false
+                    }
+                    .transition(.headerPage(reduceMotion: reduceMotion))
+                } else {
+                    pageContent
+                        .transition(.headerPage(reduceMotion: reduceMotion))
+                }
+            }
+            .padding(.horizontal, Space.xxxl)
+            .padding(.top, Space.xxxl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+        .motion(Motion.reveal, value: showingMarketplaces)
+        .task { await manager.refresh() }
+        .onChange(of: manager.marketplaceConfigurations) { _, sources in
+            if let sourceFilter, !sources.contains(where: { $0.marketplace == sourceFilter }) {
+                self.sourceFilter = nil
+            }
+        }
+    }
+
+    // Which list the page shows, with the action that list offers at the far end.
+    private var pageViewRow: some View {
+        let updatesDue = manager.updateCount > 0 && !showingMarketplaces
+        return HStack(spacing: Space.md) {
+            viewPills
+            Spacer(minLength: Space.lg)
+            if showingMarketplaces {
+                ActionButton(title: "Add marketplace", tone: .dark, height: ControlHeight.md,
+                             icon: "plus", action: addMarketplace)
+                    .disabled(manager.isBusy)
+                    .transition(.fadeIn)
+            } else if updatesDue {
+                updateAllButton
+            }
+        }
+        .motion(updatesDue ? Motion.reveal : Motion.leave, value: updatesDue)
+        .motion(Motion.reveal, value: showingMarketplaces)
+    }
+
+    @ViewBuilder private var pageContent: some View {
+        if (!manager.hasLoaded || manager.isRefreshing) && manager.plugins.isEmpty {
+            PaneMessage(icon: "shippingbox",
+                        title: "Fetching repertoire",
+                        detail: "Reading the marketplace and each agent's installations.")
+        } else if manager.plugins.isEmpty {
+            marketplaceSetup
+        } else {
+            let groups = packageGroups
+            VStack(alignment: .leading, spacing: Space.lg) {
+                if let notice = manager.catalogueNotice {
+                    WarningStrip(notice)
+                }
+                ForEach(SkillHost.allCases) { host in
+                    if let failure = manager.hostFailure(host) {
+                        WarningStrip("\(host.title) plugin status could not be read. \(failure)")
+                    }
+                }
+                HStack(spacing: Space.md) {
+                    searchField
+                    filterPills
+                    Spacer(minLength: Space.lg)
+                    sourceMenu
+                }
+                if groups.isEmpty {
+                    noMatches
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Space.xl) {
+                            ForEach(groups, id: \.source.marketplace) { group in
+                                SkillGroup(manager: manager, source: group.source, plugins: group.plugins,
+                                           headed: true) { plugin, host in
+                                    dialogs.show(uninstallDialog(manager: manager, plugin: plugin, host: host))
+                                }
+                            }
+                        }
+                        .padding(.bottom, Space.xxxl)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+        }
+    }
+
+    // MARK: - Sheet
+
+    private var sheet: some View {
         VStack(spacing: 0) {
             header
             if showingMarketplaces {
@@ -80,14 +201,7 @@ struct SkillsView: View {
                 .scaledSerif(Typography.Size.display)
                 .fixedSize()
                 .padding(.trailing, Space.md)
-            ChoicePill(title: "Skills", selected: !showingMarketplaces,
-                       count: manager.plugins.count, height: ControlHeight.md) {
-                showingMarketplaces = false
-            }
-            ChoicePill(title: "Marketplaces", selected: showingMarketplaces,
-                       count: manager.marketplaceConfigurations.count, height: ControlHeight.md) {
-                showingMarketplaces = true
-            }
+            viewPills
             Spacer(minLength: Space.lg)
             if manager.isConfigured {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
@@ -101,20 +215,35 @@ struct SkillsView: View {
                     .transition(.fadeIn)
             }
             if manager.isConfigured {
-                ActionButton(title: manager.isRefreshing ? "Refreshing…" : "Refresh",
-                             tone: .sunken,
-                             height: ControlHeight.md,
-                             icon: "arrow.clockwise") {
-                    Task { await manager.refresh() }
-                }
-                .contentTransition(.interpolate)
-                .motion(Motion.reveal, value: manager.isRefreshing)
-                .disabled(manager.isBusy)
-                .appTooltip("Refresh all marketplaces and installed versions")
+                refreshButton(tone: .sunken)
             }
         }
         .padding(.horizontal, Space.pane)
         .headerBand(Theme.background)
+    }
+
+    @ViewBuilder private var viewPills: some View {
+        ChoicePill(title: "Skills", selected: !showingMarketplaces,
+                   count: manager.plugins.count, height: ControlHeight.md) {
+            showingMarketplaces = false
+        }
+        ChoicePill(title: "Marketplaces", selected: showingMarketplaces,
+                   count: manager.marketplaceConfigurations.count, height: ControlHeight.md) {
+            showingMarketplaces = true
+        }
+    }
+
+    private func refreshButton(tone: ButtonTone) -> some View {
+        ActionButton(title: manager.isRefreshing ? "Refreshing…" : "Refresh",
+                     tone: tone,
+                     height: ControlHeight.md,
+                     icon: "arrow.clockwise") {
+            Task { await manager.refresh() }
+        }
+        .contentTransition(.interpolate)
+        .motion(Motion.reveal, value: manager.isRefreshing)
+        .disabled(manager.isBusy)
+        .appTooltip("Refresh all marketplaces and installed versions")
     }
 
     @ViewBuilder private var content: some View {
@@ -137,15 +266,7 @@ struct SkillsView: View {
                 }
                 filterBar
                 if groups.isEmpty {
-                    PaneMessage(icon: "line.3.horizontal.decrease.circle",
-                                title: "No matching packages",
-                                detail: "Try another search or filter.") {
-                        ActionButton(title: "Clear filters", tone: .outlined) {
-                            query = ""
-                            filter = .all
-                            sourceFilter = nil
-                        }
-                    }
+                    noMatches
                 } else {
                     ScrollView {
                         // The headings are pinned inside the scroll view, so they keep
@@ -169,6 +290,18 @@ struct SkillsView: View {
         }
     }
 
+    private var noMatches: some View {
+        PaneMessage(icon: "line.3.horizontal.decrease.circle",
+                    title: "No matching packages",
+                    detail: "Try another search or filter.") {
+            ActionButton(title: "Clear filters", tone: .outlined) {
+                query = ""
+                filter = .all
+                sourceFilter = nil
+            }
+        }
+    }
+
     private var marketplaceSetup: some View {
         PaneMessage(icon: "shippingbox", title: manager.isConfigured ? "No packages available" : "Your repertoire starts here",
                     detail: manager.catalogueNotice ?? "Add a marketplace to browse and install skill packages.") {
@@ -186,62 +319,76 @@ struct SkillsView: View {
     private var filterBar: some View {
         let updatesDue = manager.updateCount > 0
         return HStack(spacing: Space.md) {
-            HStack(spacing: Space.sm) {
-                Image(systemName: "magnifyingglass")
-                    .font(Typography.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                TextField("Filter packages", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(Typography.detail)
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(Typography.caption)
-                            .foregroundStyle(.secondary)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .hoverLift(amount: Motion.smallLift)
-                    .accessibilityLabel("Clear filter")
-                    .appTooltip("Clear filter")
-                }
-            }
-            .padding(.horizontal, Space.md)
-            .frame(width: SkillsMetrics.searchWidth, height: ControlHeight.md)
-            .fieldSurface()
-
-            ForEach(RepertoireFilter.allCases) { option in
-                let count = filterCount(option)
-                ChoicePill(title: option.title, selected: filter == option, count: count,
-                           height: ControlHeight.md,
-                           attention: option == .outdated && count > 0) {
-                    filter = option
-                }
-            }
+            searchField
+            filterPills
             if updatesDue {
-                ActionButton(title: manager.isUpdatingAll ? "Updating…" : "Update all",
-                             tone: .attention, height: ControlHeight.md) {
-                    Task { await manager.updateAll() }
-                }
-                .contentTransition(.interpolate)
-                .motion(Motion.reveal, value: manager.isUpdatingAll)
-                .disabled(manager.isBusy)
-                .transition(.fadeIn)
+                updateAllButton
             }
-
             Spacer(minLength: Space.lg)
-            OptionMenu(value: manager.marketplaceConfigurations.first { $0.marketplace == sourceFilter }?.label ?? "All marketplaces",
-                       height: ControlHeight.md) {
-                [.item("All marketplaces", checked: sourceFilter == nil) { sourceFilter = nil }]
-                + manager.marketplaceConfigurations.map { source in
-                    .item(source.label, checked: sourceFilter == source.marketplace) { sourceFilter = source.marketplace }
-                }
-            }
-            .frame(width: SkillsMetrics.sourceMenuWidth)
+            sourceMenu
         }
         .padding(.horizontal, Space.pane)
         .padding(.vertical, Space.lg)
         .motion(updatesDue ? Motion.reveal : Motion.leave, value: updatesDue)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: Space.sm) {
+            Image(systemName: "magnifyingglass")
+                .font(Typography.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            TextField("Filter packages", text: $query)
+                .textFieldStyle(.plain)
+                .font(Typography.detail)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverLift(amount: Motion.smallLift)
+                .accessibilityLabel("Clear filter")
+                .appTooltip("Clear filter")
+            }
+        }
+        .padding(.horizontal, Space.md)
+        .frame(width: SkillsMetrics.searchWidth, height: ControlHeight.md)
+        .fieldSurface()
+    }
+
+    @ViewBuilder private var filterPills: some View {
+        ForEach(RepertoireFilter.allCases) { option in
+            let count = filterCount(option)
+            ChoicePill(title: option.title, selected: filter == option, count: count,
+                       height: ControlHeight.md,
+                       attention: option == .outdated && count > 0) {
+                filter = option
+            }
+        }
+    }
+
+    private var updateAllButton: some View {
+        ActionButton(title: manager.isUpdatingAll ? "Updating…" : "Update all",
+                     tone: .attention, height: ControlHeight.md, icon: "arrow.down.to.line") {
+            Task { await manager.updateAll() }
+        }
+        .contentTransition(.interpolate)
+        .motion(Motion.reveal, value: manager.isUpdatingAll)
+        .disabled(manager.isBusy)
+        .transition(.fadeIn)
+    }
+
+    private var sourceMenu: some View {
+        OptionMenu(value: manager.marketplaceConfigurations.first { $0.marketplace == sourceFilter }?.label ?? "All marketplaces",
+                   height: ControlHeight.md) {
+            [.item("All marketplaces", checked: sourceFilter == nil) { sourceFilter = nil }]
+            + manager.marketplaceConfigurations.map { source in
+                .item(source.label, checked: sourceFilter == source.marketplace) { sourceFilter = source.marketplace }
+            }
+        }
+        .frame(width: SkillsMetrics.sourceMenuWidth)
     }
 
     // Laid out like a package row, so each agent's name stands over its own cells.

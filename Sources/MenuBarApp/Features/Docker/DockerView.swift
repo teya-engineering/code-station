@@ -9,7 +9,6 @@ struct DockerView: View {
     @Environment(DockerService.self) private var docker
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
-    @Environment(ProjectStore.self) private var store
     @Environment(\.keyBindings) private var keyBindings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -30,7 +29,6 @@ struct DockerView: View {
     @State private var animatesRows = false
     @State private var note = TransientNote()
     @State private var keys = WindowKeyHandler(handlesTyping: true)
-    @State private var pictureArrived = false
     @State private var hoveredTab: DockerKind?
     @FocusState private var searchFocused: Bool
     @Namespace private var tabTrack
@@ -84,17 +82,7 @@ struct DockerView: View {
     private var isDown: Bool { docker.containers.hasLoaded && docker.containers.failure != nil }
 
     private var header: some View {
-        HStack(spacing: Space.md) {
-            ToolsBreadcrumb { store.selectTools() }
-            Image(systemName: "chevron.right")
-                .font(Typography.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-            Text("Docker")
-                .font(Typography.display)
-                .accessibilityAddTraits(.isHeader)
-
-            Spacer()
-
+        ToolPageHeader(title: "Docker") {
             HStack(spacing: Space.sm) {
                 Circle().fill(engine.colour).frame(width: 6, height: 6)
                 Text(engine.text)
@@ -121,8 +109,6 @@ struct DockerView: View {
                          tone: .green, height: ControlHeight.md, icon: "sparkles", action: cleanUp)
                 .disabled(!isUp)
         }
-        .padding(.horizontal, Space.xxxl)
-        .headerBand()
     }
 
     private var searchField: some View {
@@ -205,26 +191,13 @@ struct DockerView: View {
             heroReadings
                 .padding(Space.xxl)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            GeometryReader { proxy in
-                ToolScenePicture(scene: .docker)
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
-                                                 .init(color: .black, location: 0.35)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .opacity(pictureArrived ? 1 : 0)
-                    .offset(x: pictureArrived || reduceMotion ? 0 : Space.xl)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-            }
-            .containerRelativeFrame(.horizontal) { width, _ in width * ToolsMetrics.heroPictureShare }
+            ToolScenePanorama(scene: .docker)
         }
         .frame(minHeight: ToolsMetrics.heroHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
         .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
-        .onAppear {
-            guard !pictureArrived else { return }
-            withAnimation(reduceMotion ? Motion.reveal : Motion.arrive) { pictureArrived = true }
-        }
     }
 
     @ViewBuilder private var heroReadings: some View {

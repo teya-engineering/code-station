@@ -6,7 +6,12 @@ import StationCore
 // shares one request list; the active one picks the credentials, the {{env}} value and the
 // colour of the chrome, and the Send button names it, so where a send lands is read at
 // the moment of sending.
+//
+// From the library it is a page of its own that fills the detail pane. It can still open
+// as a sheet sized from the window it hangs off.
 struct DispatchView: View {
+    var presentation: ToolForm = .sheet
+
     @Environment(DispatchStore.self) private var store
     @Environment(DispatchAuthStore.self) private var auth
     @Environment(DispatchRunner.self) private var runner
@@ -26,58 +31,105 @@ struct DispatchView: View {
     @State private var dropSlot: RequestDropSlot?
     @State private var rowHeights: [UUID: CGFloat] = [:]
     @State private var expanded = false
+    @State private var paneWidth: CGFloat = 0
+    // Caught before the window's own keys, since the window gives Command-K to the
+    // command palette.
+    @State private var keys = WindowKeyHandler(handlesTyping: true)
     // The sheet only learns its parent a moment after it opens, so start from the window
     // that is key while the sheet is being built. Without this the first frame uses a
     // fallback size and the sheet visibly jumps once the real size arrives.
     @State private var parentSize: CGSize?
 
-    init(parentSize: CGSize? = NSApp.keyWindow?.contentLayoutRect.size) {
+    init(presentation: ToolForm = .sheet,
+         parentSize: CGSize? = NSApp.keyWindow?.contentLayoutRect.size) {
+        self.presentation = presentation
         _parentSize = State(initialValue: parentSize)
     }
+
+    private var isPage: Bool { presentation == .page }
 
     private var environment: ApiEnvironment { auth.active }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            HStack(spacing: 0) {
-                if !compact || showingLibrary {
-                    sidebar
-                        .transition(.drawer(from: .leading, reduceMotion: reduceMotion))
-                    Divider().overlay(Theme.hairline)
-                }
-                if !compact || !showingLibrary {
-                    detail.motion(Motion.reveal, value: store.selectedID)
-                }
-
+        Group {
+            if isPage {
+                page
+            } else {
+                sheet
             }
-            SheetFooter(dismissTone: .outlined, dismiss: close) { footnote }
         }
-        .frame(width: sheetSize.width, height: sheetSize.height)
-        .background(Theme.background)
-        .background(ParentWindowSize(size: $parentSize))
         .sheet(isPresented: $showingEnvironments) {
             EnvironmentsView(previewRequest: store.selected).appOverlays()
         }
         .onDisappear { store.save() }
         .onChange(of: query) { _, _ in searchClosedFolders = [] }
         .motion(Motion.reveal, value: environment)
-        .background {
-            ZStack {
-                Button("", action: focusSearch).appShortcut(.findRequest)
-                Button("", action: focusSearch).keyboardShortcut("k", modifiers: .control)
+        .background(WindowKeyAnchor(handler: keys))
+        .onAppear { keys.start { handleKey($0) } }
+        .onDisappear { keys.stop() }
+    }
+
+    private var sheet: some View {
+        VStack(spacing: 0) {
+            header
+            columns
+            SheetFooter(dismissTone: .outlined, dismiss: close) { footnote }
+        }
+        .frame(width: sheetSize.width, height: sheetSize.height)
+        .background(Theme.background)
+        .background(ParentWindowSize(size: $parentSize))
+    }
+
+    // The library runs the full height of the pane on the left, and the footnote sits
+    // under the request it speaks about.
+    private var page: some View {
+        VStack(spacing: 0) {
+            ToolPageHeader(title: "Dispatch",
+                           background: environment.isDangerous ? Theme.warningBackground : Theme.card) {
+                headerControls
             }
-            .buttonStyle(.plain).opacity(0).accessibilityHidden(true)
+            columns
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
+    }
+
+    private var columns: some View {
+        HStack(spacing: 0) {
+            if !compact || showingLibrary {
+                sidebar
+                    .transition(.drawer(from: .leading, reduceMotion: reduceMotion))
+                Hairline(axis: .vertical)
+            }
+            if !compact || !showingLibrary {
+                VStack(spacing: 0) {
+                    detail.motion(Motion.reveal, value: store.selectedID)
+                    if isPage {
+                        footnote
+                            .padding(.horizontal, Space.pane)
+                            .frame(maxWidth: .infinity, minHeight: ControlHeight.lg, alignment: .leading)
+                            .overlay(alignment: .top) { Hairline() }
+                    }
+                }
+            }
         }
     }
 
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad])
+        let controlK = flags == .control && event.charactersIgnoringModifiers?.lowercased() == "k"
+        guard keys.pressed(.findRequest, event) || controlK else { return false }
+        return focusSearch()
+    }
+
     // Escape and Done put away whatever is on top first: a dialog, a menu, a send under
-    // way, and only then the sheet.
+    // way, and only then the sheet. A page has nothing of its own to put away.
     private func close() {
         if dialogs.current != nil { dialogs.dismiss() }
         else if menus.isOpen { menus.dismiss() }
         else if let id = store.selectedID, runner.isRunning(id, in: environment) { runner.cancel(id, in: environment) }
-        else { dismiss() }
+        else if !isPage { dismiss() }
     }
 
     private var footnote: some View {
@@ -119,11 +171,13 @@ struct DispatchView: View {
         .lineLimit(1)
     }
 
-    private func focusSearch() {
-        guard dialogs.current == nil, !showingEnvironments else { return }
+    @discardableResult
+    private func focusSearch() -> Bool {
+        guard dialogs.current == nil, !showingEnvironments else { return false }
         menus.dismiss()
         showingLibrary = true
         searchFocused = true
+        return true
     }
 
     // A sheet wider than its window gets clipped rather than growing it, so both sizes
@@ -137,7 +191,10 @@ struct DispatchView: View {
                       height: max(420, min(compact.height, room.height)))
     }
 
-    private var compact: Bool { sheetSize.width < 900 }
+    // A page measures the pane it fills. Before its first measure it is laid out wide.
+    private var compact: Bool {
+        isPage ? paneWidth > 0 && paneWidth < DispatchMetrics.compactPageWidth : sheetSize.width < 900
+    }
 
     // One click per environment while they fit on the band. Past four, or in the narrow
     // layout, the track would crowd out the title, so the dropdown takes its place.
@@ -145,23 +202,9 @@ struct DispatchView: View {
 
     private var header: some View {
         HStack(spacing: Space.md) {
-            if compact {
-                GlyphButton(icon: "sidebar.left", active: showingLibrary) { showingLibrary.toggle() }
-                    .accessibilityLabel(showingLibrary ? "Show request" : "Show request library")
-            }
             SheetTitle(name: "Dispatch", icon: "paperplane", tint: environment.accent,
                        font: Typography.display) {
-                if tracksEnvironments {
-                    Text("Send to").font(Typography.caption).foregroundStyle(.secondary)
-                    EnvironmentPills(environments: auth.environments, selected: environment) {
-                        auth.active = $0
-                    }
-                } else {
-                    environmentMenu
-                }
-                GlyphButton(icon: "slider.horizontal.3") { showingEnvironments = true }
-                    .accessibilityLabel("Environment settings")
-                    .appTooltip("Environment properties and sign-in")
+                headerControls
                 GlyphButton(icon: expanded ? "arrow.down.right.and.arrow.up.left"
                                            : "arrow.up.left.and.arrow.down.right") { expanded.toggle() }
                     .appTooltip(expanded ? "Shrink" : "Expand to the window")
@@ -170,6 +213,24 @@ struct DispatchView: View {
         }
         .padding(.horizontal, compact ? Space.lg : Space.pane)
         .headerBand(environment.isDangerous ? Theme.warningBackground : Theme.card)
+    }
+
+    @ViewBuilder private var headerControls: some View {
+        if compact {
+            GlyphButton(icon: "sidebar.left", active: showingLibrary) { showingLibrary.toggle() }
+                .accessibilityLabel(showingLibrary ? "Show request" : "Show request library")
+        }
+        if tracksEnvironments {
+            Text("Send to").font(Typography.caption).foregroundStyle(.secondary)
+            EnvironmentPills(environments: auth.environments, selected: environment) {
+                auth.active = $0
+            }
+        } else {
+            environmentMenu
+        }
+        GlyphButton(icon: "slider.horizontal.3") { showingEnvironments = true }
+            .accessibilityLabel("Environment settings")
+            .appTooltip("Environment properties and sign-in")
     }
 
     private var environmentMenu: some View {
@@ -196,6 +257,13 @@ struct DispatchView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if isPage {
+                Text("Requests")
+                    .font(Typography.title)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, Space.lg)
+                    .padding(.top, Space.xl)
+            }
             HStack(spacing: Space.sm) {
                 HStack(spacing: Space.sm) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -727,4 +795,3 @@ private struct MethodTag: View {
             .frame(width: 34, alignment: .leading)
     }
 }
-

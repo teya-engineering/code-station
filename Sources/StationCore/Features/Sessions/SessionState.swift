@@ -51,14 +51,19 @@ package enum SessionNotice: Int, Equatable {
     }
 }
 
+// A tool that opens as a page of its own in the detail pane.
+package enum ToolPage: Hashable, CaseIterable {
+    case docker, mcp, skills, dispatch, shortcuts
+}
+
 // What the left sidebar can have selected.
 package enum SidebarSelection: Hashable {
     case home
     // The sessions on another machine, reached through its engine socket.
     case remote
-    // The library of tools, and the Docker page opened from it.
+    // The library of tools, and a tool's own page opened from it.
     case tools
-    case docker
+    case tool(ToolPage)
     case session(UUID)
     case workspace(UUID)
 }

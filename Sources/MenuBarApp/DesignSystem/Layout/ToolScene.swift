@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import StationCore
 
 // Each tool has a place of its own in the same painted world as the station on Home: a
 // radio telescope for MCP servers, a reading room for skills, a harbour for Docker, a
@@ -33,6 +34,8 @@ enum ToolsMetrics {
     // The Docker page's opening card, and how much of its width the painting takes.
     static let heroHeight: CGFloat = 176
     static let heroPictureShare: CGFloat = 0.46
+    // The banner that opens the other tools' pages, shorter since it carries no readings.
+    static let bannerHeight: CGFloat = 124
     // The underline under the picked list on the Docker page.
     static let tabUnderline: CGFloat = 2
 }
@@ -153,5 +156,97 @@ struct ToolsBreadcrumb: View {
         .hoverLift(hovering)
         .onPointerHover { hovering = $0 }
         .accessibilityLabel("Back to Tools")
+    }
+}
+
+// Where a tool is shown. From the library it is a page in the detail pane, under a
+// header that leads back to the library. From inside a session it is a quick trip in a
+// sheet, so the person keeps their place in the work.
+enum ToolForm {
+    case page, sheet
+}
+
+// The header band of a tool's page: the way back to the library, the tool's name, and
+// its actions on the right.
+struct ToolPageHeader<Trailing: View>: View {
+    let title: String
+    var background: Color = Theme.card
+    @ViewBuilder let trailing: Trailing
+
+    @Environment(ProjectStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: Space.md) {
+            ToolsBreadcrumb { store.selectTools() }
+            Image(systemName: "chevron.right")
+                .font(Typography.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Typography.display)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.md)
+            trailing
+        }
+        .padding(.horizontal, Space.xxxl)
+        .headerBand(background)
+    }
+}
+
+// The tool's painting on the right of a card, fading into the paper so the words on the
+// left stay on plain ground. It drifts in from the right once when the page opens, or
+// only fades under Reduce Motion.
+struct ToolScenePanorama: View {
+    let scene: ToolScene
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            ToolScenePicture(scene: scene)
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                             .init(color: .black, location: 0.35)],
+                                     startPoint: .leading, endPoint: .trailing))
+                .opacity(arrived ? 1 : 0)
+                .offset(x: arrived || reduceMotion ? 0 : Space.xl)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .containerRelativeFrame(.horizontal) { width, _ in width * ToolsMetrics.heroPictureShare }
+        .onAppear {
+            guard !arrived else { return }
+            withAnimation(reduceMotion ? Motion.reveal : Motion.arrive) { arrived = true }
+        }
+    }
+}
+
+// The banner that opens a tool's page: its name in the serif, one sentence on what it is
+// for, and its painting on the right.
+struct ToolBanner: View {
+    let scene: ToolScene
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: Space.sm) {
+                Text(title)
+                    .font(Typography.heading)
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(Typography.body)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(2)
+            }
+            .padding(Space.xxl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ToolScenePanorama(scene: scene)
+        }
+        .frame(height: ToolsMetrics.bannerHeight)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
     }
 }

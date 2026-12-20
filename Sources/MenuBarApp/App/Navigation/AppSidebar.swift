@@ -1594,7 +1594,7 @@ struct AppSidebar: View {
                 return .workspace(workspace)
             }
             return store.project(session.projectID).map(Container.project)
-        case .home, .remote, .tools, .docker:
+        case .home, .remote, .tools, .tool:
             return nil
         case nil:
             return store.selectedProject.map(Container.project)

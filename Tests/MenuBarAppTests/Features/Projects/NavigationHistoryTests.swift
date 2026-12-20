@@ -47,7 +47,7 @@ struct NavigationHistoryTests {
 
         store.selectSession(session.id)
         store.selectTools()
-        store.selectDocker()
+        store.selectTool(.docker)
 
         #expect(store.selectedProject == nil)
         #expect(store.goBack())
@@ -56,7 +56,7 @@ struct NavigationHistoryTests {
         #expect(store.selection == .session(session.id))
         #expect(store.goForward())
         #expect(store.goForward())
-        #expect(store.selection == .docker)
+        #expect(store.selection == .tool(.docker))
     }
 
     @Test func arrivingSomewhereNewDropsWhatWasAhead() throws {

@@ -283,10 +283,10 @@ struct RootView: View {
         .ignoresSafeArea()
     }
 
-    // The tools and settings that open over the window. Each is a setup job rather than a
-    // place to sit. Docker is the exception: it is watched while work runs, so it is a page.
+    // What opens over the window. The tools are pages of their own in the detail pane;
+    // settings and the cleanup reviews are setup jobs rather than places to sit.
     enum Sheet: Identifiable {
-        case servers, skills, settings, dispatch, shortcuts
+        case settings
         case oldSessions, cleanupGoing, cleanupDeadline, cleanupWaiting, onboarding
 
         var id: Self { self }
@@ -294,12 +294,8 @@ struct RootView: View {
 
     @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
         switch sheet {
-        case .servers: ConfigManagerView()
-        case .skills: SkillsView(manager: skills)
         case .settings: SettingsView(skills: skills, initialTarget: settingsTarget,
                                      initialAgent: settingsAgent)
-        case .dispatch: DispatchView()
-        case .shortcuts: ShortcutsView()
         case .oldSessions:
             OldSessionsView(sessions: OldSessions.reviewable(rule: settings.cleanupRule,
                                                              store: store, runner: runner))
@@ -321,11 +317,11 @@ struct RootView: View {
     }
 
     private var tools: ToolsMenuActions {
-        ToolsMenuActions(configureServers: { sheet = .servers },
-                         openSkills: { sheet = .skills },
-                         openDocker: { store.selectDocker() },
-                         openDispatch: { sheet = .dispatch },
-                         openShortcuts: { sheet = .shortcuts },
+        ToolsMenuActions(configureServers: { store.selectTool(.mcp) },
+                         openSkills: { store.selectTool(.skills) },
+                         openDocker: { store.selectTool(.docker) },
+                         openDispatch: { store.selectTool(.dispatch) },
+                         openShortcuts: { store.selectTool(.shortcuts) },
                          openSettings: { sheet = .settings },
                          openAgentUpdate: { agent in
                              settingsTarget = .agentDetails
@@ -401,8 +397,9 @@ struct RootView: View {
             case .tools:
                 ToolsView(actions: tools, skills: skills)
                     .transition(.headerPage(reduceMotion: reduceMotion))
-            case .docker:
-                DockerView()
+            case .tool(let page):
+                toolPage(page)
+                    .id(page)
                     .transition(.headerPage(reduceMotion: reduceMotion))
             case .session(let id):
                 let opening = store.sessionOpenRequest?.sessionID == id
@@ -434,6 +431,16 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private func toolPage(_ page: ToolPage) -> some View {
+        switch page {
+        case .docker: DockerView()
+        case .mcp: ConfigManagerView(presentation: .page)
+        case .skills: SkillsView(manager: skills, presentation: .page)
+        case .dispatch: DispatchView(presentation: .page)
+        case .shortcuts: ShortcutsView(presentation: .page)
+        }
     }
 
     private var home: some View {

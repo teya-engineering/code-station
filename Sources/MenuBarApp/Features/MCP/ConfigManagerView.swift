@@ -1,9 +1,12 @@
 import SwiftUI
 import StationCore
 
-// Configuring MCP servers is a setup job, not somewhere to sit and work, so it is a
-// sheet over the window rather than a pane in it.
+// The MCP servers the app runs and the ones each agent holds. From the Tools library it
+// is a page in the window; from inside a session it opens as a sheet, so a quick look
+// does not take the person away from their work.
 struct ConfigManagerView: View {
+    var presentation: ToolForm = .sheet
+
     @Environment(ConfigStore.self) private var store
     @Environment(ProcessManager.self) private var processes
     @Environment(ClaudeCodeManager.self) private var claude
@@ -19,34 +22,12 @@ struct ConfigManagerView: View {
     @State private var note = TransientNote()
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().overlay(Theme.hairline)
-            if let persistenceError = store.loadError ?? store.saveError {
-                WarningStrip(persistenceError) {
-                    Button(store.loadError == nil ? "Retry" : "Reload") {
-                        if store.loadError == nil {
-                            store.flushPendingSave()
-                        } else {
-                            store.load()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .hoverLift()
-                    .underline()
-                }
+        Group {
+            switch presentation {
+            case .sheet: sheetLayout
+            case .page: pageLayout
             }
-            HStack(spacing: 0) {
-                sidebar
-                Divider().overlay(Theme.hairline)
-                detail
-                    .motion(Motion.reveal, value: selectedAgentConfigured)
-                    .motion(Motion.reveal, value: store.selectedID)
-            }
-            .disabled(store.loadError != nil)
-            SheetFooter { dismiss() }
         }
-        .frame(width: 940, height: 640)
         .background(Theme.background)
         .headerNote(note, top: Theme.headerHeight + 8, trailing: Space.xxl)
         .sheet(isPresented: $showingAddJSON) { AddJSONServerView() }
@@ -71,6 +52,84 @@ struct ConfigManagerView: View {
                   }) else { return }
             self.selectedAgentConfigured = nil
         }
+    }
+
+    private var sheetLayout: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(Theme.hairline)
+            persistenceWarning
+            HStack(spacing: 0) {
+                sidebar
+                Divider().overlay(Theme.hairline)
+                animatedDetail
+            }
+            .disabled(store.loadError != nil)
+            SheetFooter { dismiss() }
+        }
+        .frame(width: 940, height: 640)
+    }
+
+    // The page sets the list and the open server side by side as two cards under the
+    // banner, the way the other tool pages read.
+    private var pageLayout: some View {
+        VStack(spacing: 0) {
+            ToolPageHeader(title: "MCP servers") {
+                GlyphButton(icon: "arrow.clockwise", tint: Theme.accent, action: reload)
+                    .appTooltip("Reload from disk")
+                    .accessibilityLabel("Reload from disk")
+                GlyphButton(icon: "ellipsis")
+                    .appMenu { configFileMenuEntries }
+                    .accessibilityLabel("Config file")
+                ActionButton(title: "Add server", tone: .green, height: ControlHeight.md,
+                             icon: "plus") { showingAddJSON = true }
+            }
+            VStack(spacing: Space.xl) {
+                ToolBanner(scene: .mcp, title: "MCP servers",
+                           subtitle: "Manage connections and agent registrations.")
+                persistenceWarning
+                HStack(alignment: .top, spacing: Space.xl) {
+                    sidebar
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+                    animatedDetail
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+                }
+                .disabled(store.loadError != nil)
+            }
+            .padding(Space.xxxl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var persistenceWarning: some View {
+        if let persistenceError = store.loadError ?? store.saveError {
+            WarningStrip(persistenceError) {
+                Button(store.loadError == nil ? "Retry" : "Reload") {
+                    if store.loadError == nil {
+                        store.flushPendingSave()
+                    } else {
+                        store.load()
+                    }
+                }
+                .buttonStyle(.plain)
+                .hoverLift()
+                .underline()
+            }
+        }
+    }
+
+    private var animatedDetail: some View {
+        detail
+            .motion(Motion.reveal, value: selectedAgentConfigured)
+            .motion(Motion.reveal, value: store.selectedID)
+    }
+
+    private func reload() {
+        store.load()
+        refreshIntegrations()
+        showNote("Reloaded from disk", icon: "arrow.clockwise")
     }
 
     // MARK: - Header
@@ -108,12 +167,7 @@ struct ConfigManagerView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text("Servers").font(Typography.display)
-                Text("\(processes.runningCount(among: store.servers.map(\.id))) of \(store.servers.count) Code Station servers running")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-            }
+            sidebarHeading
             .padding(.horizontal, Space.xxl)
             .padding(.top, Space.xl)
             .padding(.bottom, Space.lg)
@@ -204,24 +258,27 @@ struct ConfigManagerView: View {
                 syncButton(for: codex)
                 syncButton(for: copilot)
 
-                Text("+ Add server")
-                    .font(Typography.body.weight(.semibold))
-                    .foregroundStyle(Theme.onFill)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.lg)
-                    .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.black.opacity(0.88)))
-                    .addServerTrigger { showingAddJSON = true }
+                // On the page, adding a server and the config file live in the header.
+                if presentation == .sheet {
+                    Text("+ Add server")
+                        .font(Typography.body.weight(.semibold))
+                        .foregroundStyle(Theme.onFill)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Space.lg)
+                        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.black.opacity(0.88)))
+                        .addServerTrigger { showingAddJSON = true }
 
-                HStack(spacing: Space.sm) {
-                    Text("Config file")
-                    Image(systemName: "chevron.down").font(Typography.micro)
+                    HStack(spacing: Space.sm) {
+                        Text("Config file")
+                        Image(systemName: "chevron.down").font(Typography.micro)
+                    }
+                    .font(Typography.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Space.md)
+                    .surface(Theme.card, cornerRadius: Radius.card, border: Theme.hairline)
+                    .appMenu { configFileMenuEntries }
                 }
-                .font(Typography.body.weight(.medium))
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Space.md)
-                .surface(Theme.card, cornerRadius: Radius.card, border: Theme.hairline)
-                .appMenu { configFileMenuEntries }
 
                 Text(collapsedPath)
                     .font(Typography.data)
@@ -233,7 +290,34 @@ struct ConfigManagerView: View {
             .padding(Space.xl)
         }
         .frame(width: 292)
-        .background(Theme.sidebar)
+        .background(presentation == .page ? Theme.card : Theme.sidebar)
+    }
+
+    @ViewBuilder private var sidebarHeading: some View {
+        let running = processes.runningCount(among: store.servers.map(\.id))
+        switch presentation {
+        case .sheet:
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text("Servers").font(Typography.display)
+                Text("\(running) of \(store.servers.count) Code Station servers running")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+            }
+        case .page:
+            HStack(spacing: Space.md) {
+                Text("Servers").font(Typography.display)
+                Spacer(minLength: Space.md)
+                Text("\(running) running")
+                    .font(Typography.micro)
+                    .foregroundStyle(running > 0 ? Theme.accent : Theme.secondaryText)
+                    .padding(.horizontal, Space.sm)
+                    .padding(.vertical, Space.xxs)
+                    .background(running > 0 ? Theme.accent.opacity(0.12) : Theme.field, in: Capsule())
+                    .contentTransition(.numericText())
+                    .motion(Motion.pop, value: running)
+                    .accessibilityLabel("\(running) of \(store.servers.count) Code Station servers running")
+            }
+        }
     }
 
     // Offered only while an agent has something to catch up on, so the sidebar stays

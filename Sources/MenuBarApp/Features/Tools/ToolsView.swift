@@ -2,8 +2,8 @@ import SwiftUI
 import StationCore
 
 // The library of the app's tools, each as a painted card with one reading of how it
-// stands. Docker opens as a page of its own, since it is watched while work runs. The
-// rest are setup jobs and open over the window as they do from the cog.
+// stands. Each tool opens as a page of its own in the detail pane, except Settings,
+// which stays a sheet over the window.
 struct ToolsView: View {
     let actions: ToolsMenuActions
     let skills: SkillsManager

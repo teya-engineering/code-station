@@ -97,9 +97,58 @@ struct SkillGroup: View {
     let manager: SkillsManager
     let source: SkillMarketplaceConfiguration
     let plugins: [SkillMarketplace.Plugin]
+    // On the Tools page each marketplace is a card that carries its own heading, with the
+    // agents named over their columns. The sheet keeps one pinned row of headings instead.
+    var headed = false
     let uninstall: (SkillMarketplace.Plugin, SkillHost) -> Void
 
     var body: some View {
+        if headed { card } else { plain }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Space.md) {
+                HStack(spacing: Space.sm) {
+                    Text(source.label)
+                        .font(Typography.title)
+                        .lineLimit(1)
+                    CountBadge(count: plugins.count)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                ForEach(SkillHost.allCases) { host in
+                    SkillHostHeading(host: host,
+                                     found: manager.isAvailable(host),
+                                     failure: manager.hostFailure(host))
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, Space.card)
+            .padding(.vertical, Space.lg)
+            .background(Theme.sunken)
+            .overlay(alignment: .bottom) { Hairline() }
+            rows
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card))
+        .cardSurface()
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(plugins.enumerated()), id: \.element.id) { index, plugin in
+                SkillRow(manager: manager, plugin: plugin, uninstall: { uninstall(plugin, $0) })
+                    // Drawn over the row, so every row stands the same height.
+                    .overlay(alignment: .top) {
+                        if index > 0 { Hairline() }
+                    }
+            }
+        }
+    }
+
+    private var plain: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: Space.md) {
                 Text(source.label)
@@ -117,15 +166,7 @@ struct SkillGroup: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            VStack(spacing: 0) {
-                ForEach(Array(plugins.enumerated()), id: \.element.id) { index, plugin in
-                    SkillRow(manager: manager, plugin: plugin, uninstall: { uninstall(plugin, $0) })
-                        // Drawn over the row, so every row stands the same height.
-                        .overlay(alignment: .top) {
-                            if index > 0 { Hairline() }
-                        }
-                }
-            }
+            rows
             // The rows fill under the pointer edge to edge, so the card cuts their corners.
             .clipShape(RoundedRectangle(cornerRadius: Radius.card))
             .cardSurface()

@@ -3,6 +3,8 @@ import SwiftUI
 import StationCore
 
 struct ShortcutsView: View {
+    var presentation: ToolForm = .sheet
+
     @Environment(ShortcutStore.self) private var store
     @Environment(DialogPresenter.self) private var dialogs
     // Optional so the sheet can be shown without projects. The status band then counts
@@ -30,6 +32,51 @@ struct ShortcutsView: View {
     }
 
     var body: some View {
+        switch presentation {
+        case .sheet: sheetBody
+        case .page: pageBody
+        }
+    }
+
+    // The same library and editor as the sheet, laid out as cards under the page's banner.
+    private var pageBody: some View {
+        VStack(spacing: 0) {
+            ToolPageHeader(title: "Shortcuts") {
+                ActionButton(title: "New shortcut", tone: .green, height: ControlHeight.md, icon: "plus") {
+                    guardChanges { add() }
+                }
+            }
+            .zIndex(1)
+            statusBand
+            if let error = store.loadError ?? store.saveError {
+                WarningStrip(error, icon: "externaldrive.badge.exclamationmark")
+            }
+            VStack(spacing: Space.xl) {
+                ToolBanner(scene: .shortcuts, title: "Shortcuts",
+                           subtitle: "Commands and prompts for every project.")
+                HStack(alignment: .top, spacing: Space.xl) {
+                    library
+                        .frame(width: ShortcutsMetrics.libraryWidth)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+                    VStack(spacing: 0) {
+                        editor
+                        if let draft { footer(draft) }
+                    }
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .padding(Space.xxxl)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+        .onAppear(perform: openFirst)
+    }
+
+    private var sheetBody: some View {
         VStack(spacing: 0) {
             header
                 .zIndex(1)
@@ -38,7 +85,7 @@ struct ShortcutsView: View {
                 WarningStrip(error, icon: "externaldrive.badge.exclamationmark")
             }
             HStack(spacing: 0) {
-                library.frame(width: 300)
+                library.frame(width: ShortcutsMetrics.libraryWidth)
                 Hairline(axis: .vertical)
                 editor
             }
@@ -51,12 +98,13 @@ struct ShortcutsView: View {
         .frame(minHeight: 400, idealHeight: 780, maxHeight: 780)
         .background(Theme.background)
         .interactiveDismissDisabled(draft?.isDirty == true)
-        .onAppear {
-            if draft == nil {
-                if let first = matches.first { select(first) }
-                else { add() }
-            }
-        }
+        .onAppear(perform: openFirst)
+    }
+
+    private func openFirst() {
+        guard draft == nil else { return }
+        if let first = matches.first { select(first) }
+        else { add() }
     }
 
     // The footer is the only way out, so the header carries no close button.
@@ -163,11 +211,13 @@ struct ShortcutsView: View {
                                 clearSearch: { query = ""; kind = nil },
                                 select: { shortcut in guardChanges { select(shortcut) } },
                                 move: { move($0, to: $1) })
-            Hairline()
-            NewItemButton(title: "New shortcut") { guardChanges { add() } }
-                .padding(Space.lg)
+            if presentation == .sheet {
+                Hairline()
+                NewItemButton(title: "New shortcut") { guardChanges { add() } }
+                    .padding(Space.lg)
+            }
         }
-        .background(Theme.sidebar)
+        .background(presentation == .page ? Theme.card : Theme.sidebar)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Saved shortcuts")
     }
@@ -286,7 +336,7 @@ struct ShortcutsView: View {
     }
 
     private func footer(_ draft: ShortcutDraft) -> some View {
-        SheetFooter(primary: SheetAction(title: draft.isNew ? "Add shortcut" : "Save shortcut",
+        var footer = SheetFooter(primary: SheetAction(title: draft.isNew ? "Add shortcut" : "Save shortcut",
                                          enabled: draft.canSave && !store.isRunningAnywhere(draft.value.id),
                                          shortcut: KeyboardShortcut("s"), hint: "⌘S",
                                          action: { _ = save() }),
@@ -313,6 +363,9 @@ struct ShortcutsView: View {
             .motion(Motion.pop, value: draft.isDirty)
             .motion(Motion.pop, value: saveStatus)
         }
+        // A page is left through the sidebar or the breadcrumb, so it offers no way out here.
+        footer.showsDismiss = presentation == .sheet
+        return footer
     }
 
     // A mark landing grows from just over half its size, never from nothing, and goes
@@ -791,4 +844,9 @@ private struct ShortcutCommandOutput: View {
         .cardSurface(cornerRadius: Radius.card)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card))
     }
+}
+
+enum ShortcutsMetrics {
+    // The column of saved shortcuts beside the editor.
+    static let libraryWidth: CGFloat = 300
 }

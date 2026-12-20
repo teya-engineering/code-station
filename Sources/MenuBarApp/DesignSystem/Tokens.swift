@@ -253,6 +253,9 @@ enum SettingsRuleMetrics {
 // The sizes Dispatch's sheet holds to, so the request list, the address and the answer
 // line up the same way whatever is in them.
 enum DispatchMetrics {
+    // Below this width the page folds the request list behind a button, the way the
+    // narrow sheet does.
+    static let compactPageWidth: CGFloat = 760
     static let sheet = CGSize(width: 1020, height: 720)
     static let libraryWidth: CGFloat = 236
     static let titleRowHeight: CGFloat = 50

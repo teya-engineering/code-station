@@ -34,9 +34,6 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
             }
         }
 
-        // A sheet is a window of its own, asked about every key before the window under it.
-        var isSheet: Bool { self == .dispatch }
-
         func overlaps(_ other: Area) -> Bool {
             self == other || parent == other || other.parent == self
         }
@@ -48,9 +45,8 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
         case app
         // Live wherever the window has the keyboard.
         case window
-        // Live only in one part of the window. One caught by a key monitor, or held by a
-        // sheet, is asked before the window's own keys and wins there, so it may reuse a
-        // window key. One bound to a SwiftUI button may not: when two buttons in a window
+        // Live only in one part of the window. One caught by a key monitor is asked before
+        // the window's own keys and wins there, so it may reuse a window key. One bound to a SwiftUI button may not: when two buttons in a window
         // hold the same key, which one runs is not defined.
         case pane(Area, firstClaim: Bool = false)
 
@@ -58,8 +54,8 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
             switch (self, other) {
             case (.app, _), (_, .app), (.window, .window):
                 return true
-            case (.window, .pane(let area, let first)), (.pane(let area, let first), .window):
-                return !(first || area.isSheet)
+            case (.window, .pane(_, let first)), (.pane(_, let first), .window):
+                return !first
             case (.pane(let one, _), .pane(let two, _)):
                 return one.overlaps(two)
             }
@@ -257,7 +253,7 @@ enum AppCommand: String, CaseIterable, Identifiable, Sendable {
                  keys: KeyCombo(KeyCombo.delete, []), scope: .pane(.docker, firstClaim: true))
         case .findRequest:
             Info(title: "Find a request", detail: "Search the saved requests in Dispatch. ⌃ K works too.",
-                 keys: KeyCombo("k"), scope: .pane(.dispatch), canChange: true,
+                 keys: KeyCombo("k"), scope: .pane(.dispatch, firstClaim: true), canChange: true,
                  alsoKeys: [KeyCombo("k", .control)])
         case .sendRequest:
             Info(title: "Send the request", detail: "Send the request open in Dispatch, or cancel it while it runs.",
