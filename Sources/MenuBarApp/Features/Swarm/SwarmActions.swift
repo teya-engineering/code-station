@@ -3,6 +3,28 @@ import StationCore
 
 @MainActor
 enum SwarmActions {
+    // Asks the coordinator to pick up where the team stopped.
+    static func resume(_ swarm: Swarm, swarms: SwarmStore, dialogs: DialogPresenter,
+                       note: (_ text: String, _ icon: String) -> Void) {
+        if swarms.resume(swarm.id) {
+            note("Asked the coordinator to resume", "play.fill")
+        } else {
+            dialogs.show(.notice("Could not resume", message: "Check the coordinator's session."))
+        }
+    }
+
+    // Stopping ends every turn at once, so it asks first.
+    static func confirmStop(_ swarm: Swarm, swarms: SwarmStore, dialogs: DialogPresenter,
+                            note: @escaping (_ text: String, _ icon: String) -> Void) {
+        dialogs.show(.confirm("Stop all turns?",
+                              message: "The board, worktrees and merged changes stay here. "
+                                + "Resume asks the coordinator to pick up where the team stopped.",
+                              action: "Stop turns", kind: .primary) {
+            let stopped = swarms.stopAll(swarm.id)
+            note("Stopped \(counted(stopped, "turn"))", "stop.fill")
+        })
+    }
+
     // Git can find unmerged work that would be lost with the member's checkout.
     //
     // `began` is called when the person confirms, before the members are removed, and

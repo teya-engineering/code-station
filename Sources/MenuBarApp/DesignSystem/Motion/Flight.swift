@@ -58,6 +58,8 @@ struct LandingRings: ViewModifier {
     let cornerRadius: CGFloat
     // How many times its own size a ring grows before it is gone.
     var reach: CGFloat = 3.1
+    // One ring alone, for a small mark that only ticks.
+    var single = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -66,7 +68,9 @@ struct LandingRings: ViewModifier {
             if let trigger, !reduceMotion {
                 ZStack {
                     Ring(colour: colour, cornerRadius: cornerRadius, reach: reach, delay: 0)
-                    Ring(colour: colour, cornerRadius: cornerRadius, reach: reach, delay: Motion.ringGap)
+                    if !single {
+                        Ring(colour: colour, cornerRadius: cornerRadius, reach: reach, delay: Motion.ringGap)
+                    }
                 }
                 .id(trigger)
                 .allowsHitTesting(false)
@@ -95,8 +99,9 @@ struct LandingRings: ViewModifier {
 
 extension View {
     func landingRings(_ trigger: Int?, colour: Color, cornerRadius: CGFloat,
-                      reach: CGFloat = 3.1) -> some View {
-        modifier(LandingRings(trigger: trigger, colour: colour, cornerRadius: cornerRadius, reach: reach))
+                      reach: CGFloat = 3.1, single: Bool = false) -> some View {
+        modifier(LandingRings(trigger: trigger, colour: colour, cornerRadius: cornerRadius, reach: reach,
+                              single: single))
     }
 }
 

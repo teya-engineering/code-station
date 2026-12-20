@@ -1,147 +1,97 @@
 import SwiftUI
 import StationCore
 
+// The Handover stop of a room: the coordinator's report, what the swarm changed and what
+// its verifier said. The band over the room hands the result back, so this page only has
+// to be read.
 struct SwarmHandover: View {
     let data: SwarmRunData
     let swarms: SwarmStore
-    let viewInChat: (() -> Void)?
     let end: () -> Void
 
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var settings
     @Environment(\.showExternalNote) private var note
-    @FocusState private var actionFocused: Bool
-    @State private var submitting = false
 
-    private typealias M = HandoverMetrics
     private var swarm: Swarm { data.swarm }
     private var review: SwarmReview { data.playback.review }
     private var delivered: Bool { swarm.handedBackAt != nil }
-    private var sending: Bool { submitting || swarms.handingBack.contains(swarm.id) }
+    private var sending: Bool { swarms.handingBack.contains(swarm.id) }
     private var verifiers: [SwarmCanvasSeat] { data.seats.filter { $0.role == .verifier } }
 
     var body: some View {
-        GeometryReader { geo in
-            let compact = geo.size.width < M.compact
-            let short = geo.size.height < M.shortPane
-            let stacked = geo.size.width < M.columns
-            let inset = stacked ? Space.xl : M.gutter
-            let width = max(0, min(M.width, geo.size.width - inset * 2))
-            let gap = compact ? Space.lg : short ? Space.xl : Space.pane
-            let hasDetails = review.loading || review.readFailure != nil || !review.projects.isEmpty || !verifiers.isEmpty
-            let split = !stacked && hasDetails
-            ScrollView {
-                VStack(alignment: .leading, spacing: gap) {
-                    header(compact: width < SwarmCanvasMetrics.compact)
-                    if !delivered, let failure = review.deliveryFailure {
-                        Text(failure).font(Typography.body).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).warningCard()
-                            .transition(.fadeIn)
-                    }
-                    SwarmHandoverMap(data: data, short: short, show: show, chat: chat)
-                    let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: gap))
-                        : AnyLayout(VStackLayout(spacing: gap))
-                    layout {
-                        report(compact: compact, short: short)
-                        if hasDetails {
-                            details
-                                .frame(width: split ? max(M.details, (width - gap) * M.detailsShare) : nil)
-                        }
-                    }
-                    .frame(minHeight: split ? max(0, geo.size.height - (short ? M.shortMap : M.map)
-                        - gap * 5 - ControlHeight.xl - ControlHeight.sm) : nil, alignment: .top)
-                    footer
-                }
-                .frame(width: width)
-                .padding(.vertical, short ? Space.xl : Space.pane)
-                .frame(maxWidth: .infinity)
-                .motion(Motion.reveal, value: review.loading)
-                .motion(Motion.reveal, value: review.deliveryFailure)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Handover for \(swarm.label)")
-        .accessibilityIdentifier("swarm-handover")
+        SwarmPageFrame { fit in page(fit) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Handover for \(swarm.label)")
+            .accessibilityIdentifier("swarm-handover")
     }
 
-    private func header(compact: Bool) -> some View {
-        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.md))
-            : AnyLayout(HStackLayout(spacing: Space.md))
-        let blocker = review.blocker(for: swarm, in: swarms)
-        let state = delivered ? "Handed back" : sending ? "Handing back…" :
-            blocker == nil ? "Ready to hand back" : "Pending"
-        let action = delivered ? "View in chat" : sending ? "Handing back…" :
-            review.deliveryFailure == nil ? "Hand back to chat" : "Retry handover"
-        return layout {
-            HStack(spacing: Space.lg) {
-                Text("Handover").font(compact ? Typography.display : Typography.heading)
-                    .accessibilityAddTraits(.isHeader)
-                Label(state, systemImage: delivered ? "checkmark.circle" : "clock")
-                    .font(Typography.label)
-                    .foregroundStyle(delivered ? Theme.addition : Theme.attentionText)
-                    .padding(.horizontal, Space.lg).padding(.vertical, Space.xs)
-                    .background(delivered ? Theme.approvedWash : Theme.attentionWash, in: Capsule())
-                    .contentTransition(.opacity)
-                Spacer(minLength: 0)
+    private func page(_ fit: SwarmPageFit) -> some View {
+        let hasDetails = review.loading || review.readFailure != nil || !review.projects.isEmpty || !verifiers.isEmpty
+        // Side by side, the two cards stand as tall as the pane, so the page has one foot.
+        let tall: CGFloat? = fit.stacked || !hasDetails ? nil : max(0, fit.height - ControlHeight.sm - fit.gap)
+        return VStack(alignment: .leading, spacing: fit.gap) {
+            if !delivered, let failure = review.deliveryFailure {
+                Text(failure).font(Typography.body).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).warningCard()
+                    .transition(.fadeIn)
             }
-            HStack(spacing: Space.md) {
-                ActionButton(title: "Activity", count: data.log.events.count, tone: .outlined,
-                             height: ControlHeight.xl, icon: "waveform.path.ecg") {
-                    data.playback.showingActivity = true
+            fit.columns {
+                report(compact: fit.compact, short: fit.short)
+                if hasDetails {
+                    details.frame(width: fit.side)
                 }
-                .controlFocusRing().appTooltip("Show activity and coordinator conversation")
-                .accessibilityLabel("Activity, \(counted(data.log.events.count, "event"))")
-                .accessibilityIdentifier("swarm-show-activity")
-                if compact { Spacer(minLength: 0) }
-                if sending && !delivered { LoopSpinner(size: Typography.Size.body) }
-                ActionButton(title: action, tone: .green, height: ControlHeight.xl,
-                             icon: delivered ? "bubble.left.and.bubble.right" : "arrow.turn.up.left") {
-                    if delivered { chat() } else { handBack() }
-                }
-                .focused($actionFocused)
-                .overlay(FocusRingStroke(focused: actionFocused))
-                .disabled(!delivered && (sending || blocker != nil))
-                .appTooltip(delivered ? "Show the handover in chat" : review.impact(of: swarm))
-                .accessibilityHint(delivered ? "Reveals the handover in this session" : blocker ?? review.impact(of: swarm))
-                .accessibilityIdentifier(delivered ? "swarm-view-in-chat" : "swarm-hand-back")
             }
+            .frame(minHeight: tall, alignment: .top)
+            footer
         }
-        .motion(Motion.control, value: state)
-        .onChange(of: delivered) { _, done in if done { actionFocused = true } }
+        .motion(Motion.reveal, value: review.loading)
+        .motion(Motion.reveal, value: review.deliveryFailure)
+    }
+
+    // How the handover stands, on the report it hands over.
+    private var state: some View {
+        let blocker = review.blocker(for: swarm, in: swarms)
+        let words = delivered ? "Handed back" : sending ? "Handing back…" :
+            blocker == nil ? "Ready to hand back" : "Pending"
+        return Label(words, systemImage: delivered ? "checkmark.circle" : "clock")
+            .font(Typography.label)
+            .foregroundStyle(delivered ? Theme.addition : Theme.attentionText)
+            .lineLimit(1)
+            .padding(.horizontal, Space.lg).padding(.vertical, Space.xs)
+            .background(delivered ? Theme.approvedWash : Theme.attentionWash, in: Capsule())
+            .contentTransition(.opacity)
+            .motion(Motion.control, value: words)
+            .appTooltip(delivered || sending ? nil : blocker)
+            .accessibilityLabel("Handover, \(words)")
+            .accessibilityIdentifier("swarm-handover-state")
     }
 
     private func report(compact: Bool, short: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.md) {
-                data.seats.first { $0.role == .coordinator }?.head(ControlHeight.lg)
-                Text("Coordinator report").font(Typography.title).accessibilityAddTraits(.isHeader)
-                if !compact, let date = swarm.report?.date {
-                    Text(date, format: .dateTime.hour().minute()).font(Typography.detail).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if let report = swarm.report {
-                    CopyButton(size: Typography.Size.body, onCopy: { note("Report copied", "checkmark") }) { report.text }
-                        .padding(Space.sm).controlFocusRing()
-                        .appTooltip("Copy report").accessibilityLabel("Copy report")
-                    GlyphButton(icon: "arrow.up.left.and.arrow.down.right") { show(.report) }
-                        .controlFocusRing().appTooltip("Expand report").accessibilityLabel("Expand report")
-                        .accessibilityIdentifier("swarm-read-report")
-                }
-            }
-            .frame(minHeight: short ? Theme.subHeaderHeight : Theme.headerHeight)
-            Hairline()
+        let written = swarm.report.map { "written at \($0.date.formatted(date: .omitted, time: .shortened))" }
+        return SwarmPageCard(title: "Coordinator report", note: written, compact: compact, short: short) {
+            data.seats.first { $0.role == .coordinator }?.head(ControlHeight.lg)
+        } tools: {
+            if !compact { state }
             if let report = swarm.report {
-                SwarmReportBody(report: report)
-                    .padding(.top, short ? Space.lg : Space.pane)
-            } else {
-                missingReport.padding(.top, Space.pane)
+                CopyButton(size: Typography.Size.body, onCopy: { note("Report copied", "checkmark") }) { report.text }
+                    .padding(Space.sm).controlFocusRing()
+                    .appTooltip("Copy report").accessibilityLabel("Copy report")
+                GlyphButton(icon: "arrow.up.left.and.arrow.down.right") { show(.report) }
+                    .controlFocusRing().appTooltip("Expand report").accessibilityLabel("Expand report")
+                    .accessibilityIdentifier("swarm-read-report")
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                if compact { state }
+                if let report = swarm.report {
+                    SwarmReportBody(report: report)
+                } else {
+                    missingReport
+                }
             }
         }
-        .padding(.horizontal, compact ? Space.xl : Space.xxxl)
-        .padding(.bottom, short ? Space.xl : Space.xxxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .cardSurface(cornerRadius: Radius.floating)
     }
 
     private var missingReport: some View {
@@ -159,7 +109,7 @@ struct SwarmHandover: View {
                     guard available, !runner.isBusy(swarm.id) else { return }
                     runner.send("Write your report with swarm_report: what the swarm did, what was decided and why, "
                         + "and what is left open. Then end your turn.", sessionID: swarm.id)
-                    data.playback.showingActivity = true
+                    data.playback.showRun()
                 }
                 .disabled(!available || busy || sending)
                 .controlFocusRing()
@@ -271,51 +221,21 @@ struct SwarmHandover: View {
         }
     }
 
+    // The band says what handing back does. The way to end the swarm stays at the foot of
+    // the page that closes it.
     private var footer: some View {
-        HStack(alignment: .top, spacing: Space.md) {
-            Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.accent)
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(review.impact(of: swarm)).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
-                if !delivered, !sending, !review.loading, review.readFailure == nil,
-                   let reason = review.blocker(for: swarm, in: swarms), !review.projects.isEmpty || swarm.report != nil {
-                    Text(reason).foregroundStyle(Theme.attentionText)
-                }
-            }
-            .font(Typography.detail).foregroundStyle(.secondary)
+        HStack(spacing: Space.md) {
             Spacer(minLength: 0)
             InlineLink(title: "End swarm…", tint: Theme.deletion, icon: "trash", action: end)
                 .disabled(sending).controlFocusRing()
                 .appTooltip("Review what ending this swarm removes")
                 .accessibilityIdentifier("swarm-room-end")
         }
+        .frame(height: ControlHeight.sm)
     }
 
     private func show(_ evidence: SwarmEvidence) {
         evidence.show(data, in: dialogs, settings: settings)
-    }
-
-    private func chat() {
-        if delivered, let viewInChat { viewInChat() } else { show(.chat) }
-    }
-
-    private func handBack() {
-        guard !sending, review.blocker(for: swarm, in: swarms) == nil else { return }
-        let ranges = review.projects.map(\.range)
-        submitting = true
-        review.deliveryFailure = nil
-        Task {
-            defer { submitting = false }
-            switch await swarms.handBack(swarm.id, reviewed: ranges) {
-            case .success:
-                note("Handed back to the chat", "checkmark")
-                VoiceOver.announce("Handed back to the chat")
-            case .failure(let failure):
-                review.deliveryFailure = failure.message
-                review.refresh += 1
-                VoiceOver.announce(failure.message)
-            }
-        }
     }
 }
 

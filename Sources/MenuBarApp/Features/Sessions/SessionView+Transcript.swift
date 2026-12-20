@@ -65,6 +65,8 @@ extension SessionView {
                         .id(room.id)
                         .transition(.stepPage(forward: roomForward, reduceMotion: reduceMotion))
                 }
+                // A dialog that started its swarm grows out into the room it opened.
+                SwarmWizardGrowth(model: swarmBand)
             }
         }
         .motion(showsRail ? Motion.arrive : Motion.leave, value: showsRail)
@@ -86,7 +88,8 @@ extension SessionView {
             stops: hosted.map { swarm in
                 SwarmStop(id: swarm.id, name: swarm.label,
                           standing: SwarmRunSummary(swarm, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
-                                                    question: runner.question).standing())
+                                                    question: runner.question,
+                                                    sending: swarms?.handingBack.contains(swarm.id) == true).standing())
             },
             selected: open?.id,
             addBlocked: blocked,
@@ -98,7 +101,7 @@ extension SessionView {
             }) { size in
                 if let open {
                     SwarmCommands(swarm: open, sessionID: open.id, playback: roomBand.roomPlayback,
-                                  model: roomBand, size: size) { text, icon in showRailNote(text, icon: icon) }
+                                  model: roomBand, room: true, size: size) { text, icon in showRailNote(text, icon: icon) }
                 }
             }
     }
@@ -152,7 +155,8 @@ extension SessionView {
         SwarmMarker(name: swarm?.label ?? line.name, started: date,
                     standing: swarm.map {
                         SwarmRunSummary($0, state: { swarms?.state(of: $0) ?? $0.state(busy: false) },
-                                        question: runner.question).standing(long: true)
+                                        question: runner.question,
+                                        sending: swarms?.handingBack.contains($0.id) == true).standing(long: true)
                     },
                     open: { openRoom(line.swarm) })
     }

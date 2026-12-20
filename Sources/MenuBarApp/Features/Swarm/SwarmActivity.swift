@@ -349,8 +349,26 @@ final class SwarmPlayback {
     // The present moment the scale runs to. A clock moves it while the run is open,
     // so the track and the elapsed time keep going between events.
     var now = Date()
+    // The pages of a swarm's room, one for each stop of its track.
+    enum Page: Int, CaseIterable {
+        case brief, team, run, handover
+
+        var title: String {
+            switch self {
+            case .brief: "Brief"
+            case .team: "Team"
+            case .run: "Run"
+            case .handover: "Handover"
+            }
+        }
+    }
+
     var panel: Panel?
-    var showingActivity = false
+    // The page the person asked for. Nil follows the swarm: the run while the team
+    // works, and the handover once there is a result to hand back.
+    var picked: Page?
+    // Which way along the track the last change of page went.
+    private(set) var pageForward = true
     let review = SwarmReview()
     // The views in the order their tools stand on the rail, and which way the last swap
     // between two of them went, so the new one comes in from the side of travel.
@@ -374,6 +392,32 @@ final class SwarmPlayback {
     var dragging: Bool { dragPosition != nil }
 
     var live: Bool { cursor == nil }
+
+    // The page on show. The handover has nothing to show until the team is done.
+    func page(for swarm: Swarm) -> Page {
+        let ready = swarm.canHandBack
+        guard let picked, picked != .handover || ready else { return ready ? .handover : .run }
+        return picked
+    }
+
+    func open(_ page: Page, in swarm: Swarm) {
+        let from = self.page(for: swarm)
+        guard page != from else { return }
+        pageForward = page.rawValue > from.rawValue
+        picked = page
+    }
+
+    // Turns to the run, for something that points at a row of Activity or at a member.
+    func showRun() {
+        if picked != .run { pageForward = (picked ?? .handover).rawValue < Page.run.rawValue }
+        picked = .run
+    }
+
+    // Lets the page follow the swarm again.
+    func followSwarm() {
+        if picked != nil { pageForward = true }
+        picked = nil
+    }
 
     func chosen(in log: SwarmActivity) -> SwarmActivity.Event? {
         if let selection, let index = log.positions[selection], index <= log.index(of: cursor) { return log.events[index] }

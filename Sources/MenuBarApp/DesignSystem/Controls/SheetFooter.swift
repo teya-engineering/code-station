@@ -32,6 +32,9 @@ struct SheetAction {
 // Create beside Create and run, puts the quieter one first as the secondary. The title
 // is the line of small print at the other end of the bar, saying what the actions will
 // do or where the edits will land.
+//
+// With `primaryLast` the bar ends on its action instead: the way out comes first, then
+// the secondary, then the action, for a sheet whose steps lead up to it.
 struct SheetFooter<Leading: View>: View {
     var horizontalInset: CGFloat = Space.pane
     var verticalInset: CGFloat = Space.lg
@@ -81,13 +84,13 @@ struct SheetFooter<Leading: View>: View {
                 }
                 leading
                 Spacer()
+                if primaryLast && showsDismiss { dismissButton }
                 if let secondary {
                     ActionButton(title: secondary.title, tone: secondary.tone ?? .outlined,
                                  size: Typography.Size.body, icon: secondary.icon,
                                  keyboardShortcut: secondary.shortcut, action: secondary.action)
                         .disabled(!secondary.enabled)
                 }
-                if primaryLast && showsDismiss { dismissButton }
                 if let primary {
                     ActionButton(title: primary.title, tone: primary.tone ?? .green, size: Typography.Size.body,
                                  icon: primary.icon, shortcut: primary.hint,

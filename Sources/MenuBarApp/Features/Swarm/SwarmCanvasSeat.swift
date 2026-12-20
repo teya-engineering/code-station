@@ -137,6 +137,8 @@ struct SwarmSeatPortrait: View {
     var act: UUID? = nil
     // The post that landed was a problem, which shakes the head instead of hopping it.
     var shaken = false
+    // The member has just joined, so its head falls onto its lane.
+    var drops = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hops = 0
     @State private var shakes = 0
@@ -148,7 +150,7 @@ struct SwarmSeatPortrait: View {
             } else {
                 seat.head(size)
                     .matchedGeometryEffect(id: seat.matchID, in: namespace)
-                    .headActs(hops: hops, shakes: shakes)
+                    .headActs(hops: hops, shakes: shakes, drops: drops)
                     .landingRings(picked ? hops : nil, colour: seat.colour, cornerRadius: size / 2,
                                   reach: SwarmMetrics.headRingReach)
                     .offset(y: hovering || picked ? -Space.xxs : 0)

@@ -175,7 +175,7 @@ struct SwarmInspector: View {
     @ViewBuilder private var result: some View {
         if data.swarm.host != nil, data.swarm.canHandBack {
             InlineLink(title: "View handover", icon: "flag") {
-                data.playback.showingActivity = false
+                data.playback.followSwarm()
                 close?()
             }
             if let report = data.swarm.report { SwarmReportBody(report: report) }

@@ -4,9 +4,20 @@ import StationCore
 // A run drawn as a weave. Every member has a lane and the coordinator's lane is the
 // trunk. A brief forks a line in the worker's colour down to its lane, a merge bends
 // back into the trunk and lands as a diamond, a post is a route from its author to
-// everyone it reached, and a commit is a bead on its lane.
+// everyone it reached, and a commit is a bead on its lane. In a swarm's room the weave is
+// the whole life of the swarm: it starts at the swarm's mark, and once the team is done it
+// ends the way the plan said it would, at the merge node, the stub and the chat's hub.
 struct SwarmTimeline: View {
     private typealias Metrics = SwarmCanvasMetrics
+
+    // How the weave of a room ends, and what its end marks open.
+    struct Ends {
+        // The team is done, so the end is drawn.
+        var ready: Bool
+        var delivered: Bool
+        var merge: () -> Void
+        var chat: () -> Void
+    }
 
     let log: SwarmActivity
     let seats: [SwarmCanvasSeat]
@@ -18,10 +29,20 @@ struct SwarmTimeline: View {
     let pick: (String) -> Void
     let inspect: (SwarmActivity.Event) -> Void
     var result: () -> Void = {}
+    // Nil for a board opened from a member's chat, which has no end to draw.
+    var ends: Ends? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: String?
     @State private var hovered: String?
+    // Each replay draws the weave again, and each arrival sends the dot to the chat's hub.
+    @State private var replay = 0
+    @State private var arrival: Int?
+
+    private var ended: Bool { ends?.ready == true }
+    // How far the track starts from the lane column. A room leaves room for the swarm's
+    // mark, which the trunk starts from.
+    private var lead: CGFloat { ends == nil ? Space.pane : Space.pane + ControlHeight.sm }
 
     // Where a moment and a lane fall inside the track.
     private struct Plot {
@@ -73,7 +94,10 @@ struct SwarmTimeline: View {
     var body: some View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, Metrics.column + Metrics.trackMin)
-            let track = max(0, width - Metrics.column - Space.pane - Theme.subHeaderHeight)
+            // Past the last moment there is room for what comes next: a hatched stretch
+            // while the run is open, and the end marks once the team is done.
+            let tail = ended ? Metrics.ending + ControlHeight.lg : Theme.subHeaderHeight
+            let track = max(0, width - Metrics.column - lead - tail)
             let height = max(Metrics.lane, (geometry.size.height - Theme.subHeaderHeight) / CGFloat(max(1, seats.count)))
             let marks = timeMarks(track)
             let date = playback.live ? log.record.end : log.events[log.index(of: playback.cursor)].date
@@ -81,7 +105,7 @@ struct SwarmTimeline: View {
             ScrollView(.horizontal) {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        SwarmElapsed(log: log, playback: playback)
+                        reading
                             .frame(width: Metrics.column)
                             .overlay(alignment: .trailing) { Hairline(axis: .vertical) }
                         ZStack(alignment: .trailing) {
@@ -113,10 +137,23 @@ struct SwarmTimeline: View {
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Replay position")
                             .accessibilityValue(log.elapsed(date))
-                            .padding(.leading, Space.pane)
-                            .padding(.trailing, Theme.subHeaderHeight)
-                            SwarmLiveButton(playback: playback, status: status)
-                                .padding(.trailing, Space.lg)
+                            .padding(.leading, lead)
+                            .padding(.trailing, tail)
+                            if ends == nil || !playback.live {
+                                // A board always says how the run stands here. A room says
+                                // it beside the clock, so this is only its way back from a replay.
+                                SwarmLiveButton(playback: playback, status: status)
+                                    .padding(.trailing, Space.lg)
+                                    .transition(.opacity)
+                            } else if let ends, ends.ready {
+                                Text(ends.delivered ? "Handed back to chat" : "Session chat")
+                                    .font(Typography.caption.weight(.semibold))
+                                    .foregroundStyle(ends.delivered ? Theme.addition : Theme.secondaryText)
+                                    .lineLimit(1)
+                                    .contentTransition(.opacity)
+                                    .padding(.trailing, Space.lg)
+                                    .transition(.opacity)
+                            }
                         }
                     }
                     .headerBand(Theme.statusBand, height: Theme.subHeaderHeight)
@@ -134,6 +171,60 @@ struct SwarmTimeline: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Swarm timeline")
         .accessibilityIdentifier("swarm-timeline")
+        .onChange(of: ends?.delivered) { _, delivered in
+            if delivered == true, !reduceMotion { arrival = (arrival ?? 0) + 1 }
+        }
+        .task(id: replay) {
+            guard replay > 0, ends?.delivered == true, !reduceMotion else { return }
+            try? await Task.sleep(for: .seconds(Motion.drawDuration * 3))
+            if !Task.isCancelled { arrival = (arrival ?? 0) + 1 }
+        }
+    }
+
+    // The head of the lane column: how far into the run the moment on show is. A room
+    // adds how the run stands and the way to watch a finished one draw itself again.
+    @ViewBuilder private var reading: some View {
+        if ends == nil {
+            SwarmElapsed(log: log, playback: playback)
+        } else {
+            standing
+        }
+    }
+
+    private var standing: some View {
+        let word = playback.live ? status : "Replay"
+        let colour = !playback.live || status == "Live" ? Theme.accent : ended ? Theme.dotOn : Theme.dotOff
+        return HStack(spacing: Space.md) {
+            SwarmElapsed(log: log, playback: playback)
+            HStack(spacing: Space.xs) {
+                Circle().fill(colour).frame(width: SwarmMetrics.stateDot, height: SwarmMetrics.stateDot)
+                Text(word).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .contentTransition(.opacity)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(word)
+            Spacer(minLength: 0)
+            if ended {
+                GlyphButton(icon: "arrow.counterclockwise", side: ControlHeight.sm, action: playAgain)
+                    .controlFocusRing()
+                    .appTooltip("Play it again")
+                    .accessibilityLabel("Play the run again")
+                    .accessibilityIdentifier("swarm-replay")
+            }
+        }
+        .padding(.leading, Space.xl)
+        .padding(.trailing, Space.md)
+        .motion(Motion.control, value: word)
+    }
+
+    // The finished weave draws itself again from the start. With less motion asked for,
+    // how the swarm ended is said instead.
+    private func playAgain() {
+        if reduceMotion {
+            VoiceOver.announce(ends?.delivered == true ? "Handed back to chat" : "Ready to hand back")
+        } else {
+            replay += 1
+        }
     }
 
     private func timeMarks(_ width: CGFloat) -> [Date] {
@@ -146,7 +237,7 @@ struct SwarmTimeline: View {
     private func lanes(width: CGFloat, height: CGFloat, track: CGFloat, marks: [Date]) -> some View {
         let total = height * CGFloat(seats.count)
         let bar = min(SwarmMetrics.stageHead, max(ControlHeight.md, height * Metrics.ribbonShare))
-        let offset = Metrics.column + Space.pane
+        let offset = Metrics.column + lead
         // The open row is ringed. In replay with nothing open, the moment on show is.
         let chosen = playback.opened(in: log) ?? (playback.live ? nil : playback.chosen(in: log))
         let cursor = log.index(of: playback.cursor)
@@ -172,9 +263,11 @@ struct SwarmTimeline: View {
                 .stroke(Theme.border, style: StrokeStyle(lineWidth: SwarmMetrics.tieLine, dash: [Space.xs, Space.xxs]))
                 .allowsHitTesting(false)
             }
-            ahead(height: total)
-                .frame(width: max(0, width - offset - track), height: total)
-                .offset(x: offset + track)
+            if !ended {
+                ahead(height: total)
+                    .frame(width: max(0, width - offset - track), height: total)
+                    .offset(x: offset + track)
+            }
             VStack(spacing: 0) {
                 ForEach(seats) { seat in
                     HStack(spacing: 0) {
@@ -189,12 +282,37 @@ struct SwarmTimeline: View {
             ZStack(alignment: .topLeading) {
                 Color.clear.modifier(SwarmScrub(log: log, playback: playback, width: track))
                     .accessibilityHidden(true)
-                wires(plot, chosen: chosen?.id, cursor: cursor)
+                Group { wires(plot, chosen: chosen?.id, cursor: cursor) }
+                    .id(replay)
                 work(plot, chosen: chosen?.id, cursor: cursor)
                 moments(plot, chosen: chosen?.id, cursor: cursor)
             }
             .frame(width: track, height: total, alignment: .topLeading)
             .offset(x: offset)
+            if ends != nil {
+                // The trunk leaves the swarm's mark, the way it does on the plan.
+                let hub = CGPoint(x: Metrics.column + Space.xs + ControlHeight.sm / 2, y: plot.y(0))
+                WeaveStroke(line: WeaveLine(kind: .lane, from: CGPoint(x: hub.x + ControlHeight.sm / 2, y: hub.y),
+                                            to: CGPoint(x: offset, y: hub.y)),
+                            colour: seats.first?.colour ?? Theme.accent, width: WeaveMetrics.trunk,
+                            opacity: WeaveMetrics.trunkOpacity)
+                    .id(replay)
+                SwarmStartHub()
+                    .position(hub)
+                    .allowsHitTesting(false)
+            }
+            if let ends, ends.ready {
+                // The trunk runs on past the last moment to the merge node, and the same
+                // end marks the plan drew close the weave.
+                let node = CGPoint(x: width - Metrics.ending, y: plot.y(0))
+                WeaveStroke(line: WeaveLine(kind: .lane, from: CGPoint(x: offset + track, y: node.y),
+                                            to: CGPoint(x: node.x - Metrics.mergeNode / 2, y: node.y)),
+                            colour: seats.first?.colour ?? Theme.accent, width: WeaveMetrics.trunk,
+                            opacity: WeaveMetrics.trunkOpacity, delay: Motion.drawDuration * 2)
+                    .id(replay)
+                SwarmEnding(node: node, chat: CGPoint(x: width - Metrics.endingHub, y: node.y),
+                            delivered: ends.delivered, arrival: arrival, merge: ends.merge, openChat: ends.chat)
+            }
             if !playback.live {
                 Path { path in
                     path.move(to: CGPoint(x: offset + track, y: 0))
@@ -359,7 +477,9 @@ struct SwarmTimeline: View {
                 }
             }
         }
-        if let finished {
+        // A room closes its weave with the end marks, so only a board from a member's chat
+        // flags where the team stood down.
+        if let finished, !ended {
             Button(action: result) {
                 Image(systemName: "flag.fill")
                     .font(Typography.caption)
@@ -411,7 +531,12 @@ struct SwarmTimeline: View {
                 SwarmSeatPortrait(seat: seat, size: SwarmMetrics.seatHead, namespace: namespace,
                                   picked: selected, hovering: hovered == seat.id,
                                   act: acting ? playback.flight : nil,
-                                  shaken: chosen?.post?.kind == .problem && chosen?.to.contains(seat.id) == true)
+                                  shaken: chosen?.post?.kind == .problem && chosen?.to.contains(seat.id) == true,
+                                  // In a room a head lands on its lane as its member joins,
+                                  // which is also how the team arrives when the swarm starts.
+                                  drops: ends != nil && seat.joined.map {
+                                      Date().timeIntervalSince($0) < SwarmBoard.fresh
+                                  } == true)
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(seat.name).font(Typography.body.weight(.semibold)).lineLimit(1)
                         .foregroundStyle(selected ? seat.tint.ink : Color.primary)

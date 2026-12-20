@@ -40,6 +40,9 @@ final class SwarmBandModel {
     private(set) var owesEndNote = false
     // The step the New swarm dialog is on.
     var step: SwarmWizardStep = .brief
+    // Counts the swarms the New swarm dialog has started, so its card can grow into the
+    // room each time.
+    var started = 0
     // The replay state of the room this model belongs to. It lives here and not in the
     // room, so the commands on the rail above the room can open its panels and replay it.
     let roomPlayback = SwarmPlayback()

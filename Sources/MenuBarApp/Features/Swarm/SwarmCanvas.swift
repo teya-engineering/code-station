@@ -79,7 +79,10 @@ struct SwarmCanvas<Side: View>: View {
         }
         .onChange(of: model.board?.serial, initial: true) { _, _ in
             guard let request = model.board else { return }
-            if request.row == Loom.receiptID { playback.panel = .result }
+            if request.row == Loom.receiptID {
+                // A room shows its result on the Handover page.
+                if isRoom, membership?.swarm.canHandBack == true { playback.followSwarm() } else { playback.panel = .result }
+            }
             else if let member = request.member, playback.member != member { playback.pick(member) }
             else if let row = request.row { playback.selection = row }
         }
@@ -122,17 +125,20 @@ struct SwarmCanvas<Side: View>: View {
         .accessibilityHidden(playback.panel != nil)
     }
 
+    // Escape puts away what is open, innermost first. In a room it then steps back from
+    // a page the person picked to the one the swarm is on, and only then leaves the room.
     private func escape() {
+        let page = isRoom ? membership.map { playback.page(for: $0.swarm) } : nil
         if playback.panel != nil { playback.panel = nil }
-        else if isRoom, !playback.showingActivity, membership?.swarm.canHandBack == true { close() }
+        else if page == .brief || page == .team { playback.followSwarm() }
+        else if page == .handover { close() }
         else if playback.searching { playback.query = ""; playback.searching = false }
         // The open row closes first, then the picked member is let go.
         else if playback.selection != nil { playback.selection = nil; playback.flight = nil }
         else if playback.member != nil { playback.clear() }
         else if !playback.live { playback.clear(); playback.cursor = nil }
-        else if isRoom, playback.showingActivity, membership?.swarm.canHandBack == true {
-            playback.showingActivity = false
-        } else { close() }
+        else if isRoom, playback.picked != nil, membership?.swarm.canHandBack == true { playback.followSwarm() }
+        else { close() }
     }
 
     // The session that owns the swarm, where its coordinator is a session of its own.

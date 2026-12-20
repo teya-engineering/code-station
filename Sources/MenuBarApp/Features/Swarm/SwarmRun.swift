@@ -1,8 +1,9 @@
 import SwiftUI
 import StationCore
 
-// A swarm's run: the weave first, then Activity under it across the whole width. In a
-// room the talk with the coordinator floats over both.
+// A swarm's run: the weave first, then Activity under it across the whole width. A room
+// leads with the band of the swarm's track, keeps the weave over every page the track
+// opens, and floats the talk with the coordinator over all of it.
 struct SwarmRun<Side: View>: View {
     let swarm: Swarm
     let viewer: Swarm.Member
@@ -45,21 +46,18 @@ struct SwarmRun<Side: View>: View {
             // With no banner to lead back to a request, the strip stays through a replay.
             let pending = playback.live || !showsBanner ? members.questions.first : nil
             VStack(spacing: 0) {
-                if showsBanner { banner(data) }
+                if showsBanner {
+                    banner(data)
+                } else {
+                    SwarmTrackBand(data: data, swarms: swarms, viewInChat: viewInChat)
+                }
                 if let pending {
                     strip(pending, data: data)
                         .id(pending.request.instanceID)
                         .transition(.unfold(reduceMotion: reduceMotion))
                 }
-                if handover {
-                    SwarmHandover(data: data, swarms: swarms, viewInChat: viewInChat, end: end)
-                        .transition(.stepPage(forward: false, reduceMotion: reduceMotion))
-                } else {
-                    activityPane(data, size: geo.size, compact: compact)
-                        .transition(.stepPage(forward: true, reduceMotion: reduceMotion))
-                }
+                activityPane(data, size: geo.size, compact: compact)
             }
-            .motion(Motion.reveal, value: handover)
             .overlay {
                 if let panel {
                     Group {
@@ -89,14 +87,14 @@ struct SwarmRun<Side: View>: View {
             await playback.review.load(request)
         }
         .onChange(of: swarm.canHandBack) { _, ready in
-            playback.showingActivity = false
+            playback.followSwarm()
             if ready {
                 playback.clear()
                 playback.cursor = nil
             }
         }
         .onChange(of: swarm.report) { _, report in
-            if swarm.canHandBack, report != nil { playback.showingActivity = false }
+            if swarm.canHandBack, report != nil { playback.followSwarm() }
         }
         .onChange(of: reduceMotion) { _, _ in playback.flight = nil }
         .task(id: running) {
@@ -106,8 +104,13 @@ struct SwarmRun<Side: View>: View {
                 playback.now = Date()
             }
         }
+        // A board cheers when its team stands down. A room saves it for the moment the
+        // result reaches the chat.
         .onChange(of: swarm.isFinished) { _, done in
-            if done { bursts += 1 }
+            if done, showsBanner { bursts += 1 }
+        }
+        .onChange(of: swarm.handedBackAt != nil) { _, done in
+            if done, !showsBanner { bursts += 1 }
         }
         .task(id: playback.flight) {
             guard playback.flight != nil else { return }
@@ -118,10 +121,6 @@ struct SwarmRun<Side: View>: View {
             if let selected = playback.selection, !ids.contains(selected) { playback.selection = nil }
             if let cursor = playback.cursor, !ids.contains(cursor) { playback.cursor = nil }
         }
-    }
-
-    private var handover: Bool {
-        !showsBanner && swarm.canHandBack && !playback.showingActivity
     }
 
     private var reviewRequest: SwarmReview.Request? {
@@ -136,32 +135,38 @@ struct SwarmRun<Side: View>: View {
     private func activityPane(_ data: SwarmRunData, size: CGSize, compact: Bool) -> some View {
         let log = data.log
         let panel = playback.panel
+        // A board has one page. A room turns between the pages of its track.
+        let page = showsBanner ? SwarmPlayback.Page.run : playback.page(for: swarm)
         return VStack(spacing: 0) {
-            if !showsBanner, swarm.canHandBack {
-                HStack(spacing: Space.md) {
-                    InlineLink(title: "Back to handover", icon: "chevron.left") {
-                        playback.showingActivity = false
-                    }
-                    .accessibilityIdentifier("swarm-back-to-handover")
-                    Spacer(minLength: 0)
-                    CopyButton("Copy board posts") { Swarm.transcript(of: swarm.posts) }
-                        .disabled(swarm.posts.isEmpty)
-                }
-                .padding(.horizontal, Space.pane)
-                .frame(height: ControlHeight.xl)
-                .background(Theme.card)
-            }
-            // The weave shows a few lanes and scrolls the rest, so Activity keeps
-            // most of the pane whatever the size of the team.
+            // The weave shows a few lanes and scrolls the rest, so the page under it
+            // keeps most of the pane whatever the size of the team.
             let lanes = CGFloat(min(max(1, data.seats.count), Metrics.lanesShown))
             SwarmTimeline(log: log, seats: data.seats, playback: playback, namespace: namespace,
-                          status: data.liveLabel, finished: swarm.finishedAt,
+                          status: showsBanner ? data.liveLabel : data.runLabel, finished: swarm.finishedAt,
                           pick: pick,
-                          inspect: { toggle($0, in: log) },
-                          result: showResult)
+                          inspect: { reveal($0, in: log) },
+                          result: showResult,
+                          ends: showsBanner ? nil : .init(ready: swarm.canHandBack,
+                                                          delivered: swarm.handedBackAt != nil,
+                                                          merge: { show(.diff(), data) },
+                                                          chat: { chat(data) }))
                 .frame(height: min(Theme.subHeaderHeight + Metrics.lane * lanes,
                                    max(Theme.subHeaderHeight + Metrics.lane * 2, size.height * Metrics.weaveShare)))
-            activity(data, compact: compact)
+            // The old page goes at once and the new one moves in from the side of the
+            // track its stop lies on.
+            ZStack {
+                Group {
+                    switch page {
+                    case .brief: SwarmBriefPage(data: data)
+                    case .team: SwarmTeamPage(data: data, swarms: swarms, pick: pick)
+                    case .run: activity(data, compact: compact)
+                    case .handover: SwarmHandover(data: data, swarms: swarms, end: end)
+                    }
+                }
+                .id(page)
+                .transition(.stepPage(forward: playback.pageForward, reduceMotion: reduceMotion))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // A room's panel hangs from the rail and leaves the room in use behind it.
         .disabled(panel != nil && showsBanner)
@@ -174,6 +179,8 @@ struct SwarmRun<Side: View>: View {
                   key.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
             switch key.key {
             case .upArrow, .downArrow:
+                // The rows belong to the run, so the other pages keep the keys to scroll.
+                guard page == .run else { return .ignored }
                 let rows = data.visible
                 guard !rows.isEmpty else { return .ignored }
                 let step = key.key == .downArrow ? 1 : -1
@@ -206,22 +213,32 @@ struct SwarmRun<Side: View>: View {
     }
 
     // A mark on the weave opens its row, and closes it when it is the one already open.
-    private func toggle(_ event: SwarmActivity.Event, in log: SwarmActivity) {
-        playback.toggle(event, in: log)
-        playback.panel = nil
-    }
-
-    // Opens a row in place from somewhere that points at it.
+    // The row is on the run's page, so a room turns to it.
     private func reveal(_ event: SwarmActivity.Event, in log: SwarmActivity) {
-        playback.showingActivity = true
-        playback.inspect(event, in: log)
+        if playback.selection == event.id, showsBanner || playback.page(for: swarm) == .run {
+            playback.toggle(event, in: log)
+        } else {
+            if !showsBanner { playback.showRun() }
+            playback.inspect(event, in: log)
+        }
         playback.panel = nil
     }
 
+    // What the swarm came to: a panel over a board, and the Handover page in a room.
     private func showResult() {
         playback.clear()
         playback.cursor = nil
-        playback.panel = .result
+        if !showsBanner, swarm.canHandBack { playback.followSwarm() } else { playback.panel = .result }
+    }
+
+    private func show(_ evidence: SwarmEvidence, _ data: SwarmRunData) {
+        evidence.show(data, in: dialogs, settings: settings)
+    }
+
+    // The chat's hub leads to the handover's line once there is one, and until then
+    // shows what the chat will be given.
+    private func chat(_ data: SwarmRunData) {
+        if swarm.handedBackAt != nil, let viewInChat { viewInChat() } else { show(.chat, data) }
     }
 
     // The request that waits on the person, said once across the pane. A plain approval
@@ -372,14 +389,6 @@ struct SwarmRun<Side: View>: View {
                     playback.history = .init(row: row, serial: playback.history.serial + 1)
                 }, close: close)
                 .frame(width: min(SwarmMetrics.boardWidth, width))
-            case .team:
-                // A pick here is a pick on the member's lane: the rows that do not
-                // involve it dim, and Team stays open for the next pick.
-                SwarmTeam(members: data.members, maxHeight: height, pick: { name in
-                    playback.showingActivity = true
-                    pick(name)
-                }, close: close)
-                    .frame(width: min(SwarmMetrics.teamWidth, width))
             default:
                 SwarmInspector(data: data, panel: panel, close: close, end: end, hugs: height) {
                     reveal($0, in: data.log)
@@ -433,6 +442,12 @@ struct SwarmRunData {
     }
     var liveLabel: String {
         if swarm.isFinished { return "End" }
+        return swarm.coordinator?.stoppedAt != nil ? "Stopped" : "Live"
+    }
+
+    // How the run stands, said beside the clock of a room's weave.
+    var runLabel: String {
+        if swarm.isFinished || swarm.canHandBack { return "Finished" }
         return swarm.coordinator?.stoppedAt != nil ? "Stopped" : "Live"
     }
 

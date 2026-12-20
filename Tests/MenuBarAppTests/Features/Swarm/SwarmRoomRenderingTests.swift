@@ -280,7 +280,7 @@ struct SwarmRoomRenderingTests {
         try capture(view, name: "room-member", reduceMotion: reduceMotion)
 
         // A view opened from the rail hangs over the room and takes no room from it.
-        for panel in [SwarmPlayback.Panel.brief, .team, .changes, .history] {
+        for panel in [SwarmPlayback.Panel.changes, .history] {
             model.roomPlayback.toggle(panel)
             await waitForLayout(view)
             #expect(model.roomPlayback.panel == panel)
@@ -289,6 +289,35 @@ struct SwarmRoomRenderingTests {
         }
         model.roomPlayback.toggle(.history)
         #expect(model.roomPlayback.panel == nil)
+
+        // The brief and the team are pages of the room now, opened from its track. The
+        // weave stays over each one, and the talk with the coordinator is put away while
+        // a page is read and comes back with the run.
+        func anchor(_ label: String) -> NSView? { descendants(view).first { $0.identifier?.rawValue == label } }
+        func click(_ label: String) throws {
+            let target = try #require(anchor(label))
+            let rect = target.convert(target.bounds, to: nil)
+            let point = CGPoint(x: rect.midX, y: rect.midY)
+            let mouse = TestMouse()
+            try mouse.send(.leftMouseDown, at: point, in: window)
+            try mouse.send(.leftMouseUp, at: point, in: window)
+        }
+        model.roomPlayback.clear()
+        #expect(model.roomPlayback.page(for: live) == .run && !conversation.minimized)
+        #expect(anchor(SwarmTrack.handoverAhead) != nil)
+        for (hint, page) in [("What the team was asked to do", SwarmPlayback.Page.brief),
+                             ("Everyone in the swarm and what each one is doing", .team)] {
+            try click(hint)
+            #expect(await layoutSettles(view) { model.roomPlayback.page(for: live) == page && conversation.minimized })
+            #expect(abs(frame.size.height - view.bounds.height) < 1, "\(page)")
+            try await capture(view, name: "room-page-\(page)", reduceMotion: reduceMotion, after: .milliseconds(500))
+        }
+        // A stop that lies ahead says why and opens nothing.
+        try click(SwarmTrack.handoverAhead)
+        await waitForLayout(view)
+        #expect(model.roomPlayback.page(for: live) == .team)
+        try click("Activity and the talk with the coordinator")
+        #expect(await layoutSettles(view) { model.roomPlayback.page(for: live) == .run && !conversation.minimized })
     }
 
     @Test(arguments: [false, true])
@@ -363,7 +392,9 @@ struct SwarmRoomRenderingTests {
         #expect(review.files.map(\.added) == [3, 4])
         #expect(review.files.map(\.removed) == [1, 2])
         #expect(review.blocker(for: live, in: fixture.swarms) == nil)
-        #expect(!hasComposer())
+        // The handover is read, so the talk with the coordinator waits as its tab.
+        #expect(model.roomPlayback.page(for: live) == .handover)
+        #expect(await layoutSettles(view) { hasComposer() && conversation.minimized })
         for width in [1160.0, 810.0, 520.0, 360.0] {
             window.setContentSize(CGSize(width: width, height: pane.height))
             #expect(await layoutSettles(view) { abs(frame.size.width - width) < 1 })
@@ -424,11 +455,18 @@ struct SwarmRoomRenderingTests {
             descendants(view).compactMap { $0 as? FocusBoundary.BoundaryView }.contains { $0.active }
         })
         #expect(fixture.swarms.swarm(swarm.id)?.report == live.report)
-        try click("Show activity and coordinator conversation")
-        try #require(await layoutSettles(view) { hasComposer() })
+        try click("Activity and the talk with the coordinator")
+        try #require(await layoutSettles(view) {
+            model.roomPlayback.page(for: live) == .run && !conversation.minimized
+        })
         #expect(fixture.runner.composer.draft(swarm.id).text == "Keep this draft")
         try pressEscape()
-        try #require(await layoutSettles(view) { !hasComposer() })
+        try #require(await layoutSettles(view) {
+            model.roomPlayback.page(for: live) == .handover && conversation.minimized
+        })
+        // The weave ends at the merge node and the chat's hub, and the band hands back.
+        #expect(anchor("View what the swarm merged") != nil)
+        #expect(anchor("The session's chat, where the result goes") != nil)
         try click(review.impact(of: live))
         try #require(await layoutSettles(view) { anchor("Show the handover in chat") != nil })
         fixture.busy = [host.id]
@@ -651,6 +689,13 @@ struct SwarmRoomRenderingTests {
         }
     }
     final class Shown { var size: RailToolSize? }
+
+    // A page that has just been turned to is pictured once it has finished arriving.
+    private func capture(_ view: NSView, name: String, reduceMotion: Bool, after wait: Duration) async throws {
+        guard ProcessInfo.processInfo.environment["SWARM_REVIEW_DIRECTORY"] != nil else { return }
+        try await Task.sleep(for: wait)
+        try capture(view, name: name, reduceMotion: reduceMotion)
+    }
 
     private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {
         guard let directory = ProcessInfo.processInfo.environment["SWARM_REVIEW_DIRECTORY"] else { return }

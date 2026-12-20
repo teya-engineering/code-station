@@ -1,8 +1,7 @@
 import SwiftUI
 import StationCore
 
-// The room shares its playback with the rail, including the choice between
-// Handover and the conversation over Activity.
+// The room shares its playback with the rail, including the page its track has open.
 struct SwarmRoom: View {
     let swarm: Swarm
     let model: SwarmBandModel
@@ -21,14 +20,22 @@ struct SwarmRoom: View {
                 SwarmCoordinator(swarm: swarm, session: session, workspace: workspace, conversation: conversation,
                                  playback: model.roomPlayback, composerFocused: $composerFocused)
             }
-            .onChange(of: model.roomPlayback.showingActivity || !swarm.canHandBack) { _, active in
-                if !active { composerFocused = false }
+            // The talk with the coordinator belongs to the run. On a page that is there to
+            // be read it is put away as its tab, so it does not lie over the words, and
+            // the run gets it back the way it was left.
+            .onChange(of: model.roomPlayback.page(for: swarm), initial: true) { _, page in
+                if page == .run {
+                    conversation.bringBack()
+                } else {
+                    composerFocused = false
+                    conversation.putAway()
+                }
             }
             // A member picked on the sidebar card is lit on the board once the room is here.
             .onChange(of: swarms.pendingMember, initial: true) { _, pending in
                 guard let pending, pending.swarm == swarm.id else { return }
                 swarms.pendingMember = nil
-                model.roomPlayback.showingActivity = true
+                model.roomPlayback.showRun()
                 model.openBoard(member: pending.name)
             }
         }
@@ -43,6 +50,18 @@ final class SwarmRoomConversation {
     var minimized = false
     // Whether the panel has lifted into a room yet. It does so once, not for every room.
     var shown = false
+    // How the panel was left on the run, kept while a page that is read has it put away.
+    private var left: Bool?
+
+    func putAway() {
+        if left == nil { left = minimized }
+        minimized = true
+    }
+
+    func bringBack() {
+        if let left { minimized = left }
+        left = nil
+    }
 }
 
 // How the coordinator stands, in words: beside its name in the composer, and on the small

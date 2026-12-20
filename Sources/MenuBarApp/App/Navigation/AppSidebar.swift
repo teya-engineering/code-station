@@ -1050,7 +1050,8 @@ struct AppSidebar: View {
     private func swarmLines(of session: ChatSession) -> [SidebarSwarmLines.Line] {
         guard let swarms, !isFiltering else { return [] }
         return swarms.hosted(by: session.id).map { swarm in
-            let summary = SwarmRunSummary(swarm, state: swarms.state, question: runner.question)
+            let summary = SwarmRunSummary(swarm, state: swarms.state, question: runner.question,
+                                          sending: swarms.handingBack.contains(swarm.id))
             let rows = swarm.team.filter { !$0.removed && store.session($0.sessionID) != nil }.map { member in
                 SidebarCrew.Row(id: member.sessionID, name: member.name, agent: member.agent, role: member.role,
                                 standing: Swarm.Standing(state: swarms.state(of: member),

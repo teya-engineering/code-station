@@ -20,14 +20,20 @@ struct SwarmRunSummary: Identifiable, Equatable {
     let status: Status
     let posts: Int
     private let pending: Bool
+    // The result is on its way to the session, or already there.
+    private let sending: Bool
+    private let handedBack: Bool
     // How many members had their work merged, which a finished run says.
     let merged: Int
 
-    init(_ swarm: Swarm, state: (Swarm.Member) -> Swarm.MemberState, question: (UUID) -> PermissionRequest?) {
+    init(_ swarm: Swarm, state: (Swarm.Member) -> Swarm.MemberState, question: (UUID) -> PermissionRequest?,
+         sending: Bool = false) {
         id = swarm.id
         title = swarm.label
         posts = swarm.posts.count
         pending = swarm.host != nil && swarm.canHandBack && swarm.handedBackAt == nil
+        self.sending = sending
+        handedBack = swarm.host != nil && swarm.handedBackAt != nil
         merged = swarm.team.count { $0.merged != nil }
         let asking = swarm.live.filter { question($0.sessionID) != nil }
         let working = swarm.live.count { state($0) == .active && question($0.sessionID) == nil }
@@ -39,24 +45,29 @@ struct SwarmRunSummary: Identifiable, Equatable {
             else { .waiting }
     }
 
-    // The run in a tone and a few words, the same on its stop, its sidebar line and its
-    // marker in the chat. The longer form adds what a finished run merged.
+    // The run in a tone and a few words, the same on its stop, its sidebar line, its
+    // marker in the chat and the band of its room. The longer form adds what a finished
+    // run merged. A result that waits to be handed back waits on the person.
     func standing(long: Bool = false) -> SwarmStanding {
         switch status {
         case .asking(_, let others):
-            SwarmStanding(words: "\(others + 1) \(others == 0 ? "needs" : "need") you", tone: .needsYou)
+            return SwarmStanding(words: "\(others + 1) \(others == 0 ? "needs" : "need") you", tone: .needsYou)
         case .finished:
-            pending ? SwarmStanding(words: "Needs you", tone: .needsYou) :
-                SwarmStanding(words: long && merged > 0 ? "Finished, \(merged) merged" : "Finished", tone: .finished)
-        case .mergesHeld: SwarmStanding(words: "Merges on hold", tone: .needsYou)
-        case .stopped: SwarmStanding(words: "Stopped", tone: .quiet)
-        case .working(let count): SwarmStanding(words: "\(count) working", tone: .working)
-        case .waiting: SwarmStanding(words: "Standing by", tone: .quiet)
+            if pending {
+                return sending ? SwarmStanding(words: "Handing back", tone: .working)
+                    : SwarmStanding(words: "Ready to hand back", tone: .needsYou)
+            }
+            let word = handedBack ? "Handed back" : "Finished"
+            return SwarmStanding(words: long && merged > 0 ? "\(word), \(merged) merged" : word, tone: .finished)
+        case .mergesHeld: return SwarmStanding(words: "Merges on hold", tone: .needsYou)
+        case .stopped: return SwarmStanding(words: "Stopped", tone: .quiet)
+        case .working(let count): return SwarmStanding(words: "\(count) working", tone: .working)
+        case .waiting: return SwarmStanding(words: "Standing by", tone: .quiet)
         }
     }
 
     var needsYou: Bool {
-        if case .asking = status { true } else { pending }
+        if case .asking = status { true } else { pending && !sending }
     }
 
     var line: String {

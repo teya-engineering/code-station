@@ -72,6 +72,28 @@ struct SwarmRunSummaryTests {
         #expect(summary(idle).standing() == SwarmStanding(words: "Standing by", tone: .quiet))
     }
 
+    // A swarm a session owns is not over when its team stands down: its result waits to
+    // be handed back, and the words follow it into the chat.
+    @Test func aHostedRunSaysWhereItsResultIs() {
+        var done = run("Done", workers: ["docs"])
+        done.host = UUID()
+        done.recordMerge(of: "docs", commits: 1, added: 3, removed: 1)
+        done.remove("docs")
+        func summary(_ swarm: Swarm, sending: Bool = false) -> SwarmRunSummary {
+            SwarmRunSummary(swarm, state: { _ in .waiting }, question: { _ in nil }, sending: sending)
+        }
+
+        #expect(summary(done).standing() == SwarmStanding(words: "Ready to hand back", tone: .needsYou))
+        #expect(summary(done).needsYou)
+        #expect(summary(done, sending: true).standing() == SwarmStanding(words: "Handing back", tone: .working))
+        #expect(!summary(done, sending: true).needsYou)
+
+        done.handedBackAt = Date()
+        #expect(summary(done).standing() == SwarmStanding(words: "Handed back", tone: .finished))
+        #expect(summary(done).standing(long: true) == SwarmStanding(words: "Handed back, 1 merged", tone: .finished))
+        #expect(!summary(done).needsYou)
+    }
+
     @Test func aRunIsCalledByTheNameThePersonGaveIt() {
         var swarm = run("Move payment retries onto the outbox", workers: ["api"])
         #expect(SwarmRunSummary(swarm, state: { _ in .waiting }, question: { _ in nil }).title

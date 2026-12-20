@@ -292,7 +292,10 @@ extension SessionView {
             if !hosted.isEmpty {
                 // The seat of a session that owns swarms tucks the rail away and brings
                 // it back. Tucked, it still counts them and says when one waits.
-                let runs = hosted.map { SwarmRunSummary($0, state: swarms.state, question: runner.question) }
+                let runs = hosted.map {
+                    SwarmRunSummary($0, state: swarms.state, question: runner.question,
+                                    sending: swarms.handingBack.contains($0.id))
+                }
                 let isOpen = !swarms.isBandTucked(sessionID)
                 let open = swarms.openRoom(of: sessionID)?.id
                 let asking = runs.filter(\.needsYou)

@@ -288,6 +288,9 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
+// A page of a swarm's room, such as its brief or its handover: the widest it runs and its
+// gutters, the width under which its side column drops below the main one, the side
+// column, the widths and height under which it tightens, and the readers it opens.
 enum HandoverMetrics {
     static let width: CGFloat = 1180
     static let gutter: CGFloat = 32
@@ -295,21 +298,7 @@ enum HandoverMetrics {
     static let details: CGFloat = 356
     static let detailsShare: CGFloat = 0.4
     static let compact: CGFloat = 580
-    static let small: CGFloat = 390
-    static let map: CGFloat = 198
-    static let shortMap: CGFloat = 176
-    static let shortPane: CGFloat = 700
-    static let spacing: CGFloat = 54
-    static let member: CGFloat = 40
-    static let pill: CGFloat = 248
-    static let shortPill: CGFloat = 174
-    static let smallPill: CGFloat = 128
-    static let node: CGFloat = 50
-    static let label: CGFloat = 116
-    static let source: CGFloat = 0.10
-    static let team: CGFloat = 0.39
-    static let merge: CGFloat = 0.68
-    static let junction: CGFloat = 0.30
+    static let shortPane: CGFloat = 420
     static let reader: CGFloat = 728
     static let diff: CGFloat = 950
 }
@@ -335,10 +324,31 @@ enum SwarmCanvasMetrics {
     static let trackMin: CGFloat = 440
     static let ribbonShare: CGFloat = 0.57
     static let marker: CGFloat = 22
-    // The New swarm dialog card at its largest, and the room its brief takes.
-    static let wizardWidth: CGFloat = 760
-    static let wizardHeight: CGFloat = 640
-    static let wizardBrief: CGFloat = 168
+    // The New swarm dialog card at its largest.
+    static let wizardWidth: CGFloat = 960
+    static let wizardHeight: CGFloat = 704
+    // The plan on the dialog's Team step: a lane, and where along the trunk its parts
+    // stand. Workers fork one after another from `planFork`, a `planForkStep` apart, and
+    // merge back a `planMergeStep` apart, the last one `planMergeLead` short of the merge
+    // node. A worker's check leaves its lane `planCheckLead` before its merge, and the
+    // verifier's lane stops `planCheckEnd` short of the merge node. The lines of a team
+    // whose size is still open lie `planBundle` apart.
+    static let planLane: CGFloat = 40
+    static let planHub: CGFloat = 26
+    static let planFork: CGFloat = 92
+    static let planForkStep: CGFloat = 16
+    static let planMergeStep: CGFloat = 54
+    static let planMergeLead: CGFloat = 40
+    static let planCheckLead: CGFloat = 40
+    static let planCheckEnd: CGFloat = 62
+    static let planBundle: CGFloat = 8
+    // Where a swarm's weave ends: the room past the last moment for the merge node, the
+    // stub and the chat hub, how far in from that room's edges the two marks stand, and
+    // the size of each.
+    static let ending: CGFloat = 150
+    static let endingHub: CGFloat = 42
+    static let mergeNode: CGFloat = 24
+    static let chatHub: CGFloat = 28
     // The team roster in that dialog: a row, and the columns that hold how many of a
     // role there are and which agent it runs on.
     static let rosterRow: CGFloat = 60
@@ -373,7 +383,6 @@ enum SwarmMetrics {
     static let bandPlate: (light: CGFloat, dark: CGFloat) = (0.24, 0.21)
     // The rail of the swarm's full colour down the band's leading edge.
     static let bandRail: CGFloat = 3
-    static let setupHintWidth: CGFloat = 224
     static let stageHead: CGFloat = 40
     static let seatHead = ControlHeight.lg
     static let tuckedHead: CGFloat = 22
@@ -514,6 +523,13 @@ enum PostFlightMetrics {
     static let threadOpacity: Double = 0.45
     static let ring: CGFloat = 8
     static let ringReach: CGFloat = 3.4
+}
+
+// A track of stops: how faint a stop is while it cannot be opened, and how far the ring
+// of a stop that has just been completed spreads.
+enum StepTrackMetrics {
+    static let blocked: Double = 0.6
+    static let ring: CGFloat = 2.2
 }
 
 // A branch graph on a time axis: how far from a lane a fork or a merge starts to bend, the

@@ -118,11 +118,18 @@ struct AgentPickPill: View {
     }
 }
 
+// Where a brief is written: the text, and at its foot the files that go with it and a
+// line about what is written.
 struct SwarmBriefField: View {
     let draft: SwarmDraft
     @Binding var focused: Bool
     let font: NSFont
-    let height: CGFloat
+    // Nil lets the field take all the height it is given.
+    let height: CGFloat?
+    // A line at the trailing end of the foot, such as how much has been written.
+    var hint: String? = nil
+    // The brief was refused, so the field and its hint wear the warning colour.
+    var warns = false
     let start: () -> Void
     let edit: ((inout SwarmDraft) -> Void) -> Void
     @State private var dropTargeted = false
@@ -155,6 +162,7 @@ struct SwarmBriefField: View {
                          animatesKeyword: false,
                          onHeightChange: { _ in })
                     .frame(height: height)
+                    .frame(maxHeight: height == nil ? .infinity : nil)
                 if draft.task.isEmpty {
                     Text("Describe the task and how to check the result…")
                         .font(Typography.body)
@@ -170,8 +178,9 @@ struct SwarmBriefField: View {
         .padding(.leading, Space.lg)
         .padding(.trailing, Space.sm)
         .surface(dropTargeted ? RailTool.swarm.tint.wash : Theme.field, cornerRadius: Radius.control,
-                 border: dropTargeted || focused ? RailTool.swarm.tint.edge : Theme.border)
+                 border: warns ? Theme.warningText : dropTargeted || focused ? RailTool.swarm.tint.edge : Theme.border)
         .motion(Motion.hover, value: dropTargeted)
+        .motion(Motion.control, value: warns)
         .motion(Motion.hover, value: focused)
         .motion(Motion.reveal, value: draft.attachments.map(\.id))
         .dropDestination(for: URL.self) { urls, _ in
@@ -181,11 +190,13 @@ struct SwarmBriefField: View {
         .pasteAttachments(enabled: focused) { attach($0) }
     }
 
-    // The files that go with the brief sit inside its trailing end, with the paperclip
-    // that adds more.
+    // The paperclip that adds files leads the foot, the files follow it, and the hint
+    // closes the row.
     private var attachments: some View {
         HStack(spacing: Space.sm) {
-            Spacer(minLength: 0)
+            GlyphButton(icon: "paperclip", side: ControlHeight.sm, action: chooseFiles)
+                .appTooltip("Attach files")
+                .accessibilityLabel("Attach files")
             if !draft.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Space.sm) {
@@ -197,14 +208,22 @@ struct SwarmBriefField: View {
                         }
                     }
                 }
-                .frame(maxWidth: SwarmMetrics.setupHintWidth)
-                .fixedSize(horizontal: true, vertical: false)
                 .transition(.fadeIn)
             }
-            GlyphButton(icon: "paperclip", side: ControlHeight.sm, action: chooseFiles)
-                .appTooltip("Attach files")
-                .accessibilityLabel("Attach files")
+            Spacer(minLength: 0)
+            if let hint {
+                Text(hint)
+                    .font(Typography.caption)
+                    .foregroundStyle(warns ? Theme.warningText : Theme.secondaryText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .contentTransition(.numericText())
+                    .padding(.trailing, Space.sm)
+                    .accessibilityIdentifier("swarm-brief-hint")
+            }
         }
+        .padding(.leading, -Space.sm)
         .disabled(draft.drafting)
     }
 

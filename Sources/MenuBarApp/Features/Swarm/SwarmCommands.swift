@@ -3,7 +3,9 @@ import StationCore
 
 // A swarm's tools: what it can show, what it can copy, and what it can be told to do.
 // They sit at the far end of the rail for the room that is open, at the size the rail has
-// room for, and in the banner of a board opened from a member's chat.
+// room for, and in the banner of a board opened from a member's chat. A room's own band
+// opens its brief, its team and its result and holds Stop and Resume, so the rail leaves
+// those out.
 struct SwarmCommands: View {
     let swarm: Swarm
     // The session whose pane this is: the swarm's coordinator, or one of its members.
@@ -12,6 +14,8 @@ struct SwarmCommands: View {
     let model: SwarmBandModel
     // Only the coordinator's pane stops, resumes and ends the swarm.
     var commands = true
+    // The tools stand on the rail of a room, whose band has the rest.
+    var room = false
     // How many of the tools stand on their own. The rest are behind the more menu.
     var size = RailToolSize.menu
     let note: (_ text: String, _ icon: String) -> Void
@@ -35,15 +39,18 @@ struct SwarmCommands: View {
 
     private var viewTools: [ViewTool] {
         var tools = [
-            ViewTool(panel: .brief, icon: "doc.text", name: "View brief", word: "Brief",
-                     hint: "What this swarm was asked to do"),
-            ViewTool(panel: .team, icon: "person.2", name: "Team", word: "Team",
-                     hint: "Everyone in the swarm and what each one is doing"),
             ViewTool(panel: .changes, icon: "plus.forwardslash.minus", name: "File changes", word: "File changes",
                      hint: "Every file the swarm has changed"),
             ViewTool(panel: .history, icon: "text.bubble", name: "Board history", word: "Board history",
                      hint: "Every post on the board")
         ]
+        guard !room else { return tools }
+        tools.insert(contentsOf: [
+            ViewTool(panel: .brief, icon: "doc.text", name: "View brief", word: "Brief",
+                     hint: "What this swarm was asked to do"),
+            ViewTool(panel: .team, icon: "person.2", name: "Team", word: "Team",
+                     hint: "Everyone in the swarm and what each one is doing")
+        ], at: 0)
         if swarm.isFinished || (swarm.host != nil && swarm.canHandBack) {
             tools.append(ViewTool(panel: .result, icon: "flag", name: "View result", word: "Result",
                                   hint: "What the swarm came to"))
@@ -55,7 +62,7 @@ struct SwarmCommands: View {
     private var branch: String? { swarms?.baseBranch(of: swarm.id) }
 
     var body: some View {
-        let live = commands && !swarm.isFinished
+        let live = commands && !room && !swarm.isFinished
         let paused = live && (swarm.mergesHeld == true || swarm.coordinator?.stoppedAt != nil)
         // A turn waiting for an answer can still be stopped.
         let running = live && swarm.live.contains { swarms?.state(of: $0) == .active }
@@ -181,21 +188,13 @@ struct SwarmCommands: View {
     }
 
     private func resume() {
-        if swarms?.resume(swarm.id) == true {
-            note("Asked the coordinator to resume", "play.fill")
-        } else {
-            dialogs.show(.notice("Could not resume", message: "Check the coordinator's session."))
-        }
+        guard let swarms else { return }
+        SwarmActions.resume(swarm, swarms: swarms, dialogs: dialogs, note: note)
     }
 
     private func stop() {
-        dialogs.show(.confirm("Stop all turns?",
-                              message: "The board, worktrees and merged changes stay here. "
-                                + "Resume asks the coordinator to pick up where the team stopped.",
-                              action: "Stop turns", kind: .primary) {
-            let stopped = swarms?.stopAll(swarm.id) ?? 0
-            note("Stopped \(counted(stopped, "turn"))", "stop.fill")
-        })
+        guard let swarms else { return }
+        SwarmActions.confirmStop(swarm, swarms: swarms, dialogs: dialogs, note: note)
     }
 
     private func end() {

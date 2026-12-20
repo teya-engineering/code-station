@@ -1,45 +1,200 @@
 import SwiftUI
 
-// Where the person is in a short run of steps, such as a dialog that asks for one thing
-// at a time. Each step is a numbered dot and its name, joined by a rule. A step behind
-// the current one wears a tick, the current one is filled, and the ones ahead stay quiet.
+// Where something stands in a short run of stops, such as a dialog that asks for one
+// thing at a time, or a piece of work that moves from a brief to a handover. Each stop is
+// a dot and its name, joined to the next by a rule. A stop that is done wears a tick, the
+// one at work is filled, one that waits on the person wears the attention colour, and the
+// ones ahead stay quiet.
 struct StepTrack: View {
-    let steps: [String]
-    let current: Int
+    struct Stop: Equatable {
+        enum State: Equatable { case ahead, live, needsYou, done }
 
-    var body: some View {
-        HStack(spacing: Space.md) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { index, title in
-                if index > 0 {
-                    Capsule()
-                        .fill(index <= current ? Theme.accent : Theme.border)
-                        .frame(width: Space.xxxl, height: Space.xxs)
-                }
-                HStack(spacing: Space.sm) {
-                    ZStack {
-                        Circle().fill(index <= current ? Theme.accentFill : Theme.field)
-                        Circle().strokeBorder(index <= current ? Color.clear : Theme.border)
-                        Image(systemName: "checkmark")
-                            .font(Typography.micro)
-                            .foregroundStyle(Theme.onFill)
-                            .opacity(index < current ? 1 : 0)
-                        Text("\(index + 1)")
-                            .font(Typography.micro)
-                            .foregroundStyle(index == current ? Theme.onFill : Color.secondary)
-                            .opacity(index < current ? 0 : 1)
-                    }
-                    .frame(width: ControlHeight.xs, height: ControlHeight.xs)
-                    Text(title)
-                        .font(Typography.label)
-                        .foregroundStyle(index == current ? Color.primary : Color.secondary)
-                        .lineLimit(1)
-                }
+        var title: String
+        var state: State
+        // A reading that rides behind the name, such as a clock.
+        var value: String? = nil
+        // The stop is at work, so its dot wears a ring that breathes.
+        var busy = false
+        // Why the stop cannot be opened yet. It dims the stop and becomes its hint.
+        var blocked: String? = nil
+        // What opening the stop shows, as its hint.
+        var hint: String? = nil
+
+        var word: String {
+            switch state {
+            case .ahead: "not reached"
+            case .live: busy ? "working" : "current"
+            case .needsYou: "needs you"
+            case .done: "done"
             }
         }
-        .motion(Motion.control, value: current)
+    }
+
+    // The id a stop wears, so a track too long for its place can sit in a scroll view
+    // that is scrolled to one of its stops. A bare number would also match the rule
+    // drawn before that stop.
+    struct Place: Hashable {
+        let index: Int
+    }
+
+    let stops: [Stop]
+    // The stop whose page is on show. It stands on a plate that slides to the next pick.
+    var selected: Int? = nil
+    // Left nil, the track only reports. Otherwise every stop that is not blocked is a
+    // button that asks for its page.
+    var select: ((Int) -> Void)? = nil
+
+    @Namespace private var plate
+
+    init(stops: [Stop], selected: Int? = nil, select: ((Int) -> Void)? = nil) {
+        self.stops = stops
+        self.selected = selected
+        self.select = select
+    }
+
+    // A plain run of steps: the ones behind the current step are done, and the rest wait.
+    init(steps: [String], current: Int) {
+        stops = steps.enumerated().map { index, title in
+            Stop(title: title, state: index < current ? .done : index == current ? .live : .ahead)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
+                if index > 0 {
+                    Capsule()
+                        .fill(stop.state == .ahead ? Theme.border : Theme.accent)
+                        .frame(width: Space.xxl, height: Space.xxs)
+                        .motion(Motion.draw, value: stop.state)
+                        .accessibilityHidden(true)
+                }
+                StepTrackStop(stop: stop, number: index + 1, selected: selected == index, plate: plate,
+                              action: select.map { pick in { pick(index) } })
+                    .id(Place(index: index))
+            }
+        }
+        .accessibilityElement(children: select == nil ? .ignore : .contain)
+        .accessibilityLabel(summary)
+    }
+
+    private var summary: String {
+        let current = selected ?? stops.firstIndex { $0.state == .live || $0.state == .needsYou }
+        guard let current, stops.indices.contains(current) else { return "Steps" }
+        return "Step \(current + 1) of \(stops.count), \(stops[current].title)"
+    }
+}
+
+private struct StepTrackStop: View {
+    let stop: StepTrack.Stop
+    let number: Int
+    let selected: Bool
+    let plate: Namespace.ID
+    let action: (() -> Void)?
+
+    @State private var hovering = false
+    @State private var completions: Int?
+    @FocusState private var focused: Bool
+
+    private var opens: Bool { action != nil && stop.blocked == nil }
+
+    var body: some View {
+        Group {
+            if let action, stop.blocked == nil {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+                    .focused($focused)
+                    .overlay(FocusRingStroke(focused: focused))
+                    .onPointerHover { hovering = $0 }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            } else {
+                label
+            }
+        }
+        .appTooltip(stop.blocked ?? stop.hint)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(current + 1) of \(steps.count)")
-        .accessibilityValue(steps.indices.contains(current) ? steps[current] : "")
+        .accessibilityLabel(stop.title)
+        .accessibilityValue([stop.word, stop.value].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint(stop.blocked ?? stop.hint ?? "")
+        .accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityIdentifier("step-\(stop.title)")
+        .onChange(of: stop.state) { old, new in
+            if new == .done, old != .done { completions = (completions ?? 0) + 1 }
+        }
+    }
+
+    // The motion sits inside the button's label, since a change a click makes is not
+    // animated from outside it.
+    private var label: some View {
+        HStack(spacing: Space.md) {
+            dot
+            Text(stop.title)
+                .font(Typography.label)
+                .foregroundStyle(stop.state == .ahead ? Color.secondary : Color.primary)
+                .lineLimit(1)
+                .fixedSize()
+            if let value = stop.value {
+                Text(value)
+                    .font(Typography.data)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .contentTransition(.numericText())
+                    .transition(.fadeIn)
+            }
+        }
+        .padding(.leading, Space.sm)
+        .padding(.trailing, Space.lg)
+        .frame(height: ControlHeight.lg)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: Radius.control)
+                    .fill(Theme.field)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.border))
+                    .matchedGeometryEffect(id: "plate", in: plate)
+            } else if hovering && opens {
+                RoundedRectangle(cornerRadius: Radius.control).fill(Theme.field)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
+        .opacity(stop.blocked == nil ? 1 : StepTrackMetrics.blocked)
+        .motion(Motion.control, value: selected)
+        .motion(Motion.control, value: stop.state)
+        .motion(Motion.reveal, value: stop.value == nil)
+        .motion(Motion.hover, value: hovering)
+    }
+
+    private var dot: some View {
+        let fill: Color = switch stop.state {
+        case .ahead: Theme.field
+        case .live, .done: Theme.accentFill
+        case .needsYou: Theme.attention
+        }
+        return ZStack {
+            Circle().fill(fill)
+            Circle().strokeBorder(stop.state == .ahead ? Theme.border : Color.clear)
+            Image(systemName: "checkmark")
+                .font(Typography.micro)
+                .foregroundStyle(Theme.onFill)
+                .opacity(stop.state == .done ? 1 : 0)
+            Text("\(number)")
+                .font(Typography.micro)
+                .foregroundStyle(stop.state == .ahead ? Color.secondary : Theme.onFill)
+                .opacity(stop.state == .done ? 0 : 1)
+        }
+        .frame(width: ControlHeight.xs, height: ControlHeight.xs)
+        .background {
+            // The ring is always there and only breathes while the stop works, so the
+            // dot does not jump when work starts or stops.
+            Breathing(active: stop.busy) {
+                Circle().stroke(fill, lineWidth: Space.xxs)
+            }
+            .padding(-Space.xxs)
+            .opacity(stop.busy ? 1 : 0)
+        }
+        .landingRings(completions, colour: Theme.accent, cornerRadius: ControlHeight.xs,
+                      reach: StepTrackMetrics.ring, single: true)
     }
 }
 

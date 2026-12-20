@@ -451,11 +451,11 @@ struct SwarmBandRenderingTests {
         await waitForLayout(host.view)
         #expect(swarms.openDraft(for: lead.id)?.task == "Add retries.\nTest timeouts.")
         #expect(fixture.begun.isEmpty)
-        try capture(host.view, name: "wizard-brief", reduceMotion: false)
+        try await capture(host.view, name: "wizard-brief", reduceMotion: false, after: .milliseconds(700))
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(await layoutSettles(host.view) { model.step == .team })
         #expect(model.step == .team && fixture.begun.isEmpty)
-        try capture(host.view, name: "wizard-team", reduceMotion: false)
+        try await capture(host.view, name: "wizard-team", reduceMotion: false, after: .milliseconds(700))
         let start = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
@@ -581,6 +581,13 @@ struct SwarmBandRenderingTests {
         host.rootView = screen(draft: draft)
         await waitForLayout(host.view)
         try capture(host.view, name: "canvas-team", reduceMotion: reduceMotion)
+    }
+
+    // A step that has just been turned to is pictured once it has finished arriving.
+    private func capture(_ view: NSView, name: String, reduceMotion: Bool, after wait: Duration) async throws {
+        guard ProcessInfo.processInfo.environment["SWARM_REVIEW_DIRECTORY"] != nil else { return }
+        try await Task.sleep(for: wait)
+        try capture(view, name: name, reduceMotion: reduceMotion)
     }
 
     private func capture(_ view: NSView, name: String, reduceMotion: Bool) throws {
