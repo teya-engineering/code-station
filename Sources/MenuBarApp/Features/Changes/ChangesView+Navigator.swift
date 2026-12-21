@@ -632,7 +632,8 @@ extension ChangesView {
 
     private func row(_ file: GitChange) -> some View {
         let isSelected = model.fileSelection.ids.contains(file.id)
-        return Button {
+        let discardName = file.isUntracked ? "Move to Trash" : "Discard changes"
+        return RowHover { hovering in Button {
             navigatorCursor = ChangesNavigatorItem(root: root, path: file.id)
             navigatorCursorVisible = false
             navigatorFocused = true
@@ -665,6 +666,21 @@ extension ChangesView {
                 viewedMark(viewed)
 
                 counts(file).opacity(viewed == .viewed ? 0.5 : 1)
+
+                // Only this file, even with several picked: the list's menu discards a
+                // selection. The space is kept while hidden, and on a row with only
+                // committed work, so the counts stay in one column.
+                let showsDiscard = hovering && file.hasLocalChanges
+                GlyphButton(icon: file.isUntracked ? "trash" : "arrow.uturn.backward",
+                            side: ControlHeight.xs) {
+                    confirmDiscard([file])
+                }
+                .disabled(model.busy)
+                .appTooltip(discardName)
+                .accessibilityHidden(true)
+                .opacity(showsDiscard ? 1 : 0)
+                .allowsHitTesting(showsDiscard)
+                .motion(Motion.hover, value: showsDiscard)
             }
             .motion(Motion.control, value: viewedState(file, in: root))
             .padding(.horizontal, Space.md)
@@ -682,6 +698,10 @@ extension ChangesView {
         .hoverFill(cornerRadius: Radius.control)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityValue(viewedState(file, in: root)?.spoken ?? "")
+        .accessibilityActions {
+            if file.hasLocalChanges { Button(discardName) { confirmDiscard([file]) } }
+        }
+        }
         .appContextMenu {
             let chosen = model.fileSelection.contextMenuFiles(for: file, in: files)
             // A row with only committed work has nothing to commit or discard, and acting
@@ -902,6 +922,17 @@ extension ChangesView {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
         .appTooltip(file.path)
+    }
+}
+
+// Tracks the pointer over one row on its own, so a row lighting its buttons does not
+// draw the whole Changes screen again.
+private struct RowHover<Content: View>: View {
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var hovering = false
+
+    var body: some View {
+        content(hovering).onPointerHover { hovering = $0 }
     }
 }
 
