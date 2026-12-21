@@ -362,6 +362,7 @@ struct DesignConversation: View {
                 WaitingNotice(since: waitingSince,
                               tasks: runner.backgroundTasks(sessionID),
                               isStale: runner.waitIsStale(sessionID),
+                              onLeftoverWakeup: runner.waitIsOnLeftoverWakeup(sessionID),
                               agentTitle: session.agent.title,
                               command: { store.messages(of: session.id).shellCommand(for: $0) },
                               onKeepWaiting: {

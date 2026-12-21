@@ -311,6 +311,10 @@ package final class SessionRunner {
     // to stop reading as a live session and start asking for someone.
     package func waitIsStale(_ sessionID: UUID) -> Bool { records[sessionID]?.wait?.isStale ?? false }
 
+    package func waitIsOnLeftoverWakeup(_ sessionID: UUID) -> Bool {
+        records[sessionID]?.wait?.onLeftoverWakeup ?? false
+    }
+
     // The answer to a long wait that says it is fine: a test suite or a build can run well
     // past the deadline and still end. Once someone has said so, the row stops asking for
     // them and the clock starts again, so a task that still has not reported asks again.
@@ -441,6 +445,11 @@ package final class SessionRunner {
         // Stored rather than worked out from `since` on demand: a row redraws when what it
         // reads changes, and a deadline passing on its own changes nothing it can see.
         package var isStale = false
+        // Whether the only thing left holding the turn open is a wakeup set before the
+        // last background task ended. An agent often sets a wakeup as a fallback while it
+        // waits on a task, then forgets to call it off once the task reports back, so the
+        // turn sits open on a timer that has nothing left to check.
+        package var onLeftoverWakeup = false
     }
 
     // The canvas reports its own width as it is resized. Sub-pixel changes would rewrite
@@ -2186,7 +2195,8 @@ package final class SessionRunner {
                 }
 
             case .wakeup(let due):
-                turn.wakeup = due.map { (task: BackgroundTask.wakeup(at: $0), due: $0) }
+                turn.wakeup = due.map { (task: BackgroundTask.wakeup(at: $0), due: $0, setAt: Date()) }
+                if turn.waitingOnTasks { syncWait(turn, sessionID: sessionID) }
 
             case .cronScheduled(let job):
                 turn.cronJobs.removeAll { $0.id == job.id }
@@ -2353,7 +2363,7 @@ package final class SessionRunner {
                     recordAgentTask(completedAgent, turn: turn, sessionID: sessionID)
                     turn.pendingTasks.removeAll { $0.id == completedAgent.task.id }
                     records[sessionID]?.agentsAtWork.remove(completedAgent.task.id)
-                    if turn.waitingOnTasks { records[sessionID]?.wait?.tasks = turn.holdsFor }
+                    if turn.waitingOnTasks { syncWait(turn, sessionID: sessionID) }
                 }
                 if !instantEditIDs.contains(id) || id == firstInstantEditID {
                     noteWhatWasWritten(
@@ -2449,7 +2459,7 @@ package final class SessionRunner {
                     turn.pendingTasks[index] = record.task
                 }
                 if record.state == .running { records[sessionID]?.agentsAtWork.insert(task.id) }
-                if turn.waitingOnTasks { records[sessionID]?.wait?.tasks = turn.holdsFor }
+                if turn.waitingOnTasks { syncWait(turn, sessionID: sessionID) }
 
             case .agentTaskFinished(let id, let state, let report):
                 guard var record = turn.agentTasks[id] else { continue }
@@ -2457,9 +2467,10 @@ package final class SessionRunner {
                 record.report = report
                 record.finishedAt = Date()
                 recordAgentTask(record, turn: turn, sessionID: sessionID)
+                if turn.pendingTasks.contains(where: { $0.id == id }) { turn.lastTaskEndedAt = Date() }
                 turn.pendingTasks.removeAll { $0.id == id }
                 records[sessionID]?.agentsAtWork.remove(id)
-                if turn.waitingOnTasks { records[sessionID]?.wait?.tasks = turn.holdsFor }
+                if turn.waitingOnTasks { syncWait(turn, sessionID: sessionID) }
 
             case .backgroundTasks(let tasks):
                 let started = Dictionary(turn.pendingTasks.map { ($0.id, $0.startedAt) },
@@ -2490,12 +2501,13 @@ package final class SessionRunner {
                     record.task = task
                     recordAgentTask(record, turn: turn, sessionID: sessionID)
                 }
+                if !Set(started.keys).isSubset(of: liveIDs) { turn.lastTaskEndedAt = Date() }
                 turn.pendingTasks = named
                 records[sessionID]?.agentsAtWork = Set(named.map(\.id)).union(
                     turn.agentTasks.values.filter { $0.state == .running }.map { $0.task.id })
                 // A wait can outlast the task that started it: one of several ending is
                 // not the end of the wait, and the row has to say what is left.
-                if turn.waitingOnTasks { records[sessionID]?.wait?.tasks = turn.holdsFor }
+                if turn.waitingOnTasks { syncWait(turn, sessionID: sessionID) }
 
             case .streamError(let message):
                 turn.lastStreamError = message
@@ -2553,9 +2565,10 @@ package final class SessionRunner {
                     let alreadyWaiting = turn.waitingOnTasks
                     turn.waitingOnTasks = true
                     if alreadyWaiting {
-                        records[sessionID]?.wait?.tasks = turn.holdsFor
+                        syncWait(turn, sessionID: sessionID)
                     } else {
-                        records[sessionID]?.wait = Wait(tasks: turn.holdsFor, since: Date())
+                        records[sessionID]?.wait = Wait(tasks: turn.holdsFor, since: Date(),
+                                                        onLeftoverWakeup: turn.onLeftoverWakeup)
                     }
                     setState(.waiting, for: sessionID)
                     if !alreadyWaiting { startWaitWatchdog(sessionID, token: turn.token) }
@@ -2700,6 +2713,11 @@ package final class SessionRunner {
     // Lets go of the hold that kept a turn's process alive for its background tasks,
     // whether because the CLI moved again, a prompt went down the open pipe, or the wait
     // was ended by hand.
+    private func syncWait(_ turn: Turn, sessionID: UUID) {
+        records[sessionID]?.wait?.tasks = turn.holdsFor
+        records[sessionID]?.wait?.onLeftoverWakeup = turn.onLeftoverWakeup
+    }
+
     private func endHold(_ turn: Turn, sessionID: UUID) {
         turn.waitingOnTasks = false
         records[sessionID]?.wait = nil
@@ -3247,7 +3265,15 @@ package final class SessionRunner {
         // The background tasks the CLI says are still running, in the order it sent them.
         package var pendingTasks: [BackgroundTask] = []
         // The wakeup the agent has scheduled, kept until the turn it starts begins.
-        package var wakeup: (task: BackgroundTask, due: Date)?
+        package var wakeup: (task: BackgroundTask, due: Date, setAt: Date)?
+        // When a background task last left the running list, which is what tells a wakeup
+        // set as a fallback for that task apart from one set for its own sake.
+        package var lastTaskEndedAt: Date?
+        package var onLeftoverWakeup: Bool {
+            guard let wakeup, pendingTasks.isEmpty, cronJobs.isEmpty,
+                  let lastTaskEndedAt else { return false }
+            return lastTaskEndedAt > wakeup.setAt
+        }
         // The jobs the agent has put on a schedule, kept until they are called off or, for
         // a one-off, until the turn it starts begins.
         package var cronJobs: [CronJob] = []

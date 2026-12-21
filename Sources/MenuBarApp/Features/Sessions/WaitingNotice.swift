@@ -13,6 +13,9 @@ struct WaitingNotice: View {
     // Past the runner's deadline the session reads NEEDS YOU, so the card has to say that
     // it is the thing asking, not go on reading like calm progress.
     let isStale: Bool
+    // The work the check-in was set to watch has already reported back, so the only
+    // thing the turn is waiting on is a timer the agent forgot to call off.
+    let onLeftoverWakeup: Bool
     let agentTitle: String
     // Looked up rather than passed in already resolved: the answer costs a walk back
     // through the transcript, and the card is only on screen after minutes of waiting.
@@ -40,11 +43,13 @@ struct WaitingNotice: View {
             let quiet = RelativeTime.duration(since: since)
             return tasks.count == 1 ? "Task quiet for \(quiet)" : "\(tasks.count) tasks quiet for \(quiet)"
         }
+        if onLeftoverWakeup { return "Only a leftover check-in is left" }
         return tasks.count == 1 ? "Waiting on a background task" : "Waiting on \(tasks.count) background tasks"
     }
 
     private var consequence: String {
-        tasks.count == 1 ? "Ending the turn also stops this task." : "Ending the turn also stops these tasks."
+        if onLeftoverWakeup { return "Ending the turn cancels the check-in." }
+        return tasks.count == 1 ? "Ending the turn also stops this task." : "Ending the turn also stops these tasks."
     }
 
     private var explainer: String {
@@ -52,6 +57,9 @@ struct WaitingNotice: View {
             return tasks.count == 1
                 ? "It may be stuck. Keep waiting to check again later, or end the turn to stop it."
                 : "They may be stuck. Keep waiting to check again later, or end the turn to stop them."
+        }
+        if onLeftoverWakeup {
+            return "The work it was set to check on has finished, so it has nothing left to do. End the turn to cancel it, or send a message."
         }
         return tasks.count == 1
             ? "\(agentTitle) has replied and will resume when this finishes. Ending the turn stops it. You can also send a message."
@@ -88,7 +96,8 @@ struct WaitingNotice: View {
             .frame(minHeight: 28 * textScale)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(tasks) { task in
-                    WaitingTaskRow(task: task, command: command(task))
+                    WaitingTaskRow(task: task, command: command(task),
+                                   notNeeded: onLeftoverWakeup && !isStale)
                 }
             }
             .padding(.leading, indent)
@@ -105,6 +114,7 @@ struct WaitingNotice: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
         .motion(Motion.reveal, value: isStale)
+        .motion(Motion.reveal, value: onLeftoverWakeup)
         .onAppear { AccessibilityNotification.Announcement(title).post() }
         .onChange(of: isStale) { _, stale in
             if stale { AccessibilityNotification.Announcement(title).post() }
@@ -154,6 +164,7 @@ private struct WaitingTaskRow: View {
     @FocusState private var focused: Bool
     let task: StationCore.BackgroundTask
     let command: String?
+    let notNeeded: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
@@ -205,12 +216,14 @@ private struct WaitingTaskRow: View {
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: Space.xs) {
-                Circle().fill(Theme.attention).frame(width: 5, height: 5)
+                Circle().fill(notNeeded ? Theme.border : Theme.attention).frame(width: 5, height: 5)
                     .accessibilityHidden(true)
-                Text("Pending")
+                Text(notNeeded ? "Not needed" : "Pending")
+                    .contentTransition(.opacity)
             }
             .font(.system(size: Typography.Size.caption * textScale))
-            .foregroundStyle(Theme.attentionText)
+            .foregroundStyle(notNeeded ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.attentionText))
+            .motion(Motion.control, value: notNeeded)
             .fixedSize()
         }
         .padding(.horizontal, Space.sm)

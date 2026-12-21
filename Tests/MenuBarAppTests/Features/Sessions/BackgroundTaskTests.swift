@@ -588,6 +588,52 @@ struct BackgroundTaskTests {
         #expect(!fixture.runner.waitIsStale(fixture.session.id))
     }
 
+    // A wakeup set as a fallback while a task ran outlives the task when the agent forgets
+    // to call it off, and the wait has to say the timer is all that is left.
+    @MainActor @Test func aWakeupSetBeforeItsTaskEndedIsLeftOver() async throws {
+        let fixture = try turn(script: """
+        printf '%s\\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t1","task_type":"local_agent","description":"redesign"}]}'
+
+        """ + Self.schedulesWakeup(at: Self.farFuture) + Self.taskEndsAndTheAgentAnswers + """
+        cat > /dev/null
+        """)
+        defer { fixture.tearDown() }
+        #expect(await waitUntil { fixture.runner.backgroundTasks(fixture.session.id).count == 2 })
+        #expect(!fixture.runner.waitIsOnLeftoverWakeup(fixture.session.id))
+
+        try Data().write(to: fixture.scratch.path("finish"))
+
+        #expect(await waitUntil { fixture.runner.waitIsOnLeftoverWakeup(fixture.session.id) })
+        #expect(fixture.runner.state(fixture.session.id) == .waiting)
+    }
+
+    // A wakeup set once the task is done is the agent planning its next check, not a
+    // fallback it forgot.
+    @MainActor @Test func aWakeupSetAfterTheTaskEndedIsNotLeftOver() async throws {
+        let fixture = try turn(script: """
+        printf '%s\\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t1","task_type":"local_agent","description":"redesign"}]}'
+        printf '%s\\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
+
+        """ + Self.schedulesWakeup(at: Self.farFuture) + """
+        cat > /dev/null
+        """)
+        defer { fixture.tearDown() }
+
+        #expect(await waitUntil { fixture.runner.state(fixture.session.id) == .waiting })
+        #expect(!fixture.runner.waitIsOnLeftoverWakeup(fixture.session.id))
+    }
+
+    // The task ends when the test says so, and the CLI runs the follow-up turn it always
+    // runs for a finished task.
+    private static let taskEndsAndTheAgentAnswers = """
+    wait_for "$folder/finish"
+    printf '%s\\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
+    printf '%s\\n' '{"type":"system","subtype":"init","session_id":"abc-123"}'
+    printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"all in"}]}}'
+    printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"all in"}'
+
+    """
+
     // MARK: - Waiting for a scheduled job
 
     @Test func readsAScheduledJob() {
