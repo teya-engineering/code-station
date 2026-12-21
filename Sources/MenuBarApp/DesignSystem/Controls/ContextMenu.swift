@@ -423,18 +423,19 @@ extension EnvironmentValues {
     // True on the label of a menu button while the menu it opened is on screen, so a
     // control can show that the open menu is its own.
     @Entry var menuIsOpen = false
+    @Entry var menuChevronEdge: VerticalEdge = .bottom
 }
 
-// The mark on a control that hangs a menu under itself. It turns over while the menu is
-// open, so the pill and the menu read as one thing unfolding.
+// Point towards the menu at rest and turn back while it is open.
 struct MenuChevron: View {
     var size: CGFloat = 9
     var tint: Color = .secondary
 
     @Environment(\.menuIsOpen) private var open
+    @Environment(\.menuChevronEdge) private var edge
 
     var body: some View {
-        Image(systemName: "chevron.down")
+        Image(systemName: edge == .top ? "chevron.up" : "chevron.down")
             .font(.system(size: size, weight: .semibold))
             .foregroundStyle(tint)
             .rotationEffect(.degrees(open ? 180 : 0))
@@ -1006,6 +1007,9 @@ private struct MenuCardGrid: View {
         }
         .padding(.horizontal, Space.md)
         .padding(.vertical, Space.xxs)
+        // The flexible columns need the same room as the two tiles in Add, even
+        // when there is no update row to give the menu its width.
+        .frame(minWidth: UnfoldingMenuMetrics.width)
     }
 }
 

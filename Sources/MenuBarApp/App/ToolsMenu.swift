@@ -40,7 +40,7 @@ private struct ToolsMenuModifier: ViewModifier {
     @Environment(AppSettings.self) private var settings
 
     func body(content: Content) -> some View {
-        content.appMenu(edge: edge, refreshOnOpen: { await docker.refresh() }) { entries }
+        content.appMenu(edge: edge, showsFocusRing: true, refreshOnOpen: { await docker.refresh() }) { entries }
     }
 
     private var entries: [MenuEntry] {

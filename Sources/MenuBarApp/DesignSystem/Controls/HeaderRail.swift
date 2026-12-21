@@ -119,6 +119,9 @@ struct HeaderRailButton: View {
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: hovering)
         .motion(Motion.hover, value: state)
+        .onChange(of: state) { _, state in
+            if action == nil && state == .open { actOuts += 1 }
+        }
         .appTooltip(delay: .zero, isFocused: focused) {
             Tooltip(title: label, subtitle: hint, tint: tool?.tint.colour, glides: true)
         }

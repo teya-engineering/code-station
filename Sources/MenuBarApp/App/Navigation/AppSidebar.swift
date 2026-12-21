@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 import StationCore
 
-// The left navigation for the whole window: every project with its sessions, plus a
-// pinned button that opens the app's tools and settings.
+// Projects and sessions scroll above the pinned actions at the foot of the sidebar.
 struct AppSidebar: View {
     let skills: SkillsManager
     let tools: ToolsMenuActions
@@ -1458,21 +1457,7 @@ struct AppSidebar: View {
             }
             if showsOrphanedWorktreesStrip { OrphanedWorktreesStrip() }
 
-            HStack(spacing: Space.md) {
-                ActionButton(title: "Add", height: ControlHeight.xl, size: Typography.Size.body, fills: true)
-                    .appMenu(edge: .top, matchWidth: true, addMenu)
-                    .accessibilityLabel("Add a project, workspace, or task")
-
-                ActionButton(title: "Tools", tone: .outlined, height: ControlHeight.xl,
-                             size: Typography.Size.body, icon: "square.grid.2x2", fills: true) {
-                    store.selectTools()
-                }
-                .accessibilityLabel("Open the tools")
-
-                SettingsButton(showsUpdate: skills.updateCount > 0
-                               || appUpdates.availableRelease != nil)
-                    .toolsMenu(tools, skills: skills, edge: .top)
-            }
+            footerActions
 
             if !runner.catalog.available {
                 Text("\(runner.catalog.agent.title) was not found on PATH.")
@@ -1480,15 +1465,55 @@ struct AppSidebar: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, Space.lg)
-        .padding(.top, Space.lg)
-        .padding(.bottom, Space.lg)
+        .padding(Space.lg)
         .motion(Motion.reveal, value: cleanup.status.waiting.isEmpty)
         .motion(Motion.reveal, value: cleanup.status.forced.isEmpty)
         .motion(Motion.reveal, value: cleanup.status.deletion == nil)
         .motion(Motion.reveal, value: oldSessions.summary.sessions > 0)
         .motion(Motion.reveal, value: cleanup.workspaceRemoval == nil)
         .onChange(of: appSettings.cleanupRule) { _, _ in cleanupHighlight = nil }
+    }
+
+    private var footerActions: some View {
+        let inTools = switch store.selection {
+        case .tools, .tool: true
+        default: false
+        }
+        let hasUpdate = skills.updateCount > 0 || appUpdates.availableRelease != nil
+
+        return HStack(spacing: Space.xs) {
+            ActionButton(title: "Add", tone: .green, size: Typography.Size.body,
+                         icon: "plus", disclosure: true, fills: true)
+                .environment(\.menuChevronEdge, .top)
+                .appMenu(edge: .top, showsFocusRing: true, addMenu)
+                .accessibilityLabel("Add a project, workspace, or task")
+
+            ActionButton(title: "Tools", tone: .toolbar(selected: inTools), size: Typography.Size.body,
+                         icon: inTools ? "square.grid.2x2.fill" : "square.grid.2x2", fills: true,
+                         action: store.selectTools)
+                .sidebarFocusRing()
+                .motion(Motion.control, value: inTools)
+                .accessibilityLabel("Open the tools")
+                .accessibilityAddTraits(inTools ? .isSelected : [])
+
+            HeaderRailDivider()
+
+            HeaderRailMenuButton(icon: "gearshape", label: "Tools and settings",
+                                 hint: hasUpdate ? "Update available" : nil)
+                .padding(.horizontal, Space.xs)
+                .overlay(alignment: .topTrailing) {
+                    if hasUpdate {
+                        UpdateIndicator()
+                            .padding(Space.xxs)
+                            .allowsHitTesting(false)
+                            .transition(.fadeIn)
+                    }
+                }
+                .toolsMenu(tools, skills: skills, edge: .top)
+                .accessibilityLabel(hasUpdate ? "Tools and settings, update available" : "Tools and settings")
+        }
+        .padding(Space.xs)
+        .cardSurface(cornerRadius: Radius.floating)
     }
 
     // When cleanup looks after orphans they are counted in its card. Otherwise this is
@@ -1534,7 +1559,7 @@ struct AppSidebar: View {
                 }
             ]),
             .init(label: "New task", icon: "bolt.fill",
-                  subtitle: "A saved prompt you can run any time.") {
+                  subtitle: "Save a prompt to run later.") {
                 sheet = .newTask
             }
         ]))]
@@ -1757,30 +1782,6 @@ extension View {
         self.focused(focused)
             .focusEffectDisabled()
             .overlay(FocusRingStroke(focused: focused.wrappedValue))
-    }
-}
-
-// The square that closes the footer row. Everything the app can be set up with lives
-// behind it, so the rail beside it belongs entirely to the projects.
-private struct SettingsButton: View {
-    let showsUpdate: Bool
-
-    @State private var hovering = false
-
-    var body: some View {
-        Image(systemName: "gearshape")
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(.secondary)
-            .frame(width: 38, height: 38)
-            .surface(hovering ? Theme.field : Theme.card, cornerRadius: Radius.card)
-            .overlay(alignment: .topTrailing) {
-                if showsUpdate { UpdateIndicator().offset(x: 3, y: -3) }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
-            .hoverLift(hovering, amount: Motion.smallLift)
-            .appTooltip("Tools and settings")
-            .onPointerHover { hovering = $0 }
-            .accessibilityLabel("Tools and settings")
     }
 }
 

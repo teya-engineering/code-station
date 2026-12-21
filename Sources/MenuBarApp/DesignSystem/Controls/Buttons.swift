@@ -39,6 +39,8 @@ enum ButtonTone {
     // a column of them stays quiet. It gains its card and border once `outlined`, which
     // the row passes while it is under the pointer.
     case quiet(outlined: Bool = false)
+    // The toolbar supplies the surface. Only the current destination needs a fill.
+    case toolbar(selected: Bool)
 }
 
 struct ActionButton: View {
@@ -136,6 +138,7 @@ struct ActionButton: View {
         case .outlined, .sunken: Color.primary
         case .caution(let marked): lit || marked ? Theme.warningText : Color.primary
         case .quiet: lit ? Color.primary : Color.secondary
+        case .toolbar(let selected): selected ? Theme.accent : Color.primary
         }
     }
 
@@ -153,12 +156,14 @@ struct ActionButton: View {
         case .sunken: lit ? Theme.border : Theme.field
         case .caution: lit ? Theme.warningBackground : Theme.card
         case .quiet(let outlined): lit || outlined ? Theme.card : .clear
+        case .toolbar(let selected):
+            selected ? Theme.accent.opacity(lit ? 0.18 : 0.12) : lit ? Theme.field : .clear
         }
     }
 
     private var stroke: Color {
         switch tone {
-        case .dark, .green, .plan, .danger, .attention: .clear
+        case .dark, .green, .plan, .danger, .attention, .toolbar: .clear
         case .attentionOutlined: Theme.attention.opacity(0.38)
         case .dangerOutlined: Theme.deletion.opacity(0.45)
         case .outlined, .sunken: Theme.border
