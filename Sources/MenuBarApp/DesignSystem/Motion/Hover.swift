@@ -92,6 +92,75 @@ private struct SelfTrackedHoverLift: ViewModifier {
     }
 }
 
+// Keeps the pointer state for one row inside the row, so a row lighting its buttons
+// does not draw the whole list again, as it would if the list kept the state.
+struct RowHover<Content: View>: View {
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var hovering = false
+
+    var body: some View {
+        content(hovering).onPointerHover { hovering = $0 }
+    }
+}
+
+// A button that keeps its place in a row but shows only while the row is hovered, such
+// as a discard glyph that always asks first. It fades in place, and while hidden it takes
+// no clicks and no keyboard focus, so Tab never lands on a button that cannot be seen.
+// A menu button uses `.appMenu(revealedOnHover:)` instead, which holds the same way.
+extension View {
+    func shownOnHover(_ hovering: Bool) -> some View {
+        modifier(ShownOnHover(hovering: hovering))
+    }
+}
+
+private struct ShownOnHover: ViewModifier {
+    let hovering: Bool
+
+    @Environment(DialogPresenter.self) private var dialogs: DialogPresenter?
+    @State private var heldForDialog = false
+    @State private var heldAfterClose = false
+    @State private var pointerWatch: Any?
+
+    // A dialog covers the window, so the row reads the pointer as gone while it is up and
+    // only looks again when the pointer moves. Holding through the dialog and until that
+    // move keeps the button from vanishing from under a pointer that never left.
+    private var shown: Bool { hovering || heldForDialog || heldAfterClose }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .motion(Motion.hover, value: shown)
+            .allowsHitTesting(shown)
+            .focusable(shown)
+            .onChange(of: dialogs?.current != nil) { _, dialogUp in
+                if dialogUp && shown {
+                    heldForDialog = true
+                } else if !dialogUp && heldForDialog {
+                    heldForDialog = false
+                    holdUntilPointerMoves()
+                }
+            }
+            .onDisappear(perform: releaseHold)
+    }
+
+    private func holdUntilPointerMoves() {
+        releaseHold()
+        heldAfterClose = true
+        pointerWatch = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .scrollWheel]) { event in
+            // Released on the next turn, so the row has read this same move first and
+            // the button does not fade out and straight back in.
+            DispatchQueue.main.async { releaseHold() }
+            return event
+        }
+    }
+
+    private func releaseHold() {
+        if let pointerWatch { NSEvent.removeMonitor(pointerWatch) }
+        pointerWatch = nil
+        heldAfterClose = false
+    }
+}
+
 // Whether the pointer is over a control right now. A surface that answers a press
 // anywhere on itself, such as the folded design panel opening, reads this so a press
 // meant for a button inside it is left to that button. Every button, pill and row

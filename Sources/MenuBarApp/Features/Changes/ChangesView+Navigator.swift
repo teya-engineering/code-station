@@ -670,17 +670,14 @@ extension ChangesView {
                 // Only this file, even with several picked: the list's menu discards a
                 // selection. The space is kept while hidden, and on a row with only
                 // committed work, so the counts stay in one column.
-                let showsDiscard = hovering && file.hasLocalChanges
                 GlyphButton(icon: file.isUntracked ? "trash" : "arrow.uturn.backward",
                             side: ControlHeight.xs) {
-                    confirmDiscard([file])
+                    discard(file)
                 }
                 .disabled(model.busy)
                 .appTooltip(discardName)
                 .accessibilityHidden(true)
-                .opacity(showsDiscard ? 1 : 0)
-                .allowsHitTesting(showsDiscard)
-                .motion(Motion.hover, value: showsDiscard)
+                .shownOnHover(hovering && file.hasLocalChanges)
             }
             .motion(Motion.control, value: viewedState(file, in: root))
             .padding(.horizontal, Space.md)
@@ -699,7 +696,7 @@ extension ChangesView {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityValue(viewedState(file, in: root)?.spoken ?? "")
         .accessibilityActions {
-            if file.hasLocalChanges { Button(discardName) { confirmDiscard([file]) } }
+            if file.hasLocalChanges { Button(discardName) { discard(file) } }
         }
         }
         .appContextMenu {
@@ -725,6 +722,13 @@ extension ChangesView {
                 .item(multiple ? "Discard Changes in \(targets.count) Files…" : "Discard Changes",
                       kind: .destructive) { confirmDiscard(targets) }]
         }
+    }
+
+    // A row compared with the remote merges in the branch's commits, so its kind and old
+    // path can describe a file git status does not see. Discard acts on the local entry.
+    private func discard(_ file: GitChange) {
+        guard let local = localFiles.first(where: { $0.id == file.id }) else { return }
+        confirmDiscard([local])
     }
 
     private func commitCheckbox(_ file: GitChange) -> some View {
@@ -922,17 +926,6 @@ extension ChangesView {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
         .appTooltip(file.path)
-    }
-}
-
-// Tracks the pointer over one row on its own, so a row lighting its buttons does not
-// draw the whole Changes screen again.
-private struct RowHover<Content: View>: View {
-    @ViewBuilder let content: (Bool) -> Content
-    @State private var hovering = false
-
-    var body: some View {
-        content(hovering).onPointerHover { hovering = $0 }
     }
 }
 

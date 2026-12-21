@@ -227,8 +227,10 @@ struct InlineMenuLink: View {
 }
 
 // A square button holding one glyph: the overflow menu at the end of a row, a close, a
-// settings cog. Destructive actions live behind the overflow rather than in the row, so
-// this is the only icon-only button the layouts use.
+// settings cog. This is the only icon-only button the layouts use. Destructive actions
+// live behind the overflow rather than in the row, unless they always ask first in a
+// dialog, such as discarding a file's changes. Such a glyph shows only on hover, through
+// `.shownOnHover`.
 struct GlyphButton: View {
     let icon: String
     var side: CGFloat = ControlHeight.md
