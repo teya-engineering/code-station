@@ -9,6 +9,8 @@ struct SideBySideDiff: View {
     let expand: (String, DiffExpandDirection) -> Void
     // The language the file's code is coloured as, nil for plain text.
     var language: CodeLanguage? = nil
+    // Where the file was before a rename, so the old column is coloured as what it was.
+    var renamedFrom: String? = nil
     // What hangs under a row, keyed by the id of the diff line it follows: the review
     // comments placed there, and the comment being written if it is about those lines.
     var threads: [Int: AnyView] = [:]
@@ -30,18 +32,20 @@ struct SideBySideDiff: View {
     // The lines a reveal washes in amber for a beat, and the wait before the wash fades.
     @State private var flashing: Set<String> = []
     @State private var flashFade: Task<Void, Never>?
+    @State private var paint = SideBySidePaint()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let space = "sideBySideRows"
 
     var body: some View {
-        // Huge diffs are not coloured, as in the unified view.
-        let codeLanguage = lines.reduce(0) { $0 + $1.text.utf8.count } <= CodeHighlight.sizeLimit ? language : nil
+        paint.update(lines: lines, marks: marks, language: language,
+                     oldLanguage: renamedFrom.map { CodeLanguage(path: $0) } ?? language)
+        let covered = picked.union(dragged)
         return GeometryReader { geometry in
           ScrollViewReader { proxy in
             ScrollView([.vertical, .horizontal]) {
                 LazyVStack(spacing: 0) {
-                    ForEach(DiffComparisonRow.align(lines)) { row in
+                    ForEach(paint.rows) { row in
                         if let gap = row.left?.gap {
                             HStack {
                                 ForEach([DiffExpandDirection.up, .all, .down], id: \.self) { direction in
@@ -57,9 +61,9 @@ struct SideBySideDiff: View {
                                 .background(Theme.field)
                         } else {
                             HStack(alignment: .top, spacing: 0) {
-                                cell(row.left, number: row.oldNumber, language: codeLanguage,
+                                cell(row.left, number: row.oldNumber, side: .old, covered: covered,
                                      anchor: anchor(row.left, side: .old, number: row.oldNumber))
-                                cell(row.right, number: row.newNumber, language: codeLanguage,
+                                cell(row.right, number: row.newNumber, side: .new, covered: covered,
                                      anchor: anchor(row.right, side: .new, number: row.newNumber))
                             }
                             ForEach(rowThreads(row), id: \.self) { id in
@@ -186,13 +190,14 @@ struct SideBySideDiff: View {
         }
     }
 
-    private func cell(_ line: DiffLine?, number: Int?, language: CodeLanguage?,
+    // `covered` is the picked lines and any drag in progress.
+    private func cell(_ line: DiffLine?, number: Int?, side: ReviewSide, covered: Set<String>,
                       anchor: DiffAnchor? = nil) -> some View {
-        let isPicked = anchor.map { !picked.union(dragged).isDisjoint(with: DiffComments.keys($0)) } == true
+        let isPicked = anchor.map { covered.contains(DiffComments.key($0)) } == true
         return HStack(alignment: .top, spacing: Space.md) {
             self.number(number, anchor: anchor)
             Text(line.map { String($0.text.prefix(1)) } ?? "").frame(width: 10)
-            Text(Self.code(line, marks: marks, language: language))
+            Text(paint.code(line, side: side))
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -221,6 +226,52 @@ struct SideBySideDiff: View {
         }
         .overlay(alignment: .trailing) { Hairline(Theme.border, axis: .vertical) }
         .accessibilityLabel(line == nil ? "No corresponding line" : line!.text)
+    }
+}
+
+// The rows and their coloured code, worked out once per diff. Picking lines, dragging
+// down the numbers and the reveal flash all draw the view again without changing any
+// of it, and tokenizing every visible line on each of those passes makes a drag stutter.
+@MainActor private final class SideBySidePaint {
+    private(set) var rows: [DiffComparisonRow] = []
+    private var lines: [DiffLine] = []
+    private var marks: [Int: [NSRange]] = [:]
+    private var coloured = false
+    private var language: CodeLanguage?
+    private var oldLanguage: CodeLanguage?
+    private var code: [Key: AttributedString] = [:]
+
+    private struct Key: Hashable {
+        let id: Int
+        let old: Bool
+    }
+
+    func update(lines: [DiffLine], marks: [Int: [NSRange]], language: CodeLanguage?,
+                oldLanguage: CodeLanguage?) {
+        guard lines != self.lines || marks != self.marks
+                || language != self.language || oldLanguage != self.oldLanguage else { return }
+        if lines != self.lines {
+            rows = DiffComparisonRow.align(lines)
+            coloured = DiffText.colours(lines)
+        }
+        self.lines = lines
+        self.marks = marks
+        self.language = language
+        self.oldLanguage = oldLanguage
+        code = [:]
+    }
+
+    // A context line sits in both columns and is only coloured twice when a rename
+    // gives the two columns different languages.
+    func code(_ line: DiffLine?, side: ReviewSide) -> AttributedString {
+        guard let line else { return AttributedString(" ") }
+        let old = side == .old && oldLanguage != language
+        let key = Key(id: line.id, old: old)
+        if let cached = code[key] { return cached }
+        let result = SideBySideDiff.code(line, marks: marks,
+                                         language: coloured ? (old ? oldLanguage : language) : nil)
+        code[key] = result
+        return result
     }
 }
 

@@ -998,13 +998,13 @@ struct ChangesView: View {
         } else if mode == .changes, appSettings.changesDiffLayout == .sideBySide, let diff = model.diff {
             if let review {
                 SideBySideDiff(lines: diff.lines, marks: model.diffMarks, expand: expand,
-                               language: shownFile.flatMap(language),
+                               language: shownFile.flatMap(language), renamedFrom: shownFile?.originalPath,
                                threads: threadViews(review, placed), picked: pickedKeys, fresh: shownFreshKeys,
                                onLine: { pickLine($0, extending: $1) }, onRange: { pickRange($0) },
                                reveal: revealedLine(placed))
             } else {
                 SideBySideDiff(lines: diff.lines, marks: model.diffMarks, expand: expand,
-                               language: shownFile.flatMap(language))
+                               language: shownFile.flatMap(language), renamedFrom: shownFile?.originalPath)
             }
         } else if let diffText = model.diffText {
             if mode == .changes, let review {
@@ -1217,8 +1217,9 @@ struct ChangesView: View {
     // headings, so only a single file's diff has a language to name here.
     private func renderDiff() {
         guard let diff = model.diff, !diff.lines.isEmpty else { return }
+        let file = mode == .changes ? shownFile : nil
         model.renderDiff(
-            language: (mode == .changes ? shownFile : nil).flatMap(language),
+            language: file.flatMap(language), renamedFrom: file?.originalPath,
             scale: appSettings.textSize.scale, numbered: mode == .changes,
             comments: mode == .changes ? diffComments(for: shownFile, lines: diff.lines) : nil)
     }

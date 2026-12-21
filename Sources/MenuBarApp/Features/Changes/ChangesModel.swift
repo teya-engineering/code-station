@@ -313,17 +313,18 @@ final class ChangesModel {
             return
         }
         diffScroll = !recheckList && diffFileID == file.id ? .hold : .top
-        await showDiff(loaded, of: file.id, language: CodeLanguage(path: file.path), scale: screen.textScale(),
+        await showDiff(loaded, of: file.id, language: CodeLanguage(path: file.path), renamedFrom: file.originalPath,
+                       scale: screen.textScale(),
                        comments: screen.comments(file, loaded.lines))
     }
 
-    func renderDiff(language: CodeLanguage?, scale: CGFloat, numbered: Bool,
+    func renderDiff(language: CodeLanguage?, renamedFrom: String?, scale: CGFloat, numbered: Bool,
                     comments: DiffComments?) {
         guard let diff, !diff.lines.isEmpty else { return }
         let lines = diff.lines
         renderTask?.cancel()
         renderTask = Task {
-            let built = await DiffText.build(lines, language: language, scale: scale,
+            let built = await DiffText.build(lines, language: language, renamedFrom: renamedFrom, scale: scale,
                                              numbered: numbered, comments: comments)
             guard !Task.isCancelled, self.diff?.lines == lines else { return }
             diffText = built.text
@@ -335,11 +336,11 @@ final class ChangesModel {
     // A newly read file replaces the one on screen only once its text is built, all in
     // one go. Clearing the pane first would flash it empty while git and the build run.
     // Only a newer load stops it: the file still on screen may be drawn again meanwhile.
-    func showDiff(_ loaded: FileDiff, of fileID: String, language: CodeLanguage?, scale: CGFloat,
-                  comments: DiffComments?) async {
+    func showDiff(_ loaded: FileDiff, of fileID: String, language: CodeLanguage?, renamedFrom: String? = nil,
+                  scale: CGFloat, comments: DiffComments?) async {
         let generation = loadGeneration
         let built = loaded.lines.isEmpty ? nil
-            : await DiffText.build(loaded.lines, language: language, scale: scale,
+            : await DiffText.build(loaded.lines, language: language, renamedFrom: renamedFrom, scale: scale,
                                    numbered: true, comments: comments)
         guard !Task.isCancelled, generation == loadGeneration else { return }
         renderTask?.cancel()

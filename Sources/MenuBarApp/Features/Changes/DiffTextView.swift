@@ -800,12 +800,22 @@ struct DiffGapHit: Equatable {
 enum DiffText {
     // Lining up and colouring a long diff takes long enough to stall the window, so it is
     // built away from the main thread.
-    static func build(_ lines: [DiffLine], language: CodeLanguage? = nil,
+    // A file renamed to another kind of file colours its removed lines as what it was.
+    static func build(_ lines: [DiffLine], language: CodeLanguage? = nil, renamedFrom: String? = nil,
                       scale: CGFloat = 1, numbered: Bool = false,
                       comments: DiffComments? = nil) async -> Built {
-        await Task.detached(priority: .userInitiated) {
-            render(lines, language: language, scale: scale, numbered: numbered, comments: comments)
+        let oldLanguage = renamedFrom.map { CodeLanguage(path: $0) } ?? language
+        return await Task.detached(priority: .userInitiated) {
+            render(lines, language: language, oldLanguage: oldLanguage, scale: scale,
+                   numbered: numbered, comments: comments)
         }.value
+    }
+
+    // Colouring is for a diff a person reads; a huge one is scrolled, not read, and
+    // plain text is much cheaper to build. Only what git's diff holds counts, so opening
+    // more context around a change never takes the colour away from the whole diff.
+    static func colours(_ lines: [DiffLine]) -> Bool {
+        lines.reduce(0) { $1.revealed ? $0 : $0 + $1.text.utf8.count } <= CodeHighlight.sizeLimit
     }
 
     // The text, and the words picked out in each changed line, which the side-by-side
@@ -821,20 +831,19 @@ enum DiffText {
                            language: CodeLanguage? = nil,
                            scale: CGFloat = 1, numbered: Bool = false,
                            comments: DiffComments? = nil) -> NSAttributedString {
-        render(lines, language: language, scale: scale, numbered: numbered, comments: comments).text
+        render(lines, language: language, oldLanguage: language, scale: scale, numbered: numbered,
+               comments: comments).text
     }
 
-    private static func render(_ lines: [DiffLine], language: CodeLanguage?, scale: CGFloat,
-                               numbered: Bool, comments: DiffComments?) -> Built {
+    private static func render(_ lines: [DiffLine], language: CodeLanguage?, oldLanguage: CodeLanguage?,
+                               scale: CGFloat, numbered: Bool, comments: DiffComments?) -> Built {
         let font = NSFont.monospacedSystemFont(ofSize: 11 * scale, weight: .regular)
-        // Colouring is for a diff a person reads; a huge one is scrolled, not read, and
-        // plain text is much cheaper to build.
-        let size = lines.reduce(0) { $0 + $1.text.utf8.count }
-        let withinLimit = size <= CodeHighlight.sizeLimit
+        let withinLimit = colours(lines)
         // A single-file diff names its language up front. A commit diff spans many
         // files instead, and each section heading names the file the following lines
         // belong to, so the language follows the headings.
         var activeLanguage = withinLimit ? language : nil
+        var activeOldLanguage = withinLimit ? oldLanguage : nil
         let rows = DiffComparisonRow.align(lines)
         let marks = withinLimit ? InlineDiff.ranges(rows) : [:]
         let result = NSMutableAttributedString()
@@ -850,6 +859,7 @@ enum DiffText {
                 activeLanguage = withinLimit
                     ? CodeLanguage(path: line.text)
                     : nil
+                activeOldLanguage = activeLanguage
             }
             var attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
@@ -890,8 +900,8 @@ enum DiffText {
             let lineStart = result.length
             if let gap = line.gap {
                 result.append(controls(gap, attributes: attributes))
-            } else if let activeLanguage, isCode {
-                result.append(codeLine(line, language: activeLanguage, attributes: attributes))
+            } else if let language = line.kind == .deletion ? activeOldLanguage : activeLanguage, isCode {
+                result.append(codeLine(line, language: language, attributes: attributes))
             } else {
                 result.append(NSAttributedString(string: line.text, attributes: attributes))
             }

@@ -679,7 +679,7 @@ package enum GitInspector {
             // Unchanged lines carry a leading space in a diff, which is what lines the
             // code up with the signed rows around it.
             let lines = all[first..<(first + take)].map {
-                DiffLine(id: 0, kind: .context, text: clean(" " + $0))
+                DiffLine(id: 0, kind: .context, text: clean(" " + $0), revealed: true)
             }
             var left = gap
             left.count = hidden - take

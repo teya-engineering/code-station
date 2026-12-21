@@ -318,12 +318,16 @@ package struct DiffLine: Identifiable, Sendable, Equatable {
     // Only on a gap row: the lines that row stands for, which is what it carries its
     // controls for.
     package var gap: DiffGap?
+    // True on an unchanged line a reader opened from a gap row, which was not part of
+    // the diff git gave.
+    package var revealed: Bool
 
-    package init(id: Int, kind: Kind, text: String, gap: DiffGap? = nil) {
+    package init(id: Int, kind: Kind, text: String, gap: DiffGap? = nil, revealed: Bool = false) {
         self.id = id
         self.kind = kind
         self.text = text
         self.gap = gap
+        self.revealed = revealed
     }
 }
 
