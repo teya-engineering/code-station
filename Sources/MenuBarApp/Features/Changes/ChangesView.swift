@@ -998,11 +998,13 @@ struct ChangesView: View {
         } else if mode == .changes, appSettings.changesDiffLayout == .sideBySide, let diff = model.diff {
             if let review {
                 SideBySideDiff(lines: diff.lines, marks: model.diffMarks, expand: expand,
+                               language: shownFile.flatMap(language),
                                threads: threadViews(review, placed), picked: pickedKeys, fresh: shownFreshKeys,
                                onLine: { pickLine($0, extending: $1) }, onRange: { pickRange($0) },
                                reveal: revealedLine(placed))
             } else {
-                SideBySideDiff(lines: diff.lines, marks: model.diffMarks, expand: expand)
+                SideBySideDiff(lines: diff.lines, marks: model.diffMarks, expand: expand,
+                               language: shownFile.flatMap(language))
             }
         } else if let diffText = model.diffText {
             if mode == .changes, let review {

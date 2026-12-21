@@ -117,6 +117,23 @@ struct InlineDiffTests {
         #expect(String(SideBySideDiff.code(lines[1], marks: marks).characters) == "let total = cost")
     }
 
+    @Test func theSideBySideCellColoursTheCodeUnderTheChangedWords() {
+        let lines = [
+            DiffLine(id: 0, kind: .deletion, text: "-let total = 1"),
+            DiffLine(id: 1, kind: .addition, text: "+let total = 2")
+        ]
+        let code = SideBySideDiff.code(lines[1], marks: ranges(lines), language: .swift)
+        let coloured = code.runs.compactMap { run in
+            run.foregroundColor == nil ? nil : String(code[run.range].characters)
+        }
+        let painted = code.runs.compactMap { run in
+            run.backgroundColor == nil ? nil : String(code[run.range].characters)
+        }
+        #expect(coloured == ["let", "2"])
+        #expect(painted == ["2"])
+        #expect(String(code.characters) == "let total = 2")
+    }
+
     @Test func aMarkThatNoLongerFitsItsLineIsDropped() {
         // Marks worked out for one diff and read against another must never reach past
         // the end of the line they land on.
