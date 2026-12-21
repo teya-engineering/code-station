@@ -15,6 +15,7 @@ struct ConfigManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingAddJSON = false
     @State private var grafanaExpanded = false
+    @State private var otherExpanded = true
     @State private var expandedAgents: Set<AgentKind> = []
     // A server two agents hold has a row under each, so the pick names the agent too.
     @State private var selectedAgentConfigured: AgentConfiguredSelection?
@@ -93,8 +94,6 @@ struct ConfigManagerView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
                         .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
                     animatedDetail
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
                 }
                 .disabled(store.loadError != nil)
             }
@@ -194,6 +193,7 @@ struct ConfigManagerView: View {
                         GrafanaGroupHeader(
                             running: processes.runningCount(among: grafanaServers.map(\.id)),
                             total: grafanaServers.count,
+                            page: presentation == .page,
                             expanded: $grafanaExpanded,
                             toggleAll: toggleAllGrafana)
                         if grafanaExpanded || !filter.isBlank {
@@ -203,7 +203,9 @@ struct ConfigManagerView: View {
                             .transition(.fadeIn)
                         }
                     }
-                    if !otherServers.isEmpty, store.servers.contains(where: \.isGrafana) {
+                    if presentation == .page, !otherServers.isEmpty, store.servers.contains(where: \.isGrafana) {
+                        PageGroupHeader(title: "Other", total: otherServers.count, expanded: $otherExpanded)
+                    } else if !otherServers.isEmpty, store.servers.contains(where: \.isGrafana) {
                         HStack {
                             Text("OTHER")
                                 .font(Typography.caption.weight(.semibold))
@@ -215,7 +217,13 @@ struct ConfigManagerView: View {
                         .padding(.top, Space.md)
                         .padding(.bottom, Space.xxs)
                     }
-                    ForEach(otherServers) { row(for: $0) }
+                    if presentation == .sheet || otherExpanded || !filter.isBlank
+                        || !store.servers.contains(where: \.isGrafana) {
+                        VStack(spacing: Space.xs) {
+                            ForEach(otherServers) { row(for: $0) }
+                        }
+                        .transition(.fadeIn)
+                    }
                     // Grouped by agent, so who owns a server is read before its name.
                     ForEach(AgentKind.allCases) { source in
                         let held = filteredAgentConfiguredServers.filter {
@@ -228,6 +236,7 @@ struct ConfigManagerView: View {
                                 needingLook: held.count {
                                     $0.registration(from: source)?.status.needsLook == true
                                 },
+                                page: presentation == .page,
                                 expanded: expandedBinding(source))
                             if expandedAgents.contains(source) || !filter.isBlank {
                                 VStack(spacing: Space.xs) {
@@ -248,6 +257,7 @@ struct ConfigManagerView: View {
                 }
                 .smoothlyResizes(when: grafanaExpanded)
                 .smoothlyResizes(when: expandedAgents)
+                .smoothlyResizes(when: otherExpanded)
                 .padding(.horizontal, Space.lg)
             }
 
@@ -409,8 +419,9 @@ struct ConfigManagerView: View {
         } label: {
             ServerRow(server: server,
                       selected: selected,
-                      running: processes.state(server.id).isActive,
-                      claudeStatus: claude.registration(of: server.name)?.status)
+                      state: processes.state(server.id),
+                      claudeStatus: claude.registration(of: server.name)?.status,
+                      page: presentation == .page)
                 .contentShape(Rectangle())
                 .motion(Motion.control, value: selected)
         }
@@ -425,7 +436,8 @@ struct ConfigManagerView: View {
         return Button {
             selectedAgentConfigured = selection
         } label: {
-            AgentConfiguredServerRow(server: server, source: source, selected: selected)
+            AgentConfiguredServerRow(server: server, source: source, selected: selected,
+                                     page: presentation == .page)
                 .contentShape(Rectangle())
                 .motion(Motion.control, value: selected)
         }
@@ -453,15 +465,18 @@ struct ConfigManagerView: View {
 
     // MARK: - Detail
 
+    // On the page a server of the app's own draws its header and cards straight on the
+    // canvas, while the others keep a single card around them.
     @ViewBuilder private var detail: some View {
         if let selection = selectedAgentConfigured,
            let server = agentConfiguredServers.first(where: { $0.name == selection.name }) {
             AgentConfiguredServerDetailView(server: server, leading: selection.source)
                 .id(server.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .pageCard(presentation)
                 .transition(.fadeIn)
         } else if let server = store.selected {
-            ServerDetailView(serverID: server.id)
+            ServerDetailView(serverID: server.id, presentation: presentation)
                 .id(server.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.fadeIn)
@@ -469,6 +484,7 @@ struct ConfigManagerView: View {
             EmptyDetail(hasServers: !store.servers.isEmpty || !agentConfiguredServers.isEmpty,
                         addServer: { showingAddJSON = true })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .pageCard(presentation)
                 .transition(.fadeIn)
         }
     }
@@ -483,6 +499,7 @@ private struct AgentConfiguredGroupHeader: View {
     let source: AgentKind
     let total: Int
     let needingLook: Int
+    var page = false
     @Binding var expanded: Bool
 
     private var lookPhrase: String {
@@ -494,21 +511,30 @@ private struct AgentConfiguredGroupHeader: View {
             expanded.toggle()
         } label: {
             HStack(spacing: Space.sm) {
-                Image(systemName: "chevron.right")
-                    .font(Typography.micro)
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .motion(Motion.reveal, value: expanded)
-                Image(systemName: source.symbol)
-                    .font(Typography.caption.weight(.medium))
-                    .foregroundStyle(.primary)
-                Text("FROM \(source.title.uppercased())")
-                    .font(Typography.caption.weight(.semibold))
-                    .kerning(0.6)
-                    .foregroundStyle(.secondary)
-                Text("\(total)")
-                    .font(Typography.data)
-                    .foregroundStyle(.secondary)
+                if page {
+                    DisclosureChevron(expanded: expanded)
+                        .foregroundStyle(.secondary)
+                    Text("From \(source.title)")
+                        .font(Typography.body.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    CountBadge(count: total)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(Typography.micro)
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .motion(Motion.reveal, value: expanded)
+                    Image(systemName: source.symbol)
+                        .font(Typography.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text("FROM \(source.title.uppercased())")
+                        .font(Typography.caption.weight(.semibold))
+                        .kerning(0.6)
+                        .foregroundStyle(.secondary)
+                    Text("\(total)")
+                        .font(Typography.data)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 if needingLook > 0 {
                     HStack(spacing: Space.xs) {
@@ -533,15 +559,72 @@ private struct AgentConfiguredGroupHeader: View {
     }
 }
 
+// A group on the page: a disclosure, the group's name, how many it holds, and an
+// optional link that acts on the whole group.
+private struct PageGroupHeader<Trailing: View>: View {
+    let title: String
+    let total: Int
+    @Binding var expanded: Bool
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: Space.md) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: Space.sm) {
+                    DisclosureChevron(expanded: expanded)
+                        .foregroundStyle(.secondary)
+                    Text(title)
+                        .font(Typography.body.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    CountBadge(count: total)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverFill(cornerRadius: Radius.control)
+            .accessibilityLabel("\(title), \(counted(total, "server"))")
+            .accessibilityValue(expanded ? "expanded" : "collapsed")
+            trailing()
+        }
+        .padding(.horizontal, Space.lg)
+        .padding(.top, Space.md)
+        .padding(.bottom, Space.xxs)
+    }
+}
+
+extension PageGroupHeader where Trailing == EmptyView {
+    init(title: String, total: Int, expanded: Binding<Bool>) {
+        self.init(title: title, total: total, expanded: expanded) { EmptyView() }
+    }
+}
+
 private struct GrafanaGroupHeader: View {
     let running: Int
     let total: Int
+    var page = false
     @Binding var expanded: Bool
     let toggleAll: () -> Void
 
     private var allRunning: Bool { running == total }
 
     var body: some View {
+        if page {
+            PageGroupHeader(title: "Grafana", total: total, expanded: $expanded) {
+                InlineLink(title: allRunning ? "Stop all" : "Start all", size: Typography.Size.body,
+                           tint: allRunning ? Theme.secondaryText : Theme.accent, action: toggleAll)
+                    .contentTransition(.interpolate)
+                    .motion(Motion.control, value: allRunning)
+                    .accessibilityHint("\(running) of \(total) running")
+            }
+        } else {
+            sheetHeader
+        }
+    }
+
+    private var sheetHeader: some View {
         HStack(spacing: Space.md) {
             Button {
                 expanded.toggle()
@@ -589,13 +672,96 @@ private struct GrafanaGroupHeader: View {
     }
 }
 
+// The picked row on the page sits on a wash of the accent, so it reads as the one the
+// detail beside it belongs to.
+private let pickedWash = Theme.wash(Theme.accentNSColor, light: 0.12, dark: 0.22)
+
 private struct ServerRow: View {
     let server: Server
     let selected: Bool
-    let running: Bool
+    let state: RunState
     let claudeStatus: AgentConfiguredServer.Status?
+    var page = false
+
+    private var running: Bool { state.isActive }
+
+    // In words as well as colour, so the state reads without telling green from grey.
+    private var stateWord: String {
+        if server.isRemote { return claudeStatus?.word ?? "Remote" }
+        switch state {
+        case .running: return "Running"
+        case .stopped: return "Stopped"
+        case .failed: return "Failed"
+        }
+    }
+
+    private var dotColour: Color {
+        switch state {
+        case .running: Theme.dotOn
+        case .stopped: Theme.dotOff
+        case .failed: Theme.deletion
+        }
+    }
 
     var body: some View {
+        if page { pageRow } else { sheetRow }
+    }
+
+    private var pageRow: some View {
+        HStack(spacing: Space.md) {
+            if server.isRemote, let claudeStatus {
+                AgentStatusDot(status: claudeStatus)
+            } else {
+                Circle()
+                    .fill(dotColour)
+                    .frame(width: Space.md, height: Space.md)
+                    .motion(Motion.control, value: state)
+            }
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(server.name)
+                    .font(Typography.body.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                HStack(spacing: Space.xs) {
+                    Text(server.isRemote ? server.transport.uppercased() : server.transport)
+                    Text("·").foregroundStyle(.tertiary)
+                    Text(stateWord)
+                        .foregroundStyle(claudeStatus?.needsLook == true && server.isRemote
+                                         ? claudeStatus?.tint ?? Theme.secondaryText : Theme.secondaryText)
+                        .contentTransition(.opacity)
+                        .motion(Motion.control, value: stateWord)
+                }
+                .font(Typography.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: Space.sm)
+            if let claudeStatus, claudeStatus.needsLook, !server.isRemote {
+                Text(claudeStatus.word)
+                    .font(Typography.caption.weight(.semibold))
+                    .foregroundStyle(claudeStatus.tint)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .appTooltip("What Claude Code says about this server")
+            }
+            if let environment = server.deployEnvironment {
+                Text(environment)
+                    .font(Typography.data)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, Space.md)
+                    .padding(.vertical, Space.xxs)
+                    .background(Capsule().fill(Theme.field))
+            }
+        }
+        .padding(.horizontal, Space.lg)
+        .padding(.vertical, Space.md)
+        .background(RoundedRectangle(cornerRadius: Radius.card).fill(selected ? pickedWash : .clear))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(server.name), \(server.transport), \(stateWord)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var sheetRow: some View {
         HStack(spacing: Space.md) {
             // A remote server has no process here, so the only state worth a dot is
             // whether Claude Code can reach it.
@@ -641,6 +807,7 @@ private struct AgentConfiguredServerRow: View {
     let server: AgentConfiguredServer
     let source: AgentKind
     let selected: Bool
+    var page = false
 
     private var registration: AgentConfiguredServer.Registration? {
         server.registration(from: source)
@@ -657,19 +824,19 @@ private struct AgentConfiguredServerRow: View {
         let status = registration?.status ?? .on
         HStack(spacing: Space.md) {
             AgentStatusDot(status: status)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: page ? Space.xxs : 1) {
                 Text(server.name)
                     .font(Typography.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(subtitle)
-                    .font(Typography.data)
+                Text(page ? "\(subtitle) · \(status.word)" : subtitle)
+                    .font(page ? Typography.caption : Typography.data)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             Spacer(minLength: 6)
-            if status.showsWordInSidebar {
+            if status.showsWordInSidebar && !page {
                 Text(status.word)
                     .font(Typography.caption.weight(.semibold))
                     .foregroundStyle(status.tint)
@@ -680,7 +847,7 @@ private struct AgentConfiguredServerRow: View {
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.md)
         .background(RoundedRectangle(cornerRadius: Radius.card)
-            .fill(selected ? Theme.field : .clear))
+            .fill(selected ? (page ? pickedWash : Theme.field) : .clear))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(server.name), \(subtitle), \(status.word)")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -712,6 +879,16 @@ private struct EmptyDetail: View {
 }
 
 private extension View {
+    // A detail that has no cards of its own sits in one on the page, beside the list.
+    @ViewBuilder func pageCard(_ presentation: ToolForm) -> some View {
+        switch presentation {
+        case .sheet: self
+        case .page:
+            clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+        }
+    }
+
     func addServerTrigger(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             contentShape(Rectangle())

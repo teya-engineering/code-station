@@ -68,7 +68,8 @@ struct RequestDetail: View {
             addressCard(address)
                 .padding(.horizontal, Space.pane)
             split
-                .padding(.top, Space.md)
+                .padding(.top, Space.xl)
+                .padding(.bottom, Space.lg)
         }
         .coordinateSpace(.named(Self.space))
         .overlay {
@@ -118,14 +119,16 @@ struct RequestDetail: View {
     private var requestMenu: [MenuEntry] {
         [.item("Rename") { beginRename() },
          .item(draft.isPinned ? "Unpin" : "Pin to top of folder") { store.togglePin(draft.id) },
-         .item("Duplicate") {
-             if let copy = store.duplicate(draft.id) { auth.copyBasicPassword(from: draft.id, to: copy) }
-         },
+         .item("Duplicate", action: duplicate),
          .item("Copy as curl", icon: "terminal", subtitle: "Secrets masked", action: copyAsCurl),
          .separator,
          .item("Delete request", kind: .destructive) {
              dialogs.show(deleteDialog(for: draft, store: store, auth: auth))
          }]
+    }
+
+    private func duplicate() {
+        if let copy = store.duplicate(draft.id) { auth.copyBasicPassword(from: draft.id, to: copy) }
     }
 
     private func beginRename() {
@@ -147,20 +150,24 @@ struct RequestDetail: View {
                         .onChange(of: nameFocused) { _, focused in if !focused { renamingTitle = false } }
                         .accessibilityLabel("Request name")
                 } else {
-                    Button(action: beginRename) {
-                        Text(draft.name.isEmpty ? "Untitled" : draft.name)
-                            .lineLimit(1).truncationMode(.tail)
-                            .padding(.horizontal, Space.sm).padding(.vertical, Space.xs)
-                            .contentShape(Rectangle())
+                    HStack(spacing: Space.xs) {
+                        Button(action: beginRename) {
+                            Text(draft.name.isEmpty ? "Untitled" : draft.name)
+                                .lineLimit(1).truncationMode(.tail)
+                                .padding(.horizontal, Space.sm).padding(.vertical, Space.xs)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverFill(cornerRadius: Radius.inset)
+                        .accessibilityLabel("Request name: \(draft.name)")
+                        .accessibilityHint("Renames the request")
+                        GlyphButton(icon: "pencil", side: ControlHeight.sm, action: beginRename)
+                            .appTooltip("Rename")
+                            .accessibilityLabel("Rename the request")
                     }
-                    .buttonStyle(.plain)
-                    .hoverFill(cornerRadius: Radius.inset)
-                    .appTooltip("Rename")
-                    .accessibilityLabel("Request name: \(draft.name)")
-                    .accessibilityHint("Renames the request")
                 }
             }
-            .font(Typography.title)
+            .font(Typography.heading)
             // The name's own padding, taken back so its words start on the pane's edge.
             .padding(.leading, -Space.sm)
             if let folder = store.folders.first(where: { $0.id == draft.folderID }) {
@@ -173,11 +180,14 @@ struct RequestDetail: View {
                     .font(Typography.caption.weight(.semibold)).foregroundStyle(environment.accent)
                     .transition(.fadeIn)
             }
+            GlyphButton(icon: "plus.square.on.square", action: duplicate)
+                .appTooltip("Duplicate")
+                .accessibilityLabel("Duplicate the request")
             GlyphButton(icon: "ellipsis")
                 .appMenu { requestMenu }
                 .accessibilityLabel("More request actions")
         }
-        .padding(.leading, Space.pane).padding(.trailing, Space.xl)
+        .padding(.horizontal, Space.pane)
         .frame(height: DispatchMetrics.titleRowHeight)
         .motion(Motion.reveal, value: copiedCurl)
     }
@@ -339,6 +349,8 @@ struct RequestDetail: View {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     tabs
+                        .padding(.horizontal, Space.xl)
+                        .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
                     ZStack {
                         ForEach(Tab.allCases) { item in
                             editor(for: item)
@@ -354,6 +366,10 @@ struct RequestDetail: View {
                     .clipped()
                     .motion(Motion.reveal, value: tab)
                 }
+                .rowCard()
+                .opacity(responseExpanded ? 0 : 1)
+                .padding(.horizontal, Space.pane)
+                .padding(.bottom, showsGrip ? 0 : Space.lg)
                 .frame(height: responseExpanded ? 0
                        : max(0, total - height - (showsGrip ? DispatchSplitLayout.handleHeight : 0)))
                 .clipped()
@@ -372,7 +388,8 @@ struct RequestDetail: View {
                                      retry: send,
                                      signIn: { dispatchSignIn(environment, auth: auth, openSettings: openEnvironments) })
                     .frame(maxHeight: .infinity)
-                    .clipped()
+                    .rowCard()
+                    .padding(.horizontal, Space.pane)
             }
             .motion(Motion.control, value: responseExpanded)
             .motion(Motion.control, value: responseOpen)
@@ -384,8 +401,6 @@ struct RequestDetail: View {
         DispatchTabs(items: Tab.allCases, selection: Binding(get: { tab }, set: { store.workbench.requestTab = $0 }),
                      namespace: tabPanels, label: { $0.rawValue }, detail: detail)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.pane)
-            .overlay(alignment: .bottom) { Theme.border.frame(height: 1) }
             .accessibilityLabel("Request configuration tabs")
     }
 
@@ -426,7 +441,7 @@ struct RequestDetail: View {
                             }
                         }
                         ForEach($draft.queryParams) { $param in
-                            DispatchFieldRow(field: $param, kind: "QUERY", namePlaceholder: "name",
+                            DispatchFieldRow(field: $param, namePlaceholder: "name",
                                              first: names.isEmpty && param.id == draft.queryParams.first?.id,
                                              focusesName: param.id == freshRow) {
                                 draft.queryParams.removeAll { $0.id == param.id }
@@ -434,11 +449,10 @@ struct RequestDetail: View {
                             .transition(.fadeIn)
                         }
                     }
-                    .rowCard()
+                    .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
                 }
                 HStack(spacing: Space.xl) {
-                    ActionButton(title: "Add query parameter", tone: .outlined, height: ControlHeight.md,
-                                 icon: "plus") {
+                    InlineLink(title: "Add query parameter", icon: "plus") {
                         let row = HeaderField(key: "", value: "")
                         freshRow = row.id
                         draft.queryParams.append(row)
@@ -447,9 +461,11 @@ struct RequestDetail: View {
                                        : "Path rows follow the :names in the address.")
                         .font(Typography.caption).foregroundStyle(.secondary)
                 }
+                // Starts where the rows' names start, under the boxes.
+                .padding(.leading, Space.lg)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.pane).padding(.vertical, Space.xl)
+            .padding(.horizontal, Space.xs).padding(.vertical, Space.md)
         }
         .frame(maxHeight: .infinity)
         .motion(Motion.control, value: draft.queryParams.map(\.id))
@@ -475,7 +491,7 @@ struct RequestDetail: View {
                             .transition(.fadeIn)
                         }
                     }
-                    .rowCard()
+                    .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
                 }
                 ActionButton(title: "Add header", tone: .outlined, height: ControlHeight.md,
                              icon: "plus", disclosure: true)
@@ -494,7 +510,7 @@ struct RequestDetail: View {
                     }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.pane).padding(.vertical, Space.xl)
+            .padding(.horizontal, Space.xs).padding(.vertical, Space.md)
         }
         .frame(maxHeight: .infinity)
         .motion(Motion.control, value: draft.headers.map(\.id))
@@ -553,7 +569,7 @@ struct RequestDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, Space.pane).padding(.vertical, Space.xl)
+        .padding(.horizontal, Space.xl).padding(.vertical, Space.lg)
     }
 
     private var authEditor: some View {
@@ -585,7 +601,7 @@ struct RequestDetail: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(.horizontal, Space.pane).padding(.vertical, Space.xl)
+            .padding(.horizontal, Space.xl).padding(.vertical, Space.lg)
         }
         .frame(maxHeight: .infinity)
     }

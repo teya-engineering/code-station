@@ -258,7 +258,10 @@ enum DispatchMetrics {
     static let compactPageWidth: CGFloat = 760
     static let sheet = CGSize(width: 1020, height: 720)
     static let libraryWidth: CGFloat = 236
-    static let titleRowHeight: CGFloat = 50
+    // Tall enough for the request's name in the heading serif.
+    static let titleRowHeight: CGFloat = 60
+    // The bar under the response header that says how long the answer took.
+    static let timingBarHeight: CGFloat = 6
     static let addressLineHeight: CGFloat = 46
     static let goesToHeight: CGFloat = 30
     static let wireHeight: CGFloat = 2

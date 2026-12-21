@@ -49,6 +49,8 @@ struct SkillHostHeading: View {
     let host: SkillHost
     let found: Bool
     let failure: String?
+    // On the Tools page the name is written plainly beside a dot in the agent's own colour.
+    var titled = false
 
     private var note: String? {
         if !found { return "not found" }
@@ -78,11 +80,15 @@ struct SkillHostHeading: View {
     private func label(note: String?) -> some View {
         HStack(spacing: Space.xs) {
             Circle()
-                .fill(failure != nil ? Theme.deletion : found ? Theme.dotOn : Theme.dotOff)
+                .fill(failure != nil ? Theme.deletion : !found ? Theme.dotOff : titled ? host.tint : Theme.dotOn)
                 .frame(width: Space.sm, height: Space.sm)
-            Text(host.title)
-                .capsText()
-                .textCase(.uppercase)
+            if titled {
+                Text(host.title).font(Typography.caption)
+            } else {
+                Text(host.title)
+                    .capsText()
+                    .textCase(.uppercase)
+            }
             if let note {
                 Text(note).font(Typography.micro.weight(.medium))
             }
@@ -121,7 +127,8 @@ struct SkillGroup: View {
                 ForEach(SkillHost.allCases) { host in
                     SkillHostHeading(host: host,
                                      found: manager.isAvailable(host),
-                                     failure: manager.hostFailure(host))
+                                     failure: manager.hostFailure(host),
+                                     titled: true)
                         .font(Typography.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -139,7 +146,7 @@ struct SkillGroup: View {
     private var rows: some View {
         VStack(spacing: 0) {
             ForEach(Array(plugins.enumerated()), id: \.element.id) { index, plugin in
-                SkillRow(manager: manager, plugin: plugin, uninstall: { uninstall(plugin, $0) })
+                SkillRow(manager: manager, plugin: plugin, page: headed, uninstall: { uninstall(plugin, $0) })
                     // Drawn over the row, so every row stands the same height.
                     .overlay(alignment: .top) {
                         if index > 0 { Hairline() }
@@ -177,6 +184,9 @@ struct SkillGroup: View {
 private struct SkillRow: View {
     let manager: SkillsManager
     let plugin: SkillMarketplace.Plugin
+    // The Tools page leads each row with the package's tile and leaves the version to the
+    // cells, which already show the one each agent has.
+    var page = false
     let uninstall: (SkillHost) -> Void
 
     @State private var hovering = false
@@ -189,12 +199,14 @@ private struct SkillRow: View {
 
         VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: Space.md) {
-                package
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.trailing, Space.xs)
+                Group {
+                    if page { pagePackage } else { package }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, Space.xs)
                 ForEach(SkillHost.allCases) { host in
                     SkillHostCell(manager: manager, plugin: plugin, host: host,
-                                  rowHovering: hovering) { uninstall(host) }
+                                  rowHovering: hovering, page: page) { uninstall(host) }
                 }
             }
             if !failures.isEmpty {
@@ -217,6 +229,28 @@ private struct SkillRow: View {
         .hoverFill(cornerRadius: 0)
         .onPointerHover { hovering = $0 }
         .motion(Motion.control, value: outdated)
+    }
+
+    private var pagePackage: some View {
+        HStack(spacing: Space.lg) {
+            SkillPackageTile(plugin: plugin)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                CutLine(plugin.name)
+                    .scaledText(Typography.Size.body, .semibold)
+                if !plugin.description.isBlank {
+                    CutLine(plugin.description)
+                        .scaledText(Typography.Size.detail)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .appTooltip(pageTooltip)
+    }
+
+    // The version and category leave the row on the page, so they are kept one hover away.
+    private var pageTooltip: String? {
+        let parts = [plugin.version.map { "Version \($0)" }, plugin.category?.capitalized].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var package: some View {
@@ -252,6 +286,7 @@ private struct SkillHostCell: View {
     let plugin: SkillMarketplace.Plugin
     let host: SkillHost
     let rowHovering: Bool
+    var page = false
     let uninstall: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -290,6 +325,15 @@ private struct SkillHostCell: View {
                 installed(version: version, enabled: true, locked: locked)
             case .disabled:
                 installed(version: nil, enabled: false, locked: locked)
+            case .updateDue(let installed, let latest) where page:
+                ActionButton(title: "Update", tone: .attention, height: ControlHeight.sm,
+                             size: Typography.Size.caption, icon: "arrow.down.to.line") {
+                    Task { await manager.update(plugin, on: host) }
+                }
+                .appTooltip(installed == "unknown" ? "Update to \(latest)" : "\(installed) installed, \(latest) is out")
+                .disabled(locked)
+                .accessibilityLabel("Update \(plugin.name) in \(host.title) to \(latest)")
+                .transition(.land(reduceMotion: reduceMotion))
             case .updateDue(let installed, let latest):
                 SkillUpdateDue(installed: installed, latest: latest) {
                     Task { await manager.update(plugin, on: host) }
@@ -326,12 +370,17 @@ private struct SkillHostCell: View {
         return HStack(spacing: Space.xs) {
             if enabled {
                 Image(systemName: "checkmark")
-                    .font(Typography.micro)
-                    .foregroundStyle(Theme.dotOn)
+                    .font(page ? Typography.caption.weight(.semibold) : Typography.micro)
+                    .foregroundStyle(page ? Theme.accent : Theme.dotOn)
                     .accessibilityHidden(true)
             }
             Group {
-                if let version, enabled {
+                if let version, enabled, page {
+                    CutLine(version)
+                        .font(Typography.caption.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                        .contentTransition(.numericText())
+                } else if let version, enabled {
                     CutLine(version).font(Font.mono(Typography.Size.micro))
                 } else {
                     Text(enabled ? "Installed" : "Disabled")
@@ -365,7 +414,7 @@ private struct SkillHostCell: View {
         .padding(.leading, Space.md)
         .padding(.trailing, Space.xs)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.field, in: RoundedRectangle(cornerRadius: Radius.control))
+        .background(page ? Color.clear : Theme.field, in: RoundedRectangle(cornerRadius: Radius.control))
         .onPointerHover { hovering = $0 }
         .transition(.land(reduceMotion: reduceMotion))
     }
@@ -395,5 +444,62 @@ struct SkillUpdateDue: View {
         .padding(.trailing, Space.xxs)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .surface(Theme.attentionWash, cornerRadius: Radius.control, border: Theme.attentionEdge)
+    }
+}
+
+// A package's mark on the Tools page: a symbol picked from what the package is about, on a
+// faint wash of a colour that stays the same for that package wherever it is listed.
+private struct SkillPackageTile: View {
+    let plugin: SkillMarketplace.Plugin
+
+    var body: some View {
+        let tint = Self.tint(for: plugin.name)
+        Image(systemName: Self.symbol(for: plugin))
+            .font(Typography.body.weight(.medium))
+            .foregroundStyle(tint)
+            .frame(width: ControlHeight.lg, height: ControlHeight.lg)
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.control))
+            .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(tint.opacity(0.22)))
+            .accessibilityHidden(true)
+    }
+
+    static func symbol(for plugin: SkillMarketplace.Plugin) -> String {
+        let name = plugin.name.lowercased()
+        let bySubject: [(String, String)] = [
+            ("grafana", "chart.bar.xaxis"), ("openapi", "doc.text"), ("api", "doc.text"),
+            ("documentation", "doc.text.magnifyingglass"), ("flink", "waveform.path.ecg"),
+            ("stream", "waveform.path.ecg"), ("catalog", "square.stack.3d.up"),
+            ("data", "square.stack.3d.up"), ("dbt", "square.stack.3d.up"), ("druid", "square.stack.3d.up"),
+            ("review", "arrow.triangle.branch"), ("proposal", "checkmark.shield"),
+            ("incident", "exclamationmark.shield"), ("infra", "server.rack"),
+            ("hazelcast", "memorychip"), ("postgres", "cylinder.split.1x2"),
+            ("design", "paintpalette"), ("backend", "terminal"), ("kotlin", "terminal"), ("java", "terminal")
+        ]
+        if let match = bySubject.first(where: { name.contains($0.0) }) { return match.1 }
+        switch plugin.category?.lowercased() {
+        case "development": return "hammer"
+        case "productivity": return "checklist"
+        default: return "puzzlepiece.extension"
+        }
+    }
+
+    // Summed rather than hashed, since Swift seeds its hashes afresh on every launch.
+    static func tint(for name: String) -> Color {
+        let palette = Theme.chartSeries
+        let sum = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return palette[sum % palette.count]
+    }
+}
+
+extension SkillHost {
+    // The agent's own colour, the one its tile wears wherever it speaks.
+    var tint: Color {
+        switch self {
+        case .claude: Theme.agentClaudeCode
+        case .codex: Theme.agentCodex
+        case .copilot: Theme.agentCopilot
+        case .kiro: Theme.agentKiro
+        case .opencode: Theme.agentOpenCode
+        }
     }
 }

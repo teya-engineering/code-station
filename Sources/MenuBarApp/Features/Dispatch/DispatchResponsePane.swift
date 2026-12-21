@@ -23,6 +23,7 @@ struct DispatchResponsePane: View {
     @State private var document = DispatchResponseDocument(body: "")
     @State private var collapsed = false
     @State private var highlighted = AttributedString("")
+    @State private var lineNumbers = "1"
     private typealias Tab = DispatchWorkbenchState.ResponseTab
     private static let skeleton: [CGFloat] = [0.38, 0.62, 0.54, 0.7, 0.46, 0.58, 0.3]
 
@@ -40,6 +41,12 @@ struct DispatchResponsePane: View {
                 .frame(height: DispatchMetrics.responseHeaderHeight)
             if running || result != nil {
                 if let result, !running {
+                    if result.failure == nil {
+                        ResponseTimingBar(result: result, landing: landing)
+                            .padding(.horizontal, Space.pane)
+                            .padding(.bottom, Space.md)
+                            .transition(.fadeIn)
+                    }
                     strip(for: result)
                 }
                 content
@@ -50,7 +57,6 @@ struct DispatchResponsePane: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.card)
-        .overlay(alignment: .top) { Theme.hairline.frame(height: 1) }
         // Reading a large answer takes long enough to drop frames, so it is done away
         // from the window and the body is shown once it is ready.
         .task(id: result) {
@@ -58,15 +64,18 @@ struct DispatchResponsePane: View {
             let truncated = result?.isTruncated ?? false
             let read = await Task.detached(priority: .userInitiated) {
                 let document = DispatchResponseDocument(body: body, truncated: truncated)
-                return (document: document, text: document.highlighted(body, collapsed: false))
+                let text = document.highlighted(body, collapsed: false)
+                return (document: document, text: text, numbers: Self.numbers(for: text))
             }.value
             guard !Task.isCancelled else { return }
             document = read.document
             highlighted = read.text
+            lineNumbers = read.numbers
             collapsed = false
         }
         .onChange(of: collapsed) { _, collapsed in
             highlighted = document.highlighted(result?.body ?? "", collapsed: collapsed)
+            lineNumbers = Self.numbers(for: highlighted)
         }
         .motion(Motion.reveal, value: running)
         .motion(Motion.reveal, value: shown)
@@ -99,6 +108,7 @@ struct DispatchResponsePane: View {
 
     @ViewBuilder private func answered(_ result: HTTPResult) -> some View {
         let tint = result.wasCancelled ? Theme.secondaryText : result.tint
+        Text("Response").font(Typography.label)
         Text(statusLabel(result))
             .font(Typography.label)
             .foregroundStyle(tint)
@@ -245,11 +255,20 @@ struct DispatchResponsePane: View {
                 if result.body.isEmpty {
                     Text("No body came back.").foregroundStyle(ResponseStyle.dim)
                 } else {
-                    Text(highlighted).foregroundStyle(ResponseStyle.base).tint(ResponseStyle.dim)
+                    HStack(alignment: .top, spacing: Space.lg) {
+                        // Set in the same face and spacing as the body, and the body never
+                        // wraps, so each number sits on its own line.
+                        Text(lineNumbers)
+                            .foregroundStyle(ResponseStyle.dim)
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.disabled)
+                            .accessibilityHidden(true)
+                        Text(highlighted).foregroundStyle(ResponseStyle.base).tint(ResponseStyle.dim)
+                            .textSelection(.enabled)
+                    }
                 }
             }
             .font(Typography.data).lineSpacing(Space.xs)
-            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading).padding(Space.pane)
         }
         .background(ResponseStyle.background)
@@ -309,6 +328,13 @@ struct DispatchResponsePane: View {
                     .padding(.horizontal, Space.pane).padding(.vertical, Space.sm)
             }
         }
+    }
+
+    // Counted once each time the body changes, rather than on every redraw, since a large
+    // answer has a lot of lines.
+    nonisolated private static func numbers(for text: AttributedString) -> String {
+        let lines = text.characters.reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+        return (1...lines).map(String.init).joined(separator: "\n")
     }
 
     private func tabLabel(_ tab: Tab) -> String { tab == .body && document.isJSON ? "JSON" : tab.rawValue }
@@ -380,5 +406,54 @@ nonisolated private struct CountingText: View, Animatable {
         Text("\(Int(number.rounded())) \(unit)")
             .font(Typography.code)
             .monospacedDigit()
+    }
+}
+
+// How long the answer took, as one bar in the answer's colour with the total beside it.
+// The runner times the whole send and nothing finer, so the bar is not split into phases.
+// It draws itself once when an answer lands, and is simply there under Reduce Motion or
+// for an answer that was already on screen.
+private struct ResponseTimingBar: View {
+    let result: HTTPResult
+    let landing: Int?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = false
+
+    var body: some View {
+        HStack(spacing: Space.lg) {
+            Capsule()
+                .fill(Theme.field)
+                .overlay(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(result.tint)
+                            .frame(width: drawn ? proxy.size.width : 0)
+                    }
+                }
+                .frame(height: DispatchMetrics.timingBarHeight)
+            HStack(spacing: Space.xs) {
+                Circle().fill(result.tint).frame(width: DispatchMetrics.dot, height: DispatchMetrics.dot)
+                Text("Total").foregroundStyle(.secondary)
+                Text("\(Int(result.duration * 1000)) ms").monospacedDigit()
+            }
+            .font(Typography.caption)
+            .fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Took \(Int(result.duration * 1000)) milliseconds in all")
+        .onAppear { draw() }
+        .onChange(of: landing) { _, _ in
+            drawn = false
+            draw()
+        }
+    }
+
+    private func draw() {
+        guard landing != nil, !reduceMotion else {
+            drawn = true
+            return
+        }
+        withAnimation(Motion.draw) { drawn = true }
     }
 }

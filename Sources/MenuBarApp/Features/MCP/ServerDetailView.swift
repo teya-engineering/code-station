@@ -13,6 +13,7 @@ struct ServerDetailView: View {
     @Environment(CopilotCodeManager.self) private var copilot
     @Environment(DialogPresenter.self) private var dialogs
     let serverID: Server.ID
+    var presentation: ToolForm = .sheet
 
     @State private var showingRawJSON = false
     // The connection while it is edited. None of it reaches the file until the edit is
@@ -30,29 +31,309 @@ struct ServerDetailView: View {
 
     var body: some View {
         if let server {
-            VStack(spacing: 0) {
-                header(server)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Space.xxxl) {
-                        nameSection(server)
-                        credentialSection(server)
-                        registeredSection(server)
-                        connectionSection(server)
-                        outputSection
-                        Divider().overlay(Theme.hairline)
-                        footer(server)
-                    }
-                    .padding(Space.xxxl)
-                    .motion(Motion.reveal, value: editing)
-                    .motion(Motion.reveal, value: newName != nil || !server.hasValidName)
-                    .frame(maxWidth: 820, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                switch presentation {
+                case .sheet: sheetBody(server)
+                case .page: pageBody(server)
                 }
             }
             .sheet(isPresented: $showingRawJSON) { RawJSONView() }
             .onAppear { claude.checkHealthIfIdle(of: server.name) }
             .onDisappear(perform: saveDraftOnLeave)
         }
+    }
+
+    private func sheetBody(_ server: Server) -> some View {
+        VStack(spacing: 0) {
+            header(server)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xxxl) {
+                    nameSection(server)
+                    credentialSection(server)
+                    registeredSection(server)
+                    connectionSection(server)
+                    outputSection
+                    Divider().overlay(Theme.hairline)
+                    footer(server)
+                }
+                .padding(Space.xxxl)
+                .motion(Motion.reveal, value: editing)
+                .motion(Motion.reveal, value: newName != nil || !server.hasValidName)
+                .frame(maxWidth: 820, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    // MARK: - Page
+
+    // On the Tools page the server reads as a header on the canvas over a stack of cards:
+    // where it is registered, how it connects, and what it printed. Anything the cards
+    // have no room for, such as a rename, keeps its sheet form between them.
+    private func pageBody(_ server: Server) -> some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            pageHeader(server)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    nameSection(server)
+                    registeredCard(server)
+                    if editing {
+                        credentialSection(server)
+                            .transition(.fadeIn)
+                        connectionSection(server)
+                            .transition(.fadeIn)
+                    } else {
+                        connectionCard(server)
+                            .transition(.fadeIn)
+                    }
+                    outputCard(server)
+                    if let modified = store.lastModified {
+                        Text("Last modified \(modified.formatted(.relative(presentation: .named)))")
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .motion(Motion.reveal, value: editing)
+                .motion(Motion.reveal, value: newName != nil || !server.hasValidName)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    private func pageHeader(_ server: Server) -> some View {
+        let state = processes.state(serverID)
+        return VStack(alignment: .leading, spacing: Space.md) {
+            HStack(spacing: Space.lg) {
+                Image(systemName: "server.rack")
+                    .font(Typography.title.weight(.regular))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: DetailMetrics.tile, height: DetailMetrics.tile)
+                    .surface(Theme.field, cornerRadius: Radius.floating, border: Theme.hairline)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(server.name)
+                        .font(Typography.display)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .contentTransition(.opacity)
+                        .motion(Motion.reveal, value: server.name)
+                    HStack(spacing: Space.md) {
+                        Text(server.transport)
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                        if !server.description.isBlank {
+                            Text(server.description)
+                                .font(Typography.detail)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                        environmentPill(server)
+                    }
+                }
+                Spacer(minLength: Space.lg)
+                if server.isRemote {
+                    // A remote server has no process here, so its state is what Claude
+                    // Code last saw when it reached for it.
+                    if let status = claude.registration(of: server.name)?.status {
+                        PageStatePill(word: status.word, colour: status.tint)
+                    }
+                } else {
+                    PageStatePill(state: state)
+                    ActionButton(title: state.isActive ? "Stop" : "Start", tone: .outlined,
+                                 height: ControlHeight.md, size: Typography.Size.body,
+                                 icon: state.isActive ? "stop" : "play") {
+                        processes.toggle(server)
+                    }
+                    .contentTransition(.interpolate)
+                    .motion(Motion.control, value: state.isActive)
+                }
+                GlyphButton(icon: "ellipsis")
+                    .appMenu {
+                        [.item("Rename server") { startRename(server) },
+                         .item("View raw JSON") { showingRawJSON = true },
+                         .item("Delete server", kind: .destructive) { confirmDelete(server) }]
+                    }
+                    .accessibilityLabel("More actions")
+            }
+            if case let .failed(message) = state {
+                Text(message)
+                    .font(Typography.body)
+                    .foregroundStyle(Theme.deletion)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.fadeIn)
+            }
+        }
+        .motion(Motion.reveal, value: state)
+    }
+
+    private func pageCard(_ title: String, @ViewBuilder trailing: () -> some View,
+                          @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.lg) {
+            HStack(spacing: Space.md) {
+                Text(title).font(Typography.title)
+                Spacer(minLength: Space.md)
+                trailing()
+            }
+            content()
+        }
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(cornerRadius: Radius.floating)
+    }
+
+    // The app's own list sits on the left and each agent on the right, joined by a wire:
+    // solid where the agent holds the server as it is here, dashed where it lags or does
+    // not hold it at all.
+    private func registeredCard(_ server: Server) -> some View {
+        let standings = [claudeStanding(server), codexStanding(server), copilotStanding(server)]
+        return pageCard("Registered with") {
+            if registries.contains(where: { needsSync(server, in: $0) }) {
+                InlineLink(title: "Sync all", size: Typography.Size.body, icon: "arrow.clockwise") {
+                    syncAll(server)
+                }
+                .transition(.fadeIn)
+            }
+        } content: {
+            HStack(alignment: .center, spacing: 0) {
+                VStack(spacing: Space.sm) {
+                    AppMark()
+                        .frame(width: DetailMetrics.tile, height: DetailMetrics.tile)
+                        .anchorPreference(key: WireEnds.self, value: .trailing) { [WireEnds.hub: $0] }
+                    Text("Code Station")
+                        .font(Typography.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .frame(width: DetailMetrics.hubWidth)
+                .accessibilityElement(children: .combine)
+                Color.clear.frame(width: DetailMetrics.wireRun, height: 1)
+                VStack(spacing: 0) {
+                    ForEach(Array(standings.enumerated()), id: \.offset) { index, standing in
+                        if index > 0 { Hairline() }
+                        AgentWireRow(standing: standing, index: index)
+                    }
+                }
+            }
+            .overlayPreferenceValue(WireEnds.self) { ends in
+                GeometryReader { proxy in
+                    if let hub = ends[WireEnds.hub] {
+                        let start = CGPoint(x: proxy[hub].x + Space.lg, y: proxy[hub].y)
+                        ForEach(Array(standings.enumerated()), id: \.offset) { index, standing in
+                            if let node = ends[index] {
+                                let end = proxy[node]
+                                let middle = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+                                WeaveStroke(line: WeaveLine(kind: .branch(through: middle, width: 0),
+                                                            from: start, to: end),
+                                            colour: standing.stateColour,
+                                            pending: standing.tone != .inSync,
+                                            opacity: standing.tone == .unsupported ? 0.5 : 1,
+                                            delay: Double(index) * Motion.wireStep)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .motion(Motion.reveal, value: registries.contains(where: { needsSync(server, in: $0) }))
+    }
+
+    private func connectionCard(_ server: Server) -> some View {
+        let variables = server.isRemote ? server.headers : server.env
+        let secrets = variables.filter(\.isSecret)
+        return pageCard("Connection") {
+            editLink(server)
+        } content: {
+            VStack(alignment: .leading, spacing: Space.md) {
+                if let command = server.command {
+                    pageRow("Command") { monoValue(([command] + server.args).joined(separator: " ")) }
+                } else if let url = server.url {
+                    pageRow("URL") { monoValue(url) }
+                }
+                if let oauth = server.oauth {
+                    if let clientId = oauth.clientId {
+                        pageRow("Client ID") { monoValue(clientId) }
+                    }
+                    if let port = oauth.callbackPort {
+                        pageRow("Callback port") { monoValue(String(port)) }
+                    }
+                }
+                ForEach(secrets) { secret in
+                    pageRow(secrets.count == 1 ? "Credential" : secret.key) {
+                        SecretValue(key: secret.key, value: secret.value)
+                    }
+                }
+                ForEach(variables.filter { !$0.isSecret }) { variable in
+                    pageRow(variable.key.isEmpty ? "Key" : variable.key) {
+                        monoValue(variable.value).foregroundStyle(.secondary)
+                    }
+                }
+                if let endpoint = processes.endpoint(for: serverID) {
+                    pageRow("Serving at") { monoValue(endpoint).foregroundStyle(Theme.accent) }
+                }
+            }
+        }
+    }
+
+    private func pageRow(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.lg) {
+            Text(label)
+                .font(Typography.body)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: DetailMetrics.labelWidth, alignment: .leading)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func monoValue(_ text: String) -> Text {
+        Text(text).font(Font.mono(Typography.Size.body))
+    }
+
+    // A remote server has no process to print anything, so it gets the card only once
+    // something has been written to its log.
+    @ViewBuilder private func outputCard(_ server: Server) -> some View {
+        let log = processes.logs[serverID] ?? ""
+        if !server.isRemote || !log.isEmpty {
+            pageCard("Output") {
+                if !log.isEmpty {
+                    InlineLink(title: "Clear", size: Typography.Size.body) { processes.clearLog(serverID) }
+                        .transition(.fadeIn)
+                }
+            } content: {
+                Group {
+                    if log.isEmpty {
+                        Text("Nothing yet. What the server prints shows here once it starts.")
+                            .font(Typography.data)
+                            .foregroundStyle(Theme.terminalDim)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Space.lg)
+                    } else {
+                        // A short log sits in a block its own height; a long one scrolls.
+                        ViewThatFits(in: .vertical) {
+                            logText(log)
+                            ScrollView { logText(log) }
+                        }
+                        .frame(maxHeight: DetailMetrics.outputHeight)
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.terminal))
+                .contentTransition(.opacity)
+            }
+            .motion(Motion.reveal, value: log.isEmpty)
+        }
+    }
+
+    private func logText(_ log: String) -> some View {
+        Text(log)
+            .font(Typography.data)
+            .foregroundStyle(Theme.terminalText)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.lg)
     }
 
     // MARK: - Header
@@ -336,11 +617,12 @@ struct ServerDetailView: View {
 
     // What every agent's card says. An agent with more to say, such as whether it can
     // reach the server, adds that to what comes back.
-    private func standing(_ server: Server, in registry: any AgentServerRegistry,
+    private func standing(_ server: Server, in registry: any AgentServerRegistry, kind: AgentKind,
                           unsupported: String?, registeredCaption: String,
                           reloadNote: String) -> AgentStanding {
         AgentStanding(
             title: registry.agentTitle,
+            kind: kind,
             available: registry.available,
             registered: registry.isRegistered(server.name),
             outOfSync: registry.isOutOfSync(server),
@@ -362,7 +644,7 @@ struct ServerDetailView: View {
     }
 
     private func claudeStanding(_ server: Server) -> AgentStanding {
-        var card = standing(server, in: claude, unsupported: nil,
+        var card = standing(server, in: claude, kind: .claudeCode, unsupported: nil,
                             registeredCaption: "Registered as a user-scope MCP server.",
                             reloadNote: "Restart your Claude Code session to load the change.")
         card.error = card.error ?? claude.serverWork.errors[server.name]
@@ -380,14 +662,14 @@ struct ServerDetailView: View {
     }
 
     private func codexStanding(_ server: Server) -> AgentStanding {
-        standing(server, in: codex,
+        standing(server, in: codex, kind: .codex,
                  unsupported: codex.supports(server) ? nil : codexSupportCaption(server),
                  registeredCaption: "Registered in Codex's MCP configuration.",
                  reloadNote: "The next Codex turn loads the change.")
     }
 
     private func copilotStanding(_ server: Server) -> AgentStanding {
-        standing(server, in: copilot,
+        standing(server, in: copilot, kind: .copilot,
                  unsupported: copilot.supports(server) ? nil : copilotSupportCaption(server),
                  registeredCaption: "Registered in Copilot's user MCP configuration.",
                  reloadNote: "The next Copilot turn loads the change.")
@@ -792,6 +1074,7 @@ private struct CredentialCard: View {
 // What one agent says about this server, read from its manager.
 private struct AgentStanding {
     let title: String
+    let kind: AgentKind
     let available: Bool
     let registered: Bool
     let outOfSync: Bool
@@ -818,13 +1101,11 @@ private struct AgentStanding {
     var checkAgain: () -> Void = {}
 }
 
-// One agent the server can be registered with.
-private struct AgentCard: View {
-    let standing: AgentStanding
+// What an agent's standing comes to, shared by the sheet's cards and the page's rows.
+private extension AgentStanding {
+    enum Tone { case inSync, outOfSync, notRegistered, unsupported }
 
-    private enum Tone { case inSync, outOfSync, notRegistered, unsupported }
-
-    private struct Note: Identifiable {
+    struct Note: Identifiable {
         let text: String
         var tint: Color? = nil
         var mono = false
@@ -832,129 +1113,89 @@ private struct AgentCard: View {
         var id: String { text }
     }
 
-    private var tone: Tone {
-        if standing.unsupported != nil { return .unsupported }
-        if !standing.registered { return .notRegistered }
-        return standing.outOfSync ? .outOfSync : .inSync
+    var tone: Tone {
+        if unsupported != nil { return .unsupported }
+        if !registered { return .notRegistered }
+        return outOfSync ? .outOfSync : .inSync
     }
 
     // A matching config is not enough when the agent cannot reach the server, so once
     // the entry is in sync the card speaks for what the agent last saw. A plain "on"
     // says nothing new, so the card stays on "in sync".
-    private var reachStatus: AgentConfiguredServer.Status? {
-        guard tone == .inSync, let status = standing.reach?.status, status != .on else { return nil }
+    var reachStatus: AgentConfiguredServer.Status? {
+        guard tone == .inSync, let status = reach?.status, status != .on else { return nil }
         return status
     }
 
-    private var caption: String {
+    var caption: String {
         switch tone {
         case .unsupported where stranded:
-            (standing.unsupported ?? "") + " The entry \(standing.title) already holds can't be updated, so remove it."
-        case .unsupported: standing.unsupported ?? ""
-        case .notRegistered: "Not registered - \(standing.title) can't see this server yet."
+            (unsupported ?? "") + " The entry \(title) already holds can't be updated, so remove it."
+        case .unsupported: unsupported ?? ""
+        case .notRegistered: "Not registered - \(title) can't see this server yet."
         case .outOfSync:
-            standing.outOfSyncCaption ?? "What is set here differs from the entry \(standing.title) holds."
-        case .inSync: reachCaption ?? standing.registeredCaption
+            outOfSyncCaption ?? "What is set here differs from the entry \(title) holds."
+        case .inSync: reachCaption ?? registeredCaption
         }
     }
 
-    private var reachCaption: String? {
+    var reachCaption: String? {
         switch reachStatus {
-        case .needsSignIn: "\(standing.title) can't use this server until you sign in."
-        case .cantConnect: "\(standing.title) could not reach this server. Check the connection below."
+        case .needsSignIn: "\(title) can't use this server until you sign in."
+        case .cantConnect: "\(title) could not reach this server. Check the connection below."
         case .working(.signingIn):
-            "Finish signing in in your browser. This card updates when \(standing.title) hears back."
+            "Finish signing in in your browser. This card updates when \(title) hears back."
         default: nil
         }
     }
 
     // A server the agent cannot take is still removable when the agent holds an entry for
     // it, so a registration made before, say, a client ID was set is not left stranded.
-    private var stranded: Bool { tone == .unsupported && standing.registered && !standing.renameFirst }
+    var stranded: Bool { tone == .unsupported && registered && !renameFirst }
 
-    private var enabled: Bool {
-        (tone != .unsupported || stranded) && standing.available && !standing.busy
+    var enabled: Bool {
+        (tone != .unsupported || stranded) && available && !busy
     }
 
-    private var notes: [Note] {
+    var notes: [Note] {
         var notes: [Note] = []
-        if standing.registered {
-            notes.append(Note(text: standing.reloadNote))
+        if registered {
+            notes.append(Note(text: reloadNote))
         }
-        if !standing.available {
-            notes.append(Note(text: "\(standing.title) CLI not found on PATH.", tint: Theme.deletion))
+        if !available {
+            notes.append(Note(text: "\(title) CLI not found on PATH.", tint: Theme.deletion))
         }
-        if let error = standing.error {
+        if let error {
             notes.append(Note(text: error, tint: Theme.deletion, mono: true))
         }
         return notes
     }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.sm) {
-                HStack(spacing: Space.md) {
-                    if let reachStatus {
-                        AgentStatusDot(status: reachStatus)
-                    } else {
-                        Circle().fill(dot).frame(width: 8, height: 8)
-                    }
-                    Text(standing.title).font(Typography.body.weight(.semibold))
-                    Text(reachStatus?.word ?? stateText)
-                        .font(Typography.label)
-                        .foregroundStyle(reachStatus?.tint ?? stateTint)
-                    if standing.busy { LoopSpinner(size: 14) }
-                }
-
-                Text(caption)
-                    .font(Typography.body)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                ForEach(notes) { note in
-                    Text(note.text)
-                        .font(note.mono ? Typography.data : Typography.detail)
-                        .foregroundStyle(note.tint ?? Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if stranded {
-                ActionButton(title: "Remove", tone: .danger, height: ControlHeight.md,
-                             size: Typography.Size.detail, action: standing.toggle)
-                    .fixedSize()
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.4)
-                    .transition(.fadeIn)
-            } else if tone != .unsupported {
-                HStack(spacing: Space.md) {
-                    reachAction
-                    if let command = standing.command() {
-                        CopyButton("Copy", size: Typography.Size.body) { command }
-                            .appTooltip("Copy the \(standing.title) command for this server")
-                    }
-                    if tone == .outOfSync {
-                        ActionButton(title: "Update", tone: .attention, height: ControlHeight.md, size: Typography.Size.detail,
-                                     action: standing.update)
-                    }
-                    ActionButton(title: standing.registered ? "Remove" : "Add",
-                                 tone: standing.registered ? .danger : .green,
-                                 height: ControlHeight.md, size: Typography.Size.detail, action: standing.toggle)
-                }
-                .fixedSize()
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.4)
-            }
+    // The colour of the agent's state: green when its entry matches, amber when it lags.
+    var stateColour: Color {
+        switch tone {
+        case .inSync: Theme.dotOn
+        case .outOfSync: Theme.attention
+        case .notRegistered, .unsupported: Theme.dotOff
         }
-        .padding(Space.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface(cornerRadius: Radius.floating)
-        .motion(Motion.control, value: stranded)
     }
 
-    @ViewBuilder private var reachAction: some View {
-        switch reachStatus {
+    var stateTint: Color {
+        switch tone {
+        case .inSync: Theme.accent
+        case .outOfSync: Theme.attentionText
+        case .notRegistered, .unsupported: .secondary
+        }
+    }
+}
+
+// The step an agent's reach asks for: cancel a sign-in under way, sign in, or check
+// again after a failed connection.
+private struct AgentReachAction: View {
+    let standing: AgentStanding
+
+    var body: some View {
+        switch standing.reachStatus {
         case .working(.signingIn):
             InlineLink(title: "Cancel", action: standing.cancelSignIn)
         case .needsSignIn where standing.reach?.offersSignIn == true:
@@ -967,17 +1208,14 @@ private struct AgentCard: View {
             EmptyView()
         }
     }
+}
 
-    private var dot: Color {
-        switch tone {
-        case .inSync: Theme.dotOn
-        case .outOfSync: Theme.attention
-        case .notRegistered, .unsupported: Theme.dotOff
-        }
-    }
+// One agent the server can be registered with.
+private struct AgentCard: View {
+    let standing: AgentStanding
 
     private var stateText: String {
-        switch tone {
+        switch standing.tone {
         case .inSync: "in sync"
         case .outOfSync: "out of sync"
         case .notRegistered: "not registered"
@@ -985,12 +1223,276 @@ private struct AgentCard: View {
         }
     }
 
-    private var stateTint: Color {
-        switch tone {
-        case .inSync: Theme.accent
-        case .outOfSync: Theme.attentionText
-        case .notRegistered, .unsupported: .secondary
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.sm) {
+                HStack(spacing: Space.md) {
+                    if let reachStatus = standing.reachStatus {
+                        AgentStatusDot(status: reachStatus)
+                    } else {
+                        Circle().fill(standing.stateColour).frame(width: 8, height: 8)
+                    }
+                    Text(standing.title).font(Typography.body.weight(.semibold))
+                    Text(standing.reachStatus?.word ?? stateText)
+                        .font(Typography.label)
+                        .foregroundStyle(standing.reachStatus?.tint ?? standing.stateTint)
+                    if standing.busy { LoopSpinner(size: 14) }
+                }
+
+                Text(standing.caption)
+                    .font(Typography.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ForEach(standing.notes) { note in
+                    Text(note.text)
+                        .font(note.mono ? Typography.data : Typography.detail)
+                        .foregroundStyle(note.tint ?? Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if standing.stranded {
+                ActionButton(title: "Remove", tone: .danger, height: ControlHeight.md,
+                             size: Typography.Size.detail, action: standing.toggle)
+                    .fixedSize()
+                    .disabled(!standing.enabled)
+                    .opacity(standing.enabled ? 1 : 0.4)
+                    .transition(.fadeIn)
+            } else if standing.tone != .unsupported {
+                HStack(spacing: Space.md) {
+                    AgentReachAction(standing: standing)
+                    if let command = standing.command() {
+                        CopyButton("Copy", size: Typography.Size.body) { command }
+                            .appTooltip("Copy the \(standing.title) command for this server")
+                    }
+                    if standing.tone == .outOfSync {
+                        ActionButton(title: "Update", tone: .attention, height: ControlHeight.md, size: Typography.Size.detail,
+                                     action: standing.update)
+                    }
+                    ActionButton(title: standing.registered ? "Remove" : "Add",
+                                 tone: standing.registered ? .danger : .green,
+                                 height: ControlHeight.md, size: Typography.Size.detail, action: standing.toggle)
+                }
+                .fixedSize()
+                .disabled(!standing.enabled)
+                .opacity(standing.enabled ? 1 : 0.4)
+            }
         }
+        .padding(Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(cornerRadius: Radius.floating)
+        .motion(Motion.control, value: standing.stranded)
+    }
+}
+
+// MARK: - Page pieces
+
+private enum DetailMetrics {
+    static let tile = ControlHeight.xl + Space.md
+    static let hubWidth = ControlHeight.xl * 3
+    static let wireRun = ControlHeight.xl * 4
+    static let labelWidth = ControlHeight.xl * 3
+    static let nameWidth = ControlHeight.xl * 3
+    static let node = Space.md
+    static let outputHeight = ControlHeight.lg * 5
+}
+
+// Where each wire of the Registered with card starts and ends: the app's tile, and the
+// node at the head of each agent's row, keyed by the row's place.
+private struct WireEnds: PreferenceKey {
+    static let hub = -1
+    static let defaultValue: [Int: Anchor<CGPoint>] = [:]
+
+    static func reduce(value: inout [Int: Anchor<CGPoint>], nextValue: () -> [Int: Anchor<CGPoint>]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+// One agent on the page: the node its wire lands on, its name in its own colour, what
+// its entry comes to in words, and the one step that would change that.
+private struct AgentWireRow: View {
+    let standing: AgentStanding
+    let index: Int
+
+    private var word: String {
+        if let reach = standing.reachStatus { return reach.word }
+        switch standing.tone {
+        case .inSync: return "Up to date"
+        case .outOfSync: return "Update available"
+        case .notRegistered: return "Not added"
+        case .unsupported: return "Not supported"
+        }
+    }
+
+    // What the row says beneath itself. A plain state needs no more than its word, so
+    // this is only for a reason, a step to take, or something that went wrong.
+    private var explanation: String? {
+        if standing.reachCaption != nil { return standing.reachCaption }
+        switch standing.tone {
+        case .unsupported: return standing.caption
+        case .outOfSync: return standing.outOfSyncCaption
+        default: return nil
+        }
+    }
+
+    private var problems: [AgentStanding.Note] {
+        standing.notes.filter { $0.tint != nil }
+    }
+
+    // The quiet detail behind the word, such as where the entry lives and how a running
+    // agent picks up a change.
+    private var detail: String {
+        ([standing.caption] + standing.notes.filter { $0.tint == nil }.map(\.text)).joined(separator: " ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.md) {
+                Circle()
+                    .fill(Theme.card)
+                    .overlay(Circle().strokeBorder(standing.stateColour, lineWidth: WeaveMetrics.route))
+                    .frame(width: DetailMetrics.node, height: DetailMetrics.node)
+                    .anchorPreference(key: WireEnds.self, value: .leading) { [index: $0] }
+                    .motion(Motion.control, value: standing.tone)
+                    .accessibilityHidden(true)
+                Circle()
+                    .fill(standing.kind.tint)
+                    .frame(width: DetailMetrics.node, height: DetailMetrics.node)
+                    .accessibilityHidden(true)
+                Text(standing.title)
+                    .font(Typography.body.weight(.semibold))
+                    .lineLimit(1)
+                    .frame(width: DetailMetrics.nameWidth, alignment: .leading)
+                HStack(spacing: Space.sm) {
+                    Text(word)
+                        .font(Typography.detail)
+                        .foregroundStyle(standing.reachStatus?.tint ?? standing.stateTint)
+                        .contentTransition(.opacity)
+                        .appTooltip(detail)
+                    if standing.busy {
+                        LoopSpinner(size: Typography.Size.detail)
+                            .transition(.fadeIn)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .motion(Motion.control, value: word)
+                .motion(Motion.reveal, value: standing.busy)
+                actions
+                    .fixedSize()
+                    .disabled(!standing.enabled)
+                    .opacity(standing.enabled ? 1 : 0.4)
+            }
+            .frame(minHeight: ControlHeight.lg)
+            if let explanation {
+                note(explanation, tint: nil, mono: false)
+            }
+            ForEach(problems) { problem in
+                note(problem.text, tint: problem.tint, mono: problem.mono)
+            }
+        }
+        .padding(.vertical, Space.md)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(standing.title), \(word)")
+    }
+
+    // Lined up under the name, past the node and the colour dot.
+    private func note(_ text: String, tint: Color?, mono: Bool) -> some View {
+        Text(text)
+            .font(mono ? Typography.data : Typography.detail)
+            .foregroundStyle(tint ?? Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, (DetailMetrics.node + Space.md) * 2)
+            .transition(.fadeIn)
+    }
+
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: Space.md) {
+            if standing.stranded {
+                InlineLink(title: "Remove", size: Typography.Size.body, tint: Theme.deletion,
+                           action: standing.toggle)
+            } else if standing.tone != .unsupported {
+                AgentReachAction(standing: standing)
+                if let command = standing.command() {
+                    CopyButton(size: Typography.Size.body) { command }
+                        .appTooltip("Copy the \(standing.title) command for this server")
+                        .accessibilityLabel("Copy the \(standing.title) command")
+                }
+                if standing.tone == .outOfSync {
+                    ActionButton(title: "Update", tone: .attention, height: ControlHeight.md,
+                                 size: Typography.Size.body, action: standing.update)
+                }
+                if standing.registered {
+                    InlineLink(title: "Remove", size: Typography.Size.body, tint: Theme.secondaryText,
+                               action: standing.toggle)
+                } else {
+                    ActionButton(title: "Add", tone: .outlined, height: ControlHeight.md,
+                                 size: Typography.Size.body, action: standing.toggle)
+                }
+            }
+        }
+        .motion(Motion.control, value: standing.tone)
+    }
+}
+
+// A credential on the page, hidden until asked for.
+private struct SecretValue: View {
+    let key: String
+    let value: String
+
+    @State private var revealed = false
+
+    var body: some View {
+        HStack(spacing: Space.lg) {
+            Text(revealed ? value : String(repeating: "•", count: 16))
+                .font(Font.mono(Typography.Size.body))
+                .foregroundStyle(revealed ? Color.primary : Color.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .contentTransition(.opacity)
+                .appTooltip("\(key) is stored in the config file - treat it like a password.")
+            InlineLink(title: revealed ? "Hide" : "Reveal", size: Typography.Size.body) {
+                revealed.toggle()
+            }
+            .contentTransition(.interpolate)
+        }
+        .motion(Motion.control, value: revealed)
+    }
+}
+
+// The run state beside the page header's Stop and Start, in words as well as colour.
+private struct PageStatePill: View {
+    let word: String
+    let colour: Color
+
+    init(word: String, colour: Color) {
+        self.word = word
+        self.colour = colour
+    }
+
+    init(state: RunState) {
+        switch state {
+        case .stopped: self.init(word: "Stopped", colour: Theme.dotOff)
+        case .running: self.init(word: "Running", colour: Theme.dotOn)
+        case .failed: self.init(word: "Failed", colour: Theme.deletion)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: Space.sm) {
+            Circle().fill(colour).frame(width: DetailMetrics.node, height: DetailMetrics.node)
+            Text(word)
+                .font(Typography.detail.weight(.medium))
+                .foregroundStyle(colour == Theme.dotOff ? Theme.secondaryText : colour)
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, Space.md)
+        .padding(.vertical, Space.xs)
+        .background(Capsule().fill(colour.opacity(0.12)))
+        .motion(Motion.control, value: word)
+        .accessibilityElement(children: .combine)
     }
 }
 

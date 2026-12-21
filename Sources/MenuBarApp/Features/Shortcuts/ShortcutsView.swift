@@ -16,6 +16,8 @@ struct ShortcutsView: View {
     @State private var saveStatus = ""
     @State private var kind: ShortcutKind?
     @State private var showsWhy = false
+    // On the page a saved shortcut opens read-only; the pencil turns this on.
+    @State private var editing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var filterTrack
 
@@ -59,13 +61,7 @@ struct ShortcutsView: View {
                         .frame(width: ShortcutsMetrics.libraryWidth)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
                         .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
-                    VStack(spacing: 0) {
-                        editor
-                        if let draft { footer(draft) }
-                    }
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+                    pageDetail
                 }
                 .frame(maxHeight: .infinity)
             }
@@ -99,6 +95,77 @@ struct ShortcutsView: View {
         .background(Theme.background)
         .interactiveDismissDisabled(draft?.isDirty == true)
         .onAppear(perform: openFirst)
+    }
+
+    private struct PageKey: Hashable {
+        let id: Shortcut.ID
+        let editing: Bool
+    }
+
+    // A saved shortcut reads as a card with its place in the order under it. A new one,
+    // or one being edited, takes the editor in the same column; the old view goes at once
+    // and the new one rises in.
+    private var pageDetail: some View {
+        ZStack(alignment: .top) {
+            if let draft {
+                let isEditing = draft.isNew || editing
+                Group {
+                    if !isEditing, let shortcut = store.shortcut(draft.value.id),
+                       let index = store.macShortcuts.firstIndex(where: { $0.id == shortcut.id }) {
+                        ScrollView {
+                            VStack(spacing: Space.xl) {
+                                ShortcutDetailCard(shortcut: shortcut, scope: scope(of: shortcut),
+                                                   edit: { editing = true },
+                                                   remove: { remove(draft) })
+                                ShortcutOrderCard(shortcut: shortcut, top: store.macShortcuts.first,
+                                                  index: index, count: store.macShortcuts.count) {
+                                    move(shortcut.id, to: $0)
+                                }
+                                if shortcut.kind == .command, hasRun(shortcut) {
+                                    ShortcutCommandOutput(shortcut: shortcut, canRun: true, isNew: false)
+                                        .transition(.fadeIn)
+                                }
+                            }
+                            .motion(Motion.reveal, value: hasRun(shortcut))
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    } else {
+                        VStack(spacing: 0) {
+                            editor
+                            footer(draft)
+                        }
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+                    }
+                }
+                .id(PageKey(id: draft.value.id, editing: isEditing))
+                .transition(paneTransition)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .motion(Motion.reveal, value: editing)
+    }
+
+    // Output only earns its card once the command has been run here.
+    private func hasRun(_ shortcut: Shortcut) -> Bool {
+        let run = ShortcutRun(shortcut.id, in: shortcut.directory(projectPath: nil))
+        if case .stopped = store.state(run), store.log(run).isEmpty { return false }
+        return true
+    }
+
+    private func scope(of shortcut: Shortcut) -> String {
+        if shortcut.availableInAllProjects { return "All projects" }
+        return shortcut.projectID.flatMap { projects?.project($0)?.name } ?? "One project"
+    }
+
+    // On the page, Cancel puts the editor away and shows the shortcut as it was saved.
+    private func leaveEditor(_ draft: ShortcutDraft) {
+        guardChanges {
+            if draft.isNew { revert(draft) } else { draft.reset() }
+            editing = false
+            saveStatus = ""
+        }
     }
 
     private func openFirst() {
@@ -208,6 +275,7 @@ struct ShortcutsView: View {
                                 leadID: shortcuts.first?.id,
                                 sortable: !isFiltered,
                                 total: shortcuts.count,
+                                pageStyle: presentation == .page,
                                 clearSearch: { query = ""; kind = nil },
                                 select: { shortcut in guardChanges { select(shortcut) } },
                                 move: { move($0, to: $1) })
@@ -340,7 +408,10 @@ struct ShortcutsView: View {
                                          enabled: draft.canSave && !store.isRunningAnywhere(draft.value.id),
                                          shortcut: KeyboardShortcut("s"), hint: "⌘S",
                                          action: { _ = save() }),
-                    dismiss: sheetDismissal(puttingAway: $showsWhy) { guardChanges { dismiss() } }) {
+                    dismissTitle: presentation == .page ? "Cancel" : nil,
+                    dismiss: presentation == .page
+                        ? { leaveEditor(draft) }
+                        : sheetDismissal(puttingAway: $showsWhy) { guardChanges { dismiss() } }) {
             ZStack(alignment: .leading) {
                 if draft.isDirty {
                     HStack(spacing: Space.sm) {
@@ -363,8 +434,9 @@ struct ShortcutsView: View {
             .motion(Motion.pop, value: draft.isDirty)
             .motion(Motion.pop, value: saveStatus)
         }
-        // A page is left through the sidebar or the breadcrumb, so it offers no way out here.
-        footer.showsDismiss = presentation == .sheet
+        // On the page, Cancel goes back to the saved shortcut, so a brand new one with
+        // nothing to go back to offers no Cancel.
+        footer.showsDismiss = presentation == .sheet || !(draft.isNew && store.macShortcuts.isEmpty)
         return footer
     }
 
@@ -388,6 +460,7 @@ struct ShortcutsView: View {
 
     private func select(_ shortcut: Shortcut) {
         draft = ShortcutDraft(request: ShortcutEditorRequest(shortcut: shortcut))
+        editing = false
         saveStatus = ""
     }
 
@@ -401,6 +474,7 @@ struct ShortcutsView: View {
               let saved = store.shortcut(draft.value.id) else { return false }
         draft.accept(saved)
         saveStatus = "Saved"
+        editing = false
         return true
     }
 
@@ -444,6 +518,9 @@ struct ShortcutLibraryList: View {
     // to guess where the hidden rows go.
     let sortable: Bool
     let total: Int
+    // The page marks the one on the button with a bolt rather than the dashed slot, and
+    // names each row's kind under it.
+    var pageStyle = false
     let clearSearch: () -> Void
     let select: (Shortcut) -> Void
     // Puts a shortcut at a position in the whole list.
@@ -455,7 +532,7 @@ struct ShortcutLibraryList: View {
 
     var body: some View {
         let ids = shortcuts.map(\.id)
-        let slotShown = shortcuts.first?.id == leadID && leadID != nil
+        let slotShown = !pageStyle && shortcuts.first?.id == leadID && leadID != nil
         ScrollView {
             VStack(spacing: Self.rowGap) {
                 if pending == nil && shortcuts.isEmpty {
@@ -469,6 +546,7 @@ struct ShortcutLibraryList: View {
                                            lead: shortcut.id == leadID,
                                            grip: sortable,
                                            position: sortable ? "Position \(index + 1) of \(total)" : nil,
+                                           pageStyle: pageStyle,
                                            select: { if !reorder.isDragging { select(shortcut) } })
                             .liveReorder(shortcut.id, in: ids, spacing: Self.rowGap, enabled: sortable,
                                          cornerRadius: Radius.control, state: $reorder) { id, position in
@@ -494,7 +572,7 @@ struct ShortcutLibraryList: View {
                 // takes the button.
                 if let pending {
                     ShortcutLibraryRow(shortcut: pending, selected: pending.id == selectedID, dirty: true,
-                                       lead: false, grip: false, position: nil, select: {})
+                                       lead: false, grip: false, position: nil, pageStyle: pageStyle, select: {})
                         .padding(.horizontal, LeadSlot.inset)
                         .id(pending.id)
                         .transition(.fadeIn)
@@ -536,6 +614,7 @@ struct ShortcutLibraryRow: View {
     let lead: Bool
     let grip: Bool
     let position: String?
+    var pageStyle = false
     let select: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -550,7 +629,7 @@ struct ShortcutLibraryRow: View {
                     Image(systemName: "line.3.horizontal")
                         .font(Typography.micro)
                         .foregroundStyle(hovering ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
-                        .opacity(grip ? 1 : 0.3)
+                        .opacity(pageStyle ? (grip && hovering ? 1 : 0) : (grip ? 1 : 0.3))
                         .accessibilityHidden(true)
                     KindTile(kind: shortcut.kind, icon: shortcut.icon ?? shortcut.kind.icon)
                         .padding(.trailing, Space.xxs)
@@ -558,8 +637,8 @@ struct ShortcutLibraryRow: View {
                         Text(title)
                             .font(Typography.body.weight(shortcut.name.isBlank ? .medium : .semibold))
                             .foregroundStyle(shortcut.name.isBlank ? Theme.secondaryText : Color.primary)
-                        Text(subtitle)
-                            .font(shortcut.kind == .command ? Typography.data : Typography.caption)
+                        Text(pageStyle ? shortcut.kind.title : subtitle)
+                            .font(shortcut.kind == .command && !pageStyle ? Typography.data : Typography.caption)
                             .foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
@@ -570,6 +649,12 @@ struct ShortcutLibraryRow: View {
                             .frame(width: 6, height: 6)
                             .transition(popTransition)
                             .accessibilityLabel("Unsaved changes")
+                    } else if pageStyle && lead {
+                        Image(systemName: "bolt")
+                            .font(Typography.caption.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .transition(.fadeIn)
+                            .accessibilityHidden(true)
                     }
                 }
                 .padding(.leading, Space.sm)
@@ -584,7 +669,12 @@ struct ShortcutLibraryRow: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
         .background {
-            if selected || lead {
+            if pageStyle {
+                if selected {
+                    RoundedRectangle(cornerRadius: Radius.control)
+                        .fill(Theme.accent.opacity(0.12))
+                }
+            } else if selected || lead {
                 RoundedRectangle(cornerRadius: Radius.control)
                     .fill(Theme.card)
                     .overlay(RoundedRectangle(cornerRadius: Radius.control)
@@ -592,7 +682,7 @@ struct ShortcutLibraryRow: View {
             }
         }
         .overlay(alignment: .leading) {
-            if lead {
+            if lead && !pageStyle {
                 Capsule()
                     .fill(Theme.accent)
                     .frame(width: SubjectRail.width)
@@ -703,7 +793,7 @@ struct ShortcutPlaceCard: View {
     }
 
     // A still copy of the split button as every session draws it.
-    private struct ButtonCopy: View {
+    struct ButtonCopy: View {
         let shortcut: Shortcut
 
         var body: some View {
@@ -738,7 +828,7 @@ struct ShortcutPlaceCard: View {
 
 // The body is always the terminal colour, so the card does not flip between light and
 // dark as a command starts and stops.
-private struct ShortcutCommandOutput: View {
+struct ShortcutCommandOutput: View {
     @Environment(ShortcutStore.self) private var store
     let shortcut: Shortcut?
     let canRun: Bool
@@ -849,4 +939,6 @@ private struct ShortcutCommandOutput: View {
 enum ShortcutsMetrics {
     // The column of saved shortcuts beside the editor.
     static let libraryWidth: CGFloat = 300
+    // The kind tile at the head of a shortcut's card on the page.
+    static let detailTile: CGFloat = 44
 }

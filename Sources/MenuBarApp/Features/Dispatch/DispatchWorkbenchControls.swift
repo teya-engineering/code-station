@@ -179,6 +179,8 @@ struct DispatchFieldRow: View {
                 Toggle(isOn: $field.enabled) { EmptyView() }
                     .toggleStyle(.appCheckbox)
                     .accessibilityLabel("Include \(title)")
+                    // Takes the same column as a path row's tag, so every name starts on one edge.
+                    .frame(width: DispatchMetrics.kindWidth, alignment: .leading)
                 if let kind {
                     Text(kind).capsText().foregroundStyle(.tertiary)
                         .frame(width: DispatchMetrics.kindWidth, alignment: .leading)
@@ -208,9 +210,8 @@ struct DispatchFieldRow: View {
                 }
                 .buttonStyle(.plain)
                 .focused($focused, equals: .remove)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(hovering || focused != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
                 .hoverLift(amount: Motion.smallLift)
-                .opacity(hovering || focused != nil ? 1 : 0)
                 .accessibilityLabel("Remove \(title)")
             }
             if let nameProblem {
@@ -244,13 +245,12 @@ struct DispatchPathRow: View {
 
     var body: some View {
         HStack(spacing: Space.lg) {
-            Image(systemName: "lock")
-                .font(Typography.caption)
-                .foregroundStyle(.tertiary)
-                .frame(width: ControlHeight.xs - Space.xs)
-                .appTooltip("Comes from :\(name) in the address")
-                .accessibilityHidden(true)
-            Text("PATH").capsText().foregroundStyle(Theme.attentionText)
+            Text("Path")
+                .font(Typography.micro)
+                .foregroundStyle(Theme.attentionText)
+                .padding(.horizontal, Space.sm)
+                .padding(.vertical, Space.xxs)
+                .background(Theme.attentionWash, in: RoundedRectangle(cornerRadius: Radius.tag))
                 .frame(width: DispatchMetrics.kindWidth, alignment: .leading)
             Text(name)
                 .font(Typography.code.weight(.semibold))
@@ -262,8 +262,13 @@ struct DispatchPathRow: View {
                 .font(Typography.code)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Value for \(name), from the address")
+            Image(systemName: "lock")
+                .font(Typography.caption)
+                .foregroundStyle(.tertiary)
+                .frame(width: ControlHeight.sm, height: ControlHeight.sm)
+                .appTooltip("Comes from :\(name) in the address")
+                .accessibilityHidden(true)
         }
-        .padding(.trailing, ControlHeight.sm + Space.lg)
         .cardRow(first: first, lit: hovering || focused)
         .onPointerHover {
             hovering = $0
