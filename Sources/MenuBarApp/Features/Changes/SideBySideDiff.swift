@@ -7,6 +7,8 @@ struct SideBySideDiff: View {
     // The words picked out in each changed line, keyed by line id.
     var marks: [Int: [NSRange]] = [:]
     let expand: (String, DiffExpandDirection) -> Void
+    // The language the file's code is coloured as, nil for plain text.
+    var language: CodeLanguage? = nil
     // What hangs under a row, keyed by the id of the diff line it follows: the review
     // comments placed there, and the comment being written if it is about those lines.
     var threads: [Int: AnyView] = [:]
@@ -33,7 +35,9 @@ struct SideBySideDiff: View {
     private static let space = "sideBySideRows"
 
     var body: some View {
-        GeometryReader { geometry in
+        // Huge diffs are not coloured, as in the unified view.
+        let codeLanguage = lines.reduce(0) { $0 + $1.text.utf8.count } <= CodeHighlight.sizeLimit ? language : nil
+        return GeometryReader { geometry in
           ScrollViewReader { proxy in
             ScrollView([.vertical, .horizontal]) {
                 LazyVStack(spacing: 0) {
@@ -53,9 +57,9 @@ struct SideBySideDiff: View {
                                 .background(Theme.field)
                         } else {
                             HStack(alignment: .top, spacing: 0) {
-                                cell(row.left, number: row.oldNumber,
+                                cell(row.left, number: row.oldNumber, language: codeLanguage,
                                      anchor: anchor(row.left, side: .old, number: row.oldNumber))
-                                cell(row.right, number: row.newNumber,
+                                cell(row.right, number: row.newNumber, language: codeLanguage,
                                      anchor: anchor(row.right, side: .new, number: row.newNumber))
                             }
                             ForEach(rowThreads(row), id: \.self) { id in
@@ -86,11 +90,16 @@ struct SideBySideDiff: View {
         }
     }
 
-    // A line's code, with the words that changed picked out on its band.
-    static func code(_ line: DiffLine?, marks: [Int: [NSRange]]) -> AttributedString {
+    // A line's code, in syntax colours when its language is known, with the words that
+    // changed picked out on its band. Each line is scanned on its own, as in the unified
+    // view: a diff can start in the middle of anything, so carrying string or comment
+    // state between lines would guess wrong as often as right.
+    static func code(_ line: DiffLine?, marks: [Int: [NSRange]],
+                     language: CodeLanguage? = nil) -> AttributedString {
         guard let line else { return AttributedString(" ") }
         let text = String(line.text.dropFirst())
         var result = AttributedString(text)
+        if let language { result = CodeHighlight.highlight(text, language: language) }
         let tint = line.kind == .addition ? Theme.additionEmphasis : Theme.deletionEmphasis
         for mark in marks[line.id] ?? [] {
             guard let range = Range<String.Index>(mark, in: text),
@@ -177,12 +186,13 @@ struct SideBySideDiff: View {
         }
     }
 
-    private func cell(_ line: DiffLine?, number: Int?, anchor: DiffAnchor? = nil) -> some View {
+    private func cell(_ line: DiffLine?, number: Int?, language: CodeLanguage?,
+                      anchor: DiffAnchor? = nil) -> some View {
         let isPicked = anchor.map { !picked.union(dragged).isDisjoint(with: DiffComments.keys($0)) } == true
         return HStack(alignment: .top, spacing: Space.md) {
             self.number(number, anchor: anchor)
             Text(line.map { String($0.text.prefix(1)) } ?? "").frame(width: 10)
-            Text(Self.code(line, marks: marks))
+            Text(Self.code(line, marks: marks, language: language))
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
