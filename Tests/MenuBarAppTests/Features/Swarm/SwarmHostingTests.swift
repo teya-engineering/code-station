@@ -405,11 +405,18 @@ struct SwarmHostingTests {
         #expect(fixture.swarms.takeStopNote(for: host.id) == nil)
 
         try repo.write("README.md", "hello")
-        let delivery = Task { await fixture.swarms.handBack(swarm.id, reviewed: [expected]) }
-        try #require(await waitUntil { fixture.swarms.handingBack.contains(swarm.id) })
-        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
-        await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.end(swarm.id).get() }
-        _ = try await delivery.value.get()
+        // A fast merge can finish between polls, so try both actions inside the merge.
+        var merges: [SwarmGit.Pair] = []
+        let delivery = await fixture.swarms.handBack(swarm.id, reviewed: [expected]) { target in
+            merges.append(target)
+            #expect(fixture.swarms.handingBack.contains(swarm.id))
+            await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
+            await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.end(swarm.id).get() }
+            return await SwarmGit.merge(target)
+        }
+        _ = try delivery.get()
+        #expect(merges == [pair])
+        #expect(fixture.swarms.handingBack.isEmpty)
         await #expect(throws: Swarm.Failure.self) { try await fixture.swarms.handBack(swarm.id).get() }
         #expect(lines(of: host.id, in: fixture).count { $0.kind == .handedBack } == 1)
         #expect(fixture.swarms.swarm(swarm.id)?.handBackRanges == [expected])

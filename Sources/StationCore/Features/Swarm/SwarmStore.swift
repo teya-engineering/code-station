@@ -681,7 +681,10 @@ package final class SwarmStore {
     // and the coordinator's report goes to its agent at the start of its next turn. The
     // chat keeps one card with the same words. Refused while either side has a turn
     // running, since a merge changes files under it.
-    package func handBack(_ swarmID: UUID, reviewed: [SwarmGit.ReviewRange]? = nil) async -> Result<String, Swarm.Failure> {
+    package func handBack(
+        _ swarmID: UUID, reviewed: [SwarmGit.ReviewRange]? = nil,
+        merge: @MainActor (SwarmGit.Pair) async -> Result<String, Swarm.Failure> = SwarmGit.merge
+    ) async -> Result<String, Swarm.Failure> {
         guard let swarm = swarm(swarmID), let hostID = swarm.host, let host = store.session(hostID),
               let lead = swarm.coordinator.flatMap({ store.session($0.sessionID) }) else {
             return .failure(Swarm.Failure("That swarm is no longer in the app."))
@@ -726,7 +729,7 @@ package final class SwarmStore {
         }
         var problems: [String] = []
         for pair in ahead {
-            if case .failure(let failure) = await SwarmGit.merge(pair) { problems.append(failure.message) }
+            if case .failure(let failure) = await merge(pair) { problems.append(failure.message) }
         }
         guard problems.isEmpty else { return .failure(Swarm.Failure(problems.joined(separator: "\n"))) }
         let current = self.swarm(swarmID) ?? swarm
