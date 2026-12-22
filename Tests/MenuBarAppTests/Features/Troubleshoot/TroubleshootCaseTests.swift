@@ -458,9 +458,7 @@ struct TroubleshootTrackTests {
 @MainActor
 struct TroubleshootKitTests {
     @Test func aProjectKeepsItsOwnKit() {
-        let suite = "troubleshoot-kit-\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: suite)!
-        defer { store.removePersistentDomain(forName: suite) }
+        let store = scratchDefaults()
         let payments = UUID(), ledger = UUID()
 
         #expect(Preferences.troubleshootKit(for: payments, in: store) == nil)
