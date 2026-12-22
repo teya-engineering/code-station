@@ -513,7 +513,8 @@ package enum GitInspector {
                                  in: URL(fileURLWithPath: root))
             guard output.ok else { return FileDiff(note: output.failureMessage) }
             let parsed = parse(output.text, startingAt: 0, limit: limit,
-                               revision: .commit(hash), path: file.path)
+                               revision: .commit(hash), path: file.path,
+                               lineCount: { lineCount(of: $0, at: .commit(hash), tool: tool, root: root) })
             return FileDiff(lines: parsed.lines, truncated: parsed.truncated || output.truncated,
                             totalLines: parsed.total, revealed: parsed.extra,
                             note: parsed.lines.isEmpty ? "No content changes in this file." : nil)
@@ -579,7 +580,8 @@ package enum GitInspector {
             }
             let parsed = parse(output.text, startingAt: diff.lines.count,
                                limit: limit - diff.lines.count,
-                               revision: source.revision, path: change.path)
+                               revision: source.revision, path: change.path,
+                               lineCount: { lineCount(of: $0, at: source.revision, tool: tool, root: root) })
             if parsed.binary {
                 diff.note = "Binary file. Line by line changes are not shown."
                 return diff
@@ -702,6 +704,16 @@ package enum GitInspector {
         }
     }
 
+    // Counted the way `expand` splits the file, so a tail is offered only when it has
+    // lines to give.
+    private static func lineCount(of path: String, at revision: DiffRevision,
+                                  tool: Git.Tool, root: String) -> Int? {
+        guard let text = contents(of: path, at: revision, tool: tool,
+                                  root: URL(fileURLWithPath: root)) else { return nil }
+        let newlines = text.utf8.count { $0 == UInt8(ascii: "\n") }
+        return text.isEmpty || text.hasSuffix("\n") ? newlines : newlines + 1
+    }
+
     private static func contents(of path: String, at revision: DiffRevision,
                                  tool: Git.Tool, root: URL) -> String? {
         switch revision {
@@ -746,7 +758,8 @@ package enum GitInspector {
                                  in: URL(fileURLWithPath: root))
             guard output.ok || (change.isUntracked && output.status == 1) else { return FileDiff(note: output.failureMessage) }
             let parsed = parse(output.text, startingAt: 0, limit: diffLineLimit,
-                               revision: .workingTree, path: change.path)
+                               revision: .workingTree, path: change.path,
+                               lineCount: { lineCount(of: $0, at: .workingTree, tool: tool, root: root) })
             return FileDiff(lines: parsed.lines, truncated: parsed.truncated || output.truncated,
                             totalLines: parsed.total, revealed: parsed.extra,
                             note: parsed.binary ? "Binary file. Line by line changes are not shown." : nil)

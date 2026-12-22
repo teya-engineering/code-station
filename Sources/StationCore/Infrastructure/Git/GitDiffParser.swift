@@ -150,7 +150,8 @@ extension GitInspector {
     // a removed line whose own text starts with "--" would otherwise look like a header.
     package static func parse(
         _ text: String, startingAt offset: Int, limit: Int,
-        revision: DiffRevision, path defaultPath: String
+        revision: DiffRevision, path defaultPath: String,
+        lineCount: ((String) -> Int?)? = nil
     ) -> ParsedDiff {
         var result = ParsedDiff()
         var inHunk = false
@@ -162,6 +163,7 @@ extension GitInspector {
         var whole = false
         // Unchanged lines since the last change in the current hunk. Git follows the last
         // change with as many as it has been asked for, so fewer means the file ended.
+        // Exactly that many can mean either, so then the file itself is measured.
         var trailingContext = 0
         var reachedEnd = false
         var gapID = 0
@@ -184,10 +186,15 @@ extension GitInspector {
         func openTail() {
             guard inHunk, !whole, nextNewLine > 1, !reachedEnd,
                   trailingContext >= GitInspector.diffContext else { return }
+            if let length = lineCount?(path), nextNewLine > length { return }
             openGap(from: nextNewLine, count: nil)
         }
 
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        // Dropping the output's final newline up front means every line left is git's,
+        // including an empty one: with `diff.suppressBlankEmpty` git writes a blank
+        // unchanged line without its leading space.
+        let body = text.hasSuffix("\n") ? text.dropLast() : Substring(text)
+        for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw)
             if line.hasPrefix("diff --git") {
                 // Start of another file in the same output: back to header lines.
@@ -231,9 +238,7 @@ extension GitInspector {
 
             switch kind {
             case .hunk, .addition, .deletion: trailingContext = 0
-            // A context line always starts with a space; the empty line after the
-            // output's final newline is not one.
-            case .context where line.first == " ": trailingContext += 1
+            case .context: trailingContext += 1
             // "\ No newline at end of file" only follows a file's last line.
             case .meta: reachedEnd = true
             default: break
@@ -254,11 +259,6 @@ extension GitInspector {
             }
         }
 
-        // A trailing newline always produces one empty final line.
-        if let last = result.lines.last, last.text.isEmpty, last.kind == .context {
-            result.lines.removeLast()
-            result.total -= 1
-        }
         openTail()
         return result
     }
