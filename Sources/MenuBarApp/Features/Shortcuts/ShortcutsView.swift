@@ -102,25 +102,19 @@ struct ShortcutsView: View {
         let editing: Bool
     }
 
-    // A saved shortcut reads as a card with its place in the order under it. A new one,
-    // or one being edited, takes the editor in the same column; the old view goes at once
+    // A saved shortcut reads as a card. A new one, or one being edited, takes the editor in the same column; the old view goes at once
     // and the new one rises in.
     private var pageDetail: some View {
         ZStack(alignment: .top) {
             if let draft {
                 let isEditing = draft.isNew || editing
                 Group {
-                    if !isEditing, let shortcut = store.shortcut(draft.value.id),
-                       let index = store.macShortcuts.firstIndex(where: { $0.id == shortcut.id }) {
+                    if !isEditing, let shortcut = store.shortcut(draft.value.id) {
                         ScrollView {
                             VStack(spacing: Space.xl) {
                                 ShortcutDetailCard(shortcut: shortcut, scope: scope(of: shortcut),
                                                    edit: { editing = true },
                                                    remove: { remove(draft) })
-                                ShortcutOrderCard(shortcut: shortcut, top: store.macShortcuts.first,
-                                                  index: index, count: store.macShortcuts.count) {
-                                    move(shortcut.id, to: $0)
-                                }
                                 if shortcut.kind == .command, hasRun(shortcut) {
                                     ShortcutCommandOutput(shortcut: shortcut, canRun: true, isNew: false)
                                         .transition(.fadeIn)
@@ -377,28 +371,16 @@ struct ShortcutsView: View {
     @ViewBuilder private var editor: some View {
         ZStack {
             if let draft {
-                // The place card and the form stack in one column. Left loose in the scroll
-                // view, they are drawn over each other.
                 ScrollView {
-                    VStack(spacing: 0) {
-                        if !draft.isNew, let index = store.macShortcuts.firstIndex(where: { $0.id == draft.value.id }) {
-                            ShortcutPlaceCard(shortcut: draft.value, top: store.macShortcuts.first,
-                                              index: index, count: store.macShortcuts.count) {
-                                move(draft.value.id, to: $0)
-                            }
-                            .padding(.horizontal, Space.xxxl)
-                            .padding(.top, Space.xxl)
-                        }
-                        ShortcutEditorForm(draft: draft, locked: store.isRunningAnywhere(draft.value.id),
-                                           remove: draft.isNew ? nil : { remove(draft) }) {
-                            ShortcutCommandOutput(shortcut: store.shortcut(draft.value.id),
-                                                  canRun: !draft.isDirty && !draft.isNew,
-                                                  isNew: draft.isNew)
-                        }
-                        .padding(.horizontal, Space.xxxl)
-                        .padding(.top, Space.xxl)
-                        .padding(.bottom, Space.xxxl)
+                    ShortcutEditorForm(draft: draft, locked: store.isRunningAnywhere(draft.value.id),
+                                       remove: draft.isNew ? nil : { remove(draft) }) {
+                        ShortcutCommandOutput(shortcut: store.shortcut(draft.value.id),
+                                              canRun: !draft.isDirty && !draft.isNew,
+                                              isNew: draft.isNew)
                     }
+                    .padding(.horizontal, Space.xxxl)
+                    .padding(.top, Space.xxl)
+                    .padding(.bottom, Space.xxxl)
                 }
                 .id(draft.value.id)
                 .transition(paneTransition)
@@ -716,117 +698,6 @@ struct ShortcutLibraryRow: View {
                         ? .opacity
                         : .opacity.combined(with: .scale(scale: HeaderMotion.seed)),
                     removal: .opacity.animation(Motion.leave))
-    }
-}
-
-// Where a shortcut sits in the order every session starts with, and the ways to move it
-// without dragging. The first place is the one on the split button, so the card shows a
-// copy of that button. Pointing at "Put on the button" shows it with this shortcut on it
-// before anything moves.
-struct ShortcutPlaceCard: View {
-    let shortcut: Shortcut
-    let top: Shortcut?
-    let index: Int
-    let count: Int
-    let move: (Int) -> Void
-
-    @State private var previewing = false
-
-    private var onButton: Shortcut? { previewing || index == 0 ? shortcut : top }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.sm) {
-                Text("Place in the order").font(Typography.label)
-                if let onButton { ButtonCopy(shortcut: onButton) }
-                Text(index == 0 ? "This shortcut is on the button in every session"
-                     : previewing ? "The button, if you put this one on it" : "The button in every session")
-                    .font(Typography.caption)
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.opacity)
-            }
-            .motion(Motion.control, value: onButton?.id)
-            Spacer(minLength: Space.md)
-            VStack(alignment: .trailing, spacing: Space.sm) {
-                HStack(spacing: Space.sm) {
-                    (Text(Self.ordinal(index + 1)).fontWeight(.semibold) + Text(" of \(count)"))
-                        .font(Typography.detail)
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(index)))
-                        .motion(Motion.pop, value: index)
-                    GlyphButton(icon: "arrow.up", side: ControlHeight.sm) { move(index - 1) }
-                        .disabled(index == 0)
-                        .appTooltip("Move up")
-                        .accessibilityLabel("Move up")
-                    GlyphButton(icon: "arrow.down", side: ControlHeight.sm) { move(index + 1) }
-                        .disabled(index >= count - 1)
-                        .appTooltip("Move down")
-                        .accessibilityLabel("Move down")
-                }
-                ZStack(alignment: .trailing) {
-                    if index == 0 {
-                        Label("On the button", systemImage: "checkmark")
-                            .font(Typography.detail.weight(.semibold))
-                            .foregroundStyle(Theme.dotOnText)
-                            .frame(height: ControlHeight.sm)
-                            .transition(.fadeIn)
-                    } else {
-                        ActionButton(title: "Put on the button", tone: .outlined, height: ControlHeight.sm,
-                                     size: Typography.Size.detail, icon: "capsule") {
-                            previewing = false
-                            move(0)
-                        }
-                        .onPointerHover { previewing = $0 }
-                        .transition(.fadeIn)
-                    }
-                }
-                .motion(Motion.reveal, value: index == 0)
-            }
-        }
-        .padding(Space.lg)
-        .cardSurface(cornerRadius: Radius.card)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Place in the order")
-        .accessibilityValue("Position \(index + 1) of \(count)" + (index == 0 ? ", on the button" : ""))
-    }
-
-    static func ordinal(_ number: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .ordinal
-        return formatter.string(from: NSNumber(value: number)) ?? "\(number)"
-    }
-
-    // A still copy of the split button as every session draws it.
-    struct ButtonCopy: View {
-        let shortcut: Shortcut
-
-        var body: some View {
-            let verb = shortcut.kind == .prompt ? "Ask" : "Run"
-            HStack(spacing: 0) {
-                HStack(spacing: Space.sm) {
-                    Image(systemName: shortcut.kind == .prompt ? "bubble.left" : "play.fill")
-                        .font(Typography.micro.weight(.bold))
-                    RollingText("\(verb) \(shortcut.name.isBlank ? "New shortcut" : shortcut.name)",
-                                font: Typography.detail.weight(.semibold))
-                }
-                .padding(.leading, Space.md)
-                .padding(.trailing, Space.sm)
-                Rectangle().fill(Theme.onFill.opacity(0.18)).frame(width: 1)
-                HStack(spacing: Space.xs) {
-                    Image(systemName: "bolt")
-                    Text("Shortcuts").opacity(0.75)
-                }
-                .font(Typography.caption.weight(.medium))
-                .padding(.horizontal, Space.sm)
-            }
-            .foregroundStyle(Theme.onFill)
-            .lineLimit(1)
-            .frame(height: ControlHeight.sm)
-            .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Radius.control))
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("The button shows \(verb) \(shortcut.name)")
-        }
     }
 }
 
