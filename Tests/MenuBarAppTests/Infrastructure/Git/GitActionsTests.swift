@@ -126,6 +126,95 @@ struct GitActionsTests {
         #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
     }
 
+    // Git will not unstage a file whose staged copy matches neither the last commit
+    // nor the disk, unless forced. The later edit goes to the Trash with the rest.
+    @Test func discardTrashesANewFileThatWasEditedAfterItWasStaged() async throws {
+        let repo = try GitRepo()
+        try repo.write("notes.md", "first draft")
+        try repo.git("add", "notes.md")
+        try repo.write("notes.md", "second draft")
+
+        let file = try #require(await GitInspector.snapshot(at: repo.path).files.first)
+        #expect(file.kind == .added && file.isStaged && file.isUnstaged)
+        let trashed = TrashedItems()
+        #expect(await GitActions.discard([file], at: repo.path, trash: trashed.move) == nil)
+
+        #expect(trashed.contents == ["second draft"])
+        #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
+    }
+
+    @Test func discardRestoresTrackedFilesAndTrashesNewOnesTogether() async throws {
+        let repo = try GitRepo()
+        try repo.write("README.md", "changed")
+        try repo.write("notes.md", "first draft")
+        try repo.git("add", "notes.md")
+        try repo.write("notes.md", "second draft")
+
+        let chosen = await GitInspector.snapshot(at: repo.path).files
+        #expect(chosen.count == 2)
+        let trashed = TrashedItems()
+        #expect(await GitActions.discard(chosen, at: repo.path, trash: trashed.move) == nil)
+
+        #expect(repo.read("README.md") == "hello")
+        #expect(trashed.names == ["notes.md"])
+        #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
+    }
+
+    // Git only reports a copy when its source is changed and staged too. Discarding
+    // the copy must leave that change to the source alone.
+    @Test func discardingAStagedCopyLeavesItsSourceStaged() async throws {
+        let repo = try GitRepo()
+        try repo.write("a.txt", "line one\nline two\nline three\n")
+        try repo.commit("Add a")
+        try repo.git("config", "status.renames", "copies")
+        try repo.write("b.txt", "line one\nline two\nline three\n")
+        try repo.write("a.txt", "line one\nline two\nline three\nline four\n")
+        try repo.git("add", "a.txt", "b.txt")
+
+        let files = await GitInspector.snapshot(at: repo.path).files
+        let copy = try #require(files.first { $0.path == "b.txt" })
+        #expect(copy.kind == .added && copy.originalPath == "a.txt")
+        let trashed = TrashedItems()
+        #expect(await GitActions.discard([copy], at: repo.path, trash: trashed.move) == nil)
+
+        #expect(trashed.names == ["b.txt"])
+        #expect(try repo.git("status", "--porcelain=v1").trimmingCharacters(in: .whitespacesAndNewlines)
+            == "M  a.txt")
+    }
+
+    // The confirmation can sit open while the file is committed and edited in a
+    // terminal. It now has a committed version, so trashing it would be wrong.
+    @Test func discardRefusesANewFileThatWasCommittedWhileTheDialogWasOpen() async throws {
+        let repo = try GitRepo()
+        try repo.write("notes.md", "first draft")
+        try repo.git("add", "notes.md")
+        let file = try #require(await GitInspector.snapshot(at: repo.path).files.first)
+        try repo.commit("Add notes")
+        try repo.write("notes.md", "second draft")
+
+        let trashed = TrashedItems()
+        let error = await GitActions.discard([file], at: repo.path, trash: trashed.move)
+
+        #expect(error?.contains("status of notes.md changed") == true)
+        #expect(trashed.names.isEmpty)
+        #expect(repo.read("notes.md") == "second draft")
+        #expect(try repo.git("ls-files", "notes.md").contains("notes.md"))
+    }
+
+    @Test func discardTrashesAStagedLinkWhoseTargetIsMissing() async throws {
+        let repo = try GitRepo()
+        let link = repo.url.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "missing")
+        try repo.git("add", "link")
+
+        let file = try #require(await GitInspector.snapshot(at: repo.path).files.first)
+        let trashed = TrashedItems()
+        #expect(await GitActions.discard([file], at: repo.path, trash: trashed.move) == nil)
+
+        #expect(trashed.names == ["link"])
+        #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
+    }
+
     @Test func discardRestoresSelectedFilesAndLeavesOtherChangesAlone() async throws {
         let repo = try GitRepo()
         try repo.write("rename.txt", "rename me")
@@ -1108,7 +1197,8 @@ private final class TrashedItems: @unchecked Sendable {
     var contents: [String] { lock.withLock { items.map(\.contents) } }
 
     func move(_ url: URL) throws {
-        let contents = try String(contentsOf: url, encoding: .utf8)
+        // A link to a missing file has no contents to keep, only its name.
+        let contents = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         try FileManager.default.removeItem(at: url)
         lock.withLock { items.append((url.lastPathComponent, contents)) }
     }
