@@ -144,9 +144,7 @@ struct TroubleshootTests {
     }
 
     @Test func chosenSkillsSurviveTheAppBeingClosed() {
-        let suite = "troubleshoot-skills-\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: suite)!
-        defer { store.removePersistentDomain(forName: suite) }
+        let store = scratchDefaults()
 
         Preferences.setTroubleshootSkills(["grafana-specialist", "java-specialist"], in: store)
         #expect(Preferences.troubleshootSkills(in: store) == [
