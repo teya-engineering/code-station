@@ -88,3 +88,45 @@ struct GitWorktreeTests {
         #expect(worktrees[2].branch == nil)
     }
 }
+
+// What Claude Code kept for a checkout goes with the checkout, and nothing else does.
+struct ClaudeHistoryTests {
+    private let history = ScratchDirectory(prefix: "claude-history")
+
+    @Test func namesTheFolderTheWayClaudeCodeDoes() {
+        let folder = ClaudeHistory.folder(for: "/Users/me/.code-station/worktrees/abc/api-1f2e",
+                                          root: history.url)
+        #expect(folder?.lastPathComponent == "-Users-me--code-station-worktrees-abc-api-1f2e")
+    }
+
+    // Claude Code shortens a long name with a hash of its own, so a guess would be wrong.
+    @Test func leavesALongPathAlone() {
+        let long = "/Users/me/" + String(repeating: "deep/", count: 50)
+        #expect(ClaudeHistory.folder(for: long, root: history.url) == nil)
+    }
+
+    @Test func removingACheckoutTakesItsHistoryAndNothingElse() async throws {
+        let repo = try GitRepo()
+        let sandbox = ScratchDirectory(prefix: "history-checkout")
+        let checkout = sandbox.path("checkout")
+        try repo.git("worktree", "add", "-q", checkout.path, "-b", "code-station/abc")
+
+        let own = try #require(ClaudeHistory.folder(for: checkout.path, root: history.url))
+        let project = try #require(ClaudeHistory.folder(for: repo.path, root: history.url))
+        // A folder whose name starts the same way belongs to a different directory.
+        let neighbour = history.url.appendingPathComponent(own.lastPathComponent + "-2")
+        for folder in [own, project, neighbour] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: folder.appendingPathComponent("conversation.jsonl"))
+        }
+
+        let result = await GitWorktree.remove(worktreePath: checkout.path, projectPath: repo.path,
+                                              branch: "code-station/abc",
+                                              claudeHistory: history.url)
+
+        #expect(throws: Never.self) { try result.get() }
+        #expect(!FileManager.default.fileExists(atPath: own.path))
+        #expect(FileManager.default.fileExists(atPath: project.path))
+        #expect(FileManager.default.fileExists(atPath: neighbour.path))
+    }
+}
