@@ -155,6 +155,63 @@ struct DockerDeletionTests {
     }
 }
 
+// Docker's refusals are long and repeat the item's name and IDs. The report turns them
+// into one reason per cause, so a batch refused for the same cause reads as one sentence.
+struct DockerDeletionReportTests {
+    private static let podmanHidden = "saltpay.jfrog.io/flipt/flipt:v2: Error response from daemon: image saltpay.jfrog.io/flipt/flipt:v2 is in use: image used by f01676a104826cd92a858371f36c76027d342a8: image is in use by a container: consider listing external containers and force-removing image"
+
+    @Test func readsEachEnginesWayOfRefusing() {
+        #expect(DockerRefusal(Self.podmanHidden) == .hiddenContainer)
+        #expect(DockerRefusal("Error response from daemon: conflict: unable to remove repository reference \"redis:7\" (must force) - container 0d3f is using its referenced image 3c1a") == .stoppedContainer)
+        #expect(DockerRefusal("Error response from daemon: conflict: unable to delete 3c1a (must be forced) - image is referenced in multiple repositories") == .otherTags)
+        #expect(DockerRefusal("Error response from daemon: conflict: unable to delete 3c1a (cannot be forced) - image is being used by running container 0d3f") == .runningContainer)
+        #expect(DockerRefusal("Error response from daemon: conflict: unable to delete 3c1a (cannot be forced) - image has dependent child images") == .childImages)
+        #expect(DockerRefusal("Error response from daemon: conflict: unable to delete 3c1a - image has dependent child images") == .childImages)
+        #expect(DockerRefusal("Error response from daemon: remove data: volume is in use - [0d3f]") == .inUse)
+        #expect(DockerRefusal("Error response from daemon: error while removing network: network back has active endpoints") == .inUse)
+        #expect(DockerRefusal("Error response from daemon: something odd happened") == .other("Something odd happened"))
+    }
+
+    @Test func groupsImagesRefusedForTheSameCauseAndOffersForce() {
+        let going = [
+            DockerDeletion.Item(id: "a", label: "flipt:v2", bytes: 116_000_000),
+            DockerDeletion.Item(id: "b", label: "ryuk:0.12.0", bytes: 10_000_000),
+            DockerDeletion.Item(id: "c", label: "redis:7", bytes: 40_000_000),
+            DockerDeletion.Item(id: "d", label: "postgres:16", bytes: 300_000_000)
+        ]
+        let failures = ["a": Self.podmanHidden, "b": Self.podmanHidden,
+                        "d": "Error response from daemon: conflict: unable to delete 3c1a (cannot be forced) - image is being used by running container 0d3f"]
+
+        let report = DockerDeletionReport(kind: .images, going: going, failures: failures)
+
+        #expect(report.title == "Deleted 1 of 4 images")
+        #expect(report.forcible.map(\.id) == ["a", "b"])
+        let paragraphs = report.message.components(separatedBy: "\n\n")
+        #expect(paragraphs.count == 3)
+        #expect(paragraphs[0] == "Deleted redis:7, freeing 40 MB.")
+        #expect(paragraphs[1].hasPrefix("The engine still holds these images"))
+        #expect(paragraphs[1].hasSuffix("Force delete removes those containers too.\n• flipt:v2\n• ryuk:0.12.0"))
+        #expect(paragraphs[2] == "A running container uses it. Stop and delete the container first.\n• postgres:16")
+        #expect(!report.message.contains("f01676a1"))
+    }
+
+    // After a forced attempt has failed too, the dialog only explains and offers nothing more.
+    @Test func doesNotOfferForceTwiceOrForOtherKinds() {
+        let going = [DockerDeletion.Item(id: "a", label: "flipt:v2", bytes: 0)]
+
+        let again = DockerDeletionReport(kind: .images, going: going, failures: ["a": Self.podmanHidden], offersForce: false)
+        #expect(again.forcible.isEmpty)
+        #expect(again.title == "Could not delete \"flipt:v2\"")
+        #expect(!again.message.contains("Force"))
+        #expect(!again.message.contains("•"))
+
+        let volume = DockerDeletionReport(kind: .volumes, going: going,
+                                          failures: ["a": "Error response from daemon: volume is in use - [0d3f]"])
+        #expect(volume.forcible.isEmpty)
+        #expect(volume.message == "Something still uses it. Delete what uses it first.")
+    }
+}
+
 struct DockerCleanUpTests {
     private func engine() throws -> (containers: [DockerContainer], images: [DockerImage],
                                      volumes: [DockerVolume], networks: [DockerNetwork]) {

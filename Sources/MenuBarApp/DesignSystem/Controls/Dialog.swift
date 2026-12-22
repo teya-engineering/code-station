@@ -207,7 +207,9 @@ struct DialogHost: View {
                             .accessibilityElement(children: .contain)
                             .accessibilityAddTraits(.isModal)
                             .accessibilityLabel(dialog.title)
-                    } else if dialog.fitsWindow {
+                    // A message alone can be any length, such as an engine's error text,
+                    // so it scrolls inside the window instead of pushing the buttons off it.
+                    } else if dialog.fitsWindow || dialog.content == nil {
                         GeometryReader { geometry in
                             card(dialog, maxHeight: min(dialog.maximumHeight, max(0, geometry.size.height - 32)))
                                 .frame(width: min(dialog.width, max(0, geometry.size.width - 32)))
