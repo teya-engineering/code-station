@@ -326,7 +326,17 @@ package enum GitInspector {
             guard !remotes.trimmedText.isEmpty else { return 0 }
             let count = Git.run(tool, ["rev-list", "--count", "HEAD", "--not", "--remotes"],
                                 in: url, timeout: commandTimeout)
-            return count.ok ? Int(count.trimmedText) : nil
+            if count.ok { return Int(count.trimmedText) }
+
+            // Before the first commit HEAD names a branch that does not exist yet.
+            // Only exit code 2 from show-ref confirms the ref is missing.
+            guard count.status == 128 else { return nil }
+            let branch = Git.run(tool, ["symbolic-ref", "--quiet", "HEAD"],
+                                 in: url, timeout: commandTimeout)
+            guard branch.ok, branch.trimmedText.hasPrefix("refs/heads/") else { return nil }
+            let ref = Git.run(tool, ["show-ref", "--exists", branch.trimmedText],
+                              in: url, timeout: commandTimeout)
+            return ref.status == 2 ? 0 : nil
         }
     }
 
