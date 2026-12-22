@@ -58,6 +58,14 @@ package enum ProjectReach {
 
         package var id: UUID { projectID }
 
+        package init(projectID: UUID, checkout: String, strongest: Signal = .read,
+                     pullRequest: PullRequest? = nil) {
+            self.projectID = projectID
+            self.checkout = checkout
+            self.strongest = strongest
+            self.pullRequest = pullRequest
+        }
+
         package var isWorthSuggesting: Bool {
             strongest >= .change
                 || (reads >= ProjectReach.readCalls && readPaths.count >= ProjectReach.readFiles
@@ -77,16 +85,54 @@ package enum ProjectReach {
         package var madeWorktrees: [String] = []
     }
 
+    // A repository the session opened a pull request on that no project in the app holds.
+    // The agent often clones one somewhere temporary just to make that change, so the
+    // only lasting way to keep the work with the session is to clone it as a project.
+    package struct NewRepository: Identifiable, Equatable, Sendable {
+        package var pullRequest: PullRequest
+        // The address to clone from: the one the agent's own checkout used when it is
+        // still on disk, since that is the form the person's git is set up for.
+        package var remote: String
+        package var name: String
+
+        // Host, owner and name in lower case, since GitHub ignores case in all three.
+        package var id: String {
+            [pullRequest.host, pullRequest.owner, pullRequest.repository]
+                .compactMap { $0?.lowercased() }.joined(separator: "/")
+        }
+    }
+
+    package struct Survey: Equatable, Sendable {
+        package var hits: [Hit] = []
+        package var repositories: [NewRepository] = []
+
+        package var isEmpty: Bool { hits.isEmpty && repositories.isEmpty }
+    }
+
     // The projects worth suggesting, strongest first.
     package static func suggestions(in messages: [ChatMessage], context: Context) -> [Hit] {
-        scan(messages, context: context)
-            .filter(\.isWorthSuggesting)
-            .sorted { ($0.strongest, $0.changes, $0.reads) > ($1.strongest, $1.changes, $1.reads) }
+        survey(messages, context: context).hits
+    }
+
+    // Everything worth suggesting: known projects strongest first, then repositories no
+    // project holds yet, newest pull request first.
+    package static func survey(_ messages: [ChatMessage], context: Context) -> Survey {
+        let found = read(messages, context: context)
+        return Survey(
+            hits: found.hits
+                .filter(\.isWorthSuggesting)
+                .sorted { ($0.strongest, $0.changes, $0.reads) > ($1.strongest, $1.changes, $1.reads) },
+            repositories: found.repositories)
     }
 
     package static func scan(_ messages: [ChatMessage], context: Context) -> [Hit] {
+        read(messages, context: context).hits
+    }
+
+    private static func read(_ messages: [ChatMessage], context: Context) -> Survey {
         let locator = CheckoutLocator(context)
         var hits: [UUID: Hit] = [:]
+        var repositories: [NewRepository] = []
         var lastChange: [UUID: String] = [:]
         var made: Set<String> = []
         var turn = 0
@@ -127,8 +173,15 @@ package enum ProjectReach {
                     PullRequestScanner.opened(command: command(of: tool), output: $0)
                 } : nil
                 var openedPlaced = false
+                // Where `gh pr create` ran, when that is no project the app knows.
+                var openedFrom: String?
                 for touch in reach.touches {
-                    guard let located = locator.locate(touch.path) else { continue }
+                    guard let located = locator.locate(touch.path) else {
+                        if touch.signal == .pullRequest, !locator.isSessionFolder(touch.path) {
+                            openedFrom = touch.path
+                        }
+                        continue
+                    }
                     let (projectID, checkout) = located
                     // `gh pr create` that printed no link made nothing, but it was still
                     // aimed at that repository.
@@ -142,19 +195,27 @@ package enum ProjectReach {
                 // A pull request opened with `--repo`, from the session's own folder,
                 // names its repository only in the link. One opened on the session's own
                 // repository is the session's own work, whatever other clone shares it.
-                if let opened, !openedPlaced, !locator.isSessionRepository(opened),
-                   let projectID = locator.project(for: opened) {
-                    record(projectID, checkout: hits[projectID]?.checkout ?? locator.path(of: projectID),
-                           signal: .pullRequest, path: opened.url, pullRequest: opened)
+                if let opened, !openedPlaced, !locator.isSessionRepository(opened) {
+                    if let projectID = locator.project(for: opened) {
+                        record(projectID, checkout: hits[projectID]?.checkout ?? locator.path(of: projectID),
+                               signal: .pullRequest, path: opened.url, pullRequest: opened)
+                    } else if let name = opened.repository {
+                        let repository = NewRepository(
+                            pullRequest: opened, remote: locator.cloneAddress(for: opened, from: openedFrom),
+                            name: name)
+                        repositories.removeAll { $0.id == repository.id }
+                        repositories.insert(repository, at: 0)
+                    }
                 }
             }
         }
 
-        return hits.values.map { hit in
+        let finished = hits.values.map { hit in
             var hit = hit
             hit.madeWorktree = made.contains(hit.checkout)
             return hit
         }
+        return Survey(hits: finished, repositories: repositories)
     }
 
     // MARK: - Reading one call
@@ -380,6 +441,37 @@ final class CheckoutLocator {
     // The project whose remote a pull request was opened on.
     func project(for pullRequest: PullRequest) -> UUID? {
         candidates.first { pointsAt(pullRequest, remotesOf: $0.path) }?.id
+    }
+
+    func isSessionFolder(_ path: String) -> Bool {
+        let resolved = resolved(path)
+        return roots.contains { Self.contains($0, resolved) }
+    }
+
+    // Where to clone a repository no project holds. The checkout the pull request was
+    // opened from knows the address that worked, when it is still there and points at the
+    // same repository. Otherwise the address is built from the link, over SSH when the
+    // session's own repository uses SSH, since that says how this person signs in.
+    func cloneAddress(for pullRequest: PullRequest, from directory: String?) -> String {
+        if let directory, let root = repositoryRoot(around: resolved(directory)),
+           let origin = remoteURLs(of: root).first, pointsAt(pullRequest, remotesOf: root) {
+            return origin
+        }
+        let host = pullRequest.host ?? "github.com"
+        let slug = "\(pullRequest.owner ?? "")/\(pullRequest.repository ?? "")"
+        let sessionRemote = roots.lazy.flatMap { self.remoteURLs(of: $0) }.first
+        let overSSH = sessionRemote.map { !$0.lowercased().hasPrefix("http") } ?? false
+        return overSSH ? "git@\(host):\(slug).git" : "https://\(host)/\(slug).git"
+    }
+
+    // The top of the checkout a folder sits in, found by its `.git`.
+    private func repositoryRoot(around path: String) -> String? {
+        var directory = path
+        while directory != "/", !directory.isEmpty {
+            if FileManager.default.fileExists(atPath: directory + "/.git") { return directory }
+            directory = (directory as NSString).deletingLastPathComponent
+        }
+        return nil
     }
 
     // Whether a pull request was opened on a repository one of the session's own folders

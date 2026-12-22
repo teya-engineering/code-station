@@ -141,6 +141,8 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     // Projects the agent worked in that the person chose not to bring into the session,
     // so the suggestion to attach them does not come back every turn.
     package var dismissedReachProjectIDs: Set<UUID> = []
+    // The same for repositories no project holds yet, by host, owner and name.
+    package var dismissedReachRepositories: Set<String> = []
     // Optional so conversations written before the app had either still decode. Both
     // read as "nothing chosen yet" and "nothing spent yet".
     package var settings: SessionSettings?
@@ -275,6 +277,7 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case importedOrigin, knownAgentSessionIDs
         case worktreePath, worktreeBranch
         case workspaceID, sessionProjects, grantedDirectories, dismissedReachProjectIDs
+        case dismissedReachRepositories
         case settings, designAmbitionRan, usage, agentAvatarName
         // `pullRequest` is only read: a file written when a session could hold one
         // pull request keeps it under that key.
@@ -337,6 +340,8 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
             [String].self, forKey: .grantedDirectories) ?? []
         dismissedReachProjectIDs = try container.decodeIfPresent(
             Set<UUID>.self, forKey: .dismissedReachProjectIDs) ?? []
+        dismissedReachRepositories = try container.decodeIfPresent(
+            Set<String>.self, forKey: .dismissedReachRepositories) ?? []
         settings = try container.decodeIfPresent(SessionSettings.self, forKey: .settings)
         designAmbitionRan = try container.decodeIfPresent(String.self, forKey: .designAmbitionRan)
         usage = try container.decodeIfPresent(SessionUsage.self, forKey: .usage)
@@ -405,6 +410,9 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         }
         if !dismissedReachProjectIDs.isEmpty {
             try container.encode(dismissedReachProjectIDs, forKey: .dismissedReachProjectIDs)
+        }
+        if !dismissedReachRepositories.isEmpty {
+            try container.encode(dismissedReachRepositories, forKey: .dismissedReachRepositories)
         }
         try container.encodeIfPresent(settings, forKey: .settings)
         try container.encodeIfPresent(designAmbitionRan, forKey: .designAmbitionRan)

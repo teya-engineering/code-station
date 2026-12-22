@@ -86,6 +86,14 @@ enum GitHubPullRequests {
         return parseBranchPullRequest(Data(output.output.utf8))
     }
 
+    // Puts a checkout on a pull request's branch, tracking the remote one. gh finds the
+    // branch even when it lives on a fork.
+    @discardableResult
+    static func checkout(_ pullRequest: PullRequest, in root: URL) async -> Bool {
+        guard let output = try? await run(["pr", "checkout", pullRequest.url], in: root) else { return false }
+        return output.succeeded
+    }
+
     private static func parseBranchPullRequest(_ data: Data) -> PullRequest? {
         guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let first = list.first, let number = first["number"] as? Int, let url = first["url"] as? String

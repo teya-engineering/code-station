@@ -334,6 +334,53 @@ struct ProjectReachTests {
         }
     }
 
+    // A pull request in a repository no project holds, from a throwaway clone, is offered
+    // as a repository to clone, at the address that clone used.
+    @Test func aPullRequestInAnUnknownRepositoryIsOfferedToClone() throws {
+        try withLayout { layout in
+            let scratch = layout.root + "/scratch"
+            try FileManager.default.createDirectory(atPath: scratch + "/.git", withIntermediateDirectories: true)
+            try "[remote \"origin\"]\n\turl = git@github.com:acme/grants.git\n"
+                .write(toFile: scratch + "/.git/config", atomically: true, encoding: .utf8)
+            let opened = bash("cd \(scratch) && gh pr create --draft --fill",
+                              result: "https://github.com/acme/grants/pull/42\n")
+            let survey = ProjectReach.survey(transcript([[opened]]), context: layout.context)
+            #expect(survey.hits.isEmpty)
+            #expect(survey.repositories.map(\.name) == ["grants"])
+            #expect(survey.repositories.first?.remote == "git@github.com:acme/grants.git")
+            #expect(survey.repositories.first?.pullRequest.number == 42)
+        }
+    }
+
+    // With the clone gone, the address is built from the link, in the form the session's
+    // own repository uses.
+    @Test func aCloneAddressFollowsTheSessionsOwnRemote() throws {
+        try withLayout { layout in
+            let opened = bash("gh pr create --repo acme/grants --fill",
+                              result: "https://github.com/acme/grants/pull/42\n")
+            let overHTTPS = ProjectReach.survey(transcript([[opened]]), context: layout.context)
+            #expect(overHTTPS.repositories.first?.remote == "https://github.com/acme/grants.git")
+
+            try "[remote \"origin\"]\n\turl = git@github.com:acme/lead.git\n"
+                .write(toFile: layout.lead + "/.git/config", atomically: true, encoding: .utf8)
+            let overSSH = ProjectReach.survey(transcript([[opened]]), context: layout.context)
+            #expect(overSSH.repositories.first?.remote == "git@github.com:acme/grants.git")
+        }
+    }
+
+    // Only a pull request says the work is worth keeping. Edits in a stray folder, or a
+    // pull request on the session's own repository, offer nothing.
+    @Test func onlyAPullRequestElsewhereOffersAClone() throws {
+        try withLayout { layout in
+            try "[remote \"origin\"]\n\turl = git@github.com:acme/lead.git\n"
+                .write(toFile: layout.lead + "/.git/config", atomically: true, encoding: .utf8)
+            let stray = call("Edit", ["file_path": layout.root + "/scratch/a.txt"])
+            let own = bash("gh pr create --fill", result: "https://github.com/acme/lead/pull/3\n")
+            let survey = ProjectReach.survey(transcript([[stray, own]]), context: layout.context)
+            #expect(survey.repositories.isEmpty)
+        }
+    }
+
     @Test func shellLineHonoursQuotesAndHeredocs() {
         let segments = ShellLine.segments("echo 'a; b' \"c > d\" && cat <<-EOF > out\n\tbody; rm -rf x\n\tEOF\nls")
         #expect(segments.map { $0.map(\.text) } == [["echo", "a; b", "c > d"], ["cat", "out"], ["ls"]])

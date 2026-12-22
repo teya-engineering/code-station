@@ -98,8 +98,9 @@ package final class ProjectStore {
     // prevents an orphan scan from offering the checkout for deletion while it is claimed.
     package private(set) var creatingWorktreePaths: [UUID: Set<String>] = [:]
     // Known projects each session's agent has worked in without the session holding them,
-    // read back from its transcript. Not saved: the transcript can always be read again.
-    package private(set) var projectReach: [UUID: [ProjectReach.Hit]] = [:]
+    // and repositories it opened pull requests on that no project holds, read back from
+    // its transcript. Not saved: the transcript can always be read again.
+    package private(set) var projectReach: [UUID: ProjectReach.Survey] = [:]
     @ObservationIgnored private var reachScans: [UUID: Int] = [:]
 
     // MARK: - Navigation and attention
@@ -1412,12 +1413,20 @@ package final class ProjectStore {
     // and not turned down.
     package func reachSuggestions(for sessionID: UUID) -> [ProjectReach.Hit] {
         guard let session = session(sessionID), canAttachProjects(to: session),
-              let hits = projectReach[sessionID] else { return [] }
+              let hits = projectReach[sessionID]?.hits else { return [] }
         let held = Set(checkoutProjects(for: session).map(\.projectID))
         return hits.filter { hit in
             !held.contains(hit.projectID) && !session.dismissedReachProjectIDs.contains(hit.projectID)
                 && project(hit.projectID) != nil
         }
+    }
+
+    // Repositories worth offering to clone and attach: a pull request opened there, no
+    // project holding them yet, and not turned down.
+    package func repositorySuggestions(for sessionID: UUID) -> [ProjectReach.NewRepository] {
+        guard let session = session(sessionID), canAttachProjects(to: session),
+              let repositories = projectReach[sessionID]?.repositories else { return [] }
+        return repositories.filter { !session.dismissedReachRepositories.contains($0.id) }
     }
 
     // Reads the session's transcript again for work in other projects. Run as a turn ends
@@ -1436,18 +1445,14 @@ package final class ProjectStore {
             // a known project, that is exactly the project worth attaching.
             sessionRoots: workingDirectories(for: session),
             workingDirectory: workingDirectory(for: session))
-        guard !context.candidates.isEmpty else {
-            projectReach[sessionID] = nil
-            return
-        }
-        let hits = await Task.detached(priority: .utility) {
-            ProjectReach.suggestions(in: messages, context: context)
+        let survey = await Task.detached(priority: .utility) {
+            ProjectReach.survey(messages, context: context)
         }.value
         // A scan started on open can finish after one started at the end of a later turn,
         // and only the newest one read the whole transcript.
         guard reachScans[sessionID] == scan, self.session(sessionID) != nil,
-              projectReach[sessionID] != hits else { return }
-        projectReach[sessionID] = hits.isEmpty ? nil : hits
+              projectReach[sessionID] ?? .init() != survey else { return }
+        projectReach[sessionID] = survey.isEmpty ? nil : survey
     }
 
     // A project can join a session that already sits in a workspace, or one led by a
@@ -1459,6 +1464,10 @@ package final class ProjectStore {
     // The person said no to bringing a project in, which holds until they attach it by hand.
     package func dismissReach(_ projectID: UUID, in sessionID: UUID) {
         update(sessionID) { $0.dismissedReachProjectIDs.insert(projectID) }
+    }
+
+    package func dismissReach(repository id: String, in sessionID: UUID) {
+        update(sessionID) { $0.dismissedReachRepositories.insert(id) }
     }
 
     // What a run of a task was given for the holes in its prompt, kept on the run so the

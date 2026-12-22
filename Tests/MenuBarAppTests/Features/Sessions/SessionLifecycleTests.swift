@@ -314,6 +314,27 @@ struct SessionLifecycleTests {
         #expect(try JSONDecoder().decode(ChatSession.self, from: saved).dismissedReachProjectIDs == [other.id])
     }
 
+    @Test func suggestsCloningARepositoryUntilItIsTurnedDown() async throws {
+        let lead = try project(named: "lead")
+        let session = store.newSession(in: lead.id)
+        let input = try JSONSerialization.data(withJSONObject: ["command": "gh pr create --repo acme/grants --fill"])
+        store.append(ChatMessage(role: .user, text: "Fix the grants too"), to: session.id)
+        store.append(ChatMessage(role: .assistant, tools: [
+            ToolUse(id: "p", name: "Bash", input: String(decoding: input, as: UTF8.self),
+                    result: "https://github.com/acme/grants/pull/9\n")
+        ]), to: session.id)
+
+        await store.refreshProjectReach(session.id)
+        let repository = try #require(store.repositorySuggestions(for: session.id).first)
+        #expect(repository.name == "grants")
+
+        store.dismissReach(repository: repository.id, in: session.id)
+        #expect(store.repositorySuggestions(for: session.id).isEmpty)
+        let saved = try JSONEncoder().encode(try #require(store.session(session.id)))
+        #expect(try JSONDecoder().decode(ChatSession.self, from: saved).dismissedReachRepositories
+            == [repository.id])
+    }
+
     // A worktree one session made and another borrowed is still in use when its maker
     // goes. It stays on disk and passes to the borrower, which removes it in turn.
     @Test func aWorktreeAnotherSessionBorrowedOutlivesItsMaker() async throws {

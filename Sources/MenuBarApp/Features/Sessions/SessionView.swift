@@ -91,6 +91,11 @@ struct SessionView: View {
     // The attach sheet while it is open, with the project the reach strip asked about.
     // An item rather than a flag, so the pick travels with the sheet that shows it.
     @State var attachRequest: AttachProjectRequest?
+    // A repository the reach strip offered to clone, while its clone sheet is open, and
+    // the project that clone became, held until the sheet has gone so the attach sheet
+    // can open in its place.
+    @State var cloneRequest: ProjectReach.NewRepository?
+    @State var clonedReach: ProjectReach.Hit?
     // The project the sheet just attached, held until the sheet has gone so the card
     // opens on it in a clear window.
     @State var attachedProjectID: UUID?
@@ -352,6 +357,16 @@ struct SessionView: View {
             .sheet(item: $shortcutEditor) { request in
                 ShortcutEditorView(request: request) { shortcut in
                     shortcuts.saveShortcut(shortcut)
+                }
+                .appOverlays()
+            }
+            .sheet(item: $cloneRequest, onDismiss: {
+                guard let reach = clonedReach else { return }
+                clonedReach = nil
+                attachRequest = AttachProjectRequest(reach: reach)
+            }) { repository in
+                CloneProjectView(address: repository.remote, pullRequest: repository.pullRequest) { url in
+                    clonedReach = addClonedProject(at: url, for: repository)
                 }
                 .appOverlays()
             }

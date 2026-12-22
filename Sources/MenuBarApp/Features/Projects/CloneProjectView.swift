@@ -4,7 +4,12 @@ import StationCore
 // Makes a project from a repository that is not on this Mac yet. The folder name follows
 // the address until it is edited by hand, and the sheet stays open through the clone so
 // a failure can be read and fixed in place.
+//
+// Opened for a pull request a session made in a repository the app did not hold, it comes
+// filled in, and puts the clone on the pull request's branch so the work is in the folder.
 struct CloneProjectView: View {
+    var address = ""
+    var pullRequest: PullRequest? = nil
     let onCloned: (URL) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +21,7 @@ struct CloneProjectView: View {
     @State private var chosenFolder: URL?
     @State private var cloning: Task<Void, Never>?
     @State private var progress: GitClone.Progress?
+    @State private var checkingOutBranch = false
     @State private var failure: Failure?
     @State private var showsWhy = false
     @FocusState private var remoteFocused: Bool
@@ -77,14 +83,18 @@ struct CloneProjectView: View {
             .disabled(isCloning)
             .padding(Space.pane)
 
-            SheetFooter(title: "The project opens when the clone finishes.",
+            SheetFooter(title: pullRequest.map { "Checks out the branch of pull request #\($0.number), then attaches the project to this session." }
+                            ?? "The project opens when the clone finishes.",
                         primary: SheetAction(title: "Clone", enabled: canClone,
                                              shortcut: .defaultAction, action: clone),
                         dismiss: closeOrCancel)
         }
         .frame(width: 560)
         .background(Theme.background)
-        .onAppear { remoteFocused = true }
+        .onAppear {
+            if remote.isEmpty { remote = address }
+            remoteFocused = true
+        }
         .onChange(of: remote) { _, address in
             failure = nil
             if !nameEdited { name = GitClone.folderName(for: address) ?? "" }
@@ -167,6 +177,7 @@ struct CloneProjectView: View {
     }
 
     private var progressText: String {
+        if checkingOutBranch { return "Checking out the pull request's branch…" }
         guard let progress else { return "Contacting the remote…" }
         return "\(progress.phase) \(progress.percent)%"
     }
@@ -231,6 +242,12 @@ struct CloneProjectView: View {
                 // Still shown as cloning while the sheet closes. The folder exists now, so
                 // the idle state would flash the "already exists" warning.
                 Preferences.cloneFolder.write(target.path)
+                // A branch that is gone, such as one deleted when the pull request merged,
+                // leaves the clone on its default branch, which is still a fine project.
+                if let pullRequest {
+                    checkingOutBranch = true
+                    await GitHubPullRequests.checkout(pullRequest, in: url)
+                }
                 onCloned(url)
                 dismiss()
             case .failed(let message):

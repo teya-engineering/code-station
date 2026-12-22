@@ -39,9 +39,9 @@ extension SessionView {
                             contextNudge(session)
                             aside(directory: session.worktreePath ?? project.path)
                             promptSuggestion(busy: state.isBusy, blocked: blocked)
-                            SessionReachStrip(sessionID: sessionID, busy: state.isBusy) { hit in
-                                attachRequest = AttachProjectRequest(reach: hit)
-                            }
+                            SessionReachStrip(sessionID: sessionID, busy: state.isBusy,
+                                              onAttach: { attachRequest = AttachProjectRequest(reach: $0) },
+                                              onClone: { cloneRequest = $0 })
                             SessionQueueStrip(sessionID: sessionID, busy: state.isBusy,
                                               blocked: blocked) { composerFocused = true }
                         },
@@ -57,7 +57,21 @@ extension SessionView {
                         .motion(Motion.reveal, value: runner.asides.aside(sessionID)?.id)
                         .motion(Motion.leave, value: runner.isNudgeDismissed(sessionID))
                         .motion(Motion.reveal, value: state.isBusy ? nil
-                                    : store.reachSuggestions(for: sessionID).first?.projectID)
+                                    : SessionReachStrip.current(in: store, sessionID: sessionID))
+    }
+
+    // The clone becomes a project without taking the window away from this session. The
+    // attach sheet then opens on it, with the pull request's work already in its folder.
+    func addClonedProject(at url: URL, for repository: ProjectReach.NewRepository) -> ProjectReach.Hit? {
+        let previous = store.selectedProjectID
+        let path = url.standardizedFileURL.path
+        let project = store.addProject(at: url) ?? store.projects.first { $0.path == path }
+        store.selectedProjectID = previous
+        Task { await store.refreshProjectReach(sessionID) }
+        return project.map {
+            ProjectReach.Hit(projectID: $0.id, checkout: $0.path, strongest: .pullRequest,
+                             pullRequest: repository.pullRequest)
+        }
     }
 
     // The choices the next turn will run on, on the line the eye is already on when
