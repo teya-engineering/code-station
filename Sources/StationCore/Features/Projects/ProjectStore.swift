@@ -33,7 +33,6 @@ package enum SessionDestination: Hashable {
     // companion is the live conversation belongs.
     case design
     case troubleshoot
-    case evidence
     case changes
     case change(root: String, path: String)
     case explorer
@@ -1488,12 +1487,22 @@ package final class ProjectStore {
     // The marker is what the sidebar filter and the header chip read, so it has to outlive
     // the turn that set it.
     package func markTroubleshooting(_ sessionID: UUID, environment: String? = nil,
-                             timeWindow: String? = nil) {
+                             timeWindow: String? = nil, brief: TroubleshootSentBrief? = nil) {
         guard let i = index(sessionID), !sessions[i].isTroubleshooting else { return }
         sessions[i].isTroubleshooting = true
         sessions[i].troubleshootEnvironment = environment
         sessions[i].troubleshootTimeWindow = timeWindow?.trimmed.nilIfBlank
+        sessions[i].troubleshootBrief = brief
         publishSidebarSessions()
+        saveIndex()
+    }
+
+    // The diagnosis leaves read-only once, when the person asks for the fix. A second
+    // ask keeps the first moment, since that is when Chat opened.
+    package func handOffTroubleshooting(_ sessionID: UUID, at date: Date = .now) {
+        guard let i = index(sessionID), sessions[i].isTroubleshooting,
+              sessions[i].troubleshootHandedOffAt == nil else { return }
+        sessions[i].troubleshootHandedOffAt = date
         saveIndex()
     }
 

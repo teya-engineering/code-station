@@ -133,16 +133,6 @@ struct TroubleshootTests {
         #expect(evidenceOnly.userInput == "Troubleshoot the problem shown in the attached files.\n\nIncident time window (as supplied): last 30 minutes")
     }
 
-    @Test func eachServerShowsItsOwnConfigurationState() {
-        let state = TroubleshootMCPState.unavailable(TroubleshootMCPConfiguration(
-            requiredNames: ["ready", "missing", "disabled"],
-            registeredNames: ["ready", "disabled"], disabledNames: ["disabled"]))
-        #expect(state.configurationLabel(for: "ready") == "Configured")
-        #expect(state.configurationLabel(for: "missing") == "Not configured")
-        #expect(state.configurationLabel(for: "disabled") == "Disabled")
-        #expect(TroubleshootMCPState.checking.configurationLabel(for: "ready") == "Checking")
-    }
-
     @Test func chosenSkillsSurviveTheAppBeingClosed() {
         let store = scratchDefaults()
 
@@ -270,67 +260,29 @@ struct TroubleshootTests {
         #expect(!arguments.contains { $0.contains("grafana-platform-dev") })
     }
 
-    @Test func managedServersMustBeEnabledInTheSelectedClient() {
-        let configuration = TroubleshootMCPConfiguration(
-            requiredNames: [
-                "grafana-platform-dev",
-                "grafana-shared-shared",
-                "node_repl",
-            ],
-            registeredNames: [
-                "grafana-platform-dev",
-                "grafana-shared-shared",
-            ],
-            disabledNames: [
-                "grafana-shared-shared",
-            ])
+    // A server the agent could not reach when the brief went is named, so the agent does
+    // not spend the diagnosis finding out that it is missing.
+    @Test func serversLeftBehindAreNamedToTheAgent() {
+        let request = TroubleshootRequest(
+            problem: "payments-api 2.41.0 returns 500", projects: ["payments-api"],
+            mcpServersEnabled: true, mcpServerNames: ["grafana-platform-prd"],
+            mcpServersLeftBehind: ["grafana-edge-prd"], agent: .claudeCode)
+        #expect(request.customInstructions.contains("Not ready when this diagnosis started: grafana-edge-prd."))
+        #expect(request.customInstructions.contains("The problem names version `2.41.0`"))
 
-        #expect(configuration.missing == ["node_repl"])
-        #expect(configuration.disabled == ["grafana-shared-shared"])
-        #expect(!configuration.isAvailable)
+        let whole = TroubleshootRequest(problem: "slow", projects: ["api"], mcpServersEnabled: true,
+                                        mcpServerNames: ["grafana-platform-prd"], agent: .claudeCode)
+        #expect(!whole.customInstructions.contains("Not ready when this diagnosis started"))
     }
 
-    // Nothing to check means nothing to wait for: a diagnosis that is not using managed
-    // servers must not sit behind a registry read it does not need.
-    @Test func nothingToCheckIsReadyAtOnce() {
-        #expect(TroubleshootMCPState.resolve(
-            enabled: false, servers: [server("grafana-platform-dev")],
-            hasStartedCheck: false, isRefreshing: false,
-            registeredNames: [], disabledNames: []) == .ready)
-        #expect(TroubleshootMCPState.resolve(
-            enabled: true, servers: [], hasStartedCheck: false, isRefreshing: false,
-            registeredNames: [], disabledNames: []) == .ready)
-    }
-
-    // An unasked question and an unfinished one both read as still running, so a start
-    // cannot slip through the gap before the first answer.
-    @Test func theCheckHoldsUntilTheRegistryHasBeenRead() {
-        let servers = [server("grafana-platform-dev")]
-
-        #expect(TroubleshootMCPState.resolve(
-            enabled: true, servers: servers, hasStartedCheck: false, isRefreshing: false,
-            registeredNames: ["grafana-platform-dev"], disabledNames: []) == .checking)
-        #expect(TroubleshootMCPState.resolve(
-            enabled: true, servers: servers, hasStartedCheck: true, isRefreshing: true,
-            registeredNames: ["grafana-platform-dev"], disabledNames: []) == .checking)
-        #expect(TroubleshootMCPState.resolve(
-            enabled: true, servers: servers, hasStartedCheck: true, isRefreshing: false,
-            registeredNames: ["grafana-platform-dev"], disabledNames: []) == .ready)
-    }
-
-    @Test func anUnreachableServerNamesBothWhatIsMissingAndWhatIsOff() {
-        let state = TroubleshootMCPState.resolve(
-            enabled: true,
-            servers: [server("grafana-platform-dev"), server("node_repl")],
-            hasStartedCheck: true, isRefreshing: false,
-            registeredNames: ["grafana-platform-dev"],
-            disabledNames: ["grafana-platform-dev"])
-
-        let message = state.message(for: .codex) ?? ""
-        #expect(message.contains("Not configured for Codex: node_repl."))
-        #expect(message.contains("Disabled in Codex: grafana-platform-dev."))
-        #expect(message.contains("Sync the listed servers in MCP Servers"))
-        #expect(TroubleshootMCPState.ready.message(for: .codex) == nil)
+    // The board is drawn from blocks the agent writes, so every agent is told their shape.
+    @Test func everyAgentIsToldHowToKeepTheCaseBoard() {
+        for agent in AgentKind.allCases {
+            let instructions = TroubleshootRequest(problem: "slow", projects: ["api"],
+                                                   mcpServersEnabled: false, agent: agent).customInstructions
+            #expect(instructions.contains("```lead"))
+            #expect(instructions.contains("```diagnosis"))
+        }
     }
 
     private func server(_ name: String, tag: String = "") -> Server {

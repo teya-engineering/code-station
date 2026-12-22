@@ -130,6 +130,10 @@ package final class SessionComposerStore {
         package var incidentTime: String = ""
         package var attachments: [Attachment] = []
         package var environment: TroubleshootEnvironment?
+        // Where and When follow the words of the problem until the person picks one
+        // themselves. From then on the pick stands, whatever the text goes on to say.
+        package var environmentSetByHand = false
+        package var timeSetByHand = false
         package var mcpServersEnabled = true
         package var dictated = false
     }

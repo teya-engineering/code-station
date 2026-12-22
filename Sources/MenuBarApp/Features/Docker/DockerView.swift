@@ -1167,7 +1167,7 @@ struct DockerView: View {
                     showNote("Deleted \(kind.amount(done.count))" + (freed > 0 ? ", freed \(DockerSize.text(freed))" : ""),
                              icon: "trash")
                 } else {
-                    reportFailures(failures, of: plan, deleted: done)
+                    reportFailures(failures, of: plan)
                 }
             }
         }
@@ -1175,46 +1175,40 @@ struct DockerView: View {
         dialogs.show(dialog)
     }
 
-    private func reportFailures(_ failures: [String: String], of plan: DockerDeletion,
-                                deleted: [DockerDeletion.Item]) {
+    // Refusals that have a clear way through by force, such as an image Podman holds for
+    // a container it does not list, are offered it once. A second refusal is only shown.
+    private func reportFailures(_ failures: [String: String], of plan: DockerDeletion, offersForce: Bool = true) {
         let kind = plan.kind
-        let failed = plan.going.filter { failures[$0.id] != nil }
-        let title = deleted.isEmpty
-            ? (failed.count == 1 ? "Could not delete \"\(failed[0].label)\"" : "Could not delete \(kind.amount(failed.count))")
-            : "Deleted \(deleted.count) of \(kind.amount(plan.going.count))"
-        var lines: [String] = []
-        if !deleted.isEmpty {
-            let freed = deleted.reduce(0) { $0 + $1.bytes }
-            lines.append(deleted.map(\.label).joined(separator: ", ")
-                         + (deleted.count == 1 ? " is gone" : " are gone")
-                         + (freed > 0 ? ", freeing \(DockerSize.text(freed))." : "."))
-        }
-        for item in failed {
-            lines.append("\(item.label): \(failures[item.id] ?? "")")
-        }
-        let message = lines.joined(separator: "\n\n")
-        // Docker refuses an image another tag points at until it is forced. That is the
-        // one refusal with a clear way through, so it is offered here.
-        let forcible = kind == .images && failed.contains { failures[$0.id]?.contains("must be forced") == true }
-        guard forcible else {
-            dialogs.show(.notice(title, message: message))
+        let report = DockerDeletionReport(kind: kind, going: plan.going, failures: failures, offersForce: offersForce)
+        guard !report.forcible.isEmpty else {
+            var notice = Dialog.notice(report.title, message: report.message)
+            notice.width = 440
+            dialogs.show(notice)
             return
         }
-        let images = docker.images.items.filter { image in failed.contains { $0.id == image.id } }
-        dialogs.show(.confirm(title, message: message, action: "Force delete", cancel: "Keep it") {
+        let forcible = report.forcible
+        let failedCount = plan.going.count { failures[$0.id] != nil }
+        let action = forcible.count == failedCount ? "Force delete" : "Force delete \(kind.amount(forcible.count))"
+        var dialog = Dialog.confirm(report.title, message: report.message, action: action,
+                                    cancel: failedCount == 1 ? "Keep it" : "Keep them") {
+            let images = docker.images.items.filter { image in forcible.contains { $0.id == image.id } }
             Task {
                 animatesRows = true
                 let again = await docker.delete(images, force: true)
                 selection = Set(again.keys)
                 try? await Task.sleep(for: .milliseconds(250))
                 animatesRows = false
-                if let first = again.values.first {
-                    dialogs.show(.notice("Could not delete \(kind.amount(again.count))", message: first))
+                if again.isEmpty {
+                    let freed = forcible.reduce(0) { $0 + $1.bytes }
+                    showNote("Deleted \(kind.amount(forcible.count))" + (freed > 0 ? ", freed \(DockerSize.text(freed))" : ""),
+                             icon: "trash")
                 } else {
-                    showNote("Deleted \(kind.amount(images.count))", icon: "trash")
+                    reportFailures(again, of: DockerDeletion(kind: kind, items: forcible), offersForce: false)
                 }
             }
-        })
+        }
+        dialog.width = 440
+        dialogs.show(dialog)
     }
 
     // MARK: - Clean up

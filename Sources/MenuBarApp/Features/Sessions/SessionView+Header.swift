@@ -271,7 +271,7 @@ extension SessionView {
                 terminalSeat(session: session, project: project, showsWord: showsWords)
                 findSeat(session, showsWord: showsWords)
                     .transition(.opacity)
-            case .design, .troubleshoot, .evidence, .changes, .explorer:
+            case .design, .troubleshoot, .changes, .explorer:
                 terminalSeat(session: session, project: project, showsWord: showsWords)
             case .reviews:
                 EmptyView()
@@ -692,19 +692,21 @@ extension SessionView {
     // The deck in the order it is reached by ⌘1 through ⌘5: first what the agent is being
     // set to do, then what it did to the working tree.
     //
-    // A session settles into one kind of work with its first prompt. A diagnosis takes
-    // over the conversation, so its findings are read under its own name and Chat and
-    // Design go. A chat or a design leaves no room for a diagnosis brief, so the
-    // Troubleshoot form goes. A tab already open stays, so the pane is never left
-    // without its tab.
+    // A session settles into one kind of work with its first prompt. A diagnosis is run
+    // from its Troubleshoot tab, which holds the board and the conversation, so Chat and
+    // Design go until the fix is handed to Chat. A chat or a design leaves no room for a
+    // diagnosis brief, so the Troubleshoot tab goes. A tab already open stays, so the pane
+    // is never left without its tab.
     func headerTabs(for session: ChatSession) -> [HeaderTab] {
         if session.isTroubleshooting {
-            var tabs = [HeaderTab(label: "Troubleshoot", icon: "stethoscope",
-                                  selected: tab == .conversation) {
-                tab = .conversation
-            }]
+            var tabs: [HeaderTab] = []
+            if session.troubleshootHandedOffAt != nil || tab == .conversation {
+                tabs.append(destination("Chat", icon: "bubble.left.and.bubble.right", value: .conversation))
+            }
+            var troubleshoot = destination("Troubleshoot", icon: "stethoscope", value: .troubleshoot)
+            troubleshoot.hasContent = TroubleshootEvidence.count(in: store.messages(of: session.id)) > 0
+            tabs.append(troubleshoot)
             if tab == .design { tabs.append(designTab(session)) }
-            tabs.append(evidenceTab(session))
             return tabs + trailingTabs(session)
         }
         var tabs: [HeaderTab] = [
@@ -723,15 +725,7 @@ extension SessionView {
         if !started || tab == .troubleshoot {
             tabs.append(destination("Troubleshoot", icon: "stethoscope", value: .troubleshoot))
         }
-        if tab == .evidence { tabs.append(evidenceTab(session)) }
         return tabs + trailingTabs(session)
-    }
-
-    private func evidenceTab(_ session: ChatSession) -> HeaderTab {
-        var evidence = destination("Evidence", icon: "point.3.connected.trianglepath.dotted",
-                                   value: .evidence)
-        evidence.hasContent = TroubleshootEvidence.count(in: store.messages(of: session.id)) > 0
-        return evidence
     }
 
     private func designTab(_ session: ChatSession) -> HeaderTab {

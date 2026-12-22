@@ -556,6 +556,11 @@ struct TextArea: NSViewRepresentable {
                                                       .backgroundColor: Theme.accentNSColor.withAlphaComponent(0.08)],
                                                      forCharacterRange: range)
             }
+            for range in marks.recognised where NSMaxRange(range) <= length {
+                layoutManager.addTemporaryAttributes([.foregroundColor: Theme.accentNSColor,
+                                                      .backgroundColor: Theme.accentNSColor.withAlphaComponent(0.08)],
+                                                     forCharacterRange: range)
+            }
             for range in marks.unsure where NSMaxRange(range) <= length {
                 layoutManager.addTemporaryAttributes([
                     .underlineStyle: NSUnderlineStyle([.single, .patternDot]).rawValue,
@@ -785,6 +790,10 @@ enum ComposerPaste {
 struct ComposerMarks: Equatable {
     var tentative: NSRange?
     var unsure: [NSRange] = []
+    // Words the screen has read a meaning into, such as a trace id in a problem
+    // description. They wear the same tint as a file chip, so the person sees the words
+    // were understood where they wrote them.
+    var recognised: [NSRange] = []
 
     // Only a lone file name in backticks, which is what a file said aloud becomes. Other
     // code in backticks stays plain, the way it was typed.

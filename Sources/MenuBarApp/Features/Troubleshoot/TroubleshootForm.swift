@@ -1,8 +1,8 @@
 import SwiftUI
 import StationCore
 
-// The parts a diagnosis is written on: the skills to load, the problem with its evidence,
-// and whether the MCP servers it needs are ready.
+// The parts a diagnosis is written on: the skills to load, and the problem with its
+// evidence.
 
 // MARK: - Skills
 
@@ -69,9 +69,8 @@ enum TroubleshootSkills {
 
 // What is failing, in the person's own words, with whatever they can already show for it
 // docked underneath. Files arrive by drag, by paste or from the file chooser, and the
-// three land in the same place. Under the words, the details the agent will start from
-// are read back as they are typed, so a pasted id is seen to land. A screen that wants
-// its controls on the card's bottom edge hands them in as the footer.
+// three land in the same place. The details the agent will start from are marked in the
+// words and read back under them as they are typed, so a pasted id is seen to land.
 struct TroubleshootProblemEditor: View {
     @Environment(Dictation.self) private var dictation: Dictation?
     @Environment(MenuPresenter.self) private var menus: MenuPresenter?
@@ -80,14 +79,14 @@ struct TroubleshootProblemEditor: View {
     @Binding var problem: String
     @Binding var attachments: [Attachment]
     @Binding var focused: Bool
-    var isBrief = false
     var dictationID: UUID? = nil
     var dictationDraft: Binding<SessionComposerStore.Draft>? = nil
     var roots: [String] = []
     var vocabulary: [String] = []
     // The projects the diagnosis covers, so a brief that names one shows it recognised.
     var projects: [String] = []
-    var footer: AnyView? = nil
+    // The deployments a brief can name, which is what sets where the diagnosis looks.
+    var environments: [TroubleshootEnvironment] = []
 
     @State private var dropTargeted = false
     @State private var fieldLink = ComposerFieldLink()
@@ -146,7 +145,7 @@ struct TroubleshootProblemEditor: View {
                 TextArea(text: $problem,
                          isFocused: $focused,
                          isEnabled: isEnabled,
-                         font: .systemFont(ofSize: 13),
+                         font: .systemFont(ofSize: Typography.Size.body),
                          onSubmit: {},
                          onOversizedPaste: { text in
                              if let attachment = Attachments.fromPastedText(text) { attach([attachment]) }
@@ -166,9 +165,9 @@ struct TroubleshootProblemEditor: View {
                          onHeightChange: { _ in })
                     .padding(.horizontal, Space.xs)
                     .padding(Space.md)
-                    .frame(height: isBrief ? 174 : 120)
+                    .frame(height: CaseMetrics.problemHeight)
                 if problem.isEmpty {
-                    Text("Describe what is failing, what you expected, and anything you already checked. Paste a traceId or a Grafana trace link and the agent starts from that trace.")
+                    Text("What is failing, where, and since when? Paste a trace id or a Grafana trace link and the agent starts from that trace.")
                         .font(Typography.body)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, Space.xl)
@@ -179,7 +178,7 @@ struct TroubleshootProblemEditor: View {
 
             recognisedRow
 
-            Divider().overlay(Theme.hairline)
+            Hairline()
 
             HStack(spacing: Space.md) {
                 if attachments.isEmpty {
@@ -199,10 +198,10 @@ struct TroubleshootProblemEditor: View {
                                 .transition(.fold)
                             }
                         }
-                        .padding(.vertical, 1)
+                        .padding(.vertical, Space.xxs)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Space.md)
                 if let dictation, let dictationID, dictationDraft != nil {
                     DictationMicButton(live: listening,
                                        preparing: dictation.isPreparing(dictationID),
@@ -215,7 +214,7 @@ struct TroubleshootProblemEditor: View {
                 Button(action: chooseFiles) {
                     HStack(spacing: Space.xs) {
                         Image(systemName: "paperclip")
-                        Text(isBrief ? "Add evidence" : "Add files")
+                        Text("Add evidence")
                     }
                     .font(Typography.label)
                     .foregroundStyle(Theme.accent)
@@ -229,14 +228,6 @@ struct TroubleshootProblemEditor: View {
             }
             .motion(Motion.reveal, value: attachments.map(\.id))
             .padding(Space.md)
-
-            if let footer {
-                Divider().overlay(Theme.hairline)
-                footer
-                    .background(UnevenRoundedRectangle(bottomLeadingRadius: Radius.floating,
-                                                       bottomTrailingRadius: Radius.floating)
-                        .fill(Theme.sunken))
-            }
         }
         .background(RoundedRectangle(cornerRadius: Radius.floating).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.floating)
@@ -264,7 +255,8 @@ struct TroubleshootProblemEditor: View {
     // What the agent will start from, as chips, or a hint at what would show here. Read
     // off the text on every keystroke, so a pasted trace id lands as a chip at once.
     private var recognisedRow: some View {
-        let details = TroubleshootRecognised.details(in: problem, projects: projects)
+        let details = TroubleshootRecognised.details(in: problem, projects: projects,
+                                                     environments: environments)
         return HStack(spacing: Space.sm) {
             if details.isEmpty {
                 Text("Paste a trace id, a Grafana link or a time and it shows up here.")
@@ -279,24 +271,24 @@ struct TroubleshootProblemEditor: View {
                         ForEach(details) { detail in
                             HStack(spacing: Space.xs) {
                                 Image(systemName: detail.icon)
-                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .font(Typography.micro)
                                 Text(detail.label)
                                     .font(Typography.label)
                                     .lineLimit(1)
                             }
                             .foregroundStyle(Theme.accent)
                             .padding(.horizontal, Space.md)
-                            .frame(height: 22)
-                            .surface(Theme.accent.opacity(0.09), cornerRadius: Radius.control,
-                                     border: Theme.accent.opacity(0.22))
+                            .frame(height: ControlHeight.sm)
+                            .washSurface(tint: Theme.accent)
+                            .transition(.fadeIn)
                         }
                     }
-                    .padding(.vertical, 1)
+                    .padding(.vertical, Space.xxs)
                 }
             }
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 24)
+        .frame(minHeight: ControlHeight.sm)
         .padding(.horizontal, Space.xl)
         .padding(.bottom, Space.md)
         .motion(Motion.reveal, value: details)
@@ -308,10 +300,14 @@ struct TroubleshootProblemEditor: View {
     }
 
     private var marks: ComposerMarks {
-        guard let dictation, let dictationID else { return ComposerMarks() }
+        let recognised = TroubleshootRecognised.marks(in: problem, projects: projects,
+                                                      environments: environments)
+        guard let dictation, let dictationID else { return ComposerMarks(recognised: recognised) }
+        // Words still being heard move under the marks, so nothing is marked until they settle.
         return listening
             ? ComposerMarks(tentative: dictation.tentative)
-            : ComposerMarks(unsure: dictation.review(dictationID)?.unsure.map(\.range) ?? [])
+            : ComposerMarks(unsure: dictation.review(dictationID)?.unsure.map(\.range) ?? [],
+                            recognised: recognised)
     }
 
     private func toggleDictation() {
@@ -346,90 +342,5 @@ struct TroubleshootProblemEditor: View {
             attachments.append(item)
         }
         focused = true
-    }
-}
-
-// MARK: - MCP servers
-
-enum TroubleshootMCPState: Equatable {
-    case ready
-    case checking
-    case unavailable(TroubleshootMCPConfiguration)
-
-    // Whether the servers the diagnosis promises are really registered with the agent it
-    // will run on. Until the check has been asked for it counts as still running, so a
-    // start cannot slip through the gap before the first answer.
-    static func resolve(enabled: Bool, servers: [Server], hasStartedCheck: Bool,
-                        isRefreshing: Bool, registeredNames: Set<String>,
-                        disabledNames: Set<String>) -> Self {
-        guard enabled, !servers.isEmpty else { return .ready }
-        guard hasStartedCheck, !isRefreshing else { return .checking }
-
-        let configuration = TroubleshootMCPConfiguration(
-            requiredNames: servers.map(\.name),
-            registeredNames: registeredNames,
-            disabledNames: disabledNames)
-        return configuration.isAvailable ? .ready : .unavailable(configuration)
-    }
-
-    // The same question asked of a live agent. Codex and Copilot can have a server
-    // registered but switched off, and both read their registry in the background.
-    @MainActor
-    static func resolve(agent: AgentKind, enabled: Bool, servers: [Server],
-                        hasStartedCheck: Bool,
-                        claude: ClaudeCodeManager, codex: CodexCodeManager,
-                        copilot: CopilotCodeManager) -> Self {
-        switch agent {
-        case .claudeCode:
-            resolve(enabled: enabled, servers: servers, hasStartedCheck: hasStartedCheck,
-                    isRefreshing: false,
-                    registeredNames: Set(claude.entries.keys), disabledNames: [])
-        case .copilot:
-            resolve(enabled: enabled, servers: servers, hasStartedCheck: hasStartedCheck,
-                    isRefreshing: copilot.isRefreshing,
-                    registeredNames: Set(copilot.entries.keys),
-                    disabledNames: Set(copilot.entries.compactMap {
-                        $0.value.enabled ? nil : $0.key
-                    }))
-        case .codex:
-            resolve(enabled: enabled, servers: servers, hasStartedCheck: hasStartedCheck,
-                    isRefreshing: codex.isRefreshing,
-                    registeredNames: Set(codex.entries.keys),
-                    disabledNames: Set(codex.entries.compactMap {
-                        $0.value.enabled ? nil : $0.key
-                    }))
-        case .kiro, .opencode:
-            // An ACP agent is handed the app's servers when the session opens, so a server
-            // is there unless it is switched off in the app or the agent cannot reach it.
-            resolve(enabled: enabled, servers: servers, hasStartedCheck: true,
-                    isRefreshing: false,
-                    registeredNames: Set(servers.filter { ACPMCPServer($0, agent: agent, resolve: { _ in nil }) != nil }
-                        .map(\.name)),
-                    disabledNames: Set(servers.filter(\.disabled).map(\.name)))
-        }
-    }
-
-    func configurationLabel(for name: String) -> String {
-        switch self {
-        case .checking: return "Checking"
-        case .ready: return "Configured"
-        case .unavailable(let configuration):
-            if configuration.missing.contains(name) { return "Not configured" }
-            if configuration.disabled.contains(name) { return "Disabled" }
-            return "Configured"
-        }
-    }
-
-    func message(for agent: AgentKind) -> String? {
-        guard case .unavailable(let configuration) = self else { return nil }
-        var messages: [String] = []
-        if !configuration.missing.isEmpty {
-            messages.append("Not configured for \(agent.title): \(configuration.missing.joined(separator: ", ")).")
-        }
-        if !configuration.disabled.isEmpty {
-            messages.append("Disabled in \(agent.title): \(configuration.disabled.joined(separator: ", ")).")
-        }
-        messages.append("Sync the listed servers in MCP Servers before diagnosing.")
-        return messages.joined(separator: " ")
     }
 }

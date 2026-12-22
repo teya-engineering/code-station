@@ -150,7 +150,8 @@ extension GitInspector {
     // a removed line whose own text starts with "--" would otherwise look like a header.
     package static func parse(
         _ text: String, startingAt offset: Int, limit: Int,
-        revision: DiffRevision, path defaultPath: String
+        revision: DiffRevision, path defaultPath: String,
+        lineCount: ((String) -> Int?)? = nil
     ) -> ParsedDiff {
         var result = ParsedDiff()
         var inHunk = false
@@ -160,6 +161,11 @@ extension GitInspector {
         var nextNewLine = 1
         // An added file is shown whole, so it has no tail left to offer.
         var whole = false
+        // Unchanged lines since the last change in the current hunk. Git follows the last
+        // change with as many as it has been asked for, so fewer means the file ended.
+        // Exactly that many can mean either, so then the file itself is measured.
+        var trailingContext = 0
+        var reachedEnd = false
         var gapID = 0
 
         // A row for lines the diff left out. It goes where the hole is, so it keeps
@@ -178,17 +184,25 @@ extension GitInspector {
         // Whatever the file has after its last hunk. A deleted file has no new side to
         // read, and its hunks never move the new line count off the start.
         func openTail() {
-            guard inHunk, !whole, nextNewLine > 1 else { return }
+            guard inHunk, !whole, nextNewLine > 1, !reachedEnd,
+                  trailingContext >= GitInspector.diffContext else { return }
+            if let length = lineCount?(path), nextNewLine > length { return }
             openGap(from: nextNewLine, count: nil)
         }
 
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        // Dropping the output's final newline up front means every line left is git's,
+        // including an empty one: with `diff.suppressBlankEmpty` git writes a blank
+        // unchanged line without its leading space.
+        let body = text.hasSuffix("\n") ? text.dropLast() : Substring(text)
+        for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw)
             if line.hasPrefix("diff --git") {
                 // Start of another file in the same output: back to header lines.
                 openTail()
                 inHunk = false
                 whole = false
+                trailingContext = 0
+                reachedEnd = false
                 path = fileName(fromDiffHeader: line)
                 nextNewLine = 1
                 continue
@@ -222,6 +236,14 @@ extension GitInspector {
             default: kind = .context
             }
 
+            switch kind {
+            case .hunk, .addition, .deletion: trailingContext = 0
+            case .context: trailingContext += 1
+            // "\ No newline at end of file" only follows a file's last line.
+            case .meta: reachedEnd = true
+            default: break
+            }
+
             if kind == .hunk, let range = newSideRange(ofHunk: line) {
                 // A hunk that only removes lines is written as sitting after a line
                 // rather than at one, so the first line it shows is the next one.
@@ -237,11 +259,6 @@ extension GitInspector {
             }
         }
 
-        // A trailing newline always produces one empty final line.
-        if let last = result.lines.last, last.text.isEmpty, last.kind == .context {
-            result.lines.removeLast()
-            result.total -= 1
-        }
         openTail()
         return result
     }
