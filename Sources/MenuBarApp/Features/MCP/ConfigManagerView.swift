@@ -82,8 +82,6 @@ struct ConfigManagerView: View {
                 GlyphButton(icon: "ellipsis")
                     .appMenu { configFileMenuEntries }
                     .accessibilityLabel("Config file")
-                ActionButton(title: "Add server", tone: .green, height: ControlHeight.md,
-                             icon: "plus") { showingAddJSON = true }
             }
             VStack(spacing: Space.xl) {
                 ToolBanner(scene: .mcp, title: "MCP servers",
@@ -268,8 +266,12 @@ struct ConfigManagerView: View {
                 syncButton(for: codex)
                 syncButton(for: copilot)
 
-                // On the page, adding a server and the config file live in the header.
-                if presentation == .sheet {
+                // On the page, the config file lives in the header.
+                if presentation == .page {
+                    ActionButton(title: "Add server", tone: .green, icon: "plus", fills: true) {
+                        showingAddJSON = true
+                    }
+                } else {
                     Text("+ Add server")
                         .font(Typography.body.weight(.semibold))
                         .foregroundStyle(Theme.onFill)
