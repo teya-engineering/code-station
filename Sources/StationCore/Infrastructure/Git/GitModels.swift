@@ -53,6 +53,9 @@ package struct GitChange: Identifiable, Sendable, Equatable {
 
     package var id: String { path }
     package var isUntracked: Bool { kind == .untracked }
+    // A file no commit has a copy of: never added, or added but not committed yet.
+    // Restoring it from the last commit would delete it, so discarding trashes it.
+    package var hasNoCommittedVersion: Bool { kind == .untracked || kind == .added }
     // False for a file that only differs from the base through commits already made,
     // which leaves nothing to stage, commit or discard.
     package var hasLocalChanges: Bool { isStaged || isUnstaged }

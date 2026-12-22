@@ -96,6 +96,36 @@ struct GitActionsTests {
         #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
     }
 
+    // A file that was staged but never committed has no last commit to go back to.
+    // Restoring it from HEAD would delete it outright, so it goes the untracked way.
+    @Test func discardTrashesAStagedNewFileInsteadOfDeletingIt() async throws {
+        let repo = try GitRepo()
+        try repo.write("notes.md", "written today, staged, never committed")
+        try repo.git("add", "notes.md")
+
+        let file = try #require(await GitInspector.snapshot(at: repo.path).files.first)
+        #expect(file.kind == .added)
+        #expect(file.hasNoCommittedVersion)
+        let trashed = TrashedItems()
+        #expect(await GitActions.discard([file], at: repo.path, trash: trashed.move) == nil)
+
+        #expect(trashed.names == ["notes.md"])
+        #expect(trashed.contents == ["written today, staged, never committed"])
+        #expect(repo.read("notes.md") == nil)
+        #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
+    }
+
+    @Test func discardUnstagesANewFileThatIsAlreadyGoneFromDisk() async throws {
+        let repo = try GitRepo()
+        try repo.write("notes.md", "staged then deleted")
+        try repo.git("add", "notes.md")
+        try FileManager.default.removeItem(at: repo.url.appendingPathComponent("notes.md"))
+
+        let file = try #require(await GitInspector.snapshot(at: repo.path).files.first)
+        #expect(await GitActions.discard([file], at: repo.path) == nil)
+        #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
+    }
+
     @Test func discardRestoresSelectedFilesAndLeavesOtherChangesAlone() async throws {
         let repo = try GitRepo()
         try repo.write("rename.txt", "rename me")
@@ -171,17 +201,36 @@ struct GitActionsTests {
     }
 
     @Test func discardReportsRestoreFailureBeforeTrashingUntrackedFiles() async throws {
+        let repo = try GitRepo()
+        try repo.write("README.md", "changed")
+        try repo.write("untracked.txt", "keep this")
+        let chosen = await GitInspector.snapshot(at: repo.path).files
+        // Another git process holding the index makes the restore fail.
+        try repo.write(".git/index.lock", "")
+
+        let trashed = TrashedItems()
+        let error = await GitActions.discard(chosen, at: repo.path, trash: trashed.move)
+
+        #expect(error?.isEmpty == false)
+        #expect(trashed.names.isEmpty)
+        #expect(repo.read("README.md") == "changed")
+        #expect(repo.read("untracked.txt") == "keep this")
+    }
+
+    // Before the first commit every staged file is new, and there is no HEAD to restore
+    // from, so the whole discard goes the untracked way.
+    @Test func discardBeforeTheFirstCommitTrashesStagedAndUntrackedFiles() async throws {
         let repo = try GitRepo(initialCommit: false)
         try repo.write("staged.txt", "no committed version")
         try repo.git("add", "staged.txt")
         try repo.write("untracked.txt", "keep this")
 
         let chosen = await GitInspector.snapshot(at: repo.path).files
-        let error = await GitActions.discard(chosen, at: repo.path)
+        let trashed = TrashedItems()
+        #expect(await GitActions.discard(chosen, at: repo.path, trash: trashed.move) == nil)
 
-        #expect(error?.isEmpty == false)
-        #expect(repo.read("staged.txt") == "no committed version")
-        #expect(repo.read("untracked.txt") == "keep this")
+        #expect(Set(trashed.names) == ["staged.txt", "untracked.txt"])
+        #expect(await GitInspector.snapshot(at: repo.path).files.isEmpty)
     }
 
     @Test func switchesBetweenBranches() async throws {
@@ -1048,4 +1097,19 @@ private extension GitRepo {
             .split(separator: "\n").map(String.init)
     }
 
+}
+
+// Stands in for the Trash: keeps what it is handed, then removes it from the repo.
+private final class TrashedItems: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [(name: String, contents: String)] = []
+
+    var names: [String] { lock.withLock { items.map(\.name) } }
+    var contents: [String] { lock.withLock { items.map(\.contents) } }
+
+    func move(_ url: URL) throws {
+        let contents = try String(contentsOf: url, encoding: .utf8)
+        try FileManager.default.removeItem(at: url)
+        lock.withLock { items.append((url.lastPathComponent, contents)) }
+    }
 }
