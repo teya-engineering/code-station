@@ -225,11 +225,13 @@ struct ToolScenePanorama: View {
 }
 
 // The banner that opens a tool's page: its name in the serif, one sentence on what it is
-// for, and its painting on the right.
-struct ToolBanner: View {
+// for, and its painting on the right. A page whose state is worth seeing before anything
+// else puts a row of `BannerChip`s under the sentence.
+struct ToolBanner<Accessory: View>: View {
     let scene: ToolScene
     let title: String
     let subtitle: String
+    @ViewBuilder let accessory: Accessory
 
     var body: some View {
         HStack(spacing: 0) {
@@ -242,14 +244,96 @@ struct ToolBanner: View {
                     .font(Typography.body)
                     .foregroundStyle(Theme.secondaryText)
                     .lineLimit(2)
+                accessory
+                    .padding(.top, Space.xs)
             }
             .padding(Space.xxl)
             .frame(maxWidth: .infinity, alignment: .leading)
             ToolScenePanorama(scene: scene)
         }
-        .frame(height: ToolsMetrics.bannerHeight)
+        // The chips get a row of their own, so the banner grows by one control's height
+        // rather than squeezing the words.
+        .frame(height: Accessory.self == EmptyView.self
+               ? ToolsMetrics.bannerHeight : ToolsMetrics.bannerHeight + ControlHeight.md)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: Radius.floating))
         .overlay(RoundedRectangle(cornerRadius: Radius.floating).stroke(Theme.border))
+    }
+}
+
+extension ToolBanner where Accessory == EmptyView {
+    init(scene: ToolScene, title: String, subtitle: String) {
+        self.init(scene: scene, title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+// A live reading on a tool's banner that is also a shortcut, such as "2 of 5 running"
+// opening the overview. The tone says whether it needs a look: plain, waiting on the
+// person (amber), or gone wrong (red). The words carry the meaning, so the tone is never
+// the only signal. A count that changes rises into place.
+struct BannerChip: View {
+    enum Tone: Equatable { case plain, waiting, failed }
+
+    let text: String
+    var icon: String? = nil
+    // A dot in place of an icon, such as green while something runs.
+    var dot: Color? = nil
+    var tone: Tone = .plain
+    var hint: String? = nil
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    private var ink: Color {
+        switch tone {
+        case .plain: Color.primary
+        case .waiting: ConcernTone.choice.ink
+        case .failed: ConcernTone.failed.ink
+        }
+    }
+
+    private var wash: Color {
+        switch tone {
+        case .plain: Theme.card
+        case .waiting: ConcernTone.choice.wash
+        case .failed: ConcernTone.failed.wash
+        }
+    }
+
+    private var edge: Color {
+        switch tone {
+        case .plain: Theme.border
+        case .waiting: ConcernTone.choice.edge
+        case .failed: ConcernTone.failed.edge
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.sm) {
+                if let dot {
+                    Circle().fill(dot).frame(width: Space.md, height: Space.md)
+                } else if let icon {
+                    Image(systemName: icon).font(Typography.caption.weight(.semibold))
+                }
+                Text(text)
+                    .font(Typography.body)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, Space.lg)
+            .frame(height: ControlHeight.md)
+            .background(Capsule().fill(hovering && tone == .plain ? Theme.field : wash))
+            .overlay(Capsule().strokeBorder(edge))
+            .contentShape(Capsule())
+            .motion(Motion.pop, value: text)
+            .motion(Motion.hover, value: hovering)
+        }
+        .buttonStyle(.plain)
+        .hoverLift(hovering)
+        .onPointerHover { hovering = $0 }
+        .appTooltip(hint ?? text)
+        .accessibilityHint(hint ?? "")
     }
 }

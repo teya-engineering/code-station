@@ -23,6 +23,8 @@ package final class ProcessManager {
     private var ports: [Server.ID: Int] = [:]
     package private(set) var states: [Server.ID: RunState] = [:]
     package private(set) var logs: [Server.ID: String] = [:]
+    // When each running server started, so the page can say how long it has been up.
+    package private(set) var startedAt: [Server.ID: Date] = [:]
 
     package func state(_ id: Server.ID) -> RunState { states[id] ?? .stopped }
 
@@ -94,6 +96,7 @@ package final class ProcessManager {
             processes[id] = process
             outputs[id] = pipe.fileHandleForReading
             ports[id] = port
+            startedAt[id] = Date()
             states[id] = .running
         } catch {
             pipe.fileHandleForReading.readabilityHandler = nil
@@ -159,6 +162,7 @@ package final class ProcessManager {
         outputs[id] = nil
         processes[id] = nil
         ports[id] = nil
+        startedAt[id] = nil
     }
 
     private func appendLog(_ id: Server.ID, _ text: String) {

@@ -24,6 +24,14 @@ struct ServerDetailView: View {
     // the nearest one that holds filled in.
     @State private var newName: String?
     @State private var renameError: String?
+    // Whether Output is open, once the person has chosen. Until then it opens on its own
+    // after a failed start, since that is when the output is worth reading.
+    @State private var outputOpen: Bool?
+    // Agents whose copy was changed from this page, so their row can say how a running
+    // agent picks the change up.
+    @State private var changed: Set<AgentKind> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
 
     private var editing: Bool { draft != nil }
 
@@ -73,105 +81,191 @@ struct ServerDetailView: View {
     private func pageBody(_ server: Server) -> some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             pageHeader(server)
+                .rises(arrived, step: 0, reduceMotion: reduceMotion)
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
+                    failedStrip(server)
                     nameSection(server)
                     registeredCard(server)
-                    if editing {
-                        credentialSection(server)
+                        .rises(arrived, step: 1, reduceMotion: reduceMotion)
+                    Group {
+                        if editing {
+                            VStack(alignment: .leading, spacing: Space.xl) {
+                                credentialSection(server)
+                                connectionSection(server)
+                                Text("Agents that hold this server will need an update once you finish.")
+                                    .font(Typography.detail)
+                                    .foregroundStyle(.secondary)
+                            }
                             .transition(.fadeIn)
-                        connectionSection(server)
-                            .transition(.fadeIn)
-                    } else {
-                        connectionCard(server)
-                            .transition(.fadeIn)
+                        } else {
+                            connectionCard(server)
+                                .transition(.fadeIn)
+                        }
                     }
+                    .rises(arrived, step: 2, reduceMotion: reduceMotion)
                     outputCard(server)
+                        .rises(arrived, step: 3, reduceMotion: reduceMotion)
                     if let modified = store.lastModified {
-                        Text("Last modified \(modified.formatted(.relative(presentation: .named)))")
+                        Text("Last changed \(modified.formatted(.relative(presentation: .named))). Saved in \(store.configURL.path.abbreviatedPath)")
                             .font(Typography.detail)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                 }
                 .motion(Motion.reveal, value: editing)
                 .motion(Motion.reveal, value: newName != nil || !server.hasValidName)
+                .motion(Motion.reveal, value: processes.state(serverID))
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.never)
         }
+        .onAppear { arrived = true }
     }
 
     private func pageHeader(_ server: Server) -> some View {
         let state = processes.state(serverID)
-        return VStack(alignment: .leading, spacing: Space.md) {
-            HStack(spacing: Space.lg) {
-                Image(systemName: "server.rack")
-                    .font(Typography.title.weight(.regular))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: DetailMetrics.tile, height: DetailMetrics.tile)
-                    .surface(Theme.field, cornerRadius: Radius.floating, border: Theme.hairline)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(server.name)
-                        .font(Typography.display)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .contentTransition(.opacity)
-                        .motion(Motion.reveal, value: server.name)
-                    HStack(spacing: Space.md) {
-                        Text(server.transport)
+        return HStack(spacing: Space.lg) {
+            Image(systemName: server.tileSymbol)
+                .font(Typography.title.weight(.regular))
+                .foregroundStyle(Theme.accent)
+                .frame(width: DetailMetrics.tile, height: DetailMetrics.tile)
+                .surface(Theme.field, cornerRadius: Radius.floating, border: Theme.hairline)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(headerReading(server, state: state).colour)
+                        .overlay(Circle().strokeBorder(Theme.card, lineWidth: WeaveMetrics.route))
+                        .frame(width: DetailMetrics.liveDot, height: DetailMetrics.liveDot)
+                        .offset(x: Space.xxs, y: Space.xxs)
+                        .motion(Motion.control, value: state)
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(server.name)
+                    .font(Typography.display)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .contentTransition(.opacity)
+                    .motion(Motion.reveal, value: server.name)
+                HStack(spacing: Space.md) {
+                    Text(server.reachWords)
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    environmentPill(server)
+                    if !server.description.isBlank {
+                        Text(server.description)
                             .font(Typography.detail)
-                            .foregroundStyle(.secondary)
-                        if !server.description.isBlank {
-                            Text(server.description)
-                                .font(Typography.detail)
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
-                        }
-                        environmentPill(server)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                 }
-                Spacer(minLength: Space.lg)
-                if server.isRemote {
-                    // A remote server has no process here, so its state is what Claude
-                    // Code last saw when it reached for it.
-                    if let status = claude.registration(of: server.name)?.status {
-                        PageStatePill(word: status.word, colour: status.tint)
-                    }
-                } else {
-                    PageStatePill(state: state)
-                    ActionButton(title: state.isActive ? "Stop" : "Start", tone: .outlined,
-                                 height: ControlHeight.md, size: Typography.Size.body,
-                                 icon: state.isActive ? "stop" : "play") {
-                        processes.toggle(server)
-                    }
-                    .contentTransition(.interpolate)
-                    .motion(Motion.control, value: state.isActive)
+            }
+            Spacer(minLength: Space.lg)
+            if server.isRemote {
+                // A remote server has no process here, so its state is what Claude
+                // Code last saw when it reached for it.
+                if let status = claude.registration(of: server.name)?.status {
+                    PageStatePill(word: headerReading(server, state: state).word, colour: status.tint)
+                        .appTooltip("What Claude Code last saw when it reached for this server")
                 }
-                GlyphButton(icon: "ellipsis")
-                    .appMenu {
-                        [.item("Rename server") { startRename(server) },
-                         .item("View raw JSON") { showingRawJSON = true },
-                         .item("Delete server", kind: .destructive) { confirmDelete(server) }]
-                    }
-                    .accessibilityLabel("More actions")
+            } else {
+                PageStatePill(state: state, since: processes.startedAt[serverID])
+                ActionButton(title: runTitle(state), tone: state.isActive ? .outlined : .green,
+                             height: ControlHeight.md, size: Typography.Size.body,
+                             icon: state.isActive ? "stop" : "play") {
+                    if case .failed = state { outputOpen = nil }
+                    processes.toggle(server)
+                }
+                .contentTransition(.interpolate)
+                .motion(Motion.control, value: state)
             }
-            if case let .failed(message) = state {
-                Text(message)
-                    .font(Typography.body)
-                    .foregroundStyle(Theme.deletion)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.fadeIn)
-            }
+            GlyphButton(icon: "ellipsis")
+                .appMenu {
+                    [.item("Rename server") { startRename(server) },
+                     .item("View raw JSON") { showingRawJSON = true },
+                     .item("Delete server", kind: .destructive) { confirmDelete(server) }]
+                }
+                .appTooltip("More actions")
+                .accessibilityLabel("More actions for \(server.name)")
         }
-        .motion(Motion.reveal, value: state)
     }
 
-    private func pageCard(_ title: String, @ViewBuilder trailing: () -> some View,
+    private func runTitle(_ state: RunState) -> String {
+        switch state {
+        case .running: "Stop"
+        case .stopped: "Start"
+        case .failed: "Start again"
+        }
+    }
+
+    private func headerReading(_ server: Server, state: RunState) -> ServerRunReading {
+        ServerRunReading(server: server, state: state,
+                         claudeStatus: claude.registration(of: server.name)?.status)
+    }
+
+    // A start that failed says why in words, quotes the line of output that names the
+    // fault, and leads straight to the connection, where it is fixed.
+    @ViewBuilder private func failedStrip(_ server: Server) -> some View {
+        if !server.isRemote, case let .failed(message) = processes.state(serverID) {
+            let quote = ServerOutput.faultLine(in: processes.logs[serverID] ?? "")
+            HStack(alignment: .top, spacing: Space.md) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(Typography.body)
+                    .foregroundStyle(ConcernTone.failed.ink)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    Text("\(server.name) failed to start")
+                        .font(Typography.body.weight(.semibold))
+                        .foregroundStyle(ConcernTone.failed.ink)
+                    Text(message)
+                        .font(Typography.body)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let quote {
+                        Text(quote)
+                            .font(Typography.data)
+                            .foregroundStyle(Theme.terminalText)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, Space.md)
+                            .padding(.vertical, Space.sm)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.terminal))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !editing {
+                    ActionButton(title: "Edit connection", tone: .outlined, height: ControlHeight.md,
+                                 size: Typography.Size.body, icon: "pencil") {
+                        toggleEditing(server)
+                    }
+                }
+            }
+            .padding(Space.lg)
+            .background(RoundedRectangle(cornerRadius: Radius.floating).fill(ConcernTone.failed.wash))
+            .overlay(RoundedRectangle(cornerRadius: Radius.floating).strokeBorder(ConcernTone.failed.edge))
+            .transition(.fadeIn)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
+    private func pageCard(_ title: String, subtitle: String? = nil,
+                          @ViewBuilder trailing: () -> some View,
                           @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.lg) {
-            HStack(spacing: Space.md) {
-                Text(title).font(Typography.title)
+            HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(title).font(Typography.title)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer(minLength: Space.md)
                 trailing()
             }
@@ -187,10 +281,13 @@ struct ServerDetailView: View {
     // not hold it at all.
     private func registeredCard(_ server: Server) -> some View {
         let standings = [claudeStanding(server), codexStanding(server), copilotStanding(server)]
-        return pageCard("Registered with") {
-            if registries.contains(where: { needsSync(server, in: $0) }) {
-                InlineLink(title: "Sync all", size: Typography.Size.body, icon: "arrow.clockwise") {
-                    syncAll(server)
+        let behind = standings.count { $0.tone == .outOfSync && !$0.busy }
+        return pageCard("Registered with",
+                        subtitle: "Each agent keeps its own copy of this server. Solid lines match what is set here.") {
+            if behind > 0 {
+                InlineLink(title: behind == 1 ? "Update 1 agent" : "Update \(behind) agents",
+                           size: Typography.Size.body, icon: "arrow.triangle.2.circlepath") {
+                    updateAll(server)
                 }
                 .transition(.fadeIn)
             }
@@ -236,7 +333,7 @@ struct ServerDetailView: View {
                 }
             }
         }
-        .motion(Motion.reveal, value: registries.contains(where: { needsSync(server, in: $0) }))
+        .motion(Motion.reveal, value: behind)
     }
 
     private func connectionCard(_ server: Server) -> some View {
@@ -276,6 +373,15 @@ struct ServerDetailView: View {
         }
     }
 
+    private func updateAll(_ server: Server) {
+        for (kind, registry) in [(AgentKind.claudeCode, claude as any AgentServerRegistry),
+                                 (.codex, codex), (.copilot, copilot)]
+        where registry.copy(of: server) == .outOfDate && !registry.isBusy(server.name) {
+            changed.insert(kind)
+            registry.reregister(server)
+        }
+    }
+
     private func pageRow(_ label: String, @ViewBuilder content: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.lg) {
             Text(label)
@@ -289,40 +395,100 @@ struct ServerDetailView: View {
         }
     }
 
-    private func monoValue(_ text: String) -> Text {
-        Text(text).font(Font.mono(Typography.Size.body))
+    // A command or address reads best whole, so it stays on one line, cut in the middle
+    // when the card is narrower than it, and can be selected to copy.
+    private func monoValue(_ text: String) -> some View {
+        Text(text)
+            .font(Font.mono(Typography.Size.body))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+            .appTooltip(text)
     }
 
-    // A remote server has no process to print anything, so it gets the card only once
-    // something has been written to its log.
+    // What the server prints while Code Station runs it. It folds to one row with the last
+    // line printed, and opens on its own after a failed start, since that is when it is
+    // worth reading. A remote server has no process to print anything, so it gets the
+    // card only once something has been written to its log.
     @ViewBuilder private func outputCard(_ server: Server) -> some View {
         let log = processes.logs[serverID] ?? ""
         if !server.isRemote || !log.isEmpty {
-            pageCard("Output") {
-                if !log.isEmpty {
-                    InlineLink(title: "Clear", size: Typography.Size.body) { processes.clearLog(serverID) }
-                        .transition(.fadeIn)
-                }
-            } content: {
-                Group {
-                    if log.isEmpty {
-                        Text("Nothing yet. What the server prints shows here once it starts.")
-                            .font(Typography.data)
-                            .foregroundStyle(Theme.terminalDim)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(Space.lg)
-                    } else {
-                        // A short log sits in a block its own height; a long one scrolls.
-                        ViewThatFits(in: .vertical) {
-                            logText(log)
-                            ScrollView { logText(log) }
+            let failed = if case .failed = processes.state(serverID) { true } else { false }
+            let open = outputOpen ?? failed
+            let last = ServerOutput.lastLine(in: log)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Space.md) {
+                    Button {
+                        outputOpen = !open
+                    } label: {
+                        HStack(spacing: Space.md) {
+                            DisclosureChevron(expanded: open)
+                                .foregroundStyle(.secondary)
+                            Text("Output").font(Typography.title)
+                            Text(last ?? "Nothing yet. What it prints shows here once it starts.")
+                                .font(Typography.data)
+                                .foregroundStyle(last == nil ? Theme.secondaryText : Theme.accent)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .contentTransition(.opacity)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .opacity(open ? 0 : 1)
+                            Text(open ? "Hide" : "Show")
+                                .font(Typography.body.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.interpolate)
                         }
-                        .frame(maxHeight: DetailMetrics.outputHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Output")
+                    .accessibilityValue(open ? "expanded" : "collapsed")
+                    .accessibilityHint(last ?? "")
+                    if open && !log.isEmpty {
+                        InlineLink(title: "Clear", size: Typography.Size.body) { processes.clearLog(serverID) }
+                            .transition(.fadeIn)
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.terminal))
-                .contentTransition(.opacity)
+                .padding(Space.xl)
+                if open {
+                    VStack(alignment: .leading, spacing: Space.md) {
+                        Text("What \(server.name) prints while Code Station runs it. Your agents start their own copies, so their tool calls do not show here.")
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Group {
+                            if log.isEmpty {
+                                Text("Nothing yet. What the server prints shows here once it starts.")
+                                    .font(Typography.data)
+                                    .foregroundStyle(Theme.terminalDim)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(Space.lg)
+                            } else {
+                                // A short log sits in a block its own height; a long one scrolls
+                                // and stays at its newest line.
+                                ViewThatFits(in: .vertical) {
+                                    logText(log)
+                                    ScrollViewReader { scroller in
+                                        ScrollView {
+                                            logText(log)
+                                            Color.clear.frame(height: 1).id(DetailMetrics.outputBottom)
+                                        }
+                                        .onAppear { scroller.scrollTo(DetailMetrics.outputBottom, anchor: .bottom) }
+                                        .onChange(of: log) { scroller.scrollTo(DetailMetrics.outputBottom, anchor: .bottom) }
+                                    }
+                                }
+                                .frame(maxHeight: DetailMetrics.outputHeight)
+                            }
+                        }
+                        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.terminal))
+                    }
+                    .padding([.horizontal, .bottom], Space.xl)
+                    .transition(.fold)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface(cornerRadius: Radius.floating)
+            .motion(open ? Motion.reveal : Motion.leave, value: open)
             .motion(Motion.reveal, value: log.isEmpty)
         }
     }
@@ -632,14 +798,20 @@ struct ServerDetailView: View {
             renameFirst: !server.hasValidName,
             registeredCaption: registeredCaption,
             reloadNote: reloadNote,
+            justChanged: changed.contains(kind),
             toggle: {
                 if registry.isRegistered(server.name) {
+                    changed.remove(kind)
                     registry.remove(server.name)
                 } else {
+                    changed.insert(kind)
                     registry.add(server)
                 }
             },
-            update: { registry.reregister(server) },
+            update: {
+                changed.insert(kind)
+                registry.reregister(server)
+            },
             command: { registry.addCommand(for: server) })
     }
 
@@ -1088,6 +1260,8 @@ private struct AgentStanding {
     let registeredCaption: String
     // How a change reaches a running agent, since each picks it up differently.
     let reloadNote: String
+    // The copy was changed from this page, so the row says how a running agent loads it.
+    var justChanged = false
     // What differs, when the agent can say more than that something does.
     var outOfSyncCaption: String? = nil
     let toggle: () -> Void
@@ -1296,7 +1470,9 @@ private enum DetailMetrics {
     static let labelWidth = ControlHeight.xl * 3
     static let nameWidth = ControlHeight.xl * 3
     static let node = Space.md
+    static let liveDot = Space.lg
     static let outputHeight = ControlHeight.lg * 5
+    static let outputBottom = "output-bottom"
 }
 
 // Where each wire of the Registered with card starts and ends: the app's tile, and the
@@ -1331,8 +1507,8 @@ private struct AgentWireRow: View {
     private var explanation: String? {
         if standing.reachCaption != nil { return standing.reachCaption }
         switch standing.tone {
-        case .unsupported: return standing.caption
-        case .outOfSync: return standing.outOfSyncCaption
+        case .unsupported, .outOfSync: return standing.caption
+        case .inSync where standing.justChanged && !standing.busy: return standing.reloadNote
         default: return nil
         }
     }
@@ -1466,18 +1642,21 @@ private struct SecretValue: View {
 private struct PageStatePill: View {
     let word: String
     let colour: Color
+    // When a running server started, so the pill can say for how long.
+    var since: Date? = nil
 
     init(word: String, colour: Color) {
         self.word = word
         self.colour = colour
     }
 
-    init(state: RunState) {
+    init(state: RunState, since: Date?) {
         switch state {
         case .stopped: self.init(word: "Stopped", colour: Theme.dotOff)
         case .running: self.init(word: "Running", colour: Theme.dotOn)
         case .failed: self.init(word: "Failed", colour: Theme.deletion)
         }
+        if state.isActive { self.since = since }
     }
 
     var body: some View {
@@ -1487,6 +1666,15 @@ private struct PageStatePill: View {
                 .font(Typography.detail.weight(.medium))
                 .foregroundStyle(colour == Theme.dotOff ? Theme.secondaryText : colour)
                 .contentTransition(.opacity)
+            if let since {
+                TickingReading(since: since, reading: { ServerOutput.uptime(from: $0, to: $1) }) { text in
+                    Text(text)
+                        .font(Typography.detail)
+                        .foregroundStyle(Theme.secondaryText)
+                        .monospacedDigit()
+                }
+                .transition(.fadeIn)
+            }
         }
         .padding(.horizontal, Space.md)
         .padding(.vertical, Space.xs)

@@ -2,7 +2,13 @@ import SwiftUI
 import StationCore
 
 struct AddJSONServerView: View {
+    // Opened from Paste from clipboard, so the clipboard goes straight into the box.
+    var pastesOnOpen = false
+
     @Environment(ConfigStore.self) private var store
+    @Environment(ClaudeCodeManager.self) private var claude
+    @Environment(CodexCodeManager.self) private var codex
+    @Environment(CopilotCodeManager.self) private var copilot
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
@@ -18,7 +24,24 @@ struct AddJSONServerView: View {
     // reads as JSON and is not laid out yet, so it never does nothing.
     @State private var formatRequest = 0
     @State private var showsWhy = false
+    // The agents that also get a copy of each new server. Not remembered between uses.
+    @State private var alsoAddTo: Set<AgentKind> = [.claudeCode, .codex, .copilot]
 
+    private var registries: AgentRegistries {
+        AgentRegistries(claude: claude, codex: codex, copilot: copilot)
+    }
+
+    private var preview: ImportPreview? {
+        guard status.servers?.parsed == true else { return nil }
+        return ImportPreview.read(text, existing: store.servers.map(\.name))
+    }
+
+    private var addTitle: String {
+        switch preview?.addable.count ?? 0 {
+        case 0, 1: "Add"
+        case let count: "Add \(count) servers"
+        }
+    }
 
     // When the paste wraps its servers, as setup guides do in "mcpServers", says which
     // servers will be added and that the greyed-out wrapper around them is left out. When
@@ -144,6 +167,34 @@ struct AddJSONServerView: View {
                 }
                 .motion(Motion.reveal, value: wrapperNote)
 
+                if let preview {
+                    VStack(spacing: Space.xs) {
+                        ForEach(preview.found) { FoundServerRow(found: $0) }
+                    }
+                    .transition(.fadeIn)
+                }
+
+                VStack(alignment: .leading, spacing: Space.md) {
+                    SectionLabel("ALSO ADD TO")
+                    HStack(spacing: Space.xl) {
+                        ForEach(registries.all, id: \.kind) { entry in
+                            Toggle(isOn: alsoAddBinding(entry.kind)) {
+                                HStack(spacing: Space.xs) {
+                                    Circle().fill(entry.kind.tint)
+                                        .frame(width: Space.md, height: Space.md)
+                                        .accessibilityHidden(true)
+                                    Text(entry.kind.title).font(Typography.body)
+                                }
+                            }
+                            .toggleStyle(.appCheckbox)
+                            .disabled(!entry.registry.available)
+                            .appTooltip(entry.registry.available
+                                        ? "Give \(entry.kind.title) its own copy of each new server"
+                                        : "\(entry.kind.title) CLI not found on PATH")
+                        }
+                    }
+                }
+
                 if let ignoredNote {
                     Label(ignoredNote, systemImage: "exclamationmark.triangle")
                         .font(Typography.detail)
@@ -177,9 +228,10 @@ struct AddJSONServerView: View {
             .motion(Motion.reveal, value: error)
             .motion(Motion.reveal, value: nameProblem)
             .motion(Motion.reveal, value: ignoredNote)
+            .motion(Motion.reveal, value: preview)
             .padding(Space.pane)
 
-            SheetFooter(primary: SheetAction(title: "Add", enabled: !text.isBlank && nameProblem == nil,
+            SheetFooter(primary: SheetAction(title: addTitle, enabled: !text.isBlank && nameProblem == nil,
                                              shortcut: .defaultAction, action: add),
                         dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 InlineLink(title: "Paste", size: Typography.Size.body) { pasteRequest += 1 }
@@ -191,10 +243,13 @@ struct AddJSONServerView: View {
             // Whatever went wrong was about the text before this change.
             error = nil
         }
+        .onAppear {
+            if pastesOnOpen { pasteRequest += 1 }
+        }
     }
 
     private var header: some View {
-        SheetTitle(name: "Add MCP server", icon: "curlybraces") {
+        SheetTitle(name: "Add servers", icon: "curlybraces") {
             WhyButton(label: "What you can paste", isOpen: $showsWhy) {
                 Text("A server as JSON, for stdio or remote (url) servers. A bare \"name\": { … } map works, and so does the setup snippet for Claude, Cursor or VS Code.")
                     .font(Typography.detail)
@@ -206,12 +261,79 @@ struct AddJSONServerView: View {
         .headerBand()
     }
 
+    // The new servers go to each chosen agent once they are saved. An agent that cannot
+    // hold one of them is skipped for that one, and its row on the page says why.
     private func add() {
+        let names = preview?.addable.map(\.name) ?? []
         do {
             try store.importJSON(text, environment: environment)
-            dismiss()
         } catch {
             self.error = error.localizedDescription
+            return
         }
+        for name in names {
+            guard let server = store.servers.first(where: { $0.name == name }) else { continue }
+            for (kind, registry) in registries.all where alsoAddTo.contains(kind) {
+                switch registry.copy(of: server) {
+                case .notAdded: registry.add(server)
+                case .outOfDate: registry.reregister(server)
+                case .upToDate, .unsupported, .unavailable: break
+                }
+            }
+        }
+        dismiss()
+    }
+
+    private func alsoAddBinding(_ kind: AgentKind) -> Binding<Bool> {
+        Binding {
+            alsoAddTo.contains(kind)
+        } set: { on in
+            if on { alsoAddTo.insert(kind) } else { alsoAddTo.remove(kind) }
+        }
+    }
+}
+
+// One server the paste holds, as it will be added: its name, its command or URL, and a
+// tag that says how it is reached, or what stops it.
+private struct FoundServerRow: View {
+    let found: ImportPreview.Found
+
+    private var tag: (text: String, ink: Color, wash: Color) {
+        switch found.note {
+        case .badName: ("Use letters, numbers, - and _", ConcernTone.failed.ink, ConcernTone.failed.wash)
+        case .replaces: ("Replaces the one you have", ConcernTone.choice.ink, ConcernTone.choice.wash)
+        case .none: (found.remote ? "Remote, HTTP" : "Local, stdio", Theme.secondaryText, Theme.field)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: Space.md) {
+            Image(systemName: found.remote ? "globe" : "server.rack")
+                .font(Typography.detail)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(found.name)
+                    .font(Typography.body.weight(.semibold))
+                    .lineLimit(1)
+                Text(found.reach)
+                    .font(Typography.data)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: Space.md)
+            Text(tag.text)
+                .font(Typography.caption.weight(.medium))
+                .foregroundStyle(tag.ink)
+                .padding(.horizontal, Space.sm)
+                .padding(.vertical, Space.xxs)
+                .background(Capsule().fill(tag.wash))
+                .fixedSize()
+        }
+        .padding(.horizontal, Space.md)
+        .padding(.vertical, Space.sm)
+        .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.sunken))
+        .accessibilityElement(children: .combine)
     }
 }
