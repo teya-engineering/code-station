@@ -60,9 +60,9 @@ To run `station-engine` instead, name it after the options: `./Scripts/swiftpm.s
 
 Your agents can run on another machine, such as a Linux server or a Mac that is always on, while you drive them from Code Station on your Mac. That machine runs `station-engine`, the session engine with no window. Code Station reaches it through an SSH tunnel.
 
-There is no download for `station-engine` yet. You build it from source, on the machine itself or in Docker. This is an experimental feature, so turn on "Use sessions on another machine" under Settings > Experimental features first.
+For a Mac, install it with `brew install --cask teya-engineering/tap/station-engine` or download it from the [latest release](https://github.com/teya-engineering/code-station/releases/latest). For Linux, build it from source, on the machine itself or in Docker. This is an experimental feature, so turn on "Use sessions on another machine" under Settings > Experimental features first.
 
-See [Running the engine without the app](docs/headless-engine.md) to build, install and connect.
+See [Running the engine without the app](docs/headless-engine.md) to install and connect.
 
 ## Development
 

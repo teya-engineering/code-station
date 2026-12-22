@@ -1,9 +1,10 @@
 name: Release
 
-# Builds a signed and notarized DMG for every new v* tag and attaches it to the
-# GitHub Release for that tag. The usual way in is to publish a release on
-# GitHub with a new tag, which creates the tag. Pushing a tag by itself works
-# too, and the release is then made here with generated notes.
+# Builds a signed and notarized DMG, and a zip of station-engine, for every new
+# v* tag and attaches them to the GitHub Release for that tag. The usual way in
+# is to publish a release on GitHub with a new tag, which creates the tag.
+# Pushing a tag by itself works too, and the release is then made here with
+# generated notes.
 on:
   push:
     tags: ['v*']
@@ -215,10 +216,12 @@ jobs:
       #   gh attestation verify TeyaCodeStation-<version>.dmg \
       #     -R teya-engineering/code-station \
       #     --signer-workflow teya-engineering/code-station/.github/workflows/release.yml
-      - name: Attest where the DMG was built
+      - name: Attest where the DMG and station-engine were built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: build/TeyaCodeStation-${{ steps.v.outputs.version }}.dmg
+          subject-path: |
+            build/TeyaCodeStation-${{ steps.v.outputs.version }}.dmg
+            build/station-engine-${{ steps.v.outputs.version }}-macos-*.zip
 
       # The gh CLI on the runner rather than a third-party action, so no code
       # from outside GitHub runs with the contents: write token.
@@ -230,6 +233,9 @@ jobs:
         run: |
           tag="v$VERSION"
           dmg="build/TeyaCodeStation-$VERSION.dmg"
+          engine=(build/station-engine-"$VERSION"-macos-*.zip)
+          files=("$dmg" "$dmg.sha256" "${engine[@]}")
+          for zip in "${engine[@]}"; do files+=("$zip.sha256"); done
           # A version with a suffix, such as 1.2.0-beta.1, stays a pre-release.
           # Any other is a full release once its files are on it.
           prerelease=false
@@ -237,7 +243,7 @@ jobs:
 
           if release="$(gh release view "$tag" --json databaseId,isDraft 2>/dev/null)"; then
             # A re-run after a failed upload replaces what the last try left.
-            gh release upload "$tag" "$dmg" "$dmg.sha256" --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
             if [ "$(jq -r .isDraft <<<"$release")" != true ]; then
               # Undo the hold job's pre-release mark. "legacy" lets GitHub pick
               # the latest by date and version, so an older version released
@@ -250,7 +256,7 @@ jobs:
           else
             # --verify-tag: the tag exists by now, and gh must never create or
             # move one.
-            gh release create "$tag" "$dmg" "$dmg.sha256" \
+            gh release create "$tag" "${files[@]}" \
               --verify-tag --generate-notes --prerelease="$prerelease" \
               --title "Teya Code Station $VERSION"
           fi

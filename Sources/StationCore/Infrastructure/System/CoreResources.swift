@@ -10,6 +10,13 @@ package enum CoreResources {
            let bundle = Bundle(url: url) {
             return bundle
         }
+        // station-engine run through a symlink, such as the one Homebrew puts on the PATH.
+        // Bundle.main reports the link's folder, while the bundle sits beside the real file.
+        if let url = Bundle.main.executableURL?.resolvingSymlinksInPath()
+               .deletingLastPathComponent().appendingPathComponent(bundleName),
+           let bundle = Bundle(url: url) {
+            return bundle
+        }
         #if os(Linux)
         // station-engine copied somewhere without its bundle. Bundle.module would stop the
         // process here, so the files read as missing instead, which every reader handles.

@@ -9,9 +9,27 @@ It is meant for a Linux server or any machine with no screen. It also runs on a 
 - An SSH server you can sign in to with a key or an SSH agent. Code Station does not ask for passwords.
 - `git`.
 - The agent CLIs you want to use, such as `claude` or `codex`, installed and signed in for the same account that runs the engine. The engine looks for them in the usual places, including `~/.local/bin` and `/usr/local/bin`.
-- Swift 6.4 to build it, or Docker to build it in the `swift:6.4-noble` image.
+- On Linux, Swift 6.4 to build it, or Docker to build it in the `swift:6.4-noble` image.
 
-## Build and install
+## Install on a Mac
+
+On an Apple silicon Mac, install it with Homebrew:
+
+```sh
+brew install --cask teya-engineering/tap/station-engine
+```
+
+This puts `station-engine` on your `PATH`, so run it as `station-engine` instead of the full path used below. `brew upgrade` keeps it current.
+
+Or download it yourself. Each [release](https://github.com/teya-engineering/code-station/releases) has a `station-engine-<version>-macos-arm64.zip`, signed and notarized like the app:
+
+```sh
+unzip station-engine-<version>-macos-arm64.zip
+mkdir -p ~/.local/lib/code-station
+cp -R station-engine-<version>-macos-arm64/* ~/.local/lib/code-station/
+```
+
+## Build and install on Linux
 
 ```sh
 swift build -c release --product station-engine
@@ -19,7 +37,7 @@ mkdir -p ~/.local/lib/code-station
 cp -R .build/release/station-engine .build/release/MenuBarApp_StationCore.bundle ~/.local/lib/code-station/
 ```
 
-Keep the bundle in the same folder as the binary. It holds files the engine reads at run time.
+Either way, keep `MenuBarApp_StationCore.bundle` in the same folder as the binary. It holds files the engine reads at run time.
 
 ## Run it
 

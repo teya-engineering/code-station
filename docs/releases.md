@@ -1,6 +1,6 @@
 # Releases
 
-To release, draft a new release on GitHub, type a new tag such as `v1.2.0` targeting `main`, write the notes, and publish it. Publishing creates the tag, and the tag starts the `Release` GitHub Actions workflow, which builds the app and attaches the DMG and its checksum to that release.
+To release, draft a new release on GitHub, type a new tag such as `v1.2.0` targeting `main`, write the notes, and publish it. Publishing creates the tag, and the tag starts the `Release` GitHub Actions workflow, which builds the app and attaches the DMG, a zip of `station-engine` for Apple silicon Macs, and their checksums to that release.
 
 The workflow first waits for the `Tests` workflow to pass on the tagged commit. It looks for the run started by that commit's push to `main`. Only then does it build, sign, and notarize the app. Someone with access to the `release` environment has to approve that step.
 
@@ -19,7 +19,7 @@ The Tests workflow and release build use exactly the dependency versions in `Pac
 
 ## Checking a download
 
-The workflow attests each DMG: GitHub keeps a signed record that this repository's `Release` workflow built that file, at that commit. To check a downloaded copy:
+The workflow attests each DMG and `station-engine` zip: GitHub keeps a signed record that this repository's `Release` workflow built that file, at that commit. To check a downloaded copy:
 
 ```bash
 gh attestation verify TeyaCodeStation-1.2.0.dmg \

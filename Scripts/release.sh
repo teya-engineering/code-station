@@ -1,5 +1,6 @@
 #!/bin/bash
-# Signs, notarizes and packages Teya Code Station for distribution outside the App Store.
+# Signs, notarizes and packages Teya Code Station, and station-engine beside it, for
+# distribution outside the App Store.
 #
 # Needed on the Mac (or on the runner):
 #   - "Developer ID Application: Teya Services Limited (QZG8V8U2Y6)" certificate in the keychain
@@ -164,7 +165,47 @@ fi
 
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
 
+# ---------------------------------------------------------------- 6. station-engine
+# The engine with no window, for a Mac that runs sessions for another one. It is built
+# for the same architecture as the app, and needs its resource bundle beside it.
+step "Packaging station-engine"
+ENGINE_BIN_DIR="$(./Scripts/swiftpm.sh build -c release --force-resolved-versions --show-bin-path)"
+./Scripts/swiftpm.sh build -c release --force-resolved-versions --product station-engine
+ENGINE_NAME="station-engine-$VERSION-macos-$(uname -m)"
+ENGINE_DIR="build/$ENGINE_NAME"
+ENGINE_ZIP="build/$ENGINE_NAME.zip"
+rm -rf "$ENGINE_DIR" "$ENGINE_ZIP"
+mkdir -p "$ENGINE_DIR"
+cp "$ENGINE_BIN_DIR/station-engine" "$ENGINE_DIR/"
+cp -R "$ENGINE_BIN_DIR/MenuBarApp_StationCore.bundle" "$ENGINE_DIR/"
+
+# It needs none of the app's entitlements: it never opens the microphone.
+if [ "$AD_HOC" = true ]; then
+    codesign --force --sign - --identifier com.teya.code-station.engine "$ENGINE_DIR/station-engine"
+else
+    codesign --force \
+             --sign "$IDENTITY" \
+             --identifier com.teya.code-station.engine \
+             --options runtime \
+             --timestamp \
+             "$ENGINE_DIR/station-engine"
+fi
+codesign --verify --strict --verbose=2 "$ENGINE_DIR/station-engine"
+
+# Without these the zip carries the build machine's extended attributes as ._ files.
+/usr/bin/ditto -c -k --norsrc --noextattr --noacl --keepParent "$ENGINE_DIR" "$ENGINE_ZIP"
+
+# A bare binary cannot carry a stapled ticket. Gatekeeper looks the ticket up online
+# the first time a downloaded copy runs.
+if [ "$NOTARIZE" = true ]; then
+    step "Notarizing station-engine"
+    xcrun notarytool submit "$ENGINE_ZIP" --wait "${NOTARY_ARGS[@]}"
+fi
+
+shasum -a 256 "$ENGINE_ZIP" | tee "$ENGINE_ZIP.sha256"
+
 printf '\n\033[1;32mDone:\033[0m %s\n' "$DMG"
+printf '\033[1;32mDone:\033[0m %s\n' "$ENGINE_ZIP"
 if [ "$NOTARIZE" = false ]; then
     echo "Not notarized: users must allow it once in System Settings > Privacy & Security."
 fi
