@@ -196,20 +196,28 @@ struct HomeView: View {
         return roots.contains(where: workingTrees.isDirty)
     }
 
+    // "All" only reads right when there is more than one to choose from.
+    static func allSessionsTitle(_ count: Int) -> String {
+        count == 1 ? counted(count, "session") : "All " + counted(count, "session")
+    }
+
     private func resume(_ standing: Standing) -> some View {
         VStack(alignment: .leading, spacing: Space.lg) {
             HStack {
                 Text("Still on your mind?").font(Typography.display)
                 Spacer()
-                ActionButton(title: "All \(standing.sessions.count) sessions", tone: .outlined,
-                             height: ControlHeight.md, size: Typography.Size.detail, disclosure: true)
-                    .appMenu {
-                        [.searchable(standing.sessions.map { live in
-                            MenuItem(label: live.session.title, projectTint: live.tint,
-                                     badge: live.status, subtitle: live.containerName,
-                                     handler: { open(live) })
-                        }, prompt: "Find a session", noResults: "No sessions match your search.")]
-                    }
+                // With nothing to list, the menu would only say no search matched.
+                if !standing.sessions.isEmpty {
+                    ActionButton(title: Self.allSessionsTitle(standing.sessions.count), tone: .outlined,
+                                 height: ControlHeight.md, size: Typography.Size.detail, disclosure: true)
+                        .appMenu {
+                            [.searchable(standing.sessions.map { live in
+                                MenuItem(label: live.session.title, projectTint: live.tint,
+                                         badge: live.status, subtitle: live.containerName,
+                                         handler: { open(live) })
+                            }, prompt: "Find a session", noResults: "No sessions match your search.")]
+                        }
+                }
             }
             if !standing.resumable.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: Space.lg)], spacing: Space.lg) {
