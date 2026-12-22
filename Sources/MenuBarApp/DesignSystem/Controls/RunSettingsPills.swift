@@ -153,6 +153,9 @@ struct ShieldPill: View {
     let tone: TrustTone
     let title: String
     var form = false
+    // A level that is set for the person rather than picked by them, such as a diagnosis
+    // that only reads. It has no menu, so it shows no chevron.
+    var standing = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -171,7 +174,7 @@ struct ShieldPill: View {
                     }
                 RollingText(title, font: Typography.label)
                 if form { Spacer(minLength: 0) }
-                MenuChevron(size: 8, tint: tone.ink.opacity(0.7))
+                if !standing { MenuChevron(size: 8, tint: tone.ink.opacity(0.7)) }
             }
             .foregroundStyle(tone.ink)
         }

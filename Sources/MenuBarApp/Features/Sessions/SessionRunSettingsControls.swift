@@ -45,10 +45,18 @@ struct SessionRunSettingsControls: View {
                     effortControl(session, locked: locked)
                         .unlockWave(unlockWave, index: 2)
                 }
-                switch agent {
-                case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
-                case .codex: codexAccessControl(agent: agent)
-                case .copilot: copilotAccessControl(agent: agent)
+                if session.isTroubleshooting && session.troubleshootHandedOffAt == nil {
+                    // A diagnosis only reads until its fix is handed to Chat, so there is
+                    // no level to pick here.
+                    ShieldPill(tone: .plans, title: "Read only", standing: true)
+                        .appTooltip("The agent is told to only read. Draft the fix in Chat to end that.")
+                        .accessibilityLabel("Read only")
+                } else {
+                    switch agent {
+                    case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
+                    case .codex: codexAccessControl(agent: agent)
+                    case .copilot: copilotAccessControl(agent: agent)
+                    }
                 }
                 if showsDesignAmbition { ambitionControl }
             }

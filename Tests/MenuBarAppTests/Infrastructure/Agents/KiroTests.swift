@@ -699,14 +699,11 @@ struct ACPMCPServerTests {
 
     @MainActor
     @Test func troubleshootCountsTheServersKiroIsHanded() {
-        let ready = TroubleshootMCPState.resolve(
-            agent: .kiro, enabled: true, servers: [Self.local, Self.remote], hasStartedCheck: false,
+        let sources = TroubleshootSource.all(
+            for: .kiro, servers: [Self.local, Self.remote, Self.switchedOff],
             claude: ClaudeCodeManager(), codex: CodexCodeManager(), copilot: CopilotCodeManager())
-        #expect(ready == .ready)
-        let off = TroubleshootMCPState.resolve(
-            agent: .kiro, enabled: true, servers: [Self.local, Self.switchedOff], hasStartedCheck: false,
-            claude: ClaudeCodeManager(), codex: CodexCodeManager(), copilot: CopilotCodeManager())
-        #expect(off != .ready)
+        #expect(sources.map(\.state) == [.configured, .configured, .off])
+        #expect(sources.map(\.goes) == [true, true, false])
     }
 }
 

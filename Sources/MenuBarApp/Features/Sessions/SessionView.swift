@@ -45,14 +45,13 @@ struct SessionView: View {
     let sessionID: UUID
 
     enum Tab: Hashable {
-        case conversation, design, troubleshoot, evidence, changes, explorer, reviews
+        case conversation, design, troubleshoot, changes, explorer, reviews
 
         init(opening: SessionDestination) {
             self = switch opening {
             case .conversation: .conversation
             case .design: .design
             case .troubleshoot: .troubleshoot
-            case .evidence: .evidence
             case .changes, .change: .changes
             case .explorer: .explorer
             case .reviews: .reviews
@@ -211,10 +210,6 @@ struct SessionView: View {
                 if store.designHasUpdated(for: session) {
                     designUpdateStrip(session)
                 }
-                if session.isTroubleshooting && tab == .conversation && !session.isActivelyDesigning
-                    && !terminals.isMaximized(terminalScope) {
-                    diagnosisStrip(session)
-                }
                 RetainedPane(hidden: terminals.isMaximized(terminalScope)) {
                     // The group hands the transition to each page, so whichever one is chosen
                     // lifts in under the tab that chose it.
@@ -245,12 +240,6 @@ struct SessionView: View {
                         case .troubleshoot:
                             TroubleshootTabView(sessionID: session.id) { tab = .conversation }
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        case .evidence:
-                            TroubleshootEvidenceView(session: session) { messageID, toolID in
-                                showInConversation(messageID, toolID: toolID, in: session)
-                            }
-                            .environment(\.askAgent, askAgent)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         case .reviews:
                             PullRequestReviewsView(sessionID: session.id, openChanges: { tab = .changes })
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -395,10 +384,11 @@ struct SessionView: View {
             .background(TerminalShortcut(scope: terminalScope, directory: workingDirectory,
                                          focusTerminal: $terminalFocused))
             .background(tabShortcuts(tabs))
-            // A sent diagnosis has no brief form left to show; its findings are in the
-            // conversation, which the Troubleshoot tab stands for from then on.
-            .onChange(of: session.isTroubleshooting, initial: true) { _, troubleshooting in
-                if troubleshooting && tab == .troubleshoot { tab = .conversation }
+            // A diagnosis is run from its Troubleshoot tab, which holds the conversation
+            // too. Until the fix is handed to Chat there is no Chat tab to land on, so
+            // anything that asks for the conversation is shown the case instead.
+            .onChange(of: showsDiagnosisInPlaceOfChat(session), initial: true) { _, redirects in
+                if redirects { tab = .troubleshoot }
             }
             .task(id: designFilesURL) {
                 // Agents and external editors write artifacts without changing the store.
@@ -524,7 +514,6 @@ struct SessionView: View {
         case .conversation: .conversation
         case .design: .design
         case .troubleshoot: .troubleshoot
-        case .evidence: .evidence
         case .changes: requestedChange.map { .change(root: $0.root, path: $0.path) } ?? .changes
         case .explorer: .explorer
         case .reviews: .reviews
@@ -537,7 +526,7 @@ struct SessionView: View {
             true
         case .conversation:
             session.isActivelyDesigning
-        case .troubleshoot, .evidence, .changes, .explorer, .reviews:
+        case .troubleshoot, .changes, .explorer, .reviews:
             false
         }
     }
@@ -569,14 +558,10 @@ struct SessionView: View {
         }
     }
 
-    // Evidence is read off the transcript, so each card can send the reader back to the
-    // reply or call it came from.
-    private func showInConversation(_ messageID: UUID, toolID: String?, in session: ChatSession) {
-        tab = .conversation
-        previews.hide()
-        transcriptWindow.reveal(messageID, in: store.messages(of: session.id))
-        transcriptPinnedToBottom = false
-        agentFocus = AgentTranscriptFocus(messageID: messageID, toolID: toolID ?? "")
+    // Whether the conversation tab is on show for a diagnosis that has no Chat tab yet.
+    func showsDiagnosisInPlaceOfChat(_ session: ChatSession) -> Bool {
+        tab == .conversation && session.isTroubleshooting && session.troubleshootHandedOffAt == nil
+            && !session.isActivelyDesigning
     }
 
     private func returnToHandoff() {
@@ -914,23 +899,6 @@ struct SessionView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.accent.opacity(0.25)).frame(height: 1)
         }
-    }
-
-    // A diagnosis reads its own state, place and findings off this line rather than off
-    // the header, which stands for the session as a whole. It shares the header pill's
-    // reading, so the two never disagree about what the agent is doing.
-    private func diagnosisStrip(_ session: ChatSession) -> some View {
-        let tone = SessionTone(sessionID, store: store, runner: runner)
-        let model = session.settings?.model
-            ?? session.usage?.model(for: session.agent)
-            ?? runner.catalog.defaults(for: session.agent).model
-        let agentLine = [session.agent.title, model.map { runner.catalog.modelTitle($0) }]
-            .compactMap { $0 }.joined(separator: " · ")
-        return TroubleshootDiagnosisStrip(
-            session: session,
-            state: sessionState(tone: tone, conversation: session, isTroubleshooting: true),
-            agentLine: agentLine,
-            openEvidence: { tab = .evidence })
     }
 
     func sessionState(tone: SessionTone, conversation: ChatSession,

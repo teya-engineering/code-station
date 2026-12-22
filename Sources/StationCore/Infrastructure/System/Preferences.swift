@@ -428,6 +428,24 @@ package enum Preferences {
         store.set(skills.sorted(), forKey: "troubleshootSkills")
     }
 
+    // The kit a project was last diagnosed with. A project tends to be looked at in the
+    // same place with the same tools, so its next diagnosis opens with them already set.
+    package static func troubleshootKit(for projectID: UUID,
+                                        in store: UserDefaults = .standard) -> TroubleshootKit? {
+        store.data(forKey: troubleshootKitKey(projectID))
+            .flatMap { try? JSONDecoder().decode(TroubleshootKit.self, from: $0) }
+    }
+
+    package static func setTroubleshootKit(_ kit: TroubleshootKit, for projectID: UUID,
+                                           in store: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(kit) else { return }
+        store.set(data, forKey: troubleshootKitKey(projectID))
+    }
+
+    private static func troubleshootKitKey(_ projectID: UUID) -> String {
+        "troubleshootKit.\(projectID.uuidString)"
+    }
+
     package static func skillsMarketplace(in store: UserDefaults = .standard)
         -> SkillMarketplaceConfiguration? {
         guard let data = store.data(forKey: "skillsMarketplace") else { return nil }

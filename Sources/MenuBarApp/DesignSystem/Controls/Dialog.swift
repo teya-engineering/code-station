@@ -40,6 +40,9 @@ struct Dialog: Identifiable {
             // Neither goes nor stays: a fact about what is not there, marked with a quiet
             // dash.
             var plain = false
+            // A symbol of the row's own, for something that changes rather than goes. It
+            // is drawn in the attention colour in place of the minus.
+            var icon: String? = nil
         }
 
         // The project, task or workspace the deletion happens in, drawn as its tile.
@@ -93,12 +96,14 @@ extension Dialog {
         ])
     }
 
-    // A confirmation for a deletion with more than one consequence. The rows make the
-    // dialog wider than a plain question, so the details do not wrap into a column.
+    // A confirmation with more than one consequence. The rows make the dialog wider than a
+    // plain question, so the details do not wrap into a column. Most guard a deletion, so
+    // the action is destructive unless told otherwise.
     static func impact(_ title: String, message: String? = nil, subject: Impact.Subject? = nil,
                        rows: [Impact.Row], warning: String? = nil, compact: Bool = false, action: String,
+                       kind: Dialog.Action.Kind = .destructive,
                        handler: @escaping () -> Void) -> Dialog {
-        var dialog = confirm(title, message: message, action: action, handler: handler)
+        var dialog = confirm(title, message: message, action: action, kind: kind, handler: handler)
         dialog.width = compact ? 420 : 500
         dialog.impact = Impact(subject: subject, rows: rows, warning: warning, compact: compact)
         return dialog
@@ -402,7 +407,8 @@ private struct ImpactDialogCard: View {
                 Spacer(minLength: 0)
                 ForEach(dialog.actions.reversed()) { action in
                     ActionButton(title: action.label,
-                                 tone: action.kind == .destructive ? .danger : .sunken,
+                                 tone: action.kind == .destructive ? .danger
+                                     : action.kind == .primary ? .green : .sunken,
                                  height: compact ? 32 : 36, size: Typography.Size.detail,
                                  keyboardShortcut: action.kind == .cancel ? .cancelAction : .defaultAction) {
                         presenter.run(action)
@@ -451,12 +457,14 @@ struct ImpactRowView: View {
 
     var body: some View {
         HStack(alignment: compact ? .top : .center, spacing: compact ? 10 : 14) {
-            Image(systemName: row.kept ? "checkmark" : "minus")
-                .font(.system(size: compact ? 13 : 19, weight: .medium))
-                .foregroundStyle(row.plain ? Theme.secondaryText : row.kept ? Theme.accent : Theme.deletion)
+            Image(systemName: row.icon ?? (row.kept ? "checkmark" : "minus"))
+                .font(.system(size: compact ? 13 : row.icon == nil ? 19 : 15, weight: .medium))
+                .foregroundStyle(row.plain ? Theme.secondaryText : row.kept ? Theme.accent
+                                 : row.icon == nil ? Theme.deletion : Theme.attentionText)
                 .frame(width: compact ? 22 : 34, height: compact ? 22 : 34)
                 .background(row.plain ? Theme.field
-                                : row.kept ? Theme.accent.opacity(0.10) : Theme.warningBackground,
+                                : row.kept ? Theme.accent.opacity(0.10)
+                                : row.icon == nil ? Theme.warningBackground : Theme.attention.opacity(0.14),
                             in: Circle())
                 .accessibilityHidden(true)
                 .arrives(after: start + 0.04, growing: 0.5, animation: Motion.pop)
