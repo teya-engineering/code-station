@@ -324,7 +324,7 @@ package enum GitWorktree {
                                claudeHistory: URL = ClaudeHistory.root) async
         -> Result<Void, Failure> {
         let tool = Git.tool()
-        return await Git.offMain {
+        let result: Result<Void, Failure> = await Git.offMain {
             // Named while the folder is still there, since the name follows its real path.
             let history = ClaudeHistory.folder(for: worktreePath, root: claudeHistory)
             // The folder goes first and is moved rather than deleted, so the caller waits
@@ -364,5 +364,12 @@ package enum GitWorktree {
             WorktreeTrash.empty()
             return .success(())
         }
+        // Codex has to be started to be asked, which takes longer than the removal itself,
+        // so nobody waits for it. Only the app's own worktrees are cleared this way, never a
+        // folder the person made.
+        if case .success = result, owns(worktreePath) {
+            Task.detached(priority: .utility) { await CodexHistory.remove(folder: worktreePath) }
+        }
+        return result
     }
 }
