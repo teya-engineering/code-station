@@ -89,7 +89,14 @@ struct SettingsSearchTests {
         #expect(titles == ["Prompts sent during a turn", "Automatic session recaps",
                            "Automatic session titles", "Suggest the next prompt",
                            "Session finished sound", "Session memory",
-                           "Old sessions", "Orphaned worktrees"])
+                           "Old sessions", "Orphaned worktrees", "Build files"])
+    }
+
+    @Test func findsBuildFileClearing() throws {
+        let result = try #require(SettingsSearchIndex.results(for: "disk space").first)
+
+        #expect(result.title == "Build files")
+        #expect(result.target == .sessionsBuildOutput)
     }
 
     @Test func findsTheSessionLogInAdvanced() throws {

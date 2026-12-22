@@ -356,6 +356,7 @@ struct SettingsView: View {
                 sessionMemory.id(SettingsSearchTarget.sessionsMemory.id)
                 oldSessions.id(SettingsSearchTarget.sessionsOldSessions.id)
                 orphanedWorktrees.id(SettingsSearchTarget.sessionsOrphanedWorktrees.id)
+                buildOutput.id(SettingsSearchTarget.sessionsBuildOutput.id)
             }
         case .appearance:
             VStack(alignment: .leading, spacing: Space.xxl) {
@@ -595,6 +596,57 @@ struct SettingsView: View {
                     isOn: $settings.sweepsOrphanedWorktrees)
                     .padding(.horizontal, Space.lg)
                     .padding(.vertical, Space.lg)
+            }
+        }
+    }
+
+    private var buildOutput: some View {
+        let clears = settings.buildOutputDelay != .never
+        return ChoiceBlock("BUILD FILES") {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: Space.lg) {
+                        settingCopy(
+                            title: "Clear build files in idle worktrees",
+                            detail: "Frees the space a build takes once every session in a worktree has been quiet this long. The worktree and its changes stay, and the next build starts from scratch.")
+                        Spacer(minLength: 0)
+                        OptionMenu(value: settings.buildOutputDelay.title) {
+                            BuildOutputDelay.allCases.map { delay in
+                                .item(delay.title, checked: settings.buildOutputDelay == delay) {
+                                    settings.buildOutputDelay = delay
+                                }
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, Space.lg)
+                    .padding(.vertical, Space.lg)
+                    if clears {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(BuildOutputKind.allCases) { kind in
+                                SettingsRowDivider()
+                                SettingsToggleRow(kind.title, detail: kind.detail,
+                                                  isOn: buildOutputKind(kind))
+                                    .padding(.horizontal, Space.lg)
+                                    .padding(.vertical, Space.lg)
+                            }
+                        }
+                        .transition(.fold)
+                    }
+                }
+                .motion(Motion.reveal, value: clears)
+            }
+        }
+    }
+
+    private func buildOutputKind(_ kind: BuildOutputKind) -> Binding<Bool> {
+        Binding {
+            settings.buildOutputKinds.contains(kind)
+        } set: { on in
+            if on {
+                settings.buildOutputKinds.insert(kind)
+            } else {
+                settings.buildOutputKinds.remove(kind)
             }
         }
     }

@@ -382,6 +382,23 @@ package enum Preferences {
     // keeps the name it was first saved under, so a choice made under it still counts.
     package static let sweepsOrphanedWorktrees = Preference("autoPruneOrphanedWorktrees", fallback: false)
 
+    package static let buildOutputDelay = Preference("buildOutputDelay", fallback: BuildOutputDelay.never)
+
+    // Every kind starts ticked, so turning the delay on is all it takes. A kind added
+    // later is off for an install that already saved its list, since that list is what
+    // the person chose.
+    package static func buildOutputKinds(in store: UserDefaults = .standard) -> Set<BuildOutputKind> {
+        guard let raw = store.stringArray(forKey: "buildOutputKinds") else {
+            return Set(BuildOutputKind.allCases)
+        }
+        return Set(raw.compactMap(BuildOutputKind.init(rawValue:)))
+    }
+
+    package static func setBuildOutputKinds(_ kinds: Set<BuildOutputKind>,
+                                            in store: UserDefaults = .standard) {
+        store.set(kinds.map(\.rawValue).sorted(), forKey: "buildOutputKinds")
+    }
+
     package static let skillsRefreshInterval = Preference(
         "skillsRefreshInterval", fallback: SkillsRefreshInterval.fiveDays)
 
