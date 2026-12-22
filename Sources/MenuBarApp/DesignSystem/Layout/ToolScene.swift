@@ -59,6 +59,9 @@ struct ToolScenePicture: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
+            // Clipping only hides the overflow of a filled image; it still takes clicks
+            // out to its full size, which on a wide window reaches over the header above.
+            .contentShape(Rectangle())
         }
         .accessibilityHidden(true)
     }
