@@ -377,24 +377,28 @@ struct ShortcutsView: View {
     @ViewBuilder private var editor: some View {
         ZStack {
             if let draft {
+                // The place card and the form stack in one column. Left loose in the scroll
+                // view, they are drawn over each other.
                 ScrollView {
-                    if !draft.isNew, let index = store.macShortcuts.firstIndex(where: { $0.id == draft.value.id }) {
-                        ShortcutPlaceCard(shortcut: draft.value, top: store.macShortcuts.first,
-                                          index: index, count: store.macShortcuts.count) {
-                            move(draft.value.id, to: $0)
+                    VStack(spacing: 0) {
+                        if !draft.isNew, let index = store.macShortcuts.firstIndex(where: { $0.id == draft.value.id }) {
+                            ShortcutPlaceCard(shortcut: draft.value, top: store.macShortcuts.first,
+                                              index: index, count: store.macShortcuts.count) {
+                                move(draft.value.id, to: $0)
+                            }
+                            .padding(.horizontal, Space.xxxl)
+                            .padding(.top, Space.xxl)
+                        }
+                        ShortcutEditorForm(draft: draft, locked: store.isRunningAnywhere(draft.value.id),
+                                           remove: draft.isNew ? nil : { remove(draft) }) {
+                            ShortcutCommandOutput(shortcut: store.shortcut(draft.value.id),
+                                                  canRun: !draft.isDirty && !draft.isNew,
+                                                  isNew: draft.isNew)
                         }
                         .padding(.horizontal, Space.xxxl)
                         .padding(.top, Space.xxl)
+                        .padding(.bottom, Space.xxxl)
                     }
-                    ShortcutEditorForm(draft: draft, locked: store.isRunningAnywhere(draft.value.id),
-                                       remove: draft.isNew ? nil : { remove(draft) }) {
-                        ShortcutCommandOutput(shortcut: store.shortcut(draft.value.id),
-                                              canRun: !draft.isDirty && !draft.isNew,
-                                              isNew: draft.isNew)
-                    }
-                    .padding(.horizontal, Space.xxxl)
-                    .padding(.top, Space.xxl)
-                    .padding(.bottom, Space.xxxl)
                 }
                 .id(draft.value.id)
                 .transition(paneTransition)
