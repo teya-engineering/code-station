@@ -17,6 +17,8 @@ struct SettingsView: View {
     // Where to land when another sheet sends the person straight to one setting.
     var initialTarget: SettingsSearchTarget? = nil
     var initialAgent: AgentKind? = nil
+    // Opens on Updates when something is waiting, for the button that shows the update dot.
+    var opensOnUpdates = false
 
     @State private var reviewingOldSessions = false
     @State private var showingLog = false
@@ -83,6 +85,7 @@ struct SettingsView: View {
         .interactiveDismissDisabled(bots.draft?.isDirty == true)
         .onAppear {
             loginItem.refresh()
+            if opensOnUpdates && hasUpdates { tab = .updates }
             if let initialTarget {
                 // A link from elsewhere in the app names a setting, not a tab, so it keeps
                 // working when the setting moves to another tab.
@@ -166,16 +169,19 @@ struct SettingsView: View {
 
             if searchText.isBlank {
                 VStack(spacing: Space.xs) {
-                    ForEach(SettingsTab.allCases, id: \.self) { choice in
+                    ForEach(tabs, id: \.self) { choice in
                         SettingsNavigationItem(
                             title: choice.title,
                             symbol: choice.symbol,
                             selected: tab == choice,
+                            showsUpdate: choice == .updates,
                             seat: paneSeat) {
                                 navigate(to: choice)
                             }
+                            .transition(.fadeIn)
                     }
                 }
+                .motion(Motion.reveal, value: tabs)
             } else if searchResults.isEmpty {
                 Text("No settings found. Try ‘cursor’, ‘theme’, or ‘text’.")
                     .font(Typography.detail)
@@ -214,6 +220,14 @@ struct SettingsView: View {
     // where the animation can see both sides of it.
     private func show(_ change: () -> Void) {
         withAnimation(reduceMotion ? nil : Motion.reveal, change)
+    }
+
+    private var hasUpdates: Bool { PendingUpdates.any(appUpdates, runner, settings) }
+
+    // Updates stays in the list while it is open, so taking the last update does not
+    // pull the page out from under the person.
+    private var tabs: [SettingsTab] {
+        SettingsTab.allCases.filter { $0 != .updates || hasUpdates || tab == .updates }
     }
 
     private var searchResults: [SettingsSearchResult] {
@@ -324,6 +338,8 @@ struct SettingsView: View {
 
     @ViewBuilder private var tabContent: some View {
         switch tab {
+        case .updates:
+            UpdatesSettingsView()
         case .general:
             VStack(alignment: .leading, spacing: Space.xxl) {
                 system.id(SettingsSearchTarget.generalSystem.id)
@@ -1273,7 +1289,7 @@ struct SettingsView: View {
     private func checkForUpdates() async {
         switch await appUpdates.checkNow() {
         case .available(let version):
-            showNote("Version \(version) is available - see the banner in the window",
+            showNote("Version \(version) is available - see Updates",
                      icon: "arrow.down.circle")
         case .upToDate:
             showNote("Teya Code Station is up to date", icon: "checkmark")

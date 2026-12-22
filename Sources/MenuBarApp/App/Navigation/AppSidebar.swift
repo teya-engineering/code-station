@@ -5,7 +5,7 @@ import StationCore
 // Projects and sessions scroll above the pinned actions at the foot of the sidebar.
 struct AppSidebar: View {
     let skills: SkillsManager
-    let tools: ToolsMenuActions
+    let tools: ToolsActions
     let onReviewOldSessions: () -> Void
     var onReviewCleanup: (CleanupHighlight) -> Void = { _ in }
     // Set while a file open in the detail pane has taken Command-F for its own find.
@@ -1479,7 +1479,8 @@ struct AppSidebar: View {
         case .tools, .tool: true
         default: false
         }
-        let hasUpdate = skills.updateCount > 0 || appUpdates.availableRelease != nil
+        let skillUpdates = skills.updateCount > 0
+        let hasUpdate = PendingUpdates.any(appUpdates, runner, appSettings)
 
         return HStack(spacing: Space.xs) {
             ActionButton(title: "Add", tone: .green, size: Typography.Size.body,
@@ -1492,14 +1493,24 @@ struct AppSidebar: View {
                          icon: inTools ? "square.grid.2x2.fill" : "square.grid.2x2", fills: true,
                          action: store.selectTools)
                 .sidebarFocusRing()
+                .overlay(alignment: .topTrailing) {
+                    if skillUpdates {
+                        UpdateIndicator()
+                            .padding(Space.xxs)
+                            .allowsHitTesting(false)
+                            .transition(.fadeIn)
+                    }
+                }
                 .motion(Motion.control, value: inTools)
-                .accessibilityLabel("Open the tools")
+                .motion(Motion.pop, value: skillUpdates)
+                .accessibilityLabel(skillUpdates ? "Open the tools, skill updates available" : "Open the tools")
                 .accessibilityAddTraits(inTools ? .isSelected : [])
 
             HeaderRailDivider()
 
-            HeaderRailMenuButton(icon: "gearshape", label: "Tools and settings",
-                                 hint: hasUpdate ? "Update available" : nil)
+            HeaderRailButton(icon: "gearshape", label: "Settings",
+                             hint: hasUpdate ? "Update available" : nil,
+                             action: tools.openSettings)
                 .padding(.horizontal, Space.xs)
                 .overlay(alignment: .topTrailing) {
                     if hasUpdate {
@@ -1509,8 +1520,8 @@ struct AppSidebar: View {
                             .transition(.fadeIn)
                     }
                 }
-                .toolsMenu(tools, skills: skills, edge: .top)
-                .accessibilityLabel(hasUpdate ? "Tools and settings, update available" : "Tools and settings")
+                .motion(Motion.pop, value: hasUpdate)
+                .accessibilityLabel(hasUpdate ? "Settings, update available" : "Settings")
         }
         .padding(Space.xs)
         .cardSurface(cornerRadius: Radius.floating)

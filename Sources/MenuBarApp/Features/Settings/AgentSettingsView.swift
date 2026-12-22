@@ -252,7 +252,7 @@ struct AgentSettingsView: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 "Check for updates automatically",
-                detail: "Looks for a newer \(agent.title) release every hour and shows it in the menu.",
+                detail: "Looks for a newer \(agent.title) release every hour and shows it under Updates.",
                 isOn: Binding(get: { appSettings.checksForUpdates(for: agent) },
                               set: { enabled in
                                   appSettings.setChecksForUpdates(enabled, for: agent)

@@ -5,7 +5,7 @@ import StationCore
 // stands. Each tool opens as a page of its own in the detail pane, except Settings,
 // which stays a sheet over the window.
 struct ToolsView: View {
-    let actions: ToolsMenuActions
+    let actions: ToolsActions
     let skills: SkillsManager
 
     @Environment(ConfigStore.self) private var configs
@@ -13,6 +13,8 @@ struct ToolsView: View {
     @Environment(DispatchAuthStore.self) private var dispatchAuth
     @Environment(ShortcutStore.self) private var shortcuts
     @Environment(AppUpdateChecker.self) private var appUpdates
+    @Environment(SessionRunner.self) private var runner
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +56,7 @@ struct ToolsView: View {
         let dockerReading = ToolReadings.docker(docker)
         let shortcutsReading = ToolReadings.shortcuts(shortcuts)
         let servers = configs.servers.count
+        let hasUpdate = PendingUpdates.any(appUpdates, runner, settings)
         return [
             Card(scene: .mcp, title: "MCP servers", icon: "server.rack",
                  detail: servers == 1 ? "1 server" : "\(servers) servers",
@@ -71,9 +74,9 @@ struct ToolsView: View {
                  detail: shortcutsReading.text, colour: shortcutsReading.colour,
                  action: actions.openShortcuts),
             Card(scene: .settings, title: "Settings", icon: "gearshape",
-                 detail: appUpdates.availableRelease == nil ? "Preferences" : "Update available",
-                 colour: appUpdates.availableRelease == nil ? nil : Theme.attentionText,
-                 showsUpdate: appUpdates.availableRelease != nil, action: actions.openSettings)
+                 detail: hasUpdate ? "Update available" : "Preferences",
+                 colour: hasUpdate ? Theme.attentionText : nil,
+                 showsUpdate: hasUpdate, action: actions.openSettings)
         ]
     }
 }

@@ -5,6 +5,7 @@ struct SettingsNavigationItem: View {
     let title: String
     let symbol: String
     let selected: Bool
+    var showsUpdate = false
     let seat: Namespace.ID
     let action: () -> Void
 
@@ -22,11 +23,15 @@ struct SettingsNavigationItem: View {
                     .font(Typography.body.weight(.semibold))
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                 Spacer(minLength: 0)
-                Circle()
-                    .fill(Theme.accent)
-                    .frame(width: 6, height: 6)
-                    .scaleEffect(selected ? 1 : 0.1)
-                    .opacity(selected ? 1 : 0)
+                if showsUpdate && !selected {
+                    UpdateIndicator()
+                } else {
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 6, height: 6)
+                        .scaleEffect(selected ? 1 : 0.1)
+                        .opacity(selected ? 1 : 0)
+                }
             }
             .padding(.horizontal, Space.md)
             .frame(maxWidth: .infinity, minHeight: 42)

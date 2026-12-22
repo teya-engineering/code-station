@@ -223,6 +223,7 @@ enum SettingsSearchIndex {
 }
 
 enum SettingsTab: CaseIterable, Hashable {
+    case updates
     case general
     case sessions
     case appearance
@@ -234,6 +235,7 @@ enum SettingsTab: CaseIterable, Hashable {
 
     var title: String {
         switch self {
+        case .updates: "Updates"
         case .general: "General"
         case .sessions: "Sessions"
         case .appearance: "Appearance"
@@ -247,6 +249,7 @@ enum SettingsTab: CaseIterable, Hashable {
 
     var symbol: String {
         switch self {
+        case .updates: "arrow.down.circle"
         case .general: "slider.horizontal.3"
         case .sessions: "bubble.left.and.text.bubble.right"
         case .appearance: "paintpalette"
@@ -260,6 +263,7 @@ enum SettingsTab: CaseIterable, Hashable {
 
     var note: String {
         switch self {
+        case .updates: "New versions of Code Station and of the agents it runs, waiting to be installed."
         case .general: "How Code Station fits into your Mac: what it opens, when it starts and updates, and what it keeps count of."
         case .sessions: "How a session behaves while its agent works, what happens when a turn ends, and when old sessions are cleared away."
         case .appearance: "Make Code Station comfortable to read and easy to recognise at a glance."

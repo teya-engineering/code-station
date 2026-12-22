@@ -392,9 +392,9 @@ private final class SidebarHarness {
         let stats = GitStatsCache()
         let view = AppSidebar(
             skills: SkillsManager(cacheURL: scratch.path("skills.json"), preferences: preferences),
-            tools: ToolsMenuActions(configureServers: {}, openSkills: {}, openDocker: {},
-                                    openDispatch: {}, openShortcuts: {},
-                                    openSettings: {}, openAgentUpdate: { _ in }),
+            tools: ToolsActions(configureServers: {}, openSkills: {}, openDocker: {},
+                                openDispatch: {}, openShortcuts: {},
+                                openSettings: {}),
             onReviewOldSessions: {}, paneOwnsFindShortcut: false, picks: picks)
             .environment(store)
             .environment(swarms)

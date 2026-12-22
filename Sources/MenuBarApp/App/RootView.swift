@@ -29,6 +29,7 @@ struct RootView: View {
     @State private var sheet: Sheet?
     @State private var settingsTarget: SettingsSearchTarget?
     @State private var settingsAgent: AgentKind?
+    @State private var settingsOpensOnUpdates = false
     @State private var dismissedAttention: Attention?
     // Raised by the file being read in the detail pane while it holds Command-F.
     @State private var paneOwnsFindShortcut = false
@@ -47,7 +48,7 @@ struct RootView: View {
                 sheetContent(sheet).background(QuitConfirmation()).appOverlays()
             }
             .onChange(of: sheet) { _, now in
-                if now != .settings { settingsTarget = nil; settingsAgent = nil }
+                if now != .settings { settingsTarget = nil; settingsAgent = nil; settingsOpensOnUpdates = false }
             }
             // Outermost, so the sheets see the person's keys as well.
             .environment(\.keyBindings, settings.keyBindings)
@@ -295,7 +296,8 @@ struct RootView: View {
     @ViewBuilder private func sheetContent(_ sheet: Sheet) -> some View {
         switch sheet {
         case .settings: SettingsView(skills: skills, initialTarget: settingsTarget,
-                                     initialAgent: settingsAgent)
+                                     initialAgent: settingsAgent,
+                                     opensOnUpdates: settingsOpensOnUpdates)
         case .oldSessions:
             OldSessionsView(sessions: OldSessions.reviewable(rule: settings.cleanupRule,
                                                              store: store, runner: runner))
@@ -316,18 +318,16 @@ struct RootView: View {
         }
     }
 
-    private var tools: ToolsMenuActions {
-        ToolsMenuActions(configureServers: { store.selectTool(.mcp) },
-                         openSkills: { store.selectTool(.skills) },
-                         openDocker: { store.selectTool(.docker) },
-                         openDispatch: { store.selectTool(.dispatch) },
-                         openShortcuts: { store.selectTool(.shortcuts) },
-                         openSettings: { sheet = .settings },
-                         openAgentUpdate: { agent in
-                             settingsTarget = .agentDetails
-                             settingsAgent = agent
-                             sheet = .settings
-                         })
+    private var tools: ToolsActions {
+        ToolsActions(configureServers: { store.selectTool(.mcp) },
+                     openSkills: { store.selectTool(.skills) },
+                     openDocker: { store.selectTool(.docker) },
+                     openDispatch: { store.selectTool(.dispatch) },
+                     openShortcuts: { store.selectTool(.shortcuts) },
+                     openSettings: {
+                         settingsOpensOnUpdates = true
+                         sheet = .settings
+                     })
     }
 
     private var persistenceError: String? {
