@@ -14,6 +14,9 @@ package enum GitInspector {
 
     // Rendering more than this many diff lines is slow and nobody reads that far.
     package static let diffLineLimit = 2000
+    // Lines of context around each change. Asked for explicitly, so a user's own
+    // `diff.context` cannot change it: the parser reads a short tail as the file's end.
+    package static let diffContext = 3
     private static let untrackedByteLimit = 4 << 20
 
     // MARK: - Snapshot
@@ -496,7 +499,7 @@ package enum GitInspector {
             let command = parent.map { ["diff", $0, hash] } ?? ["show", "--format=", hash]
             let paths = [file.originalPath, file.path].compactMap { $0 }
             let output = Git.run(tool, ["--literal-pathspecs"] + command
-                                 + ["--no-color"] + Git.plainDiff + ["-M", "--"] + paths,
+                                 + ["--no-color", "--unified=\(diffContext)"] + Git.plainDiff + ["-M", "--"] + paths,
                                  in: URL(fileURLWithPath: root))
             guard output.ok else { return FileDiff(note: output.failureMessage) }
             let parsed = parse(output.text, startingAt: 0, limit: limit,
@@ -558,7 +561,7 @@ package enum GitInspector {
 
         for source in sources {
             let arguments = ["--no-pager", "--literal-pathspecs"] + source.arguments
-                + ["--no-color"] + Git.plainDiff + ["-M", "--"] + pathspec
+                + ["--no-color", "--unified=\(diffContext)"] + Git.plainDiff + ["-M", "--"] + pathspec
             let output = Git.run(tool, arguments, in: rootURL)
             guard output.ok else {
                 diff.note = output.failureMessage
@@ -747,7 +750,7 @@ package enum GitInspector {
         }
         var paths = [change.path]
         if let original = change.originalPath { paths.insert(original, at: 0) }
-        return ["diff", "--no-color"] + Git.plainDiff
+        return ["diff", "--no-color", "--unified=\(diffContext)"] + Git.plainDiff
             + ["-M", base ?? lastCommit(tool: tool, root: root), "--"] + paths
     }
 

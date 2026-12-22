@@ -160,6 +160,10 @@ extension GitInspector {
         var nextNewLine = 1
         // An added file is shown whole, so it has no tail left to offer.
         var whole = false
+        // Unchanged lines since the last change in the current hunk. Git follows the last
+        // change with as many as it has been asked for, so fewer means the file ended.
+        var trailingContext = 0
+        var reachedEnd = false
         var gapID = 0
 
         // A row for lines the diff left out. It goes where the hole is, so it keeps
@@ -178,7 +182,8 @@ extension GitInspector {
         // Whatever the file has after its last hunk. A deleted file has no new side to
         // read, and its hunks never move the new line count off the start.
         func openTail() {
-            guard inHunk, !whole, nextNewLine > 1 else { return }
+            guard inHunk, !whole, nextNewLine > 1, !reachedEnd,
+                  trailingContext >= GitInspector.diffContext else { return }
             openGap(from: nextNewLine, count: nil)
         }
 
@@ -189,6 +194,8 @@ extension GitInspector {
                 openTail()
                 inHunk = false
                 whole = false
+                trailingContext = 0
+                reachedEnd = false
                 path = fileName(fromDiffHeader: line)
                 nextNewLine = 1
                 continue
@@ -220,6 +227,16 @@ extension GitInspector {
             case "-": kind = .deletion
             case "\\": kind = .meta
             default: kind = .context
+            }
+
+            switch kind {
+            case .hunk, .addition, .deletion: trailingContext = 0
+            // A context line always starts with a space; the empty line after the
+            // output's final newline is not one.
+            case .context where line.first == " ": trailingContext += 1
+            // "\ No newline at end of file" only follows a file's last line.
+            case .meta: reachedEnd = true
+            default: break
             }
 
             if kind == .hunk, let range = newSideRange(ofHunk: line) {
