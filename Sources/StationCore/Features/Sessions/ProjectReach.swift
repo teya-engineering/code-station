@@ -169,10 +169,10 @@ package enum ProjectReach {
                 readThisCall = []
                 let reach = reach(of: tool, from: context.workingDirectory)
                 made.formUnion(reach.madeWorktrees.map(locator.resolved))
-                let opened = tool.name == "Bash" ? tool.result.flatMap {
+                let opened = tool.name == "Bash" ? tool.result.map {
                     PullRequestScanner.opened(command: command(of: tool), output: $0)
-                } : nil
-                var openedPlaced = false
+                } ?? [] : []
+                var placed: Set<String> = []
                 // Where `gh pr create` ran, when that is no project the app knows.
                 var openedFrom: String?
                 for touch in reach.touches {
@@ -186,22 +186,25 @@ package enum ProjectReach {
                     // `gh pr create` that printed no link made nothing, but it was still
                     // aimed at that repository.
                     var signal = touch.signal
-                    if signal == .pullRequest, opened == nil { signal = .change }
+                    if signal == .pullRequest, opened.isEmpty { signal = .change }
+                    // A call that opened several names each project's own by its remote.
+                    let pullRequest = signal == .pullRequest
+                        ? opened.first { locator.project(for: $0) == projectID } ?? opened.last
+                        : nil
                     record(projectID, checkout: checkout, signal: signal,
-                           path: locator.resolved(touch.path),
-                           pullRequest: signal == .pullRequest ? opened : nil)
-                    if signal == .pullRequest { openedPlaced = true }
+                           path: locator.resolved(touch.path), pullRequest: pullRequest)
+                    if let pullRequest { placed.insert(pullRequest.url) }
                 }
                 // A pull request opened with `--repo`, from the session's own folder,
                 // names its repository only in the link. One opened on the session's own
                 // repository is the session's own work, whatever other clone shares it.
-                if let opened, !openedPlaced, !locator.isSessionRepository(opened) {
-                    if let projectID = locator.project(for: opened) {
+                for pullRequest in opened where !placed.contains(pullRequest.url) && !locator.isSessionRepository(pullRequest) {
+                    if let projectID = locator.project(for: pullRequest) {
                         record(projectID, checkout: hits[projectID]?.checkout ?? locator.path(of: projectID),
-                               signal: .pullRequest, path: opened.url, pullRequest: opened)
-                    } else if let name = opened.repository {
+                               signal: .pullRequest, path: pullRequest.url, pullRequest: pullRequest)
+                    } else if let name = pullRequest.repository {
                         let repository = NewRepository(
-                            pullRequest: opened, remote: locator.cloneAddress(for: opened, from: openedFrom),
+                            pullRequest: pullRequest, remote: locator.cloneAddress(for: pullRequest, from: openedFrom),
                             name: name)
                         repositories.removeAll { $0.id == repository.id }
                         repositories.insert(repository, at: 0)
