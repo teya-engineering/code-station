@@ -285,8 +285,8 @@ struct TroubleshootTabView: View {
             TroubleshootEnvironment.all.first { $0.name == name }?.title ?? name
         }
         dialogs.show(.impact(
-            "Leave read-only and draft the fix?",
-            message: "So far the agent has only read. To draft the fix it needs to edit files in this project.",
+            "Let the agent edit files and draft the fix?",
+            message: "So far the agent was told to only read. To draft the fix it needs to edit files in this project.",
             subject: project.map { Dialog.Impact.Subject(name: $0) },
             rows: [
                 .init(title: "The agent may edit files in \(project ?? "this project")",
@@ -296,7 +296,7 @@ struct TroubleshootTabView: View {
                 .init(title: "The diagnosis and its \(counted(found.evidence.count, "piece")) of evidence",
                       detail: "They stay on this tab.", kept: true),
                 .init(title: "\(place ?? "Every environment") untouched",
-                      detail: "Leaving read-only deploys nothing and rolls nothing back.", kept: true),
+                      detail: "Drafting the fix deploys nothing and rolls nothing back.", kept: true),
             ],
             action: "Draft the fix", kind: .primary) {
                 handOff(found)
@@ -307,7 +307,7 @@ struct TroubleshootTabView: View {
         guard let diagnosis = found.diagnosis else { return }
         store.handOffTroubleshooting(sessionID)
         store.append(ChatMessage(role: .system,
-                                 text: "Read-only is off. From here the agent may edit files in this project."),
+                                 text: "The agent may now edit files in this project."),
                      to: sessionID)
         // A request already being written is the person's own, and stays.
         runner.composer.editDraft(sessionID) { draft in
@@ -422,9 +422,9 @@ struct TroubleshootTrackBand: View {
                         .fixedSize()
                 }
                 if !standing.handedOff {
-                    ShieldPill(tone: .plans, title: "Read only", standing: true)
-                        .appTooltip("The agent is told to only read. Draft the fix in Chat to end that.")
-                        .accessibilityLabel("Read only")
+                    ShieldPill(tone: .plans, title: "Told to only read", standing: true)
+                        .appTooltip("The agent is told to only read. The app does not block it, so keep an eye on what it runs. Draft the fix in Chat to end that.")
+                        .accessibilityLabel("Told to only read")
                 }
                 if window, let asked = session.troubleshootTimeWindow {
                     HStack(spacing: Space.xs) {
@@ -541,7 +541,7 @@ struct TroubleshootTrackBand: View {
                     .transition(.opacity)
             } else if standing.sent && !standing.diagnosed {
                 ActionButton(title: "Resume", tone: .green, icon: "play.fill") { act(.resume) }
-                    .appTooltip("Ask the agent to carry on. It still only reads.")
+                    .appTooltip("Ask the agent to carry on. It is still told to only read.")
                     .transition(.opacity)
             }
             if standing.diagnosed {
@@ -556,7 +556,7 @@ struct TroubleshootTrackBand: View {
                     .transition(.opacity)
                 } else {
                     ActionButton(title: "Draft the fix in Chat", tone: .green) { act(.fix) }
-                        .appTooltip("Leaves read-only, after a confirm. Nothing is sent until you press send.")
+                        .appTooltip("Lets the agent edit files, after a confirm. Nothing is sent until you press send.")
                         .transition(.opacity)
                 }
             }

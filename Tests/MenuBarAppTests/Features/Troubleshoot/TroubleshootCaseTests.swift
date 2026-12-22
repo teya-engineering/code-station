@@ -225,7 +225,7 @@ struct TroubleshootCaseTests {
         let marked = try #require(TroubleshootDiagnosisSpec.parse(
             #"{"cause":"The pool runs dry.","next_steps":[{"title":"Roll back"},{"title":"Move the ledger call","detail":"Out of the transaction.","fix":true}]}"#))
         let request = TroubleshootReport.fixRequest(marked)
-        #expect(request.hasPrefix("Read-only is off for this session"))
+        #expect(request.hasPrefix("You no longer have to only read"))
         #expect(request.contains("Draft this fix: Move the ledger call. Out of the transaction."))
 
         let plain = try #require(TroubleshootDiagnosisSpec.parse(#"{"cause":"The pool runs dry."}"#))

@@ -126,7 +126,7 @@ struct TroubleshootKitCard: View {
     private func whereNote(_ environment: TroubleshootEnvironment?) -> String {
         guard let environment else { return "The agent works out where to look." }
         return environment.isDangerous
-            ? "\(environment.title) is live, so the agent only reads."
+            ? "\(environment.title) is live, so the agent is told to only read."
             : "The agent looks in \(environment.title) first."
     }
 

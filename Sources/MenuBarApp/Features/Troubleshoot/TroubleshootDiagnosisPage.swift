@@ -73,7 +73,7 @@ enum TroubleshootReport {
     // What goes in Chat's field at the hand-off. The agent was told to only read, so the
     // request has to say that this is over before it asks for a change.
     static func fixRequest(_ diagnosis: TroubleshootDiagnosisSpec) -> String {
-        var parts = ["Read-only is off for this session: you may now edit files in this project."]
+        var parts = ["You no longer have to only read: you may now edit files in this project."]
         if let fix = diagnosis.nextSteps.first(where: \.isFix) {
             parts.append("Draft this fix: \(fix.title)." + (fix.detail.map { " \($0)" } ?? ""))
         } else {
@@ -293,7 +293,7 @@ struct TroubleshootDiagnosisPage: View {
                 Hairline()
                 HStack(spacing: Space.md) {
                     Text(handedOff ? "The fix is being drafted in Chat."
-                                   : "Troubleshoot only reads. The fix is drafted in Chat.")
+                                   : "The agent is told to only read here. The fix is drafted in Chat.")
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -48,9 +48,9 @@ struct SessionRunSettingsControls: View {
                 if session.isTroubleshooting && session.troubleshootHandedOffAt == nil {
                     // A diagnosis only reads until its fix is handed to Chat, so there is
                     // no level to pick here.
-                    ShieldPill(tone: .plans, title: "Read only", standing: true)
-                        .appTooltip("The agent is told to only read. Draft the fix in Chat to end that.")
-                        .accessibilityLabel("Read only")
+                    ShieldPill(tone: .plans, title: "Told to only read", standing: true)
+                        .appTooltip("The agent is told to only read. The app does not block it, so keep an eye on what it runs. Draft the fix in Chat to end that.")
+                        .accessibilityLabel("Told to only read")
                 } else {
                     switch agent {
                     case .claudeCode, .kiro, .opencode: permissionsControl(agent: agent)
