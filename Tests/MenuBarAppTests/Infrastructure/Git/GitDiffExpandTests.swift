@@ -296,6 +296,37 @@ struct GitDiffExpandTests {
         #expect(opened.gap == nil)
     }
 
+    // Git quotes and escapes unusual names in a patch, and a user's config can change or
+    // drop the a/ and b/ prefixes. Either way the gap has to name the real file, or
+    // opening it reads nothing back.
+    @Test(arguments: [
+        ("café.txt", nil), ("with space.txt", nil), ("dir b/inner.txt", nil),
+        ("tab\there.txt", nil), ("quote\"d.txt", nil),
+        ("app.txt", "diff.noprefix"), ("app.txt", "diff.mnemonicPrefix"),
+    ] as [(String, String?)])
+    func aGapOpensWhateverTheFileIsCalled(path: String, setting: String?) async throws {
+        let repo = try GitRepo()
+        if let setting { try repo.git("config", setting, "true") }
+        try repo.write(path, file(60))
+        try repo.commit("add file")
+        try repo.write(path, file(60, changing: 30))
+
+        let diff = await diff(of: path, in: repo)
+        let gap = try #require(diff.lines.compactMap(\.gap).first)
+        #expect(gap.path == path)
+
+        let opened = await GitInspector.expand(gap, .all, root: repo.path)
+        #expect(opened.lines.first?.text == " line 1")
+        #expect(opened.lines.count == 26)
+    }
+
+    @Test func gitsQuotedNamesAreReadBack() {
+        #expect(GitInspector.unquoted("\"caf\\303\\251.txt\"") == "café.txt")
+        #expect(GitInspector.unquoted("\"tab\\there \\\"q\\\" back\\\\slash\"") == "tab\there \"q\" back\\slash")
+        #expect(GitInspector.unquoted("plain.txt") == "plain.txt")
+        #expect(GitInspector.unquoted("\"") == "\"")
+    }
+
     private func diff(of path: String, in repo: GitRepo) async -> FileDiff {
         let snapshot = await GitInspector.snapshot(at: repo.path)
         guard let change = snapshot.files.first(where: { $0.path == path }) else {

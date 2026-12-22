@@ -199,6 +199,10 @@ extension GitInspector {
                 } else if line.hasPrefix("Binary files") || line.hasPrefix("GIT binary patch") {
                     result.binary = true
                     break
+                } else if line.hasPrefix("+++ ") {
+                    // Names the new side exactly, where the header line can be ambiguous.
+                    if let name = fileName(fromNewSideHeader: line) { path = name }
+                    continue
                 } else if line.hasPrefix("rename from") || line.hasPrefix("rename to")
                             || line.hasPrefix("new file mode") || line.hasPrefix("deleted file mode") {
                     if line.hasPrefix("new file mode") { whole = true }
@@ -262,14 +266,61 @@ extension GitInspector {
     // with unusual characters arrive quoted, so the quote is part of the marker then.
     private static func fileName(fromDiffHeader line: String) -> String {
         if let range = line.range(of: " \"b/") {
-            var name = String(line[range.upperBound...])
-            if name.hasSuffix("\"") { name.removeLast() }
-            return name
+            return unquoted("\"" + line[range.upperBound...])
         }
         if let range = line.range(of: " b/") {
             return String(line[range.upperBound...])
         }
         return line
+    }
+
+    // "+++ b/src/app.txt" is the new side's name on a line of its own, so unlike the
+    // header it cannot be misread when the name holds " b/". Git ends it with a tab when
+    // the name has a space, and a deleted file has no new side at all.
+    private static func fileName(fromNewSideHeader line: String) -> String? {
+        var name = String(line.dropFirst(4))
+        if name.hasSuffix("\t") { name.removeLast() }
+        name = unquoted(name)
+        guard name.hasPrefix("b/") else { return nil }
+        return String(name.dropFirst(2))
+    }
+
+    // Git writes a name with unusual characters as a C string: in quotes, with escapes,
+    // and with every byte outside ASCII as three octal digits ("caf\303\251.txt").
+    package static func unquoted(_ name: String) -> String {
+        guard name.count >= 2, name.hasPrefix("\""), name.hasSuffix("\"") else { return name }
+        let inner = Array(name.utf8.dropFirst().dropLast())
+        var bytes: [UInt8] = []
+        var i = 0
+        while i < inner.count {
+            let byte = inner[i]
+            i += 1
+            guard byte == UInt8(ascii: "\\"), i < inner.count else {
+                bytes.append(byte)
+                continue
+            }
+            let escaped = inner[i]
+            i += 1
+            switch escaped {
+            case UInt8(ascii: "0")...UInt8(ascii: "7"):
+                var value = Int(escaped - UInt8(ascii: "0"))
+                for _ in 0..<2 where i < inner.count
+                    && (UInt8(ascii: "0")...UInt8(ascii: "7")).contains(inner[i]) {
+                    value = value * 8 + Int(inner[i] - UInt8(ascii: "0"))
+                    i += 1
+                }
+                bytes.append(UInt8(truncatingIfNeeded: value))
+            case UInt8(ascii: "n"): bytes.append(10)
+            case UInt8(ascii: "t"): bytes.append(9)
+            case UInt8(ascii: "r"): bytes.append(13)
+            case UInt8(ascii: "a"): bytes.append(7)
+            case UInt8(ascii: "b"): bytes.append(8)
+            case UInt8(ascii: "f"): bytes.append(12)
+            case UInt8(ascii: "v"): bytes.append(11)
+            default: bytes.append(escaped)
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     // Very long lines (minified files) are the other way a diff can stall layout.

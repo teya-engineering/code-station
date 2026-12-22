@@ -496,7 +496,7 @@ package enum GitInspector {
             let command = parent.map { ["diff", $0, hash] } ?? ["show", "--format=", hash]
             let paths = [file.originalPath, file.path].compactMap { $0 }
             let output = Git.run(tool, ["--literal-pathspecs"] + command
-                                 + ["--no-color"] + Git.plainDiff + ["-M", "--"] + paths,
+                                 + ["--no-color"] + Git.plainDiff + Git.patchPrefixes + ["-M", "--"] + paths,
                                  in: URL(fileURLWithPath: root))
             guard output.ok else { return FileDiff(note: output.failureMessage) }
             let parsed = parse(output.text, startingAt: 0, limit: limit,
@@ -558,7 +558,7 @@ package enum GitInspector {
 
         for source in sources {
             let arguments = ["--no-pager", "--literal-pathspecs"] + source.arguments
-                + ["--no-color"] + Git.plainDiff + ["-M", "--"] + pathspec
+                + ["--no-color"] + Git.plainDiff + Git.patchPrefixes + ["-M", "--"] + pathspec
             let output = Git.run(tool, arguments, in: rootURL)
             guard output.ok else {
                 diff.note = output.failureMessage
@@ -743,11 +743,12 @@ package enum GitInspector {
     private static func patchArguments(for change: GitChange, tool: Git.Tool, root: String,
                                        base: String?) -> [String] {
         if change.isUntracked {
-            return ["diff", "--no-index", "--no-color", "--no-ext-diff", "--", "/dev/null", change.path]
+            return ["diff", "--no-index", "--no-color", "--no-ext-diff"] + Git.patchPrefixes
+                + ["--", "/dev/null", change.path]
         }
         var paths = [change.path]
         if let original = change.originalPath { paths.insert(original, at: 0) }
-        return ["diff", "--no-color"] + Git.plainDiff
+        return ["diff", "--no-color"] + Git.plainDiff + Git.patchPrefixes
             + ["-M", base ?? lastCommit(tool: tool, root: root), "--"] + paths
     }
 
