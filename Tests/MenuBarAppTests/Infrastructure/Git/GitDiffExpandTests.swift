@@ -189,6 +189,56 @@ struct GitDiffExpandTests {
         #expect(opened.lines.last?.text == " line 60")
     }
 
+    // Git follows the last change with three unchanged lines when the file has them, so
+    // a hunk that ends with fewer has reached the end and there is no tail to offer.
+    @Test(arguments: [10, 9, 8])
+    func aHunkThatReachesTheEndGetsNoTailRow(changing line: Int) async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(10))
+        try repo.commit("add app")
+        try repo.write("app.txt", file(10, changing: line))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        #expect(diff.lines.last?.gap == nil)
+        #expect(diff.lines.last?.text == " line 10" || diff.lines.last?.text == "+line 10 changed")
+    }
+
+    @Test func aFileWithoutAFinalNewlineGetsNoTailRow() async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(10))
+        try repo.commit("add app")
+        try repo.write("app.txt", file(10) + "line 11")
+
+        let diff = await diff(of: "app.txt", in: repo)
+        #expect(diff.lines.contains { $0.text == "+line 11" })
+        #expect(!diff.lines.contains { $0.gap?.count == nil && $0.kind == .gap })
+    }
+
+    @Test func aChangeThreeLinesFromTheEndStillGetsItsTail() async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(10))
+        try repo.commit("add app")
+        try repo.write("app.txt", file(10, changing: 6))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        let tail = try #require(diff.lines.last?.gap)
+        #expect(tail.start == 10)
+        let opened = await GitInspector.expand(tail, .down, root: repo.path)
+        #expect(opened.lines.map(\.text) == [" line 10"])
+    }
+
+    @Test func aUsersDiffContextSettingDoesNotHideTheTail() async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(60))
+        try repo.commit("add app")
+        try repo.git("config", "diff.context", "1")
+        try repo.write("app.txt", file(60, changing: 40))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        let tail = try #require(diff.lines.last?.gap)
+        #expect(tail.start == 44)
+    }
+
     @Test func aLongTailComesBackAStepAtATime() async throws {
         let repo = try GitRepo()
         try repo.write("app.txt", file(200))
