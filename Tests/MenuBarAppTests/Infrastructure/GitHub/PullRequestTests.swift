@@ -14,7 +14,7 @@ struct PullRequestTests {
             Warning: 3 uncommitted changes
             https://github.com/example/code-station/pull/123
             """)
-        #expect(found == PullRequest(number: 123, url: "https://github.com/example/code-station/pull/123"))
+        #expect(found == [PullRequest(number: 123, url: "https://github.com/example/code-station/pull/123")])
     }
 
     // The command fails when there is already a pull request for the branch, and says so
@@ -23,22 +23,22 @@ struct PullRequestTests {
         let found = PullRequestScanner.opened(
             command: #"{"command":"gh pr create --fill"}"#,
             output: "a pull request for branch \"session-4\" into branch \"main\" already exists:\nhttps://github.com/example/code-station/pull/98")
-        #expect(found?.number == 98)
+        #expect(found.map(\.number) == [98])
     }
 
     @Test func worksOnAHostThatIsNotGithubCom() {
         let found = PullRequestScanner.opened(command: #"{"command":"gh pr create"}"#,
                                               output: "https://git.example.com/platform/api/pull/7\n")
-        #expect(found?.url == "https://git.example.com/platform/api/pull/7")
+        #expect(found.map(\.url) == ["https://git.example.com/platform/api/pull/7"])
     }
 
     // Reading about a pull request is not opening one: the strip says where this
     // session's work went, so only the command that puts it there counts.
     @Test func ignoresCommandsThatOnlyLookAtOne() {
         #expect(PullRequestScanner.opened(command: #"{"command":"gh pr view 5 --json url"}"#,
-                                          output: "https://github.com/example/code-station/pull/5") == nil)
+                                          output: "https://github.com/example/code-station/pull/5").isEmpty)
         #expect(PullRequestScanner.opened(command: #"{"command":"git push -u origin HEAD"}"#,
-                                          output: "remote: https://github.com/example/code-station/pull/new/session-4") == nil)
+                                          output: "remote: https://github.com/example/code-station/pull/new/session-4").isEmpty)
     }
 
     // Trailing punctuation is part of the sentence, not of the link.
@@ -49,7 +49,7 @@ struct PullRequestTests {
 
     @Test func findsNothingInOutputWithoutALink() {
         #expect(PullRequestScanner.opened(command: #"{"command":"gh pr create"}"#,
-                                          output: "pull request create failed: no commits") == nil)
+                                          output: "pull request create failed: no commits").isEmpty)
     }
 
     // A session that works across checkouts opens one in each, and all of them are its
@@ -61,6 +61,19 @@ struct PullRequestTests {
             message(command: "gh pr create --fill", result: "https://github.com/example/depart-uk-ios/pull/3")
         ]
         #expect(PullRequestScanner.find(in: session).map(\.number) == [8, 3])
+    }
+
+    // One call can open a pull request in each checkout, chained with `&&`, and prints a
+    // link for each.
+    @Test func keepsEveryPullRequestOneCallOpened() {
+        let session = [
+            message(command: "cd service && gh pr create --fill && cd ../portal && gh pr create --fill",
+                    result: """
+                    https://github.com/example/agent-service/pull/180
+                    https://github.com/example/developer-portal/pull/2722
+                    """)
+        ]
+        #expect(PullRequestScanner.find(in: session).map(\.number) == [180, 2722])
     }
 
     // Running the command again for a branch that already has one prints the same link,

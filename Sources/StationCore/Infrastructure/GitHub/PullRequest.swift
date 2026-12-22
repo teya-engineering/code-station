@@ -43,15 +43,21 @@ package enum PullRequestScanner {
     private static let opening = "pr create"
 
     // A command that failed because the pull request already exists still prints its URL,
-    // which is the same answer to the same question, so errors are read too.
-    static func opened(command: String, output: String) -> PullRequest? {
-        guard command.contains(opening) else { return nil }
-        return scan(output)
+    // which is the same answer to the same question, so errors are read too. One call can
+    // open several, one per checkout chained with `&&`, so every link counts.
+    static func opened(command: String, output: String) -> [PullRequest] {
+        guard command.contains(opening) else { return [] }
+        return links(in: output).deduplicatedByURL()
     }
 
     static func scan(_ text: String) -> PullRequest? {
-        guard let match = text.matches(of: link).last, let number = Int(match.1) else { return nil }
-        return PullRequest(number: number, url: String(match.0))
+        links(in: text).last
+    }
+
+    private static func links(in text: String) -> [PullRequest] {
+        text.matches(of: link).compactMap { match in
+            Int(match.1).map { PullRequest(number: $0, url: String(match.0)) }
+        }
     }
 
     // A session that opened pull requests before the app watched for them still has the
@@ -67,9 +73,8 @@ package enum PullRequestScanner {
                 found.append(pointed)
             }
             for tool in message.tools {
-                guard tool.input.contains(opening), let result = tool.result else { continue }
-                guard let pullRequest = scan(result) else { continue }
-                found.append(pullRequest)
+                guard let result = tool.result else { continue }
+                found.append(contentsOf: opened(command: tool.input, output: result))
             }
         }
         return found.deduplicatedByURL()

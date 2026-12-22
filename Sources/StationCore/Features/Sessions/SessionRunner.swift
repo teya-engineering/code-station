@@ -2373,7 +2373,7 @@ package final class SessionRunner {
                 }
                 // The only moment a pull request announces itself is in the output of the
                 // command that opened it.
-                if let opened = PullRequestScanner.opened(command: command, output: output) {
+                for opened in PullRequestScanner.opened(command: command, output: output) {
                     store.notePullRequest(opened, for: sessionID)
                 }
 
