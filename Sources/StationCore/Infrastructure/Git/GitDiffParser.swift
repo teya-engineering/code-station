@@ -215,7 +215,7 @@ extension GitInspector {
                     break
                 } else if line.hasPrefix("+++ ") {
                     // Names the new side exactly, where the header line can be ambiguous.
-                    if let name = fileName(fromNewSideHeader: line) { path = name }
+                    if let name = fileName(fromSideHeader: line) { path = name }
                     continue
                 } else if line.hasPrefix("rename from") || line.hasPrefix("rename to")
                             || line.hasPrefix("new file mode") || line.hasPrefix("deleted file mode") {
@@ -291,14 +291,14 @@ extension GitInspector {
         return line
     }
 
-    // "+++ b/src/app.txt" is the new side's name on a line of its own, so unlike the
-    // header it cannot be misread when the name holds " b/". Git ends it with a tab when
-    // the name has a space, and a deleted file has no new side at all.
-    private static func fileName(fromNewSideHeader line: String) -> String? {
+    // "--- a/old.txt" and "+++ b/new.txt" name each side on a line of their own, so unlike
+    // the header they cannot be misread when the name holds " b/". Git ends the line with
+    // a tab when the name has a space, and the side a file does not have is /dev/null.
+    package static func fileName(fromSideHeader line: String) -> String? {
         var name = String(line.dropFirst(4))
         if name.hasSuffix("\t") { name.removeLast() }
         name = unquoted(name)
-        guard name.hasPrefix("b/") else { return nil }
+        guard name.hasPrefix("a/") || name.hasPrefix("b/") else { return nil }
         return String(name.dropFirst(2))
     }
 
