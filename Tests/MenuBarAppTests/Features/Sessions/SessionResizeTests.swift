@@ -14,6 +14,13 @@ struct SessionResizeTests {
                                        worktreeBranch: "code-station/a-long-branch-name",
                                        seed: .init(agent: .claudeCode))
         store.setAgentSessionID("resize-fixture", agent: .claudeCode, for: session.id)
+        // The widest run row a session has: an advisor beside the model and a saved prompt
+        // on the Run button.
+        store.setSettings(SessionSettings(advisorModel: "claude-fable-5-2", permissionMode: .auto),
+                          for: session.id)
+        let shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
+        shortcuts.add(name: "Review PR", text: "Review the open pull request", kind: .prompt,
+                      projectID: project.id)
         _ = try store.startDesign(for: session.id).get()
         let preferences = scratchDefaults()
         let settings = AppSettings(agentAvatarURL: scratch.path("avatar.png"),
@@ -44,7 +51,7 @@ struct SessionResizeTests {
             .environment(PullRequestReviewStore())
             .environment(MobileAccessController(store: store, runner: runner,
                                                 gitStats: GitStatsCache()))
-            .environment(ShortcutStore(storageURL: scratch.path("shortcuts.json")))
+            .environment(shortcuts)
             .environment(GlobalCommandPaletteController())
             .appOverlays())
         hosting.sizingOptions = []

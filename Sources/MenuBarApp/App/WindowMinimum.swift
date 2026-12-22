@@ -6,6 +6,9 @@ import StationCore
 // content means measuring all of it, so even a one-character change paid for an extra
 // pass over the window. Here the minimum comes from an empty frame, and the content sits
 // in an overlay, which takes the frame's size without ever being measured for it.
+// Nothing stops the content from asking for more than that minimum, so it is pinned to the
+// top leading corner: if it ever overflows, only the trailing edge is cut, and the sidebar
+// stays whole.
 struct WindowMinimum<Content: View>: View {
     let width: CGFloat
     let height: CGFloat
@@ -14,6 +17,6 @@ struct WindowMinimum<Content: View>: View {
     var body: some View {
         Color.clear
             .frame(minWidth: width, maxWidth: .infinity, minHeight: height, maxHeight: .infinity)
-            .overlay { content }
+            .overlay(alignment: .topLeading) { content }
     }
 }

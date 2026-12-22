@@ -67,13 +67,18 @@ extension SessionView {
     // The saved commands sit at the end of it, behind one Run button, for the same
     // reason. Running the tests for what was just written is the next thing that happens
     // as much as sending another prompt is.
+    //
+    // The pills wrap onto a second line rather than hold their width. Together with the
+    // Run button they need more than a narrow pane has, and a row that will not give way
+    // pushes the whole window's content past both of its edges.
     @ViewBuilder private func runChoices(_ session: ChatSession, project: Project) -> some View {
-        HStack(spacing: Space.md) {
-            if session.settings?.mcpServersEnabled == false {
-                MonoChip(text: "MCP off", size: Typography.Size.caption, bordered: true)
+        HStack(alignment: .top, spacing: Space.lg) {
+            FlowRow(spacing: Space.md) {
+                if session.settings?.mcpServersEnabled == false {
+                    MonoChip(text: "MCP off", size: Typography.Size.caption, bordered: true)
+                }
+                SessionRunSettingsControls(sessionID: sessionID, wraps: true, takesShortcuts: true)
             }
-            SessionRunSettingsControls(sessionID: sessionID, takesShortcuts: true)
-            Spacer(minLength: Space.lg)
 
             // Ad-hoc tasks run in a private folder the app made for one prompt, so there
             // is nothing there worth saving a command against.
