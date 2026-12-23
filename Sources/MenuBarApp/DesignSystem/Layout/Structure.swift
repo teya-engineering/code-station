@@ -197,3 +197,28 @@ struct FormPair: Layout {
         }
     }
 }
+
+// Parts that share a row in columns of one width, such as a strip of readings. Its ideal
+// width is the widest part's times the count, so inside a ViewThatFits a row is only
+// picked when every part fits its column whole, not just when the parts fit in total.
+struct EvenColumns: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let count = CGFloat(subviews.count)
+        let width = proposal.width
+            ?? (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) * count
+        let column = ProposedViewSize(width: width / count, height: nil)
+        let height = proposal.height
+            ?? subviews.map { $0.sizeThatFits(column).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let width = bounds.width / CGFloat(subviews.count)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX + width * CGFloat(index), y: bounds.minY),
+                          proposal: ProposedViewSize(width: width, height: bounds.height))
+        }
+    }
+}
