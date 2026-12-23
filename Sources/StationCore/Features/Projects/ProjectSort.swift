@@ -79,19 +79,19 @@ package enum ProjectGrouping: String, CaseIterable, Identifiable {
 
     package var label: String {
         switch self {
-        case .flat: "Ungrouped"
+        case .flat: "By project"
         case .kind: "By type"
         }
     }
 
     package var hint: String {
         switch self {
-        case .flat: "Everything in one list"
+        case .flat: "Each project with its sessions"
         case .kind: "Tasks, workspaces and projects"
         }
     }
 
-    package var icon: String { self == .flat ? "list.bullet" : "square.grid.2x2" }
+    package var icon: String { self == .flat ? "folder" : "square.grid.2x2" }
 
     package func sections(of items: [SidebarItem]) -> [SidebarSection] {
         switch self {
