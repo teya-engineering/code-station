@@ -118,7 +118,7 @@ struct ChangesView: View {
                       projectBase: projectBase, models: models,
                       textScale: { appSettings.textSize.scale },
                       comments: diffComments,
-                      fetchFailed: { dialogs.show(.notice("Could not refresh origin", message: $0)) })
+                      fetchFailed: { dialogs.show(.notice("Could not refresh the remotes", message: $0)) })
     }
 
     init(root: String, initiallySelectedPath: String? = nil,
@@ -585,10 +585,6 @@ struct ChangesView: View {
     private var pullRequestBase: PullRequestBase? { model.pullRequest(pullRequestBases) }
 
     private var pullRequestBaseRef: String? { model.pullRequestRef(pullRequestBases) }
-
-    // The branch picked for this project, else the pull request's base, else the project's
-    // own base. Nil leaves git to origin's default branch.
-    private var preferredRemoteRef: String? { navigation.compareRefs[root] ?? pullRequestBaseRef ?? projectBase }
 
     private func remoteControls(_ snapshot: GitSnapshot, compact: Bool) -> some View {
         HStack(spacing: Space.sm) {

@@ -35,7 +35,8 @@ Removing a project from the app takes it out of every workspace that held it and
 ## Consequences
 
 - Sessions can run side by side on the same repository without sharing a checkout.
-- A fork needs no rebase onto upstream before a pull request, since its sessions start from upstream already. A base whose remote is later removed falls back to origin's default.
+- A fork needs no rebase onto upstream before a pull request, since its sessions start from upstream already. A base whose remote or branch is later removed falls back to origin's default.
+- The app can move a fork's local default branch up to upstream, but never rebases it onto upstream. That branch's own commits usually live on origin too, and a rebase would force the next push.
 - Worktrees take disk space, so the app removes a session's own worktrees with the session and cleans up any it finds left behind. A borrowed worktree is left for whoever made it.
 - The history the agents kept for a worktree goes with the worktree, since no one can resume a conversation once its folder is gone. Claude Code files history by folder and keeps it for a month, so its folder is removed. Codex never deletes a thread on its own and keeps its history in databases of its own, so Codex is asked through its app server to delete every thread filed under the worktree, including helper runs and review subagents. History for any other folder, such as a project's own, is never touched.
 - A conversation can grow to cover another project without losing its history or changing other sessions in the workspace.

@@ -533,7 +533,7 @@ struct GitActionsTests {
         try first.git("push", "-q")
 
         #expect(await GitInspector.snapshot(at: second.path).behind == 0)
-        #expect(await GitActions.fetchOrigin(at: second.path) == nil)
+        #expect(await GitActions.fetchRemotes(at: second.path) == nil)
 
         let after = await GitInspector.snapshot(at: second.path)
         #expect(after.behind == 1)
@@ -556,7 +556,7 @@ struct GitActionsTests {
         try first.git("commit", "-qam", "second")
         try first.git("push", "-q")
 
-        #expect(await GitActions.fetchOrigin(at: second.path, base: "upstream/main") == nil)
+        #expect(await GitActions.fetchRemotes(at: second.path, base: "upstream/main") == nil)
         #expect(try second.git("rev-list", "--count", "main..upstream/main") == "1")
         #expect(try second.git("rev-list", "--count", "main..origin/main") == "0")
     }
@@ -578,11 +578,54 @@ struct GitActionsTests {
         #expect(second.read("README.md") == "moved on")
     }
 
+    // In a fork both origin and upstream have main. With no local main, git cannot guess
+    // which to start from, so the branch is made from the base's remote by name. It does
+    // not track upstream, so a plain push still goes to origin.
+    @Test func updateCheckoutMakesTheBranchFromTheBaseWhenTwoRemotesHaveIt() async throws {
+        let upstream = try GitRepo.bare()
+        let first = try GitRepo()
+        try first.addRemote(upstream)
+        try first.git("push", "-q", "-u", "origin", "HEAD")
+        let fork = try upstream.clone(bare: true)
+        let second = try fork.clone()
+        try second.addRemote(upstream, named: "upstream")
+        try second.git("fetch", "-q", "upstream")
+        try second.git("switch", "-q", "-c", "work")
+        try second.git("branch", "-D", "main")
+        try first.write("README.md", "moved on")
+        try first.git("commit", "-qam", "second")
+        try first.git("push", "-q")
+
+        #expect(await GitActions.updateCheckout(to: "main", on: "upstream", at: second.path) == nil)
+        #expect(try second.git("rev-parse", "--abbrev-ref", "HEAD") == "main")
+        #expect(second.read("README.md") == "moved on")
+        #expect((try? second.git("rev-parse", "--abbrev-ref", "main@{u}")) == nil)
+    }
+
+    // One remote failing must not keep the other stale, and the error says which one failed.
+    @Test func fetchTriesEveryRemoteAndNamesTheOneThatFailed() async throws {
+        let upstream = try GitRepo.bare()
+        let first = try GitRepo()
+        try first.addRemote(upstream)
+        try first.git("push", "-q", "-u", "origin", "HEAD")
+        let second = try upstream.clone()
+        try second.git("remote", "rename", "origin", "team/fork")
+        try second.git("remote", "add", "origin", "/nonexistent/origin.git")
+        try first.write("README.md", "moved on")
+        try first.git("commit", "-qam", "second")
+        try first.git("push", "-q")
+
+        let error = try #require(await GitActions.fetchRemotes(at: second.path, base: "team/fork/main"))
+        #expect(error.contains("Could not fetch origin"))
+        #expect(!error.contains("team/fork"))
+        #expect(try second.git("rev-list", "--count", "main..team/fork/main") == "1")
+    }
+
     @Test func fetchWithoutAnOriginLeavesTheRepositoryAlone() async throws {
         let repo = try GitRepo()
         let head = repo.head
 
-        #expect(await GitActions.fetchOrigin(at: repo.path) == nil)
+        #expect(await GitActions.fetchRemotes(at: repo.path) == nil)
         #expect(repo.head == head)
     }
 

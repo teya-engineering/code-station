@@ -207,9 +207,11 @@ struct ProjectDetailView: View {
 
             StatusRule()
             shortcutsControl(project)
-            if let git, git.state == .ready, baseOptions?.refs.isEmpty == false {
+            if showsBase {
                 StatusRule()
+                    .transition(.fadeIn)
                 baseControl(project)
+                    .transition(.fadeIn)
             }
 
             Spacer(minLength: 12)
@@ -219,7 +221,13 @@ struct ProjectDetailView: View {
                 .fixedSize()
                 .layoutPriority(1)
         }
+        .motion(Motion.reveal, value: showsBase)
         .statusBand(padding: 24)
+    }
+
+    // The remote branches are read after the page opens, so the control arrives late.
+    private var showsBase: Bool {
+        git?.state == .ready && baseOptions?.refs.isEmpty == false
     }
 
     // Branch, drift and dirtiness as one reading, because they are one question: what

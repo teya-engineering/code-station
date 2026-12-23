@@ -57,8 +57,12 @@ enum GitFreshness {
         // switch when it sits somewhere else, a fast-forward when it only trails, or an
         // explicit rebase when both sides have commits. A conflicting rebase is aborted.
         // A remote ref is what makes "the latest revision" mean anything, so without one
-        // there is nothing to offer.
-        var canUpdateCheckout: Bool { isStale && !dirty && remoteRef != nil }
+        // there is nothing to offer. When the base lives on another remote, as upstream
+        // does in a fork, the local branch's own commits are usually on origin already,
+        // so a rebase would force the next push. Only a fast-forward is offered then.
+        var canUpdateCheckout: Bool {
+            isStale && !dirty && remoteRef != nil && !(defaultBranchHasDiverged && remote != "origin")
+        }
         // A dirty folder cannot be updated as a whole, but its default branch can still
         // be moved up when it only trails the remote: that move needs no stash.
         var canFastForwardDefaultBranch: Bool {
@@ -159,13 +163,14 @@ enum GitFreshness {
     // nil when there is nothing to compare: no git, no repository, or no commits yet,
     // and when the calling task is cancelled, which also stops a fetch in flight. `base`
     // is the project's own base branch, such as "upstream/main". Its remote is fetched in
-    // place of origin, and a base whose remote is gone falls back to origin's default.
+    // place of origin. A base whose remote or branch is gone falls back to origin's
+    // default, and origin is fetched instead.
     static func check(at path: String, fetch: Bool, base: String? = nil,
                       timeout: TimeInterval = fetchWaits[0]) async -> Report? {
         guard let tool = Git.tool() else { return nil }
         let url = URL(fileURLWithPath: path)
-        let configured = base == nil ? nil : await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: split(base, tool: tool, in: url)) }
+        var configured = base == nil ? nil : await onQueue {
+            base.flatMap { GitInspector.splitRemoteBranch($0, tool: tool, in: url) }
         }
         if Task.isCancelled { return nil }
         var fetched: (output: Git.Output, wait: TimeInterval)?
@@ -175,23 +180,31 @@ enum GitFreshness {
             if Task.isCancelled { return nil }
             fetched = (output, timeout)
         }
-        return await withCheckedContinuation { [fetched] continuation in
-            queue.async {
-                continuation.resume(returning: inspect(tool: tool, url: url, base: configured, fetch: fetched))
+        if let named = configured {
+            let exists = await onQueue {
+                Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/remotes/\(named.remote)/\(named.branch)"],
+                        in: url).ok
             }
+            if Task.isCancelled { return nil }
+            if !exists {
+                configured = nil
+                if fetch {
+                    let output = await Git.runCancellable(tool, ["fetch", "--quiet", "origin"], in: url,
+                                                          timeout: timeout)
+                    if Task.isCancelled { return nil }
+                    fetched = (output, timeout)
+                }
+            }
+        }
+        return await onQueue { [configured, fetched] in
+            inspect(tool: tool, url: url, base: configured, fetch: fetched)
         }
     }
 
-    // A base names a remote and a branch on it. Remote names can hold a slash, so the
-    // remote is the longest one the repository has that the base starts with.
-    private static func split(_ base: String?, tool: Git.Tool, in url: URL) -> (remote: String, branch: String)? {
-        guard let base, !base.hasPrefix("-") else { return nil }
-        let remotes = Git.run(tool, ["remote"], in: url)
-        guard remotes.ok else { return nil }
-        let remote = remotes.text.split(separator: "\n").map(String.init)
-            .filter { base.hasPrefix($0 + "/") && base.count > $0.count + 1 }
-            .max { $0.count < $1.count }
-        return remote.map { ($0, String(base.dropFirst($0.count + 1))) }
+    private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: work()) }
+        }
     }
 
     // Reads a few repositories side by side, so the wait is closer to the slowest of
@@ -242,11 +255,7 @@ enum GitFreshness {
         if let base {
             report.remote = base.remote
             report.defaultBranch = base.branch
-            // A remote added a moment ago has no ref to start from until its first fetch.
-            if Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/remotes/\(base.remote)/\(base.branch)"],
-                       in: url).ok {
-                report.remoteRef = "\(base.remote)/\(base.branch)"
-            }
+            report.remoteRef = "\(base.remote)/\(base.branch)"
         } else {
             report.defaultBranch = defaultBranch(tool, in: url)
             if let name = report.defaultBranch,

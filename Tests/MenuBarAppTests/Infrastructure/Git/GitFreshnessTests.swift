@@ -310,6 +310,57 @@ struct GitFreshnessTests {
         #expect(report.remoteRef == "origin/main")
     }
 
+    // Upstream may delete the branch a project starts from. Work then starts from origin's
+    // default, so origin is what gets fetched and measured.
+    @Test func fallsBackToOriginWhenTheBasesBranchIsGone() async throws {
+        let pair = try ClonedRepo()
+        let upstream = try pair.origin.clone()
+        try pair.clone.git("remote", "add", "upstream", upstream.path)
+        try pair.origin.commitChange("more.txt", "more")
+
+        let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: true,
+                                                           base: "upstream/release-1"))
+        #expect(report.fetched)
+        #expect(report.remote == "origin")
+        #expect(report.defaultBranch == "main")
+        #expect(report.remoteRef == "origin/main")
+        #expect(report.behind == 1)
+    }
+
+    // Remote names can hold a slash, so the base's remote is the longest one that matches.
+    @Test func readsABaseOnARemoteWhoseNameHoldsASlash() async throws {
+        let pair = try ClonedRepo()
+        let upstream = try pair.origin.clone()
+        try upstream.commitChange("upstream.txt", "upstream work")
+        try pair.clone.git("remote", "add", "team/fork", upstream.path)
+
+        let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: true,
+                                                           base: "team/fork/main"))
+        #expect(report.fetched)
+        #expect(report.remote == "team/fork")
+        #expect(report.remoteRef == "team/fork/main")
+        #expect(report.behind == 1)
+    }
+
+    // A fork's main often carries its own commits, already pushed to origin. Rebasing it onto
+    // upstream would force the next push, so only a fresh worktree from upstream is offered.
+    @Test func neverOffersToRebaseOntoABaseOnAnotherRemote() {
+        let fork = GitFreshness.Report(currentBranch: "main", defaultBranch: "main",
+                                       remoteRef: "upstream/main", remote: "upstream", behind: 2,
+                                       defaultBranchAhead: 1, defaultBranchBehind: 2)
+        #expect(!fork.canUpdateCheckout)
+        #expect(SessionStartPoint.recommended(for: fork, worktree: true) == .remote)
+
+        var trailing = fork
+        trailing.defaultBranchAhead = 0
+        #expect(trailing.canUpdateCheckout)
+
+        var onOrigin = fork
+        onOrigin.remote = "origin"
+        onOrigin.remoteRef = "origin/main"
+        #expect(onOrigin.canUpdateCheckout)
+    }
+
     @Test func namesTheBasesRemoteWhenItsFetchFails() {
         let report = GitFreshness.Report(defaultBranch: "main", remoteRef: "upstream/main",
                                          remote: "upstream", fetchAttempted: true)

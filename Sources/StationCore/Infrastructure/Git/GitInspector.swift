@@ -187,6 +187,20 @@ package enum GitInspector {
         return branch.isEmpty ? nil : branch
     }
 
+    // A remote branch such as "upstream/main" as its remote and branch. Remote names can
+    // hold a slash, so the remote is the longest one the repository has that the name
+    // starts with. Nil when no remote matches.
+    package static func splitRemoteBranch(_ name: String, tool: Git.Tool,
+                                          in url: URL) -> (remote: String, branch: String)? {
+        guard !name.hasPrefix("-") else { return nil }
+        let remotes = Git.run(tool, ["remote"], in: url)
+        guard remotes.ok else { return nil }
+        let remote = remotes.text.split(separator: "\n").map(String.init)
+            .filter { name.hasPrefix($0 + "/") && name.count > $0.count + 1 }
+            .max { $0.count < $1.count }
+        return remote.map { ($0, String(name.dropFirst($0.count + 1))) }
+    }
+
     // The usual names are tried after origin/HEAD, which may be missing or still point at
     // a branch the remote has since renamed and pruned.
     private static func remoteBase(tool: Git.Tool, url: URL, timeout: TimeInterval?, preferring preferred: String?) -> GitCompareBase? {

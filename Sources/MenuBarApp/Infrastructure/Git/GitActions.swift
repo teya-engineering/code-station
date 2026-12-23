@@ -63,25 +63,27 @@ enum GitActions {
         "You rewrote commits that origin still has, and origin has newer work. Reconcile the changes in a terminal before pulling or pushing."
 
     // Fetches origin, and the remote of the project's base branch when it has one of
-    // its own, so a comparison with upstream/main in a fork is as fresh as origin.
-    static func fetchOrigin(at root: String, base: String? = nil) async -> String? {
+    // its own, so a comparison with upstream/main in a fork is as fresh as origin. Every
+    // remote is tried even when one fails, and the error names the ones that did.
+    static func fetchRemotes(at root: String, base: String? = nil) async -> String? {
         guard let tool = Git.tool() else {
             return Git.notFoundMessage
         }
         let url = URL(fileURLWithPath: root)
         return await Git.offMain(lane: .slow) {
             var remotes = ["origin"]
-            if let base, let remote = base.split(separator: "/", maxSplits: 1).first.map(String.init),
-               remote != "origin", !remote.hasPrefix("-") {
+            if let remote = base.flatMap({ GitInspector.splitRemoteBranch($0, tool: tool, in: url) })?.remote,
+               remote != "origin" {
                 remotes.append(remote)
             }
+            var failures: [String] = []
             for remote in remotes {
                 guard Git.run(tool, ["remote", "get-url", "--", remote], in: url).ok else { continue }
                 let fetch = Git.run(tool, ["fetch", "--quiet", "--", remote], in: url,
                                     timeout: networkTimeout)
-                if !fetch.ok { return fetch.failureMessage }
+                if !fetch.ok { failures.append("Could not fetch \(remote): \(fetch.failureMessage)") }
             }
-            return nil
+            return failures.isEmpty ? nil : failures.joined(separator: "\n\n")
         }
     }
 
@@ -234,7 +236,14 @@ enum GitActions {
             }
             let originalBranch = Git.currentBranch(tool, in: url)
             let originalHead = Git.run(tool, ["rev-parse", "--verify", "HEAD"], in: url)
-            let switched = Git.run(tool, ["switch", branch], in: url)
+            // With no local copy of the branch, git would guess its start from every remote
+            // and refuse when two have the name, as origin and upstream do in a fork. A
+            // branch made from upstream does not track it, so a plain push still goes to origin.
+            let hasLocal = Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: url).ok
+            let switched = hasLocal
+                ? Git.run(tool, ["switch", branch], in: url)
+                : Git.run(tool, ["switch", "-c", branch, remote == "origin" ? "--track" : "--no-track",
+                                 "\(remote)/\(branch)"], in: url)
             guard switched.ok else { return switched.failureMessage }
 
             switch reconcile(tool, in: url, with: "\(remote)/\(branch)", fetching: remote) {

@@ -159,7 +159,7 @@ final class ChangesModel {
             if fetchOrigin { refreshFailed = false }
             if fetchOrigin, snapshot?.state == .ready {
                 readStage = .fetching
-                if let error = await GitActions.fetchOrigin(at: snapshot?.root ?? root, base: screen.projectBase) {
+                if let error = await GitActions.fetchRemotes(at: snapshot?.root ?? root, base: screen.projectBase) {
                     guard !Task.isCancelled, generation == refreshGeneration else { return }
                     refreshFailed = true
                     screen.fetchFailed(error)
@@ -173,8 +173,11 @@ final class ChangesModel {
                 remoteBranches = branches
             }
             if screen.review != nil { comparesToRemote = !navigation.lastCommitCompares.contains(root) }
+            // A base whose remote or branch has gone is skipped, so the screen does not name
+            // a branch that git quietly swapped for origin's default.
+            let projectBase = screen.projectBase.flatMap { remoteBranches?.refs.contains($0) == true ? $0 : nil }
             remoteRef = navigation.compareRefs[root] ?? pullRequestRef(screen.pullRequestBases, branch: branch)
-                ?? screen.projectBase
+                ?? projectBase
             readStage = .comparing
             fresh = await readSnapshot(root, comparesToRemote, remoteRef)
             guard !Task.isCancelled, generation == refreshGeneration else { return }
