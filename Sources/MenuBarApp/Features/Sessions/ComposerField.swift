@@ -24,6 +24,8 @@ struct ComposerField<TrailingAccessory: View>: View {
     // Only Claude knows the thinking keyword, so only its prompts colour it.
     var highlightsKeyword: Bool = false
     var commandNames = SlashCommandNames()
+    // The paths an `@` mention can name, so one that names a real file is marked.
+    var mentionPaths: Set<String> = []
     // Where the caret sits as it moves, so the command menu can follow the word it is in.
     var onCaretChange: ((ComposerCaret) -> Void)? = nil
     // Tab, command-return and escape while a suggestion is being offered above the box.
@@ -63,6 +65,7 @@ struct ComposerField<TrailingAccessory: View>: View {
          onRecallDown: (() -> Bool)? = nil,
          highlightsKeyword: Bool = false,
          commandNames: SlashCommandNames = SlashCommandNames(),
+         mentionPaths: Set<String> = [],
          onCaretChange: ((ComposerCaret) -> Void)? = nil,
          onSuggestionKey: ((SuggestionKey) -> Bool)? = nil,
          onCommandKey: ((CommandKey) -> Bool)? = nil,
@@ -86,6 +89,7 @@ struct ComposerField<TrailingAccessory: View>: View {
         self.onRecallDown = onRecallDown
         self.highlightsKeyword = highlightsKeyword
         self.commandNames = commandNames
+        self.mentionPaths = mentionPaths
         self.onCaretChange = onCaretChange
         self.onSuggestionKey = onSuggestionKey
         self.onCommandKey = onCommandKey
@@ -115,6 +119,7 @@ struct ComposerField<TrailingAccessory: View>: View {
                  onRecallDown: onRecallDown,
                  highlightsKeyword: highlightsKeyword,
                  commandNames: commandNames,
+                 mentionPaths: mentionPaths,
                  onCaretChange: onCaretChange,
                  onSuggestionKey: onSuggestionKey,
                  onCommandKey: onCommandKey,
@@ -183,6 +188,7 @@ struct TextArea: NSViewRepresentable {
     let onRecallDown: (() -> Bool)?
     let highlightsKeyword: Bool
     var commandNames = SlashCommandNames()
+    var mentionPaths: Set<String> = []
     var onCaretChange: ((ComposerCaret) -> Void)? = nil
     let onSuggestionKey: ((SuggestionKey) -> Bool)?
     let onCommandKey: ((CommandKey) -> Bool)?
@@ -258,6 +264,7 @@ struct TextArea: NSViewRepresentable {
 
         textView.highlightsKeyword = highlightsKeyword
         textView.commandNames = commandNames
+        textView.mentionPaths = mentionPaths
         textView.animatesKeyword = animatesKeyword
         textView.marks = marks
         textView.checksSpelling = settings?.spellCheckEnabled ?? Preferences.spellCheckEnabled.fallback
@@ -320,6 +327,7 @@ struct TextArea: NSViewRepresentable {
             textView.highlightsKeyword = parent.highlightsKeyword
             textView.animatesKeyword = parent.animatesKeyword
             textView.commandNames = parent.commandNames
+            textView.mentionPaths = parent.mentionPaths
             textView.marks = parent.marks
             textView.configureProse()
             // The keyword is coloured letter by letter, which would wipe an underline
@@ -487,9 +495,11 @@ struct TextArea: NSViewRepresentable {
         }
         var animatesKeyword = true
         var commandNames = SlashCommandNames()
+        var mentionPaths: Set<String> = []
         var marks = ComposerMarks()
         private var keywordRanges: [NSRange] = []
         private var commandRanges: [NSRange] = []
+        private var mentionRanges: [NSRange] = []
         private var sweep: Task<Void, Never>?
         nonisolated(unsafe) private var keyWindowObserver: NSObjectProtocol?
         private static let frameRate = Duration.milliseconds(42)
@@ -501,6 +511,7 @@ struct TextArea: NSViewRepresentable {
         func refreshHighlights() {
             keywordRanges = highlightsKeyword ? ThinkingKeyword.ranges(in: string) : []
             commandRanges = currentCommandRanges()
+            mentionRanges = FileMention.highlightedRanges(in: string, known: mentionPaths)
 
             if keywordRanges.isEmpty || !animatesKeyword {
                 sweep?.cancel()
@@ -580,7 +591,7 @@ struct TextArea: NSViewRepresentable {
                                                                                     length: 1))
                 }
             }
-            for range in commandRanges where NSMaxRange(range) <= length {
+            for range in commandRanges + mentionRanges where NSMaxRange(range) <= length {
                 layoutManager.addTemporaryAttribute(.foregroundColor, value: Theme.accentNSColor,
                                                     forCharacterRange: range)
             }
@@ -855,6 +866,15 @@ final class ComposerFieldLink {
 
     func frameInWindow(of range: NSRange) -> CGRect? {
         (textView as? TextArea.EditorView)?.frameInWindow(of: range)
+    }
+
+    // Puts words in place of part of the prompt as if they had been typed there, so one
+    // undo takes them back out. False when there is no field to type into.
+    func replace(_ range: NSRange, with text: String) -> Bool {
+        guard let textView, textView.isEditable,
+              NSMaxRange(range) <= (textView.string as NSString).length else { return false }
+        textView.insertText(text, replacementRange: range)
+        return true
     }
 
     func focus() {
