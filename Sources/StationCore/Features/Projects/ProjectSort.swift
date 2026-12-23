@@ -70,32 +70,49 @@ package struct SidebarSection: Identifiable {
     package var id: String { group?.rawValue ?? "" }
 }
 
-// Grouping splits the rail into kinds; the chosen sort still orders each section.
+// Grouping decides what the rail is a list of. By project and by type both list the
+// projects and workspaces with their sessions under them, the second split into kinds;
+// ungrouped drops the rows and lists every session on its own. The chosen sort still
+// orders each section. The raw values are written to preferences: "flat" is what the
+// project list without headings was saved as before sessions could stand on their own,
+// so it stays the name of that list.
 package enum ProjectGrouping: String, CaseIterable, Identifiable {
-    case flat
+    case byProject = "flat"
     case kind
+    case ungrouped = "sessions"
 
     package var id: String { rawValue }
 
     package var label: String {
         switch self {
-        case .flat: "Ungrouped"
+        case .byProject: "By project"
         case .kind: "By type"
+        case .ungrouped: "Ungrouped"
         }
     }
 
     package var hint: String {
         switch self {
-        case .flat: "Everything in one list"
+        case .byProject: "Sessions under their project"
         case .kind: "Tasks, workspaces and projects"
+        case .ungrouped: "Every session in one list"
         }
     }
 
-    package var icon: String { self == .flat ? "list.bullet" : "square.grid.2x2" }
+    package var icon: String {
+        switch self {
+        case .byProject: "folder"
+        case .kind: "square.grid.2x2"
+        case .ungrouped: "list.bullet"
+        }
+    }
+
+    // Whether the rail lists sessions alone, without the rows they belong to.
+    package var listsSessions: Bool { self == .ungrouped }
 
     package func sections(of items: [SidebarItem]) -> [SidebarSection] {
         switch self {
-        case .flat:
+        case .byProject, .ungrouped:
             return [SidebarSection(group: nil, items: items)]
         case .kind:
             return SidebarGroup.allCases.compactMap { group in
@@ -177,5 +194,20 @@ package enum SessionSort {
     package static func pinnedFirstByLastActivity(_ a: ChatSession, _ b: ChatSession) -> Bool {
         if a.isPinned != b.isPinned { return a.isPinned }
         return a.sidebarDate > b.sidebarDate
+    }
+
+    // The order of the ungrouped rail, where the rail's sort applies to the sessions
+    // themselves. Pinned sessions stay at the top either way, as pinned rows do.
+    package static func ordered(_ sessions: [ChatSession], by sort: ProjectSort) -> [ChatSession] {
+        switch sort {
+        case .lastUsed:
+            return sessions.sorted(by: pinnedFirstByLastActivity)
+        case .name:
+            return sessions.sorted { a, b in
+                if a.isPinned != b.isPinned { return a.isPinned }
+                let order = a.title.localizedCaseInsensitiveCompare(b.title)
+                return order == .orderedSame ? a.sidebarDate > b.sidebarDate : order == .orderedAscending
+            }
+        }
     }
 }

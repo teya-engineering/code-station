@@ -243,8 +243,7 @@ struct AppSidebar: View {
 
     private var projectList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let current = currentItem, isFiltering,
-               !orderedItems.contains(where: { $0.id == current.id }) {
+            if let current = currentItem, isFiltering, isFilteredOut(current) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text("Current \(store.sidebarDestination?.sessionID != nil ? "session" : current.group == .workspaces ? "workspace" : "project") is outside this filter.")
                         .font(Typography.caption)
@@ -274,8 +273,10 @@ struct AppSidebar: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Space.xxl)
                     .padding(.top, Space.xl)
-            } else if orderedItems.isEmpty {
-                Text("Nothing matches \"\(filterQuery)\".")
+            } else if listsSessions ? ungroupedList.visible.isEmpty : orderedItems.isEmpty {
+                Text(isFiltering
+                     ? "Nothing matches \"\(filterQuery)\"."
+                     : "No sessions yet. Choose By project above to start one in a project.")
                     .font(Typography.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -284,7 +285,9 @@ struct AppSidebar: View {
             } else {
                 // Grouped once per redraw, since every row below reads from this.
                 let grouped = groupedSessions
-                let selectedCardID = store.sidebarDestination.flatMap { grouped[$0.containerID]?.selectedCardID }
+                let ungrouped = listsSessions ? ungroupedList : nil
+                let selectedCardID = ungrouped.map(\.selectedCardID)
+                    ?? store.sidebarDestination.flatMap { grouped[$0.containerID]?.selectedCardID }
                 ScrollViewReader { scroller in
                     ScrollView {
                         // Lazy so the rail costs what is on screen rather than what the
@@ -293,21 +296,30 @@ struct AppSidebar: View {
                         // each redraw. That only holds while each card is a row of the stack itself:
                         // a card wrapped in a container is built along with all the rest.
                         LazyVStack(alignment: .leading, spacing: Self.listSpacing) {
-                            ForEach(sections) { section in
-                                if let group = section.group {
-                                    SectionHeading(title: group.title,
-                                                   count: section.items.count,
-                                                   collapsed: isCollapsed(section)) {
-                                        toggleCollapsed(group)
-                                    }
+                            if let ungrouped {
+                                ForEach(ungrouped.visible) { session in
+                                    ungroupedCard(session, in: ungrouped)
+                                        .padding(.top, Space.xs)
+                                        .padding(.leading, Space.xs)
+                                        .transition(.fold)
                                 }
-                                if !isCollapsed(section) {
-                                    ForEach(section.items) { item in
-                                        switch item {
-                                        case .project(let project):
-                                            projectSection(project, list: grouped[project.id] ?? .empty)
-                                        case .workspace(let workspace):
-                                            workspaceSection(workspace, list: grouped[workspace.id] ?? .empty)
+                            } else {
+                                ForEach(sections) { section in
+                                    if let group = section.group {
+                                        SectionHeading(title: group.title,
+                                                       count: section.items.count,
+                                                       collapsed: isCollapsed(section)) {
+                                            toggleCollapsed(group)
+                                        }
+                                    }
+                                    if !isCollapsed(section) {
+                                        ForEach(section.items) { item in
+                                            switch item {
+                                            case .project(let project):
+                                                projectSection(project, list: grouped[project.id] ?? .empty)
+                                            case .workspace(let workspace):
+                                                workspaceSection(workspace, list: grouped[workspace.id] ?? .empty)
+                                            }
                                         }
                                     }
                                 }
@@ -461,6 +473,66 @@ struct AppSidebar: View {
 
     private var sections: [SidebarSection] {
         appSettings.projectGrouping.sections(of: orderedItems)
+    }
+
+    private var listsSessions: Bool { appSettings.projectGrouping.listsSessions }
+
+    // Every session in one list, in the rail's sort. With no row above a card to match,
+    // a filter keeps the sessions whose project or workspace it names as well as the
+    // ones it matches itself, and the session on screen stays wherever it is.
+    private var ungroupedList: SessionList {
+        let all = SessionSort.ordered(store.sidebarSessions, by: appSettings.projectSort)
+        let filter = self.filter
+        let (cards, selectedCardID) = Self.sessionCards(
+            all, selectedID: store.sidebarDestination?.sessionID, swarms: swarms,
+            filtering: filter.isActive)
+        guard filter.isActive else {
+            return SessionList(all: all, cards: cards, visible: cards, selectedCardID: selectedCardID)
+        }
+        let named = Set((store.projects.map(SidebarItem.project)
+                         + store.workspaces.map(SidebarItem.workspace))
+            .filter { matchesName($0, filter) }.map(\.id))
+        let visible = cards.filter { session in
+            filter.matches(session) || named.contains(session.containerID)
+                || session.id == selectedCardID
+        }
+        return SessionList(all: all, cards: cards, visible: visible, selectedCardID: selectedCardID)
+    }
+
+    // A card in the ungrouped list wears its row's colour on its dot and names the row,
+    // since there is no row above it to say where it lives.
+    @ViewBuilder
+    private func ungroupedCard(_ session: ChatSession, in list: SessionList) -> some View {
+        let highlight = store.navigation.sidebarHighlight
+        let highlightedCardID = highlight == store.sidebarDestination?.sessionID
+            ? list.selectedCardID : highlight
+        if let workspaceID = session.workspaceID, let workspace = store.workspace(workspaceID) {
+            sessionCard(session, in: list, highlightedCardID: highlightedCardID,
+                        tint: sidebarRailTint(for: workspace.sidebarAvatar, name: workspace.name,
+                                              monogramTint: Theme.workspaceTint),
+                        branch: workspaceBranch(session),
+                        uncommitted: store.workingDirectories(for: session)
+                            .contains(where: workingTrees.isDirty),
+                        place: workspace.name)
+        } else if let project = store.project(session.projectID) {
+            sessionCard(session, in: list, highlightedCardID: highlightedCardID,
+                        tint: sidebarRailTint(for: project.sidebarAvatar, name: project.name,
+                                              monogramTint: Theme.projectTint(for: project.name)),
+                        branch: branch(session, project: project),
+                        uncommitted: workingTrees.isDirty(folder(session, project: project)),
+                        place: project.name)
+        }
+    }
+
+    // Whether the filter has hidden what is on screen. The ungrouped rail has no rows, so
+    // there it is the session that counts, or the row's sessions when a row is open.
+    private func isFilteredOut(_ current: SidebarItem) -> Bool {
+        guard listsSessions else { return !orderedItems.contains { $0.id == current.id } }
+        let shown = ungroupedList.visible
+        if let sessionID = store.sidebarDestination?.sessionID {
+            return !shown.contains { $0.id == sessionID }
+        }
+        return !shown.contains { $0.containerID == current.id }
     }
 
     // Stable identities make SwiftUI move the existing rows to their sorted positions. The
@@ -810,111 +882,8 @@ struct AppSidebar: View {
         let rows = visible.count + (hidden > 0 ? 1 : 0)
         let rowOf = Dictionary(visible.enumerated().map { ($1.id, $0) }) { first, _ in first }
         ForEach(visible) { session in
-            let selected = session.id == list.selectedCardID
-            let snooze = store.snooze(of: session.id)
-            // A sleeping session is not asking for anyone, however its last turn ended.
-            let finished = store.isUnread(session.id) && snooze == nil
-            // Design has no card of its own, so while it is the side working, this
-            // card is what says so: its light, its line and its time come from there.
-            let live = LiveConversation.of(session.id, store: store, runner: runner)
-                ?? session
-            let state = runner.state(live.id)
-            let busy = state.isBusy || runner.isWorkingBeside(session.id)
-            SidebarRailRow(colour: tint.colour, selectedColour: Theme.accent,
-                           selected: selected, pinned: session.isPinned,
-                           thread: ThreadPhase(busy: busy,
-                                               failed: state.isFailed,
-                                               finished: finished),
-                           threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
-                let lines = swarmLines(of: session)
-                SessionCard(session: session,
-                            worktrees: store.worktreeCoverage(for: session),
-                            selected: selected,
-                            busy: busy,
-                            failed: state.isFailed,
-                            waiting: state == .waiting,
-                            waitIsStale: runner.waitIsStale(live.id),
-                            waitingSince: runner.waitingSince(live.id),
-                            needsInput: runner.question(live.id) != nil
-                                || lines.contains { $0.standing.tone == .needsYou },
-                            finished: finished,
-                            completionActivity: runner.rowActivity(session.id, live: live.id),
-                            snoozed: snooze,
-                            deleteDeadline: cleanup.status.deadline(session.id)?.at,
-                            activity: { [runner, store] in
-                                Self.activity(live, of: session.id, runner: runner, store: store)
-                            },
-                            branch: branch(session),
-                            uncommitted: uncommitted(session),
-                            connected: mobileAccess.isConnected(session: session.id),
-                            isRenaming: renamingID == session.id,
-                            checked: checked(session.id),
-                            foot: !lines.isEmpty ? AnyView(
-                                SidebarSwarmLines(
-                                    lines: lines,
-                                    picked: selected && store.selection == .session(session.id)
-                                        ? swarms?.openRoom(of: session.id)?.id : nil,
-                                    lifted: selected || snooze != nil,
-                                    doing: { [runner, store] id in
-                                        store.session(id).flatMap {
-                                            Self.activity($0, of: id, runner: runner, store: store)
-                                        }
-                                    },
-                                    openSwarm: { openSwarm($0, of: session) },
-                                    openMember: { swarm, row in
-                                        openSwarm(swarm, of: session)
-                                        swarms?.pendingMember = .init(swarm: swarm, name: row.name)
-                                    }))
-                            : nil,
-                            onOpen: {
-                                if picks.isActive {
-                                    picks.click(session.id)
-                                    return
-                                }
-                                store.selectSession(session.id,
-                                                    destination: destination(for: session),
-                                                    revealingInSidebar: false)
-                            },
-                            onWake: { SessionSnoozeMenu.wake(session.id, store: store) },
-                            onDelete: { confirmRemoveSession(session) },
-                            onRename: { name in
-                                store.renameSession(session.id, to: name)
-                                renamingID = nil
-                            },
-                            onCancelRename: { renamingID = nil })
-                    .sidebarRevealGlow(highlightedCardID == session.id)
-                    .sidebarCleanupMark(cleanupMark(session.id))
-            }
-            .sidebarDrag(session.id,
-                         reorders: canReorder,
-                         drags: canReorder,
-                         drag: Bindable(carry).drag,
-                         onMove: { dropSession($0, beside: session.id, after: $1, in: sessions) })
-            .id(session.id)
-            .background {
-                if selected {
-                    GeometryReader { _ in
-                        Color.clear.preference(key: SidebarRenderedSessionsKey.self,
-                                               value: [session.id])
-                    }
-                }
-            }
-            .onPressAndHold { beginSelection(with: session.id) }
-            .appContextMenu {
-                if picks.isActive { return selectionMenu(adding: session.id) }
-                return [.item(session.isPinned ? "Unpin" : "Pin",
-                       icon: session.isPinned ? "pin.slash" : "pin") {
-                     store.setPinned(!session.isPinned, forSession: session.id)
-                 },
-                 SessionUnread.menuEntry(for: session.id, store: store)]
-                 + SessionSnoozeMenu.entries(for: session, store: store, dialogs: dialogs)
-                 + [.item("Rename…") { renamingID = session.id },
-                 SessionTitle.menuEntry(for: session.id, runner: runner, store: store),
-                 .separator,
-                 .item("Delete session", kind: .destructive) {
-                     confirmRemoveSession(session)
-                 }]
-            }
+            sessionCard(session, in: list, highlightedCardID: highlightedCardID, tint: tint,
+                        branch: branch(session), uncommitted: uncommitted(session))
             .sidebarRailSegment(colour: tint.colour,
                                 isFirst: session.id == visible.first?.id,
                                 isLast: hidden == 0 && session.id == visible.last?.id,
@@ -932,6 +901,120 @@ struct AppSidebar: View {
                                 stackSpacing: Self.listSpacing)
             .sidebarRailGather(in: containerID, row: rows - 1, of: rows)
             .transition(.fold)
+        }
+    }
+
+    // One session's card with its dot, menu and drag, as drawn in a row's rail or in the
+    // ungrouped list. It can be dragged among the other cards of the same list.
+    @ViewBuilder
+    private func sessionCard(_ session: ChatSession, in list: SessionList, highlightedCardID: UUID?,
+                             tint: Theme.ProjectTint, branch: String?, uncommitted: Bool,
+                             place: String? = nil) -> some View {
+        let selected = session.id == list.selectedCardID
+        let snooze = store.snooze(of: session.id)
+        // A sleeping session is not asking for anyone, however its last turn ended.
+        let finished = store.isUnread(session.id) && snooze == nil
+        // Design has no card of its own, so while it is the side working, this
+        // card is what says so: its light, its line and its time come from there.
+        let live = LiveConversation.of(session.id, store: store, runner: runner)
+            ?? session
+        let state = runner.state(live.id)
+        let busy = state.isBusy || runner.isWorkingBeside(session.id)
+        SidebarRailRow(colour: tint.colour, selectedColour: Theme.accent,
+                       selected: selected, pinned: session.isPinned,
+                       thread: ThreadPhase(busy: busy,
+                                           failed: state.isFailed,
+                                           finished: finished),
+                       threadEndedCleanly: runner.lastTurnEnding(live.id)?.outcome == .finished) {
+            let lines = swarmLines(of: session)
+            SessionCard(session: session,
+                        worktrees: store.worktreeCoverage(for: session),
+                        selected: selected,
+                        busy: busy,
+                        failed: state.isFailed,
+                        waiting: state == .waiting,
+                        waitIsStale: runner.waitIsStale(live.id),
+                        waitingSince: runner.waitingSince(live.id),
+                        needsInput: runner.question(live.id) != nil
+                            || lines.contains { $0.standing.tone == .needsYou },
+                        finished: finished,
+                        completionActivity: runner.rowActivity(session.id, live: live.id),
+                        snoozed: snooze,
+                        deleteDeadline: cleanup.status.deadline(session.id)?.at,
+                        activity: { [runner, store] in
+                            Self.activity(live, of: session.id, runner: runner, store: store)
+                        },
+                        branch: branch,
+                        uncommitted: uncommitted,
+                        connected: mobileAccess.isConnected(session: session.id),
+                    place: place,
+                        isRenaming: renamingID == session.id,
+                        checked: checked(session.id),
+                        foot: !lines.isEmpty ? AnyView(
+                            SidebarSwarmLines(
+                                lines: lines,
+                                picked: selected && store.selection == .session(session.id)
+                                    ? swarms?.openRoom(of: session.id)?.id : nil,
+                                lifted: selected || snooze != nil,
+                                doing: { [runner, store] id in
+                                    store.session(id).flatMap {
+                                        Self.activity($0, of: id, runner: runner, store: store)
+                                    }
+                                },
+                                openSwarm: { openSwarm($0, of: session) },
+                                openMember: { swarm, row in
+                                    openSwarm(swarm, of: session)
+                                    swarms?.pendingMember = .init(swarm: swarm, name: row.name)
+                                }))
+                        : nil,
+                        onOpen: {
+                            if picks.isActive {
+                                picks.click(session.id)
+                                return
+                            }
+                            store.selectSession(session.id,
+                                                destination: destination(for: session),
+                                                revealingInSidebar: false)
+                        },
+                        onWake: { SessionSnoozeMenu.wake(session.id, store: store) },
+                        onDelete: { confirmRemoveSession(session) },
+                        onRename: { name in
+                            store.renameSession(session.id, to: name)
+                            renamingID = nil
+                        },
+                        onCancelRename: { renamingID = nil })
+                .sidebarRevealGlow(highlightedCardID == session.id)
+                .sidebarCleanupMark(cleanupMark(session.id))
+        }
+        .sidebarDrag(session.id,
+                     reorders: canReorder,
+                     drags: canReorder,
+                     drag: Bindable(carry).drag,
+                     onMove: { dropSession($0, beside: session.id, after: $1, in: list.cards) })
+        .id(session.id)
+        .background {
+            if selected {
+                GeometryReader { _ in
+                    Color.clear.preference(key: SidebarRenderedSessionsKey.self,
+                                           value: [session.id])
+                }
+            }
+        }
+        .onPressAndHold { beginSelection(with: session.id) }
+        .appContextMenu {
+            if picks.isActive { return selectionMenu(adding: session.id) }
+            return [.item(session.isPinned ? "Unpin" : "Pin",
+                   icon: session.isPinned ? "pin.slash" : "pin") {
+                 store.setPinned(!session.isPinned, forSession: session.id)
+             },
+             SessionUnread.menuEntry(for: session.id, store: store)]
+             + SessionSnoozeMenu.entries(for: session, store: store, dialogs: dialogs)
+             + [.item("Rename…") { renamingID = session.id },
+             SessionTitle.menuEntry(for: session.id, runner: runner, store: store),
+             .separator,
+             .item("Delete session", kind: .destructive) {
+                 confirmRemoveSession(session)
+             }]
         }
     }
 
@@ -1092,6 +1175,9 @@ struct AppSidebar: View {
     // fade plays for see-more the same as for a session arriving or leaving.
     private func visibilityKey(_ grouped: [UUID: SessionList]) -> [UUID: Int] {
         var key: [UUID: Int] = [:]
+        // The ungrouped rail draws every card, so what is drawn changes with what exists,
+        // which the order key already follows.
+        guard !listsSessions else { return key }
         for project in store.projects where isExpanded(project) {
             key[project.id] = grouped[project.id]?.visible.count ?? 0
         }
@@ -1122,7 +1208,8 @@ struct AppSidebar: View {
         // The card is created by the same change that asked for this, so the list has to be
         // laid out again before there is anything to scroll to.
         await Task.yield()
-        guard !Task.isCancelled, expansion[destination.containerID] != false else { return }
+        guard !Task.isCancelled, listsSessions || expansion[destination.containerID] != false
+        else { return }
         if !renderedSessions.ids.contains(cardID) {
             // A card far down an unfolded list is not built until it is near the screen,
             // so scrolling to its row is what builds it, and the scroll below settles it
@@ -1404,6 +1491,12 @@ struct AppSidebar: View {
     // uncommitted work in one of them is what brings its card back into view.
     private var watchedFolders: Set<String> {
         var folders: Set<String> = []
+        if listsSessions {
+            for session in ungroupedList.visible {
+                folders.formUnion(workingFolders(of: session, in: session.containerID))
+            }
+            return folders
+        }
         let grouped = groupedSessions
         let dynamic = appSettings.sidebarSessionLimit == .dynamic
         let containers = store.projects.filter(isExpanded).map(\.id)

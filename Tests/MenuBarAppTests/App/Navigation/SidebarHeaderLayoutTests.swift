@@ -73,7 +73,7 @@ private struct SidebarHeaderProbe: View {
             SidebarFilterBar(box: $box, focused: $focused,
                              openCommandPalette: {}, showsShortcutHint: true)
             SidebarArrangementBar(sort: .constant(alphabetical ? .name : .lastUsed),
-                                  grouping: .constant(alphabetical ? .kind : .flat))
+                                  grouping: .constant(alphabetical ? .kind : .byProject))
         }
         .background(Theme.sidebar)
         .onAppear {

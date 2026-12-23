@@ -317,7 +317,7 @@ struct AppPathsTests {
         #expect(second.oldSessionDays == OldSessions.defaultDays)
         #expect(second.skillsRefreshInterval == .fiveDays)
         #expect(second.projectSort == .name)
-        #expect(second.projectGrouping == .flat)
+        #expect(second.projectGrouping == .byProject)
         #expect(second.terminalBundleID == nil)
         #expect(second.appearance == .system)
         #expect(second.textSize == .standard)
@@ -328,7 +328,7 @@ struct AppPathsTests {
         first.oldSessionDays = 21
         first.skillsRefreshInterval = .thirtyDays
         first.projectSort = .name
-        first.projectGrouping = .flat
+        first.projectGrouping = .byProject
         first.terminalBundleID = "com.example.UpdatedTerminal"
         first.appearance = .light
         first.textSize = .small
@@ -340,7 +340,7 @@ struct AppPathsTests {
         #expect(Preferences.oldSessionDays.read(in: firstDefaults) == 21)
         #expect(Preferences.skillsRefreshInterval.read(in: firstDefaults) == .thirtyDays)
         #expect(Preferences.projectSort.read(in: firstDefaults) == .name)
-        #expect(Preferences.projectGrouping.read(in: firstDefaults) == .flat)
+        #expect(Preferences.projectGrouping.read(in: firstDefaults) == .byProject)
         #expect(Preferences.terminalBundleID(in: firstDefaults)
                 == "com.example.UpdatedTerminal")
         #expect(Preferences.appearance.read(in: firstDefaults) == .light)
@@ -353,7 +353,7 @@ struct AppPathsTests {
         #expect(restoredSecond.oldSessionDays == OldSessions.defaultDays)
         #expect(restoredSecond.skillsRefreshInterval == .fiveDays)
         #expect(restoredSecond.projectSort == .name)
-        #expect(restoredSecond.projectGrouping == .flat)
+        #expect(restoredSecond.projectGrouping == .byProject)
         #expect(restoredSecond.terminalBundleID == nil)
         #expect(restoredSecond.appearance == .system)
         #expect(restoredSecond.textSize == .standard)
