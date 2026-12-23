@@ -217,8 +217,13 @@ struct HomeView: View {
                                          handler: { open(live) })
                             }, prompt: "Find a session", noResults: "No sessions match your search.")]
                         }
+                        .transition(.fadeIn)
                 }
             }
+            // The row keeps the button's height while it is hidden, so the cards below
+            // do not shift when the first session starts or the last one goes.
+            .frame(minHeight: ControlHeight.md)
+            .motion(Motion.reveal, value: standing.sessions.isEmpty)
             if !standing.resumable.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: Space.lg)], spacing: Space.lg) {
                     ForEach(standing.resumable.prefix(6)) { live in
