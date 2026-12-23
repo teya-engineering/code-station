@@ -164,6 +164,9 @@ package enum Git {
     // Keeps a repository's own diff drivers from running, so a diff is always git's own
     // output.
     package static let plainDiff = ["--no-ext-diff", "--no-textconv"]
+    // A patch the app reads names its sides a/ and b/, whatever diff.noprefix or
+    // diff.mnemonicPrefix the user has set.
+    package static let patchPrefixes = ["--src-prefix=a/", "--dst-prefix=b/"]
 
     // The branch HEAD is on. Fails without a message on a detached head, which is on none.
     package static func currentBranch(_ tool: Tool, in directory: URL) -> Output {

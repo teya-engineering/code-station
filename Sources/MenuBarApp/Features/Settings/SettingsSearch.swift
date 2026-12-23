@@ -15,6 +15,7 @@ enum SettingsSearchTarget: String, Hashable {
     case sessionsMemory
     case sessionsOldSessions
     case sessionsOrphanedWorktrees
+    case sessionsBuildOutput
     case appearanceTheme
     case appearanceSunlight
     case appearanceCursorEffects
@@ -97,6 +98,8 @@ enum SettingsSearchIndex {
                "count old after days age kept keep wait deadline force delete rule condition auto-delete delete automatically on their own review clear stale cleanup design saved work uncommitted unpushed commits ask me first confirm unread snoozed park"),
         result("Orphaned worktrees", .sessions, .sessionsOrphanedWorktrees,
                "git checkout prune automatically treat like old sessions no session disk cleanup uncommitted branch"),
+        result("Build files", .sessions, .sessionsBuildOutput,
+               "clear idle worktrees disk space free swift package .build output cache rebuild cleanup"),
         result("Theme", .appearance, .appearanceTheme,
                "appearance system light dark macos"),
         result("Sunlight", .appearance, .appearanceSunlight,

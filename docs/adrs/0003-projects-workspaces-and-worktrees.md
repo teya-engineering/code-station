@@ -34,6 +34,7 @@ Removing a project from the app takes it out of every workspace that held it and
 
 - Sessions can run side by side on the same repository without sharing a checkout.
 - Worktrees take disk space, so the app removes a session's own worktrees with the session and cleans up any it finds left behind. A borrowed worktree is left for whoever made it.
+- The history the agents kept for a worktree goes with the worktree, since no one can resume a conversation once its folder is gone. Claude Code files history by folder and keeps it for a month, so its folder is removed. Codex never deletes a thread on its own and keeps its history in databases of its own, so Codex is asked through its app server to delete every thread filed under the worktree, including helper runs and review subagents. History for any other folder, such as a project's own, is never touched.
 - A conversation can grow to cover another project without losing its history or changing other sessions in the workspace.
 - A workspace needs only a name, so the same screens serve a question with no code behind it, one project, or a change across several.
 - A folder can be a plain folder in a workspace and later become a project. It keeps its identity, so the workspaces and sessions that use it carry on.

@@ -24,11 +24,27 @@ final class TestPreferences {
     let store: UserDefaults = scratchDefaults()
 }
 
-// Defaults for one test, kept in memory. A named suite goes through the system's
-// preferences service, which writes a plist into ~/Library/Preferences for every suite a
-// test has ever written to and puts it back if it is deleted. Use a named suite only
-// where the test is about what reaches disk.
+// Defaults for one test, kept in memory. A suite named the usual way goes through the
+// system's preferences service, which leaves a plist in ~/Library/Preferences for every
+// suite a test has ever touched. Removing the domain only empties the file, and deleting
+// the file only brings it back. Where a test is about what reaches disk, such as reading
+// a whole domain by name, use ScratchDefaultsDomains instead.
 func scratchDefaults() -> UserDefaults { MemoryDefaults() }
+
+// Real defaults domains that live in a throwaway folder rather than in
+// ~/Library/Preferences. A suite named by a full path is stored at that path, and it
+// reads, writes and removes like any other, so the folder going takes every domain with it.
+final class ScratchDefaultsDomains: @unchecked Sendable {
+    private let folder = ScratchDirectory(prefix: "defaults")
+
+    func domain(_ name: String) -> String {
+        folder.path(name).path
+    }
+
+    func store(_ domain: String) throws -> UserDefaults {
+        try #require(UserDefaults(suiteName: domain))
+    }
+}
 
 // UserDefaults reads and writes every typed value through these three, so overriding
 // them is enough to keep the whole store off disk.

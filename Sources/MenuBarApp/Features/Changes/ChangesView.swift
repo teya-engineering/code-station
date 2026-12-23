@@ -1117,24 +1117,26 @@ struct ChangesView: View {
     func confirmDiscard(_ files: [GitChange]) {
         guard !model.busy, let file = files.first else { return }
         let root = repoRoot
-        let allUntracked = files.allSatisfy(\.isUntracked)
+        let noneCommitted = files.allSatisfy(\.hasNoCommittedVersion)
         var rows = files.map { file in
             Dialog.Impact.Row(title: file.path, detail: file.isUntracked
                 ? "This untracked file will be moved to the Trash."
-                : "Uncommitted changes will be removed. The file returns to its last committed state.")
+                : file.hasNoCommittedVersion
+                    ? "This file was never committed. It will be unstaged and moved to the Trash."
+                    : "Uncommitted changes will be removed. The file returns to its last committed state.")
         }
         rows.append(.init(title: "Your commits and other changed files",
                           detail: "Your saved history and changes in other files stay.", kept: true))
-        if !allUntracked {
+        if !noneCommitted {
             rows.append(.init(title: "The last committed versions",
                               detail: "Tracked files are restored from the last commit.", kept: true))
         }
         dialogs.show(.impact(files.count > 1 ? "Discard changes in \(files.count) files?"
-                : (file.isUntracked ? "Move this file to the Trash?" : "Discard changes?"),
+                : (file.hasNoCommittedVersion ? "Move this file to the Trash?" : "Discard changes?"),
             subject: .init(name: repositoryName), rows: rows,
-            warning: allUntracked ? "Git has no copy of these files. They can be restored from the Trash until it is emptied."
+            warning: noneCommitted ? "Git has no copy of these files. They can be restored from the Trash until it is emptied."
                 : "Discarded uncommitted changes in tracked files cannot be restored from Git.",
-            action: allUntracked ? "Move to Trash" : "Discard changes") {
+            action: noneCommitted ? "Move to Trash" : "Discard changes") {
                 perform("Discarding…", failure: "Could not discard changes") {
                     await GitActions.discard(files, at: root)
                 }

@@ -664,8 +664,10 @@ struct MessageSegment: Identifiable, Equatable {
     var isTrace: Bool { isCode && language == TranscriptTraceSpec.fenceLanguage }
     var isLogs: Bool { isCode && language == TranscriptLogsSpec.fenceLanguage }
     var isMermaid: Bool { isCode && language?.lowercased() == "mermaid" }
+    var isLead: Bool { isCode && language == TroubleshootLeadSpec.fenceLanguage }
+    var isDiagnosis: Bool { isCode && language == TroubleshootDiagnosisSpec.fenceLanguage }
     // A block the app draws rather than prints.
-    var isDrawn: Bool { isChart || isTrace || isLogs || isMermaid }
+    var isDrawn: Bool { isChart || isTrace || isLogs || isMermaid || isLead || isDiagnosis }
 
     // Where reading a text can pick up again: just past the line that closed its last
     // fence, with what was read up to there. A streaming reply only grows at its end, so

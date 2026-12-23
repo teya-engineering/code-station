@@ -18,7 +18,7 @@ An agent that diagnoses a problem reads metrics, traces and logs, and then has t
 
 **Blocks are capped.** Each kind has a limit on series, points, spans or lines, so a reply never costs more than the answer it supports. The agent is told to sample or pick, and to say how much it left out.
 
-**The agent learns the contract from the app.** The shape of each block is told to the agent as text, with an example, and that text lives beside the parser that reads the block. Every session is told about charts. A diagnosis is also told about traces and logs. `TranscriptChartSpec` and `TranscriptEvidenceBlocks` are the places to look.
+**The agent learns the contract from the app.** The shape of each block is told to the agent as text, with an example, and that text lives beside the parser that reads the block. Every session is told about charts. A diagnosis is also told about traces and logs, and about the blocks that keep its case board: leads ([ADR 0019](0019-troubleshoot-leads.md)) and the diagnosis ([ADR 0020](0020-diagnosis-block.md)). Those two are not evidence. They say what the evidence is for. `TranscriptChartSpec` and `TranscriptEvidenceBlocks` are the places to look.
 
 **Volume is only shown when the app holds the whole result.** The strip of log volume above a list of lines is counted from a full query result the agent's tool returned. Lines the agent picked for a `logs` block get no strip, since the lines left out are the ones that would say how busy the log was.
 

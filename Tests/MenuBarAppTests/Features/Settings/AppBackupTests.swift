@@ -6,11 +6,12 @@ import Testing
 struct AppBackupTests {
     private let oldMac = ScratchDirectory(prefix: "backup-old-mac")
     private let newMac = ScratchDirectory(prefix: "backup-new-mac")
-    private let oldDomain = "code-station-backup-old-\(UUID().uuidString)"
-    private let newDomain = "code-station-backup-new-\(UUID().uuidString)"
+    private let domains = ScratchDefaultsDomains()
+    private var oldDomain: String { domains.domain("old-mac") }
+    private var newDomain: String { domains.domain("new-mac") }
 
     private func preferences(_ domain: String) throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: domain))
+        try domains.store(domain)
     }
 
     private func writeIndex(_ index: ProjectPersistence.Index, to url: URL) throws {
@@ -39,10 +40,6 @@ struct AppBackupTests {
 
     @Test func carriesChoicesAndFilesButNotWhatBelongsToThisMac() throws {
         let old = try preferences(oldDomain)
-        defer {
-            old.removePersistentDomain(forName: oldDomain)
-            UserDefaults().removePersistentDomain(forName: newDomain)
-        }
         old.set("dark", forKey: "appearance")
         old.set(true, forKey: "opensWorkingSetByDefault")
         old.set([UUID().uuidString: true], forKey: "workingSetVisibility")
@@ -205,7 +202,6 @@ struct AppBackupTests {
     }
 
     @MainActor @Test func importedShortcutsFollowAnExistingProjectAtTheSamePath() throws {
-        defer { UserDefaults().removePersistentDomain(forName: newDomain) }
         let existing = Project(name: "api", path: "/Users/me/api")
         let imported = Project(name: "api", path: existing.path)
         let url = newMac.path("projects.json")
@@ -264,7 +260,6 @@ struct AppBackupTests {
     // Older backups can hold files the app no longer reads, such as a team settings
     // file. Those are left out rather than written into the data folder.
     @Test func leavesOutFilesNoPartOwns() throws {
-        defer { UserDefaults().removePersistentDomain(forName: newDomain) }
         let backup = AppBackup(createdAt: .now, files: ["shortcuts.json": Data("saved".utf8),
                                                         "site-defaults.json": Data("{}".utf8)])
         try backup.apply(support: newMac.url, projectsURL: newMac.path("projects.json"),
@@ -275,7 +270,6 @@ struct AppBackupTests {
     }
 
     @Test func aStagedImportIsAppliedOnceAtLaunch() throws {
-        defer { UserDefaults().removePersistentDomain(forName: newDomain) }
         let backup = AppBackup(createdAt: .now, files: ["shortcuts.json": Data("saved".utf8)])
         try AppBackup.stage(backup, support: newMac.url)
         #expect(AppBackup.pending(support: newMac.url)?.files == backup.files)

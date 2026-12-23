@@ -307,6 +307,14 @@ struct MarkdownProse<Code: View>: View {
             } else if segment.isMermaid {
                 TranscriptMermaidBlock(segment: segment)
                     .transition(.fadeIn)
+            } else if segment.isLead {
+                TranscriptLeadBlock(segment: segment)
+                    .equatable()
+                    .transition(.fadeIn)
+            } else if segment.isDiagnosis {
+                TranscriptDiagnosisBlock(segment: segment)
+                    .equatable()
+                    .transition(.fadeIn)
             } else if segment.isCode {
                 codeBlock(segment)
                     .transition(.fadeIn)

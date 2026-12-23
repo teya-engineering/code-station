@@ -29,7 +29,7 @@ package final class ClaudeCodeManager: AgentServerRegistry {
     // What `claude mcp list` last said about each server it reached for. Kept between
     // sheet openings, since a full check takes a few seconds.
     package private(set) var health: [String: AgentConfiguredServer.Health] = [:]
-    private var isCheckingAll = false
+    package private(set) var isCheckingAll = false
     package private(set) var checkedAt: Date?
     package let serverWork = AgentServerWork()
 

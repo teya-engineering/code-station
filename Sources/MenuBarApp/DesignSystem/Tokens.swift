@@ -294,6 +294,49 @@ enum ReviewMetrics {
     static let findingsListWidth: CGFloat = 280
 }
 
+// A case board: the brief's two columns, the board's leads beside their evidence, the
+// diagnosis report and its side column, and the parts each is built from.
+enum CaseMetrics {
+    // The widest a page of the case runs, and the width under which its side column
+    // drops below the main one.
+    static let briefWidth: CGFloat = 1040
+    static let reportWidth: CGFloat = 1080
+    static let columns: CGFloat = 860
+    static let kitWidth: CGFloat = 384
+    static let leadsWidth: CGFloat = 332
+    static let reportSide: CGFloat = 360
+    static let problemHeight: CGFloat = 174
+    // The status mark a kit row, a lead and a ruled-out row share.
+    static let mark: CGFloat = 14
+    static let markLine: CGFloat = 1.5
+    static let markDot: CGFloat = 6
+    static let kitLabel: CGFloat = 76
+    static let rail: CGFloat = 3
+    // An evidence stub: its number, its kind tile, its thumbnail and its row.
+    static let stubHeight: CGFloat = 48
+    static let stubNumber: CGFloat = 18
+    static let stubThumb = CGSize(width: 64, height: 26)
+    static let stubColumn: CGFloat = 280
+    // The timeline: the column of lane names, the rail of flags, a lane, the row of
+    // evidence marks and a mark on it.
+    static let timelineLabel: CGFloat = 132
+    static let timelineFlag: CGFloat = 18
+    static let timelineFlagRows = 2
+    static let timelineLane: CGFloat = 34
+    static let timelineMarks: CGFloat = 26
+    static let timelineMark: CGFloat = 18
+    static let timelineAxis: CGFloat = 16
+    static let timelineLine: CGFloat = 1.5
+    // A drag shorter than this is a click that missed, not a stretch to ask about.
+    static let timelineDrag: CGFloat = 6
+    // The diagnosis: a figure of the chain, a step's number and the bars of the meter
+    // that says how sure the agent is.
+    static let figureWidth: CGFloat = 150
+    static let stepNumber: CGFloat = 22
+    static let sureBar = CGSize(width: 22, height: 6)
+    static let popover: CGFloat = 320
+}
+
 // A page of a swarm's room, such as its brief or its handover: the widest it runs and its
 // gutters, the width under which its side column drops below the main one, the side
 // column, the widths and height under which it tightens, and the readers it opens.

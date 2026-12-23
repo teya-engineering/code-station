@@ -858,6 +858,32 @@ struct SecondOpinionTests {
         #expect(SecondOpinion.newLines(in: patches[0].text)[1] == "new")
     }
 
+    @Test func aSplitPatchNamesFilesThatGitQuotesOrPads() {
+        let text = """
+        diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"
+        --- "a/caf\\303\\251.txt"
+        +++ "b/caf\\303\\251.txt"
+        @@ -1 +1 @@
+        -a
+        +b
+        diff --git a/gone me.txt b/gone me.txt
+        deleted file mode 100644
+        --- a/gone me.txt\t
+        +++ /dev/null
+        @@ -1 +0,0 @@
+        -a
+        diff --git a/with space.txt b/with space.txt
+        --- a/with space.txt\t
+        +++ b/with space.txt\t
+        @@ -1 +1 @@
+        -a
+        +b
+        """
+        let patches = SecondOpinion.split(text, root: "/repo")
+        #expect(patches.map(\.path) == ["café.txt", "gone me.txt", "with space.txt"])
+        #expect(patches.map(\.deleted) == [false, true, false])
+    }
+
     @Test func aLaneSaysWhatTheReviewerIsReading() {
         func tool(_ name: String, _ input: String) -> ToolUse { ToolUse(id: "1", name: name, input: input) }
         #expect(SecondOpinion.activity(for: tool("Read", #"{"file_path":"/repo/Sources/App.swift"}"#)) == "Reading App.swift")

@@ -169,7 +169,7 @@ struct DockerDeletion {
         bytes > 0 ? "\(kind.amount(going.count)), \(DockerSize.text(bytes))" : kind.amount(going.count)
     }
 
-    private static func names(_ labels: [String]) -> String {
+    static func names(_ labels: [String]) -> String {
         let shown = labels.prefix(6).joined(separator: ", ")
         return labels.count > 6 ? "\(shown) and \(labels.count - 6) more" : shown
     }
@@ -179,6 +179,128 @@ struct DockerDeletion {
         let title: String
         let detail: String
         var kept = false
+    }
+}
+
+// Why docker would not remove something, read from its own words. Engines word the same
+// refusal differently, so each case matches the phrases Docker and Podman use.
+enum DockerRefusal: Hashable {
+    // Podman keeps containers that only its storage knows about, left by a build or a
+    // run that stopped part way. `ps -a` never lists them, so the image looks unused.
+    case hiddenContainer
+    case stoppedContainer
+    case runningContainer
+    case otherTags
+    case childImages
+    case inUse
+    case other(String)
+
+    init(_ message: String) {
+        let text = message.lowercased()
+        if text.contains("external containers") {
+            self = .hiddenContainer
+        } else if text.contains("dependent child images") {
+            self = .childImages
+        } else if text.contains("cannot be forced") || text.contains("running container") {
+            self = .runningContainer
+        } else if text.contains("multiple repositories") {
+            self = .otherTags
+        } else if text.contains("must force") || text.contains("must be forced") {
+            self = text.contains("container") ? .stoppedContainer : .otherTags
+        } else if text.contains("in use") || text.contains("active endpoints") {
+            self = .inUse
+        } else {
+            self = .other(Self.plain(message))
+        }
+    }
+
+    var canForce: Bool {
+        switch self {
+        case .hiddenContainer, .stoppedContainer, .otherTags: true
+        default: false
+        }
+    }
+
+    // The sentence shown above the names it refused. The way through by force is only
+    // mentioned when the dialog offers it.
+    func explanation(_ count: Int, offersForce: Bool) -> String {
+        let them = count == 1 ? "it" : "them"
+        switch self {
+        case .hiddenContainer:
+            return "The engine still holds \(count == 1 ? "this image" : "these images") for containers it does not list, "
+                + "usually left over from a build or run that stopped part way."
+                + (offersForce ? " Force delete removes those containers too." : "")
+        case .stoppedContainer:
+            return "A stopped container still uses \(them). Delete the container first"
+                + (offersForce ? ", or force delete." : ".")
+        case .runningContainer:
+            return "A running container uses \(them). Stop and delete the container first."
+        case .otherTags:
+            return "Other tags point to the same image." + (offersForce ? " Force delete removes them all." : "")
+        case .childImages:
+            return "Other images are built on top of \(them). Delete those first."
+        case .inUse:
+            return "Something still uses \(them). Delete what uses \(them) first."
+        case .other(let message):
+            return message
+        }
+    }
+
+    // Docker starts every complaint with the same prefix, and Podman often repeats the
+    // item's name in front of it. Neither says anything the dialog does not already show.
+    private static func plain(_ message: String) -> String {
+        var text = message.trimmed
+        if let range = text.range(of: "Error response from daemon:") {
+            text = String(text[range.upperBound...])
+        }
+        if text.hasPrefix("Error: ") { text = String(text.dropFirst("Error: ".count)) }
+        text = text.trimmed
+        guard let first = text.first else { return message.trimmed }
+        return first.uppercased() + text.dropFirst()
+    }
+}
+
+// What a deletion did when docker refused part of it. Docker's own text repeats the full
+// name and IDs for every item, so a batch refused for one cause reads as a wall; grouped
+// by cause it becomes one sentence and a list of names.
+struct DockerDeletionReport {
+    let title: String
+    let message: String
+    // The refused items that a forced removal would get through.
+    let forcible: [DockerDeletion.Item]
+
+    init(kind: DockerKind, going: [DockerDeletion.Item], failures: [String: String], offersForce: Bool = true) {
+        let deleted = going.filter { failures[$0.id] == nil }
+        let failed = going.filter { failures[$0.id] != nil }
+        title = deleted.isEmpty
+            ? (failed.count == 1 ? "Could not delete \"\(failed[0].label)\"" : "Could not delete \(kind.amount(failed.count))")
+            : "Deleted \(deleted.count) of \(kind.amount(going.count))"
+
+        var groups: [(refusal: DockerRefusal, items: [DockerDeletion.Item])] = []
+        for item in failed {
+            let refusal = DockerRefusal(failures[item.id] ?? "")
+            if let index = groups.firstIndex(where: { $0.refusal == refusal }) {
+                groups[index].items.append(item)
+            } else {
+                groups.append((refusal, [item]))
+            }
+        }
+
+        let canForce = offersForce && kind == .images
+        var paragraphs: [String] = []
+        if !deleted.isEmpty {
+            let freed = deleted.reduce(0) { $0 + $1.bytes }
+            paragraphs.append("Deleted " + DockerDeletion.names(deleted.map(\.label))
+                              + (freed > 0 ? ", freeing \(DockerSize.text(freed))." : "."))
+        }
+        for group in groups {
+            let explanation = group.refusal.explanation(group.items.count, offersForce: canForce)
+            // With one item the title already names it.
+            let names = failed.count == 1 ? [] : group.items.map { "• \($0.label)" }
+            paragraphs.append(([explanation] + names).joined(separator: "\n"))
+        }
+        message = paragraphs.joined(separator: "\n\n")
+        forcible = canForce ? groups.filter(\.refusal.canForce).flatMap(\.items) : []
     }
 }
 

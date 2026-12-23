@@ -2,20 +2,24 @@ import Foundation
 import StationCore
 
 // What a brief already names, read off its text as it is typed: the trace ids, a time, the
-// projects it mentions and a version. Showing them back under the editor is what tells the
-// person a pasted id or link was understood before the brief is sent. Nothing here changes
-// the brief; the agent still reads the words as they were written.
+// projects it mentions, a version and a deployment. Marking them in the text and listing
+// them under the editor is what tells the person a pasted id or link was understood before
+// the brief is sent. Nothing here changes the brief; the agent still reads the words as
+// they were written.
 enum TroubleshootRecognised {
     enum Kind: Equatable {
         case trace
         case time
         case projects
         case version
+        case environment
     }
 
     struct Detail: Identifiable, Equatable {
         let kind: Kind
         let label: String
+        // Where the words stand in the text, so the editor can mark them in place.
+        var ranges: [NSRange] = []
 
         var id: String { label }
 
@@ -25,24 +29,87 @@ enum TroubleshootRecognised {
             case .time: "clock"
             case .projects: "shippingbox"
             case .version: "tag"
+            case .environment: "globe"
             }
         }
     }
 
-    static func details(in text: String, projects: [String] = []) -> [Detail] {
+    static func details(in text: String, projects: [String] = [],
+                        environments: [TroubleshootEnvironment] = []) -> [Detail] {
+        let whole = text as NSString
         var found: [Detail] = []
         for traceID in TraceInput.traceIDs(in: text) {
-            found.append(Detail(kind: .trace, label: "Trace " + shortened(traceID)))
+            found.append(Detail(kind: .trace, label: "Trace " + shortened(traceID),
+                                ranges: ranges(of: traceID, in: whole)))
         }
-        if let time = timeWindow(in: text) {
-            found.append(Detail(kind: .time, label: time))
+        if let match = text.firstMatch(of: timePattern), let time = timeWindow(in: text) {
+            found.append(Detail(kind: .time, label: time, ranges: [NSRange(match.range, in: text)]))
         }
         let named = projects.filter { !$0.isEmpty && text.localizedCaseInsensitiveContains($0) }
         if !named.isEmpty {
-            found.append(Detail(kind: .projects, label: named.joined(separator: ", ")))
+            found.append(Detail(kind: .projects, label: named.joined(separator: ", "),
+                                ranges: named.flatMap { ranges(of: $0, in: whole) }))
         }
         if let version = text.firstMatch(of: versionPattern) {
-            found.append(Detail(kind: .version, label: "Version \(version.output.1)"))
+            found.append(Detail(kind: .version, label: "Version \(version.output.1)",
+                                ranges: [NSRange(version.output.1.startIndex..<version.output.1.endIndex, in: text)]))
+        }
+        if let place = environment(in: text, environments: environments) {
+            found.append(Detail(kind: .environment, label: place.environment.title, ranges: [place.range]))
+        }
+        return found
+    }
+
+    // Every stretch of the text that was recognised, for the editor to mark.
+    static func marks(in text: String, projects: [String] = [],
+                      environments: [TroubleshootEnvironment] = []) -> [NSRange] {
+        details(in: text, projects: projects, environments: environments).flatMap(\.ranges)
+    }
+
+    // The first version written in the text, which the agent is told to compare with the
+    // release before it.
+    static func version(in text: String) -> String? {
+        text.firstMatch(of: versionPattern).map { String($0.output.1) }
+    }
+
+    // The first deployment the text names, by the name it goes by, its title, or the
+    // usual long and short words for it. The earliest one written wins, since that is
+    // where the person said the problem is.
+    static func environment(in text: String,
+                            environments: [TroubleshootEnvironment]) -> (environment: TroubleshootEnvironment, range: NSRange)? {
+        let whole = NSRange(location: 0, length: (text as NSString).length)
+        var first: (environment: TroubleshootEnvironment, range: NSRange)?
+        for environment in environments {
+            for word in words(for: environment) {
+                let pattern = #"(?<![\w-])"# + NSRegularExpression.escapedPattern(for: word) + #"(?![\w-])"#
+                guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                      let match = regex.firstMatch(in: text, range: whole) else { continue }
+                if first.map({ match.range.location < $0.range.location }) ?? true {
+                    first = (environment, match.range)
+                }
+            }
+        }
+        return first
+    }
+
+    // People write "production" for a deployment the site calls "prd". Each family of
+    // words stands for the deployment whose own name or title is one of them.
+    private static let families = [["production", "prod", "prd"], ["staging", "stg"], ["development", "dev"]]
+
+    private static func words(for environment: TroubleshootEnvironment) -> Set<String> {
+        var words: Set<String> = [environment.name.lowercased(), environment.title.lowercased()]
+        for family in families where !words.isDisjoint(with: family) { words.formUnion(family) }
+        return words.filter { !$0.isEmpty }
+    }
+
+    private static func ranges(of word: String, in text: NSString) -> [NSRange] {
+        var found: [NSRange] = []
+        var search = NSRange(location: 0, length: text.length)
+        while search.length > 0 {
+            let range = text.range(of: word, options: .caseInsensitive, range: search)
+            guard range.location != NSNotFound, range.length > 0 else { break }
+            found.append(range)
+            search = NSRange(location: NSMaxRange(range), length: text.length - NSMaxRange(range))
         }
         return found
     }
@@ -75,46 +142,5 @@ enum TroubleshootRecognised {
     // three parts of an IP address are not read as a release.
     private static var versionPattern: Regex<(Substring, Substring)> {
         /(?:^|[^\d.])(\d+\.\d+\.\d+)(?![\d.])/
-    }
-}
-
-// How much a diagnosis has turned up, by kind, for the strip that sits over its
-// conversation. Counted off the same items the Evidence tab draws, so the two agree.
-struct TroubleshootEvidenceTally: Equatable {
-    var traces = 0
-    var logLines = 0
-    var queries = 0
-    var charts = 0
-
-    @MainActor
-    init(messages: [ChatMessage]) {
-        for item in TroubleshootEvidence.items(in: messages) {
-            switch item.kind {
-            case .trace, .fetchedTrace:
-                traces += 1
-            case .logs(let spec):
-                logLines += spec.entries.count
-            case .query(let rendering):
-                if case .logs(let entries, _) = rendering.result {
-                    logLines += entries.count
-                } else {
-                    queries += 1
-                }
-            case .chart:
-                charts += 1
-            }
-        }
-    }
-
-    var isEmpty: Bool { traces == 0 && logLines == 0 && queries == 0 && charts == 0 }
-
-    // "1 trace", "14 log lines", "2 queries", "1 chart": only the kinds there are any of.
-    var readings: [String] {
-        [
-            traces > 0 ? counted(traces, "trace") : nil,
-            logLines > 0 ? counted(logLines, "log line") : nil,
-            queries > 0 ? counted(queries, "query", plural: "queries") : nil,
-            charts > 0 ? counted(charts, "chart") : nil,
-        ].compactMap { $0 }
     }
 }

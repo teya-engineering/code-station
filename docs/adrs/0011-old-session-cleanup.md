@@ -34,6 +34,10 @@ Orphaned worktrees follow the default rule when the person opts in. A clean one 
 
 `OldSessionSweep` is the only place that deletes a session nobody chose, and `CleanupRule` is the only place that decides whether it may.
 
+Build output is a separate, lighter cleanup. Each worktree grows its own copy of what a build writes, often several gigabytes, long before its session is old enough to go. When the person picks a delay, the build output in a worktree is cleared once every session working in it has been quiet that long, and none is running or open. Only the output goes. The worktree, its branch and its changes stay, so the session carries on as before and only its next build is slower. It is off by default, because the cost of a full rebuild is the person's call.
+
+Each kind of build output is named by a file that marks the project and the folder its tool writes, starting with Swift packages. A folder is only cleared when it is in a worktree the app made, sits beside a marker git tracks, is ignored by git, is a real folder rather than a link, and has not changed within the delay. That last check covers a build run by hand in the terminal, which the session never sees. There is no warning hour, since nothing that is cleared is lost.
+
 ## Consequences
 
 - With the settings as shipped, the app never deletes work or anything unread on its own. That takes a deliberate switch per condition.
@@ -43,3 +47,4 @@ Orphaned worktrees follow the default rule when the person opts in. A clean one 
 - Deletion is not instant. A large backlog is cleared in groups, one countdown at a time.
 - A new condition needs its own rule, and has to say which family it belongs to: work that would be lost, or something not looked at yet.
 - There is no deadline for a single session. The only per-session controls are pinning and keeping.
+- A new kind of build output is a marker and a folder name. It must be something its tool always makes again from the checkout, never a cache that holds the only copy of anything.

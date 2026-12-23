@@ -150,7 +150,8 @@ extension GitInspector {
     // a removed line whose own text starts with "--" would otherwise look like a header.
     package static func parse(
         _ text: String, startingAt offset: Int, limit: Int,
-        revision: DiffRevision, path defaultPath: String
+        revision: DiffRevision, path defaultPath: String,
+        lineCount: ((String) -> Int?)? = nil
     ) -> ParsedDiff {
         var result = ParsedDiff()
         var inHunk = false
@@ -160,6 +161,11 @@ extension GitInspector {
         var nextNewLine = 1
         // An added file is shown whole, so it has no tail left to offer.
         var whole = false
+        // Unchanged lines since the last change in the current hunk. Git follows the last
+        // change with as many as it has been asked for, so fewer means the file ended.
+        // Exactly that many can mean either, so then the file itself is measured.
+        var trailingContext = 0
+        var reachedEnd = false
         var gapID = 0
 
         // A row for lines the diff left out. It goes where the hole is, so it keeps
@@ -178,17 +184,25 @@ extension GitInspector {
         // Whatever the file has after its last hunk. A deleted file has no new side to
         // read, and its hunks never move the new line count off the start.
         func openTail() {
-            guard inHunk, !whole, nextNewLine > 1 else { return }
+            guard inHunk, !whole, nextNewLine > 1, !reachedEnd,
+                  trailingContext >= GitInspector.diffContext else { return }
+            if let length = lineCount?(path), nextNewLine > length { return }
             openGap(from: nextNewLine, count: nil)
         }
 
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        // Dropping the output's final newline up front means every line left is git's,
+        // including an empty one: with `diff.suppressBlankEmpty` git writes a blank
+        // unchanged line without its leading space.
+        let body = text.hasSuffix("\n") ? text.dropLast() : Substring(text)
+        for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw)
             if line.hasPrefix("diff --git") {
                 // Start of another file in the same output: back to header lines.
                 openTail()
                 inHunk = false
                 whole = false
+                trailingContext = 0
+                reachedEnd = false
                 path = fileName(fromDiffHeader: line)
                 nextNewLine = 1
                 continue
@@ -199,6 +213,10 @@ extension GitInspector {
                 } else if line.hasPrefix("Binary files") || line.hasPrefix("GIT binary patch") {
                     result.binary = true
                     break
+                } else if line.hasPrefix("+++ ") {
+                    // Names the new side exactly, where the header line can be ambiguous.
+                    if let name = fileName(fromSideHeader: line) { path = name }
+                    continue
                 } else if line.hasPrefix("rename from") || line.hasPrefix("rename to")
                             || line.hasPrefix("new file mode") || line.hasPrefix("deleted file mode") {
                     if line.hasPrefix("new file mode") { whole = true }
@@ -222,6 +240,14 @@ extension GitInspector {
             default: kind = .context
             }
 
+            switch kind {
+            case .hunk, .addition, .deletion: trailingContext = 0
+            case .context: trailingContext += 1
+            // "\ No newline at end of file" only follows a file's last line.
+            case .meta: reachedEnd = true
+            default: break
+            }
+
             if kind == .hunk, let range = newSideRange(ofHunk: line) {
                 // A hunk that only removes lines is written as sitting after a line
                 // rather than at one, so the first line it shows is the next one.
@@ -237,11 +263,6 @@ extension GitInspector {
             }
         }
 
-        // A trailing newline always produces one empty final line.
-        if let last = result.lines.last, last.text.isEmpty, last.kind == .context {
-            result.lines.removeLast()
-            result.total -= 1
-        }
         openTail()
         return result
     }
@@ -262,14 +283,61 @@ extension GitInspector {
     // with unusual characters arrive quoted, so the quote is part of the marker then.
     private static func fileName(fromDiffHeader line: String) -> String {
         if let range = line.range(of: " \"b/") {
-            var name = String(line[range.upperBound...])
-            if name.hasSuffix("\"") { name.removeLast() }
-            return name
+            return unquoted("\"" + line[range.upperBound...])
         }
         if let range = line.range(of: " b/") {
             return String(line[range.upperBound...])
         }
         return line
+    }
+
+    // "--- a/old.txt" and "+++ b/new.txt" name each side on a line of their own, so unlike
+    // the header they cannot be misread when the name holds " b/". Git ends the line with
+    // a tab when the name has a space, and the side a file does not have is /dev/null.
+    package static func fileName(fromSideHeader line: String) -> String? {
+        var name = String(line.dropFirst(4))
+        if name.hasSuffix("\t") { name.removeLast() }
+        name = unquoted(name)
+        guard name.hasPrefix("a/") || name.hasPrefix("b/") else { return nil }
+        return String(name.dropFirst(2))
+    }
+
+    // Git writes a name with unusual characters as a C string: in quotes, with escapes,
+    // and with every byte outside ASCII as three octal digits ("caf\303\251.txt").
+    package static func unquoted(_ name: String) -> String {
+        guard name.count >= 2, name.hasPrefix("\""), name.hasSuffix("\"") else { return name }
+        let inner = Array(name.utf8.dropFirst().dropLast())
+        var bytes: [UInt8] = []
+        var i = 0
+        while i < inner.count {
+            let byte = inner[i]
+            i += 1
+            guard byte == UInt8(ascii: "\\"), i < inner.count else {
+                bytes.append(byte)
+                continue
+            }
+            let escaped = inner[i]
+            i += 1
+            switch escaped {
+            case UInt8(ascii: "0")...UInt8(ascii: "7"):
+                var value = Int(escaped - UInt8(ascii: "0"))
+                for _ in 0..<2 where i < inner.count
+                    && (UInt8(ascii: "0")...UInt8(ascii: "7")).contains(inner[i]) {
+                    value = value * 8 + Int(inner[i] - UInt8(ascii: "0"))
+                    i += 1
+                }
+                bytes.append(UInt8(truncatingIfNeeded: value))
+            case UInt8(ascii: "n"): bytes.append(10)
+            case UInt8(ascii: "t"): bytes.append(9)
+            case UInt8(ascii: "r"): bytes.append(13)
+            case UInt8(ascii: "a"): bytes.append(7)
+            case UInt8(ascii: "b"): bytes.append(8)
+            case UInt8(ascii: "f"): bytes.append(12)
+            case UInt8(ascii: "v"): bytes.append(11)
+            default: bytes.append(escaped)
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     // Very long lines (minified files) are the other way a diff can stall layout.

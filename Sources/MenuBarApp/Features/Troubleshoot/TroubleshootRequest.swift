@@ -13,6 +13,9 @@ struct TroubleshootRequest {
     let skills: [String]
     let mcpServersEnabled: Bool
     let mcpServerNames: [String]
+    // Servers the agent could not reach when the brief was sent. It is told to carry on
+    // without them rather than to spend the diagnosis finding out.
+    let mcpServersLeftBehind: [String]
     let agent: AgentKind
 
     init(problem: String, incidentTime: String = "",
@@ -20,6 +23,7 @@ struct TroubleshootRequest {
          liveEnvironments: [TroubleshootEnvironment] = TroubleshootEnvironment.live,
          projects: [String],
          skills: [String] = [], mcpServersEnabled: Bool, mcpServerNames: [String] = [],
+         mcpServersLeftBehind: [String] = [],
          agent: AgentKind) {
         self.problem = problem
         self.incidentTime = incidentTime
@@ -29,6 +33,7 @@ struct TroubleshootRequest {
         self.skills = skills
         self.mcpServersEnabled = mcpServersEnabled
         self.mcpServerNames = mcpServerNames
+        self.mcpServersLeftBehind = mcpServersLeftBehind
         self.agent = agent
     }
 
@@ -49,7 +54,7 @@ struct TroubleshootRequest {
 
     var customInstructions: String {
         let projectText = projects.joined(separator: ", ")
-        let mcpText: String
+        var mcpText: String
         if !mcpServersEnabled {
             mcpText = "MCP servers are disabled for this diagnosis."
         } else if mcpServerNames.isEmpty {
@@ -59,6 +64,10 @@ struct TroubleshootRequest {
             mcpText = """
             MCP servers are enabled: \(names). Their tools may be deferred from the initial tool list. Search the available tool catalogue for these server names before concluding that a server or tool is unavailable.
             """
+        }
+        if mcpServersEnabled, !mcpServersLeftBehind.isEmpty {
+            let names = mcpServersLeftBehind.sorted().joined(separator: ", ")
+            mcpText += " Not ready when this diagnosis started: \(names). Work without \(mcpServersLeftBehind.count == 1 ? "it" : "them"), and say so if a finding needed one."
         }
         let skillText: String
         if skills.isEmpty {
@@ -85,6 +94,9 @@ struct TroubleshootRequest {
             let start = traceIDs.count == 1 ? "Start from trace \(ids)." : "Start from traces \(ids)."
             traceText = "\n\n\(start) Fetch each whole trace with the Grafana MCP tools and the skills you have, and follow a skill's guidance on which Grafana holds traces. Draw each one as a ```\(TranscriptTraceSpec.fenceLanguage) block before going further. Then, for each service whose spans failed, read its logs for that trace ID on the Grafana that holds that service's logs, and put the lines the diagnosis rests on in a ```\(TranscriptLogsSpec.fenceLanguage) block."
         }
+        let versionText = TroubleshootRecognised.version(in: problem).map {
+            "\n\nThe problem names version `\($0)`. Compare it with the release before it."
+        } ?? ""
         let environmentText = environment.map {
             "Environment: \($0.promptTitle). Look there first, but follow the evidence if it leads to another environment."
         } ?? "Environment: not given. Work out where the problem is from the problem text and the evidence."
@@ -103,23 +115,11 @@ struct TroubleshootRequest {
         - \(skillText)
         - \(mcpText)
 
-        Investigate the problem and use read-only checks first. Do not change code or configuration.\(liveText) Explain the likely root cause, cite the evidence you found, and give concrete next steps. If a fix is needed, propose it and wait for a follow-up before applying it. Chart the measurements the root cause rests on.\(chartText)\(traceText)
+        Investigate the problem and use read-only checks first. Do not change code or configuration.\(liveText) Explain the likely root cause, cite the evidence you found, and give concrete next steps. If a fix is needed, propose it and wait for a follow-up before applying it. Chart the measurements the root cause rests on.\(chartText)\(traceText)\(versionText)
 
         \(TranscriptEvidenceBlocks.agentInstructions)
+
+        \(TroubleshootBlocks.agentInstructions)
         """
     }
-}
-
-struct TroubleshootMCPConfiguration: Equatable {
-    let missing: [String]
-    let disabled: [String]
-
-    init(requiredNames: [String], registeredNames: Set<String>,
-         disabledNames: Set<String> = []) {
-        let required = Set(requiredNames)
-        missing = required.subtracting(registeredNames).sorted()
-        disabled = required.intersection(registeredNames).intersection(disabledNames).sorted()
-    }
-
-    var isAvailable: Bool { missing.isEmpty && disabled.isEmpty }
 }

@@ -632,7 +632,10 @@ extension ChangesView {
 
     private func row(_ file: GitChange) -> some View {
         let isSelected = model.fileSelection.ids.contains(file.id)
-        let discardName = file.isUntracked ? "Move to Trash" : "Discard changes"
+        // Read from the local entry: next to the remote base, a file a branch commit
+        // added shows as added, though discarding it goes back to that commit.
+        let trashes = localFiles.first { $0.id == file.id }?.hasNoCommittedVersion == true
+        let discardName = trashes ? "Move to Trash" : "Discard changes"
         return RowHover { hovering in Button {
             navigatorCursor = ChangesNavigatorItem(root: root, path: file.id)
             navigatorCursorVisible = false
@@ -670,7 +673,7 @@ extension ChangesView {
                 // Only this file, even with several picked: the list's menu discards a
                 // selection. The space is kept while hidden, and on a row with only
                 // committed work, so the counts stay in one column.
-                GlyphButton(icon: file.isUntracked ? "trash" : "arrow.uturn.backward",
+                GlyphButton(icon: trashes ? "trash" : "arrow.uturn.backward",
                             side: ControlHeight.xs) {
                     discard(file)
                 }

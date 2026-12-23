@@ -283,15 +283,9 @@ struct AppPathsTests {
 
     @Test @MainActor func appSettingsKeepsInjectedPreferenceStoresIsolated() throws {
         _ = NSApplication.shared
-        let firstSuite = "code-station-app-settings-first-\(UUID().uuidString)"
-        let secondSuite = "code-station-app-settings-second-\(UUID().uuidString)"
-        let firstDefaults = try #require(UserDefaults(suiteName: firstSuite))
-        let secondDefaults = try #require(UserDefaults(suiteName: secondSuite))
-        defer {
-            firstDefaults.removePersistentDomain(forName: firstSuite)
-            secondDefaults.removePersistentDomain(forName: secondSuite)
-            Appearance.system.apply()
-        }
+        let firstDefaults = scratchDefaults()
+        let secondDefaults = scratchDefaults()
+        defer { Appearance.system.apply() }
         let avatar = root.appendingPathComponent("avatar.png")
 
         Preferences.oldSessionDays.write(21, in: firstDefaults)
@@ -470,14 +464,10 @@ struct AppPathsTests {
     }
 
     @Test func takesOverThePreferencesTheOldBundleIdentifierOwned() throws {
-        let previous = "code-station-previous-bundle-\(UUID().uuidString)"
-        let suite = "code-station-adopt-tests-\(UUID().uuidString)"
-        let old = try #require(UserDefaults(suiteName: previous))
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer {
-            old.removePersistentDomain(forName: previous)
-            defaults.removePersistentDomain(forName: suite)
-        }
+        let domains = ScratchDefaultsDomains()
+        let previous = domains.domain("previous-bundle")
+        let old = try domains.store(previous)
+        let defaults = try domains.store(domains.domain("current-bundle"))
 
         old.set("opus", forKey: "claudeDefaultModel")
         old.set(true, forKey: "hasCompletedOnboarding")
@@ -491,14 +481,10 @@ struct AppPathsTests {
     }
 
     @Test func doesNotBringBackAPreferenceClearedAfterTheRename() throws {
-        let previous = "code-station-previous-bundle-\(UUID().uuidString)"
-        let suite = "code-station-adopt-once-tests-\(UUID().uuidString)"
-        let old = try #require(UserDefaults(suiteName: previous))
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer {
-            old.removePersistentDomain(forName: previous)
-            defaults.removePersistentDomain(forName: suite)
-        }
+        let domains = ScratchDefaultsDomains()
+        let previous = domains.domain("previous-bundle")
+        let old = try domains.store(previous)
+        let defaults = try domains.store(domains.domain("current-bundle"))
 
         old.set(true, forKey: "mobileAccessEnabled")
 

@@ -93,8 +93,7 @@ struct SunlightContrastTests {
 
 struct SunlightSettingsTests {
     @Test func theSwitchAndWarmthAreSavedAndReadBack() {
-        let store = UserDefaults(suiteName: "SunlightSettingsTests")!
-        store.removePersistentDomain(forName: "SunlightSettingsTests")
+        let store = scratchDefaults()
         #expect(!Preferences.sunlightEnabled.read(in: store))
         #expect(Preferences.sunlightNightKelvin(in: store) == Sunlight.nightKelvin)
         #expect(Preferences.sunlightMode.read(in: store) == .followsSun)
@@ -108,8 +107,7 @@ struct SunlightSettingsTests {
 
     // A value written by hand is pulled back into the slider's range.
     @Test func warmthOutsideTheRangeIsClamped() {
-        let store = UserDefaults(suiteName: "SunlightSettingsTests.clamp")!
-        store.removePersistentDomain(forName: "SunlightSettingsTests.clamp")
+        let store = scratchDefaults()
         Preferences.setSunlightNightKelvin(500, in: store)
         #expect(Preferences.sunlightNightKelvin(in: store) == Sunlight.nightRange.lowerBound)
         Preferences.setSunlightNightKelvin(9000, in: store)

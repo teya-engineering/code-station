@@ -234,16 +234,20 @@ struct CleanupReviewView: View {
         let rows = items.filter { $0.parked.family == family }
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: Space.md) {
-                SectionRule(title: title.uppercased(), dot: dot) {
-                    Text(verbatim: "\(rows.count)")
-                        .font(Typography.caps)
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText(value: Double(rows.count)))
-                        .motion(Motion.pop, value: rows.count)
+                HStack(spacing: Space.md) {
+                    SectionRule(title: title.uppercased(), dot: dot) {
+                        Text(verbatim: "\(rows.count)")
+                            .font(Typography.caps)
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText(value: Double(rows.count)))
+                            .motion(Motion.pop, value: rows.count)
+                    }
+                    .appTooltip(detail)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+
+                    pickAllLink(rows, title: title)
                 }
-                .appTooltip(detail)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
 
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
@@ -268,6 +272,24 @@ struct CleanupReviewView: View {
             }
             .transition(.fadeIn)
         }
+    }
+
+    // Rows still being checked cannot be picked one by one, so picking all skips them
+    // too. Once every row that can be picked is picked, the link clears the group.
+    private func pickAllLink(_ rows: [Item], title: String) -> some View {
+        let pickable = rows.filter { !isChecking($0) }.map(\.id)
+        let allPicked = !pickable.isEmpty && pickable.allSatisfy(picked.contains)
+        return InlineLink(title: allPicked ? "Clear" : "Select all", size: Typography.Size.caption) {
+            if allPicked {
+                picked.subtract(pickable)
+            } else {
+                picked.formUnion(pickable)
+            }
+        }
+        .disabled(pickable.isEmpty || isDeleting)
+        .opacity(pickable.isEmpty ? 0.4 : 1)
+        .motion(Motion.control, value: allPicked)
+        .accessibilityLabel(allPicked ? "Clear \(title.lowercased())" : "Select all \(title.lowercased())")
     }
 
     private func projectName(_ item: Item) -> String {

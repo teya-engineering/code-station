@@ -85,10 +85,13 @@ enum GitActions {
     // Throws away the uncommitted work in the chosen files. A tracked file goes back to
     // the last commit, in the index and the working tree at once, so a change that was
     // only half staged goes with the rest. A rename is one row on the screen but two paths
-    // in git: the new name has to go and the old one has to come back. A file git has never
-    // seen has no committed version to restore, so it is moved to the trash, which at least
-    // leaves a way back.
-    static func discard(_ files: [GitChange], at root: String) async -> String? {
+    // in git: the new name has to go and the old one has to come back. A file no commit
+    // has a copy of, untracked or only staged, has nothing to restore: restoring it would
+    // delete it, so it leaves the index and is moved to the trash, which leaves a way back.
+    static func discard(_ files: [GitChange], at root: String,
+                        trash: @escaping @Sendable (URL) throws -> Void = {
+                            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+                        }) async -> String? {
         guard !files.isEmpty else { return "No files are selected." }
         guard let tool = Git.tool() else { return Git.notFoundMessage }
         let url = URL(fileURLWithPath: root)
@@ -97,27 +100,48 @@ enum GitActions {
                 return "Finish or abort the current operation in Branches before discarding files."
             }
             // A file can reappear while the confirmation is open, even at the old
-            // name of a rename. Check both paths before changing any of them.
+            // name of a rename, or be committed and edited again. Either way it would
+            // be restored when it should be trashed, or the other way round, so check
+            // both paths before changing any of them. Without rename detection the new
+            // name of a rename reads as added, so a rename skips the committed check.
             let status = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall", "--no-renames",
                                         "--ignored", "--"] + pathspec(for: files), in: url)
             do {
                 let current = try GitInspector.statusByPath(status)
-                for file in files where current[file.path]?.isUntracked != file.isUntracked {
-                    return "The status of \(file.path) changed. Refresh and select the files again."
+                for file in files {
+                    let now = current[file.path]
+                    let same = now?.isUntracked == file.isUntracked
+                        && (file.kind == .renamed || now?.hasNoCommittedVersion == file.hasNoCommittedVersion)
+                    guard same else {
+                        return "The status of \(file.path) changed. Refresh and select the files again."
+                    }
                 }
             } catch {
                 return error.localizedDescription
             }
-            let paths = pathspec(for: files.filter { !$0.isUntracked })
+            // Unstaging goes first because it leaves every file on disk as it is: if it
+            // fails, nothing has changed yet. Forced, since git otherwise refuses a file
+            // that was edited again after it was staged, and that edit goes to the trash
+            // with the rest. Only the file's own path: a copy names its source as the
+            // original, and that file was not chosen.
+            let staged = files.filter { $0.kind == .added }.map { ":(literal)" + $0.path }
+            if !staged.isEmpty {
+                let unstaged = Git.run(tool, ["rm", "--cached", "-f", "--quiet", "--"] + staged, in: url)
+                guard unstaged.ok else { return unstaged.failureMessage }
+            }
+            let paths = pathspec(for: files.filter { !$0.hasNoCommittedVersion })
             if !paths.isEmpty {
                 let restored = Git.run(
                     tool, ["restore", "--staged", "--worktree", "--source=HEAD", "--"] + paths, in: url)
                 guard restored.ok else { return restored.failureMessage }
             }
-            for file in files where file.isUntracked {
+            for file in files where file.hasNoCommittedVersion {
+                let item = url.appendingPathComponent(file.path)
+                // Staged and then deleted from disk: leaving the index was all there was to do.
+                // Looked up without following links, so a link to a missing file still goes.
+                guard (try? FileManager.default.attributesOfItem(atPath: item.path)) != nil else { continue }
                 do {
-                    try FileManager.default.trashItem(
-                        at: url.appendingPathComponent(file.path), resultingItemURL: nil)
+                    try trash(item)
                 } catch {
                     return "\(file.path): \(error.localizedDescription)"
                 }

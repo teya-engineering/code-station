@@ -3,8 +3,8 @@ import Observation
 import StationCore
 
 // The cleanup the app does with nobody asking: old sessions and orphaned worktrees under
-// the cleanup rule, workspaces that have sat empty for their days, and removals an
-// earlier run left unfinished. It runs for as long as the app does, whether or not the
+// the cleanup rule, workspaces that have sat empty for their days, build output in idle
+// worktrees, and removals an earlier run left unfinished. It runs for as long as the app does, whether or not the
 // window is on screen, and the window reads what it publishes.
 @MainActor
 @Observable
@@ -38,7 +38,8 @@ final class CleanupCoordinator {
         guard loops.isEmpty else { return }
         loops = [Task { await resumePendingSessionRemovals() },
                  Task { await discoverOrphanedWorktrees() },
-                 Task { await removeEmptyWorkspaces() }]
+                 Task { await removeEmptyWorkspaces() },
+                 Task { await clearIdleBuildOutput() }]
         followSweepRule()
     }
 
@@ -140,6 +141,26 @@ final class CleanupCoordinator {
             if !removed.isEmpty { removedWorkspaces = removed }
             do {
                 try await Task.sleep(for: EmptyWorkspaceSweep.monitorInterval)
+            } catch {
+                return
+            }
+        }
+    }
+
+    // MARK: - Build output
+
+    // The setting is read on every pass rather than followed, since a pass is cheap when
+    // it is off and a change only has to land within the interval.
+    private func clearIdleBuildOutput() async {
+        while !Task.isCancelled {
+            let taken = await BuildOutputSweep.run(
+                store: store, runner: runner,
+                delay: settings.buildOutputDelay, kinds: settings.buildOutputKinds)
+            if !taken.isEmpty {
+                SessionLog.note("build output sweep cleared count=\(taken.count)")
+            }
+            do {
+                try await Task.sleep(for: BuildOutputSweep.interval)
             } catch {
                 return
             }

@@ -14,6 +14,9 @@ package enum GitInspector {
 
     // Rendering more than this many diff lines is slow and nobody reads that far.
     package static let diffLineLimit = 2000
+    // Lines of context around each change. Asked for explicitly, so a user's own
+    // `diff.context` cannot change it: the parser reads a short tail as the file's end.
+    package static let diffContext = 3
     private static let untrackedByteLimit = 4 << 20
 
     // MARK: - Snapshot
@@ -326,7 +329,17 @@ package enum GitInspector {
             guard !remotes.trimmedText.isEmpty else { return 0 }
             let count = Git.run(tool, ["rev-list", "--count", "HEAD", "--not", "--remotes"],
                                 in: url, timeout: commandTimeout)
-            return count.ok ? Int(count.trimmedText) : nil
+            if count.ok { return Int(count.trimmedText) }
+
+            // Before the first commit HEAD names a branch that does not exist yet.
+            // Only exit code 2 from show-ref confirms the ref is missing.
+            guard count.status == 128 else { return nil }
+            let branch = Git.run(tool, ["symbolic-ref", "--quiet", "HEAD"],
+                                 in: url, timeout: commandTimeout)
+            guard branch.ok, branch.trimmedText.hasPrefix("refs/heads/") else { return nil }
+            let ref = Git.run(tool, ["show-ref", "--exists", branch.trimmedText],
+                              in: url, timeout: commandTimeout)
+            return ref.status == 2 ? 0 : nil
         }
     }
 
@@ -496,11 +509,12 @@ package enum GitInspector {
             let command = parent.map { ["diff", $0, hash] } ?? ["show", "--format=", hash]
             let paths = [file.originalPath, file.path].compactMap { $0 }
             let output = Git.run(tool, ["--literal-pathspecs"] + command
-                                 + ["--no-color"] + Git.plainDiff + ["-M", "--"] + paths,
+                                 + ["--no-color", "--unified=\(diffContext)"] + Git.plainDiff + Git.patchPrefixes + ["-M", "--"] + paths,
                                  in: URL(fileURLWithPath: root))
             guard output.ok else { return FileDiff(note: output.failureMessage) }
             let parsed = parse(output.text, startingAt: 0, limit: limit,
-                               revision: .commit(hash), path: file.path)
+                               revision: .commit(hash), path: file.path,
+                               lineCount: { lineCount(of: $0, at: .commit(hash), tool: tool, root: root) })
             return FileDiff(lines: parsed.lines, truncated: parsed.truncated || output.truncated,
                             totalLines: parsed.total, revealed: parsed.extra,
                             note: parsed.lines.isEmpty ? "No content changes in this file." : nil)
@@ -558,7 +572,7 @@ package enum GitInspector {
 
         for source in sources {
             let arguments = ["--no-pager", "--literal-pathspecs"] + source.arguments
-                + ["--no-color"] + Git.plainDiff + ["-M", "--"] + pathspec
+                + ["--no-color", "--unified=\(diffContext)"] + Git.plainDiff + Git.patchPrefixes + ["-M", "--"] + pathspec
             let output = Git.run(tool, arguments, in: rootURL)
             guard output.ok else {
                 diff.note = output.failureMessage
@@ -566,7 +580,8 @@ package enum GitInspector {
             }
             let parsed = parse(output.text, startingAt: diff.lines.count,
                                limit: limit - diff.lines.count,
-                               revision: source.revision, path: change.path)
+                               revision: source.revision, path: change.path,
+                               lineCount: { lineCount(of: $0, at: source.revision, tool: tool, root: root) })
             if parsed.binary {
                 diff.note = "Binary file. Line by line changes are not shown."
                 return diff
@@ -689,6 +704,16 @@ package enum GitInspector {
         }
     }
 
+    // Counted the way `expand` splits the file, so a tail is offered only when it has
+    // lines to give.
+    private static func lineCount(of path: String, at revision: DiffRevision,
+                                  tool: Git.Tool, root: String) -> Int? {
+        guard let text = contents(of: path, at: revision, tool: tool,
+                                  root: URL(fileURLWithPath: root)) else { return nil }
+        let newlines = text.utf8.count { $0 == UInt8(ascii: "\n") }
+        return text.isEmpty || text.hasSuffix("\n") ? newlines : newlines + 1
+    }
+
     private static func contents(of path: String, at revision: DiffRevision,
                                  tool: Git.Tool, root: URL) -> String? {
         switch revision {
@@ -733,7 +758,8 @@ package enum GitInspector {
                                  in: URL(fileURLWithPath: root))
             guard output.ok || (change.isUntracked && output.status == 1) else { return FileDiff(note: output.failureMessage) }
             let parsed = parse(output.text, startingAt: 0, limit: diffLineLimit,
-                               revision: .workingTree, path: change.path)
+                               revision: .workingTree, path: change.path,
+                               lineCount: { lineCount(of: $0, at: .workingTree, tool: tool, root: root) })
             return FileDiff(lines: parsed.lines, truncated: parsed.truncated || output.truncated,
                             totalLines: parsed.total, revealed: parsed.extra,
                             note: parsed.binary ? "Binary file. Line by line changes are not shown." : nil)
@@ -743,11 +769,12 @@ package enum GitInspector {
     private static func patchArguments(for change: GitChange, tool: Git.Tool, root: String,
                                        base: String?) -> [String] {
         if change.isUntracked {
-            return ["diff", "--no-index", "--no-color", "--no-ext-diff", "--", "/dev/null", change.path]
+            return ["diff", "--no-index", "--no-color", "--no-ext-diff"] + Git.patchPrefixes
+                + ["--", "/dev/null", change.path]
         }
         var paths = [change.path]
         if let original = change.originalPath { paths.insert(original, at: 0) }
-        return ["diff", "--no-color"] + Git.plainDiff
+        return ["diff", "--no-color", "--unified=\(diffContext)"] + Git.plainDiff + Git.patchPrefixes
             + ["-M", base ?? lastCommit(tool: tool, root: root), "--"] + paths
     }
 

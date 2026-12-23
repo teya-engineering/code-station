@@ -257,11 +257,11 @@ package enum SecondOpinion {
             guard !current.isEmpty else { return }
             let lines = current
             current = []
-            let added = lines.first { $0.hasPrefix("+++ ") }.map { String($0.dropFirst(4)) }
-            let removed = lines.first { $0.hasPrefix("--- ") }.map { String($0.dropFirst(4)) }
-            let deleted = added == "/dev/null"
-            guard let named = deleted ? removed : added, named != "/dev/null" else { return }
-            let path = named.hasPrefix("a/") || named.hasPrefix("b/") ? String(named.dropFirst(2)) : named
+            let added = lines.first { $0.hasPrefix("+++ ") }
+            let removed = lines.first { $0.hasPrefix("--- ") }
+            let deleted = added == "+++ /dev/null"
+            guard let side = deleted ? removed : added,
+                  let path = GitInspector.fileName(fromSideHeader: side) else { return }
             patches.append(Patch(root: root, path: path, label: path,
                                  text: lines.joined(separator: "\n"), deleted: deleted))
         }

@@ -1,572 +1,566 @@
 import SwiftUI
 import StationCore
 
-// Framing a problem for the agent this session already has. Which projects, which agent
-// and which model are settled the moment a session exists, so the tab asks one question
-// and keeps the setup on the card's bottom edge: the deployment, the time window, the
-// servers and the skills, each a pill with a menu behind it. One line under the card says whether the brief can go.
-//
-// The brief lands in Chat as an ordinary first message, which is what makes a second run
-// from here a follow-up rather than a new session.
-struct TroubleshootTabView: View {
-    @Environment(ProjectStore.self) private var store
-    @Environment(SessionRunner.self) private var runner
-    @Environment(ClaudeCodeManager.self) private var claude
-    @Environment(CodexCodeManager.self) private var codex
-    @Environment(CopilotCodeManager.self) private var copilot
-    @Environment(ConfigStore.self) private var configs
-    @Environment(DialogPresenter.self) private var dialogs
-    @Environment(SkillsManager.self) private var skills
-    @Environment(Dictation.self) private var dictation: Dictation?
+// The three steps a diagnosis moves through, in the order the track draws them.
+enum TroubleshootStep: Int, CaseIterable {
+    case brief, investigation, diagnosis
 
-    let sessionID: UUID
-    // Where the brief goes, so the tab can hand the screen over to the conversation that
-    // now holds it.
-    let openConversation: () -> Void
-
-    @State private var selectedSkills = Preferences.troubleshootSkills()
-    @State private var isStarting = false
-    @State private var showingSkills = false
-    @State private var showingServers = false
-    @State private var hasStartedMCPConfigurationCheck = false
-    @State private var dictationID = UUID()
-    @State private var problemFocused = false
-    // The time pill turns into a field while a window is typed in the person's own words.
-    @State private var editingTime = false
-    @FocusState private var timeFocused: Bool
-
-    private static let timePresets = ["Last 30 minutes", "Last 2 hours", "Today"]
-
-    // The half-written brief is the runner's, not this view's: the pane keeps only the
-    // tab that is open, so anything held here would go the moment Chat is looked at.
-    private var brief: SessionComposerStore.TroubleshootBrief { runner.composer.brief(sessionID) }
-
-    private func entry<Value>(
-        _ field: WritableKeyPath<SessionComposerStore.TroubleshootBrief, Value>
-    ) -> Binding<Value> {
-        Binding(get: { runner.composer.brief(sessionID)[keyPath: field] },
-                set: { value in runner.composer.editBrief(sessionID) { $0[keyPath: field] = value } })
-    }
-
-    var body: some View {
-        if let session = store.session(sessionID) {
-            let readiness = readiness(session)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.lg) {
-                    heading
-                    briefCard(session)
-                    readinessLine(readiness)
-                }
-                .frame(maxWidth: 780, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 32)
-                .padding(.top, 44)
-                .padding(.bottom, 40)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.background)
-            .onAppear {
-                refreshMCPConfiguration()
-                problemFocused = true
-            }
-            .task { await skills.refresh() }
-            .onChange(of: selectedSkills) { _, chosen in
-                Preferences.setTroubleshootSkills(chosen)
-            }
-            .onChange(of: readiness.spoken) { _, message in
-                guard let window = NSApp?.keyWindow else { return }
-                VoiceOver.announce(message, priority: .low, from: window)
-            }
-            .sheet(isPresented: $showingSkills, onDismiss: { problemFocused = true }) {
-                SkillsView(manager: skills).appOverlays()
-            }
-            .sheet(isPresented: $showingServers, onDismiss: {
-                refreshMCPConfiguration()
-                problemFocused = true
-            }) {
-                ConfigManagerView().appOverlays()
-            }
-        }
-    }
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: Space.md) {
-            Text("What’s going wrong?").font(Typography.display)
-            Text("Say it the way you would to a colleague. A trace id, a Grafana link or a time in the text is picked up and the agent starts there.")
-                .font(Typography.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.bottom, Space.md)
-    }
-
-    private func briefCard(_ session: ChatSession) -> some View {
-        let projects = projectNames(session)
-        return TroubleshootProblemEditor(
-            problem: entry(\.problem),
-            attachments: entry(\.attachments),
-            focused: $problemFocused,
-            isBrief: true,
-            dictationID: dictationID,
-            dictationDraft: runner.composer.problemBinding(sessionID),
-            roots: store.workingDirectories(for: session),
-            vocabulary: projects + [session.title] + [session.worktreeBranch].compactMap { $0 },
-            projects: projects,
-            footer: AnyView(setupBar(session)))
-            .disabled(isStarting)
-    }
-
-    private func projectNames(_ session: ChatSession) -> [String] {
-        store.checkoutProjects(for: session).compactMap { store.project($0.projectID)?.name }
-    }
-
-    // MARK: - Setup bar
-
-    // The pills and the start button always share the card's bottom edge. When room runs
-    // short the longest pill titles truncate, so a long skill or server name never pushes
-    // the button onto a line of its own.
-    private func setupBar(_ session: ChatSession) -> some View {
-        HStack(spacing: Space.sm) {
-            pills(session)
-            Spacer(minLength: 12)
-            startButton(session)
-                .fixedSize()
-                .layoutPriority(1)
-        }
-        .padding(.horizontal, Space.lg)
-        .padding(.vertical, Space.md)
-    }
-
-    @ViewBuilder private func pills(_ session: ChatSession) -> some View {
-        environmentPill
-        timePill
-        serversPill(session)
-        skillsPill(session)
-    }
-
-    private func startButton(_ session: ChatSession) -> some View {
-        ActionButton(title: isStarting ? "Preparing diagnosis" : "Start diagnosis",
-                     tone: .green, height: ControlHeight.lg, size: Typography.Size.body, shortcut: "⌘↩",
-                     keyboardShortcut: KeyboardShortcut(.return, modifiers: .command)) {
-            startDiagnosis(session)
-        }
-        .disabled(!canStart(session))
-        .accessibilityHint(readiness(session).spoken)
-    }
-
-    // MARK: Environment
-
-    // The environment only tells the agent where to look first; it never hides a server.
-    // A dangerous deployment carries the amber dot on the pill and an amber edge, so the
-    // consequence is on the control rather than only in the line under the card.
-    private var environmentPill: some View {
-        let environment = brief.environment
-        let title = environment?.title ?? "Any environment"
-        let isDangerous = environment?.isDangerous ?? false
-        return SetupPill(title: title,
-                         dot: isDangerous ? Theme.attention : nil,
-                         live: isDangerous)
-            .appMenu { environmentMenu }
-            .accessibilityLabel("Environment: \(title)")
-            .accessibilityHint(isDangerous
-                               ? "Live deployment. The diagnosis stays read-only."
-                               : "Optional. Tells the agent where to look first.")
-    }
-
-    private var environmentMenu: [MenuEntry] {
-        let options: [MenuEntry] = TroubleshootEnvironment.all.map { option in
-            let name = option.title.lowercased() == option.name.lowercased() ? nil : option.name
-            let danger = option.isDangerous
-                ? "the agent is told to keep every check read-only" : nil
-            let subtitle = [name, danger].compactMap { $0 }.joined(separator: " · ")
-            return .item(option.title,
-                         checked: option == brief.environment,
-                         badge: option.isDangerous ? "live" : "test",
-                         badgeTint: option.isDangerous ? Theme.attention : nil,
-                         subtitle: subtitle.nilIfBlank) {
-                runner.composer.editBrief(sessionID) { $0.environment = option }
-            }
-        }
-        let any: MenuEntry = .item("Any environment", checked: brief.environment == nil,
-                                   badge: "auto",
-                                   subtitle: "The agent works out where to look") {
-            runner.composer.editBrief(sessionID) { $0.environment = nil }
-        }
-        return [any, .separator] + options
-    }
-
-    // MARK: Time window
-
-    // Presets put the person's words in the brief, so the agent reads "Last 2 hours" the
-    // same way it reads a time typed by hand. A time found in the problem text is offered
-    // too, and the field is there for anything else.
-    private var timePill: some View {
-        Group {
-            if editingTime {
-                HStack(spacing: Space.sm) {
-                    Image(systemName: "clock")
-                        .font(Typography.micro)
-                        .foregroundStyle(.secondary)
-                    TextField("Your own words: yesterday 09:00 to 09:30", text: entry(\.incidentTime))
-                        .textFieldStyle(.plain)
-                        .font(Typography.detail)
-                        .focused($timeFocused)
-                        .onSubmit { editingTime = false }
-                        .onExitCommand { editingTime = false }
-                        .accessibilityLabel("When did it happen?")
-                        .accessibilityHint("Use your own words. No timezone is assumed.")
-                }
-                .padding(.horizontal, Space.md)
-                .frame(width: 280, height: 28)
-                .surface(Theme.field, cornerRadius: Radius.control, border: Theme.accent)
-                .transition(.fadeIn)
-                .onAppear { timeFocused = true }
-                .onChange(of: timeFocused) { _, focused in
-                    if !focused { editingTime = false }
-                }
-            } else {
-                let window = brief.incidentTime.trimmed
-                SetupPill(icon: "clock", title: window.isEmpty ? "Any time" : window)
-                    .appMenu { timeMenu }
-                    .accessibilityLabel(window.isEmpty ? "Time window: not set" : "Time window: \(window)")
-                    .transition(.fadeIn)
-            }
-        }
-        .motion(Motion.reveal, value: editingTime)
-    }
-
-    private var timeMenu: [MenuEntry] {
-        let current = brief.incidentTime.trimmed
-        var entries: [MenuEntry] = Self.timePresets.map { preset in
-            .item(preset, checked: current == preset) { setTimeWindow(preset) }
-        }
-        if let found = TroubleshootRecognised.timeWindow(in: brief.problem),
-           !Self.timePresets.contains(found) {
-            entries.append(.item(found, checked: current == found,
-                                 subtitle: "Read from the problem text") { setTimeWindow(found) })
-        }
-        if !current.isEmpty, !Self.timePresets.contains(current),
-           current != TroubleshootRecognised.timeWindow(in: brief.problem) {
-            entries.append(.item(current, checked: true, subtitle: "In your own words") {})
-        }
-        entries.append(.separator)
-        entries.append(.item("Your own words…", icon: "pencil") { editingTime = true })
-        if !current.isEmpty {
-            entries.append(.item("No time window") { setTimeWindow("") })
-        }
-        return entries
-    }
-
-    private func setTimeWindow(_ window: String) {
-        runner.composer.editBrief(sessionID) { $0.incidentTime = window }
-        problemFocused = true
-    }
-
-    // MARK: Servers
-
-    // The pill names the first server the diagnosis will see and counts the rest. A server
-    // the agent has not registered puts the amber dot on the pill, since that is the one
-    // thing here that stops the brief from going.
-    private func serversPill(_ session: ChatSession) -> some View {
-        let state = mcpConfigurationState(session)
-        let servers = configs.servers
-        let title: String
-        if !brief.mcpServersEnabled {
-            title = "MCP off"
-        } else if servers.isEmpty {
-            title = "\(session.agent.title)’s servers"
-        } else {
-            title = servers[0].name
-        }
-        let extra = brief.mcpServersEnabled && servers.count > 1 ? "+\(servers.count - 1)" : nil
-        let needsLook: Bool = if case .unavailable = state { true } else { false }
-        return SetupPill(icon: "server.rack", title: title, extra: extra,
-                         dot: needsLook ? Theme.attention : nil)
-            .appMenu(refreshOnOpen: { refreshMCPConfiguration() }) { serversMenu(session, state: state) }
-            .accessibilityLabel("MCP servers: " + title + (extra.map { " and \($0.dropFirst()) more" } ?? ""))
-    }
-
-    private func serversMenu(_ session: ChatSession, state: TroubleshootMCPState) -> [MenuEntry] {
-        var entries: [MenuEntry] = [
-            .item("Use MCP servers",
-                  checked: brief.mcpServersEnabled,
-                  subtitle: "Logs, metrics and traces from every environment") {
-                runner.composer.editBrief(sessionID) { $0.mcpServersEnabled.toggle() }
-            },
-        ]
-        if brief.mcpServersEnabled {
-            entries.append(.separator)
-            if configs.servers.isEmpty {
-                entries.append(.item(MenuItem(
-                    label: "Any server configured for \(session.agent.title)",
-                    icon: "server.rack")))
-            } else {
-                for server in configs.servers {
-                    let status = state.configurationLabel(for: server.name)
-                    entries.append(.item(MenuItem(
-                        label: server.name, icon: "server.rack",
-                        detail: status,
-                        detailColour: status == "Configured" ? Theme.accent : Theme.attentionText)))
-                }
-            }
-        }
-        entries.append(.separator)
-        entries.append(.item("Manage servers…", icon: "server.rack") { showingServers = true })
-        return entries
-    }
-
-    // MARK: Skills
-
-    // Amber when nothing is picked and there is something to pick: an agent left to guess
-    // at Grafana or Postgres is rarely what was wanted.
-    private func skillsPill(_ session: ChatSession) -> some View {
-        let chosen = TroubleshootSkills.chosen(skills, for: session.agent, selected: selectedSkills)
-        let needsSkill = chosen.isEmpty && skills.hasLoaded && !skills.isRefreshing
-            && !TroubleshootSkills.available(skills, for: session.agent).isEmpty
-        return SetupPill(icon: "sparkles",
-                         title: chosen.first ?? "No skill",
-                         extra: chosen.count > 1 ? "+\(chosen.count - 1)" : nil,
-                         dot: needsSkill ? Theme.attention : nil)
-            .appMenu {
-                TroubleshootSkills.menu(skills, for: session.agent, selected: $selectedSkills) {
-                    showingSkills = true
-                }
-            }
-            .accessibilityLabel(chosen.isEmpty ? "Skills: none picked"
-                                               : "Skills: " + chosen.joined(separator: ", "))
-    }
-
-    // MARK: - Readiness
-
-    // The one place the tab says whether the brief can go, and what will happen when it
-    // does. Every reason the brief cannot go yet is said as this line's text, not as a
-    // notice of its own.
-    private struct Readiness: Equatable {
-        enum Mood { case ready, waiting, checking, blocked }
-
-        let mood: Mood
-        let lead: String
-        let rest: String
-
-        var spoken: String { [lead, rest].filter { !$0.isEmpty }.joined(separator: " ") }
-    }
-
-    private func readiness(_ session: ChatSession) -> Readiness {
-        let agent = session.agent.title
-        if dictation?.isListening(dictationID) == true || dictation?.isPreparing(dictationID) == true {
-            return Readiness(mood: .blocked, lead: "Stop dictating before starting the diagnosis.", rest: "")
-        }
-        if !runner.catalog.isAvailable(session.agent) {
-            return Readiness(mood: .blocked, lead: "\(agent) CLI was not found on PATH.",
-                             rest: "Sessions cannot run until it is installed.")
-        }
-        let state = mcpConfigurationState(session)
-        if state == .checking {
-            return Readiness(mood: .checking, lead: "Checking \(agent) MCP configuration…", rest: "")
-        }
-        if brief.problem.isBlank && brief.attachments.isEmpty {
-            return Readiness(mood: .waiting, lead: "Describe the problem, or attach the evidence for it.",
-                             rest: "")
-        }
-        var rest = "Findings arrive in this tab as the conversation. The traces, log lines and charts behind them are pinned to Evidence."
-        // Every server goes with every diagnosis, so one the agent cannot reach is left
-        // behind rather than stopping the rest.
-        if case .unavailable(let configuration) = state {
-            let missing = configuration.missing + configuration.disabled
-            rest = "\(agent) cannot reach \(missing.joined(separator: ", ")), so the diagnosis goes without it. Sync it in MCP Servers to include it. " + rest
-        }
-        // A brief sent during a turn waits its turn like any other prompt, so the line
-        // says so rather than refusing the click.
-        if runner.state(sessionID).isBusy {
-            rest += " The brief joins the queue after the running turn."
-        }
-        let lead = switch brief.environment {
-        case .some(let environment) where environment.isDangerous:
-            "\(environment.title) is live, so the agent only reads."
-        case .some(let environment): "Ready, starting in \(environment.title)."
-        case .none: "Ready."
-        }
-        return Readiness(mood: .ready, lead: lead, rest: rest)
-    }
-
-    private func readinessLine(_ readiness: Readiness) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.md) {
-            switch readiness.mood {
-            case .ready:
-                Image(systemName: "checkmark.circle")
-                    .font(Typography.label)
-                    .foregroundStyle(Theme.plan)
-            case .waiting:
-                Image(systemName: "text.cursor")
-                    .font(Typography.label)
-                    .foregroundStyle(.tertiary)
-            case .checking:
-                LoopSpinner(size: 10)
-            case .blocked:
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(Typography.label)
-                    .foregroundStyle(Theme.attentionText)
-            }
-            (Text(readiness.lead)
-                .fontWeight(.semibold)
-                .foregroundStyle(readiness.mood == .blocked ? Theme.attentionText : Color.primary)
-                + Text(readiness.rest.isEmpty ? "" : " " + readiness.rest))
-                .font(Typography.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, Space.xs)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(readiness.spoken)
-        .accessibilityAddTraits(.updatesFrequently)
-        .motion(Motion.reveal, value: readiness)
-    }
-
-    private func canStart(_ session: ChatSession) -> Bool {
-        !isStarting
-            && dictation?.isListening(dictationID) != true
-            && dictation?.isPreparing(dictationID) != true
-            && mcpConfigurationState(session) != .checking
-            && (!brief.problem.isBlank || !brief.attachments.isEmpty)
-            && runner.catalog.isAvailable(session.agent)
-    }
-
-    private func mcpConfigurationState(_ session: ChatSession) -> TroubleshootMCPState {
-        .resolve(agent: session.agent, enabled: brief.mcpServersEnabled,
-                 servers: configs.servers,
-                 hasStartedCheck: hasStartedMCPConfigurationCheck,
-                 claude: claude, codex: codex, copilot: copilot)
-    }
-
-    private func refreshMCPConfiguration() {
-        claude.refresh()
-        codex.refresh(configs.servers)
-        copilot.refresh(configs.servers)
-        hasStartedMCPConfigurationCheck = true
-    }
-
-    // MARK: - Starting
-
-    // Three steps, each of which can stop the start: work out which servers to hide while
-    // MCP is off, save that onto the session, then send the brief. The session already exists, so a failure
-    // here leaves the tab as it was rather than a half-made conversation.
-    private func startDiagnosis(_ session: ChatSession) {
-        guard canStart(session) else { return }
-        isStarting = true
-        let sent = brief
-        let chosenSkillNames = TroubleshootSkills.chosen(skills, for: session.agent,
-                                                         selected: selectedSkills)
-        let enableMCPServers = sent.mcpServersEnabled
-        let projects = store.checkoutProjects(for: session).compactMap {
-            store.project($0.projectID)
-        }
-        let directory = store.workingDirectories(for: session).first
-        let unreachable: Set<String> = if case .unavailable(let configuration)
-            = mcpConfigurationState(session) {
-            Set(configuration.missing + configuration.disabled)
-        } else { [] }
-
-        Task {
-            defer { isStarting = false }
-            let managedServers = configs.servers
-            var disabledServers: [DisabledMCPServer] = []
-            // Kiro and OpenCode are only handed the servers the session allows, so with MCP
-            // off they get none of the app's. Servers in their own configuration still load:
-            // neither has a way to switch those off for one session.
-            if [.codex, .copilot].contains(session.agent), let directory, !enableMCPServers {
-                do {
-                    disabledServers = try await session.agent == .copilot
-                        ? copilot.enabledServers(in: directory)
-                        : codex.enabledServers(in: directory)
-                } catch {
-                    dialogs.show(.notice("Could not filter MCP servers",
-                                         message: error.localizedDescription))
-                    return
-                }
-            }
-
-            // Claude is told about the servers added to it by hand as well, since it loads
-            // them alongside the app's and they may also be deferred.
-            let managedNames = Set(managedServers.map(\.name))
-            let ownServerNames = session.agent == .claudeCode
-                ? claude.entries.keys.filter { !managedNames.contains($0) }
-                : []
-
-            var settings = store.session(sessionID)?.settings ?? SessionSettings()
-            settings.mcpServersEnabled = enableMCPServers
-            settings.disabledMCPServers = disabledServers.isEmpty ? nil : disabledServers
-            settings.disabledMCPServerNames = nil
-            store.setSettings(settings, for: sessionID)
-            store.markTroubleshooting(sessionID, environment: sent.environment?.name,
-                                      timeWindow: sent.incidentTime)
-
-            let request = TroubleshootRequest(
-                problem: sent.problem,
-                incidentTime: sent.incidentTime,
-                environment: sent.environment,
-                projects: projects.map(\.name),
-                skills: chosenSkillNames,
-                mcpServersEnabled: enableMCPServers,
-                mcpServerNames: enableMCPServers
-                    ? managedServers.map(\.name).filter { !unreachable.contains($0) } + ownServerNames
-                    : [],
-                agent: session.agent)
-            runner.send(request.userInput,
-                        attachments: sent.attachments,
-                        customInstructions: request.customInstructions,
-                        dictated: sent.dictated,
-                        sessionID: sessionID)
-            // The form is left behind rather than kept: what it said is now in the
-            // transcript, and a second brief is a new question about the same session.
-            runner.composer.clearBrief(sessionID)
-            dictation?.sent(dictationID)
-            openConversation()
+    var title: String {
+        switch self {
+        case .brief: "Brief"
+        case .investigation: "Investigation"
+        case .diagnosis: "Diagnosis"
         }
     }
 }
 
-// One setting on the brief's bottom edge: what it is set to, with the menu that changes
-// it behind a click. A dot in front carries a warning the pill wants seen - a live
-// deployment, a server the agent cannot reach, no skill picked - and a live one also
-// takes an amber edge.
-private struct SetupPill: View {
-    var icon: String? = nil
-    let title: String
-    var extra: String? = nil
-    var dot: Color? = nil
-    var live = false
+// How a case stands, as far as its track shows it.
+enum TroubleshootTrack {
+    static let investigationAhead = "Starts when you send the brief"
+    static let diagnosisAhead = "Written once the agent has found the cause"
+    static let diagnosisWaiting = "No diagnosis yet. The agent writes it when a lead holds up."
 
-    @State private var hovering = false
+    struct Standing: Equatable {
+        // The brief has gone to the agent.
+        var sent = false
+        var busy = false
+        // The agent waits on an answer from the person.
+        var asking = false
+        var diagnosed = false
+        var handedOff = false
+        var clock: String? = nil
+    }
+
+    static func stops(_ standing: Standing) -> [StepTrack.Stop] {
+        guard standing.sent else {
+            return [StepTrack.Stop(title: TroubleshootStep.brief.title, state: .live,
+                                   hint: "The problem, the kit and what the agent is told"),
+                    StepTrack.Stop(title: TroubleshootStep.investigation.title, state: .ahead,
+                                   blocked: investigationAhead),
+                    StepTrack.Stop(title: TroubleshootStep.diagnosis.title, state: .ahead,
+                                   blocked: diagnosisAhead)]
+        }
+        // An investigation that stopped with no answer waits on the person to resume it,
+        // the same as one whose agent asked a question.
+        let investigation: StepTrack.Stop.State = standing.busy
+            ? (standing.asking ? .needsYou : .live)
+            : (standing.diagnosed ? .done : .needsYou)
+        return [StepTrack.Stop(title: TroubleshootStep.brief.title, state: .done,
+                               hint: "What the agent started from"),
+                StepTrack.Stop(title: TroubleshootStep.investigation.title, state: investigation,
+                               value: standing.clock, busy: standing.busy && !standing.asking,
+                               hint: "The timeline, the leads and the evidence under each"),
+                StepTrack.Stop(title: TroubleshootStep.diagnosis.title,
+                               state: !standing.diagnosed ? .ahead : standing.handedOff ? .done : .live,
+                               blocked: standing.diagnosed ? nil : diagnosisWaiting,
+                               hint: "The cause, what it rests on and what to do next")]
+    }
+
+    // The step a case opens on when nobody has picked one: the brief until it is sent,
+    // then the board, and the diagnosis once the work is over and there is one to read.
+    static func opening(_ standing: Standing) -> TroubleshootStep {
+        if !standing.sent { return .brief }
+        return standing.diagnosed && !standing.busy ? .diagnosis : .investigation
+    }
+
+    // The step on show. A pick that cannot be opened yet falls back to the nearest step
+    // that can.
+    static func shown(_ picked: TroubleshootStep?, _ standing: Standing) -> TroubleshootStep {
+        guard let picked else { return opening(standing) }
+        if !standing.sent { return .brief }
+        if picked == .diagnosis && !standing.diagnosed { return .investigation }
+        return picked
+    }
+}
+
+// What the person has open on one case: the step, the lead and the piece of evidence under
+// each lead. It is kept while the app runs, since the pane only keeps the tab on show and a
+// case left for Changes would otherwise come back on its first step.
+@MainActor
+@Observable
+final class TroubleshootDesk {
+    var step: TroubleshootStep?
+    var forward = true
+    // The lead whose evidence is on show. `unfiled` stands for the evidence under no lead.
+    var lead: String?
+    var evidence: [String: String] = [:]
+    var showsRuledOut = false
+
+    static let unfiled = "troubleshoot.unfiled"
+
+    @ObservationIgnored private static var desks: [UUID: TroubleshootDesk] = [:]
+
+    static func of(_ sessionID: UUID) -> TroubleshootDesk {
+        if let desk = desks[sessionID] { return desk }
+        let desk = TroubleshootDesk()
+        desks[sessionID] = desk
+        return desk
+    }
+
+    func open(_ target: TroubleshootStep, from current: TroubleshootStep) {
+        forward = target.rawValue >= current.rawValue
+        step = target
+    }
+}
+
+// Troubleshoot as the place a whole case is run: the brief, the investigation board and
+// the diagnosis, one step at a time under a track that says where the case stands. The
+// conversation with the agent floats over all three once the brief is sent, so a question
+// is one click away without leaving the board.
+struct TroubleshootTabView: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(SessionRunner.self) private var runner
+    @Environment(DialogPresenter.self) private var dialogs
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let sessionID: UUID
+    // Opens the Chat tab, which a diagnosis only has after the hand-off.
+    let openChat: () -> Void
+
+    @State private var note = TransientNote()
+    @State private var conversationExpanded = false
+    @State private var conversationMinimized = true
+    @State private var composerFocused = false
+    @State private var promptSentAt: Date?
+    @State private var diagnosisRing: Int?
+
+    private var desk: TroubleshootDesk { .of(sessionID) }
 
     var body: some View {
-        HStack(spacing: Space.sm) {
-            if let dot {
-                Circle().fill(dot).frame(width: 6, height: 6)
+        if let session = store.session(sessionID) {
+            let found = TroubleshootCase.read(store.messages(of: sessionID))
+            let standing = standing(session, found)
+            let step = TroubleshootTrack.shown(desk.step, standing)
+            VStack(spacing: 0) {
+                TroubleshootTrackBand(session: session, found: found, standing: standing, step: step,
+                                      ring: diagnosisRing,
+                                      open: { desk.open($0, from: step) },
+                                      act: { act($0, session: session, found: found, step: step) })
+                    // The kit hangs from the band over the page under it.
+                    .zIndex(1)
+                GeometryReader { geometry in
+                    // A sibling rather than an overlay, so the composer keeps its focus
+                    // and the transcript its place while the page under it changes.
+                    ZStack(alignment: .bottom) {
+                        ZStack {
+                            page(step, session: session, found: found)
+                                .id(step)
+                                .transition(.stepPage(forward: desk.forward, reduceMotion: reduceMotion))
+                        }
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        if session.isTroubleshooting {
+                            DesignConversation(session: session, size: geometry.size,
+                                               conversationExpanded: $conversationExpanded,
+                                               conversationMinimized: $conversationMinimized,
+                                               composerFocused: $composerFocused,
+                                               promptSentAt: $promptSentAt,
+                                               designEmpty: false, selectionEnabled: false,
+                                               placeholder: "Ask about the investigation…",
+                                               showsDesignAmbition: false)
+                                .padding(FloatingConversationLayout.inset(in: geometry.size))
+                                .transition(.fadeIn)
+                        }
+                    }
+                }
             }
-            if let icon {
-                Image(systemName: icon)
-                    .font(Typography.micro)
-                    .foregroundStyle(.secondary)
+            .background(Theme.background)
+            .headerNote(note, alignment: .top, top: Theme.subHeaderHeight + Space.lg)
+            .onAppear {
+                // From here the step only changes when the person picks one.
+                if desk.step == nil { desk.step = step }
             }
-            Text(title)
-                .font(Typography.label)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if let extra {
-                Text(extra)
-                    .font(Typography.detail.weight(.medium))
+            .onChange(of: found.diagnosis != nil) { _, diagnosed in
+                guard diagnosed, step != .diagnosis else { return }
+                diagnosisRing = (diagnosisRing ?? 0) + 1
+                note.show("The diagnosis is ready", icon: "checkmark.seal")
+                VoiceOver.announce("The diagnosis is ready")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Troubleshoot")
+        }
+    }
+
+    private func standing(_ session: ChatSession, _ found: TroubleshootCase) -> TroubleshootTrack.Standing {
+        let busy = runner.state(sessionID).isBusy
+        var clock: String?
+        if busy, let started = runner.turnStarted(sessionID) {
+            clock = TroubleshootClock.elapsed(Date.now.timeIntervalSince(started))
+        } else if let took = TroubleshootReport.took(session, found, messages: store.messages(of: sessionID)) {
+            clock = TroubleshootClock.elapsed(took)
+        }
+        return .init(sent: session.isTroubleshooting, busy: busy,
+                     asking: runner.question(sessionID) != nil,
+                     diagnosed: found.diagnosis != nil,
+                     handedOff: session.troubleshootHandedOffAt != nil,
+                     clock: clock)
+    }
+
+    @ViewBuilder
+    private func page(_ step: TroubleshootStep, session: ChatSession, found: TroubleshootCase) -> some View {
+        switch step {
+        case .brief:
+            if session.isTroubleshooting {
+                TroubleshootSentBriefPage(session: session, diagnosed: found.diagnosis != nil) {
+                    desk.open(found.diagnosis != nil ? .diagnosis : .investigation, from: .brief)
+                }
+            } else {
+                TroubleshootBriefPage(session: session) {
+                    desk.open(.investigation, from: .brief)
+                }
+            }
+        case .investigation:
+            TroubleshootBoard(session: session, found: found, desk: desk,
+                              ask: { ask($0, quoted: $1) },
+                              tell: { tell($0, note: $1) })
+        case .diagnosis:
+            if let diagnosis = found.diagnosis {
+                TroubleshootDiagnosisPage(session: session, found: found, diagnosis: diagnosis,
+                                          note: note,
+                                          openEvidence: { open($0, in: found) },
+                                          ask: { ask($0, quoted: false) },
+                                          fix: { act(.fix, session: session, found: found, step: step) })
+            }
+        }
+    }
+
+    // Opens the board on one piece of evidence, under the lead it is filed with.
+    private func open(_ evidence: TroubleshootCase.Evidence, in found: TroubleshootCase) {
+        let lead = evidence.leadID ?? TroubleshootDesk.unfiled
+        desk.lead = lead
+        desk.evidence[lead] = evidence.id
+        if found.lead(evidence.leadID)?.state == .ruledOut { desk.showsRuledOut = true }
+        desk.open(.investigation, from: .diagnosis)
+    }
+
+    // Puts a question in the conversation's field and opens it, so the person finishes
+    // the thought and sends it themselves.
+    private func ask(_ text: String, quoted: Bool) {
+        runner.composer.editDraft(sessionID) { draft in
+            if quoted {
+                draft.text = ReplyQuote.appending(text, to: draft.text)
+            } else {
+                draft.text = draft.text.isBlank ? text : draft.text.trimmed + "\n\n" + text
+            }
+        }
+        conversationMinimized = false
+        composerFocused = true
+    }
+
+    // Sends the agent something the board itself said, such as a lead to check as well.
+    private func tell(_ text: String, note words: String) {
+        runner.send(text, sessionID: sessionID)
+        note.show(words, icon: "arrow.up.message")
+        VoiceOver.announce(words)
+    }
+
+    private func act(_ action: TroubleshootTrackBand.Action, session: ChatSession,
+                     found: TroubleshootCase, step: TroubleshootStep) {
+        switch action {
+        case .stop:
+            runner.stop(sessionID)
+            note.show("Stopped. Ask something, or resume, to carry on.", icon: "stop.fill")
+            VoiceOver.announce("Stopped")
+        case .resume:
+            if !runner.continueAfterStop(sessionID) {
+                runner.send("Carry on with the diagnosis from where you stopped.", sessionID: sessionID)
+            }
+            note.show("Carrying on from where it stopped", icon: "play.fill")
+            VoiceOver.announce("Carrying on")
+        case .readDiagnosis:
+            desk.open(.diagnosis, from: step)
+        case .openChat:
+            openChat()
+        case .fix:
+            if session.troubleshootHandedOffAt != nil { openChat() } else { confirmHandOff(session, found) }
+        }
+    }
+
+    // MARK: - Hand-off
+
+    // A diagnosis only reads. Drafting the fix is where that ends, so it is asked for by
+    // name, with what changes and what stays said one row each.
+    private func confirmHandOff(_ session: ChatSession, _ found: TroubleshootCase) {
+        let project = store.project(session.projectID)?.name
+        let place = session.troubleshootEnvironment.map { name in
+            TroubleshootEnvironment.all.first { $0.name == name }?.title ?? name
+        }
+        dialogs.show(.impact(
+            "Let the agent edit files and draft the fix?",
+            message: "So far the agent was told to only read. To draft the fix it needs to edit files in this project.",
+            subject: project.map { Dialog.Impact.Subject(name: $0) },
+            rows: [
+                .init(title: "The agent may edit files in \(project ?? "this project")",
+                      detail: "How much it asks first is set by the shield in Chat.", icon: "plusminus"),
+                .init(title: "The session gets a Chat tab, with the fix request ready to send",
+                      detail: "Nothing is sent until you press send.", icon: "bubble.left.and.bubble.right"),
+                .init(title: "The diagnosis and its \(counted(found.evidence.count, "piece")) of evidence",
+                      detail: "They stay on this tab.", kept: true),
+                .init(title: "\(place ?? "Every environment") untouched",
+                      detail: "Drafting the fix deploys nothing and rolls nothing back.", kept: true),
+            ],
+            action: "Draft the fix", kind: .primary) {
+                handOff(found)
+            })
+    }
+
+    private func handOff(_ found: TroubleshootCase) {
+        guard let diagnosis = found.diagnosis else { return }
+        store.handOffTroubleshooting(sessionID)
+        store.append(ChatMessage(role: .system,
+                                 text: "The agent may now edit files in this project."),
+                     to: sessionID)
+        // A request already being written is the person's own, and stays.
+        runner.composer.editDraft(sessionID) { draft in
+            if draft.text.isBlank { draft.text = TroubleshootReport.fixRequest(diagnosis) }
+        }
+        conversationMinimized = true
+        openChat()
+    }
+}
+
+// The band under the tabs. Its track is the way between the three steps. Beside it the
+// case is read in one line: where, that the agent only reads, since when, how much was
+// found and the kit it went with. Its far end holds the one thing to do next.
+struct TroubleshootTrackBand: View {
+    enum Action { case stop, resume, readDiagnosis, fix, openChat }
+
+    @Environment(ConfigStore.self) private var configs
+    @Environment(ClaudeCodeManager.self) private var claude
+    @Environment(CodexCodeManager.self) private var codex
+    @Environment(CopilotCodeManager.self) private var copilot
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let session: ChatSession
+    let found: TroubleshootCase
+    let standing: TroubleshootTrack.Standing
+    let step: TroubleshootStep
+    let ring: Int?
+    let open: (TroubleshootStep) -> Void
+    let act: (Action) -> Void
+
+    @State private var showsKit = false
+    @State private var kitZone = ClickAwayZone()
+
+    private var sources: [TroubleshootSource] {
+        TroubleshootSource.all(for: session.agent, servers: configs.servers,
+                               claude: claude, codex: codex, copilot: copilot)
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(reading(place: true, window: true))
+            row(reading(place: true, window: false))
+            row(reading(place: false, window: false))
+            // A band too narrow for the whole track scrolls it, and keeps the stop of the
+            // open step in view.
+            HStack(spacing: Space.md) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) { track }
+                        .onChange(of: step, initial: true) { _, step in
+                            proxy.scrollTo(StepTrack.Place(index: step.rawValue), anchor: .center)
+                        }
+                }
+                actions
+            }
+        }
+        .padding(.horizontal, Space.xl)
+        .headerBand(height: Theme.subHeaderHeight)
+        .overlay(alignment: .bottomTrailing) { kitPanel }
+        .motion(Motion.control, value: standing)
+        .motion(Motion.control, value: step)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Diagnosis, \(TroubleshootTrack.stops(standing)[step.rawValue].word)")
+    }
+
+    private func row(_ reading: some View) -> some View {
+        HStack(spacing: Space.lg) {
+            track
+            Spacer(minLength: Space.md)
+            reading
+            actions
+        }
+    }
+
+    // The clock only moves while the agent works, so the band is only redrawn each second
+    // for as long as that.
+    @ViewBuilder private var track: some View {
+        if standing.busy {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in stepTrack }
+        } else {
+            stepTrack
+        }
+    }
+
+    private var stepTrack: some View {
+        StepTrack(stops: TroubleshootTrack.stops(standing), selected: step.rawValue) { index in
+            guard let target = TroubleshootStep(rawValue: index) else { return }
+            open(target)
+            AccessibilityNotification.Announcement(target.title).post()
+        }
+    }
+
+    // MARK: The case in one line
+
+    @ViewBuilder
+    private func reading(place: Bool, window: Bool) -> some View {
+        if !standing.sent {
+            HStack(spacing: Space.sm) {
+                Image(systemName: "lock")
+                Text("Nothing is sent until you start")
+            }
+            .font(Typography.detail)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+        } else {
+            HStack(spacing: Space.md) {
+                if place {
+                    Text(placeTitle)
+                        .font(Typography.label)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                if !standing.handedOff {
+                    ShieldPill(tone: .plans, title: "Told to only read", standing: true)
+                        .appTooltip("The agent is told to only read. The app does not block it, so keep an eye on what it runs. Draft the fix in Chat to end that.")
+                        .accessibilityLabel("Told to only read")
+                }
+                if window, let asked = session.troubleshootTimeWindow {
+                    HStack(spacing: Space.xs) {
+                        Image(systemName: "clock")
+                        Text(asked).lineLimit(1)
+                    }
+                    .font(Typography.detail)
                     .foregroundStyle(.secondary)
                     .fixedSize()
+                    .accessibilityElement(children: .combine)
+                }
+                Text("\(found.evidence.count) found")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .motion(Motion.pop, value: found.evidence.count)
+                    .fixedSize()
+                    .accessibilityLabel("\(counted(found.evidence.count, "piece")) of evidence found")
+                kitButton
             }
-            MenuChevron(size: 8)
         }
-        .padding(.horizontal, Space.md)
-        .frame(height: 28)
-        .surface(hovering ? Theme.field : Theme.card, cornerRadius: Radius.control,
-                 border: live ? Theme.attention.opacity(0.45) : Theme.border)
-        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-        .hoverLift(hovering)
-        .onPointerHover { hovering = $0 }
-        .motion(Motion.hover, value: hovering)
+    }
+
+    private var placeTitle: String {
+        guard let name = session.troubleshootEnvironment else { return "Any environment" }
+        return TroubleshootEnvironment.all.first { $0.name == name }?.title ?? name
+    }
+
+    // MARK: The kit
+
+    private var kitWord: String {
+        guard let sent = session.troubleshootBrief else { return "Kit" }
+        let servers = sent.mcpServersEnabled
+            ? (sent.sources.isEmpty && sent.sourcesLeftBehind.isEmpty
+               ? "\(session.agent.title)’s servers"
+               : "\(sent.sources.count) of \(sent.sources.count + sent.sourcesLeftBehind.count) sources")
+            : "no servers"
+        return "\(counted(sent.skills.count, "skill")), \(servers)"
+    }
+
+    private var kitNeedsLook: Bool {
+        guard let sent = session.troubleshootBrief, sent.mcpServersEnabled else { return false }
+        let now = sources
+        return sent.sources.contains { name in now.first { $0.name == name }?.goes == false }
+    }
+
+    private var kitButton: some View {
+        Button { showsKit.toggle() } label: {
+            HStack(spacing: Space.sm) {
+                if kitNeedsLook {
+                    CaseMark(state: .attention)
+                } else {
+                    Image(systemName: "shippingbox")
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                }
+                Text(kitWord)
+                    .font(Typography.detail)
+                    .lineLimit(1)
+                MenuChevron(size: Typography.Size.micro)
+            }
+            .padding(.horizontal, Space.md)
+            .frame(height: ControlHeight.md)
+            .surface(showsKit ? Theme.field : Theme.card, cornerRadius: Radius.control)
+            .contentShape(RoundedRectangle(cornerRadius: Radius.control))
+            .hoverLift()
+            .motion(Motion.control, value: showsKit)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .clickAwayMember(kitZone)
+        .accessibilityLabel("Kit: \(kitWord)")
+        .accessibilityValue(showsKit ? "Shown" : "Hidden")
+    }
+
+    @ViewBuilder private var kitPanel: some View {
+        ZStack {
+            if showsKit {
+                VStack(alignment: .leading, spacing: Space.lg) {
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text("Kit").font(Typography.title)
+                        Text("What the agent has with it. It was set when the brief was sent.")
+                            .font(Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    TroubleshootSentKit(session: session, sent: session.troubleshootBrief, sources: sources)
+                }
+                .padding(Space.lg)
+                .frame(width: CaseMetrics.popover, alignment: .leading)
+                .floatingCard(cornerRadius: Radius.floating)
+                .clickAway(kitZone) { showsKit = false }
+                .onExitCommand { showsKit = false }
+                .transition(.popover(reduceMotion: reduceMotion))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Kit")
+            }
+        }
+        .fixedSize()
+        .padding(.trailing, Space.xl)
+        // Hangs under the band without taking room in it.
+        .alignmentGuide(.bottom) { $0[.top] - Space.sm }
+        .motion(Motion.reveal, value: showsKit)
+    }
+
+    // MARK: What to do next
+
+    @ViewBuilder private var actions: some View {
+        HStack(spacing: Space.md) {
+            if standing.busy {
+                ActionButton(title: "Stop", tone: .outlined, icon: "stop.fill") { act(.stop) }
+                    .appTooltip("Stop the turn. What was found so far stays on the board.")
+                    .transition(.opacity)
+            } else if standing.sent && !standing.diagnosed {
+                ActionButton(title: "Resume", tone: .green, icon: "play.fill") { act(.resume) }
+                    .appTooltip("Ask the agent to carry on. It is still told to only read.")
+                    .transition(.opacity)
+            }
+            if standing.diagnosed {
+                if step != .diagnosis {
+                    ActionButton(title: "Read the diagnosis", tone: .green) { act(.readDiagnosis) }
+                        .jumpRing(ring, cornerRadius: Radius.control)
+                        .transition(.opacity)
+                } else if standing.handedOff {
+                    ActionButton(title: "Open Chat", tone: .outlined, icon: "bubble.left.and.bubble.right") {
+                        act(.openChat)
+                    }
+                    .transition(.opacity)
+                } else {
+                    ActionButton(title: "Draft the fix in Chat", tone: .green) { act(.fix) }
+                        .appTooltip("Lets the agent edit files, after a confirm. Nothing is sent until you press send.")
+                        .transition(.opacity)
+                }
+            }
+        }
+        .fixedSize()
     }
 }

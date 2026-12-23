@@ -117,6 +117,39 @@ struct OldSessionsTests {
             .reasons.isEmpty)
     }
 
+    @Test func checksAWorktreeWithARemoteBeforeItsFirstCommit() async throws {
+        let repo = try GitRepo(initialCommit: false)
+        let remote = try GitRepo.bare()
+        try repo.addRemote(remote)
+        let scratch = ScratchDirectory()
+        let checkout = scratch.path("checkout")
+        try repo.git("worktree", "add", "-q", checkout.path, "-b", "code-station/empty")
+
+        let clean = await SessionCost.settledCost(worktrees: [checkout.path], design: .absent)
+        #expect(clean.worktree == .worktreeRemoved)
+        #expect(clean.unpushedCommits == 0)
+
+        try "draft".write(to: checkout.appendingPathComponent("notes.txt"),
+                          atomically: true, encoding: .utf8)
+        let dirty = await SessionCost.settledCost(worktrees: [checkout.path], design: .absent)
+        #expect(dirty.reasons == [.uncommittedChanges])
+
+        try GitRepo.run(["add", "notes.txt"], in: checkout)
+        try GitRepo.run(["commit", "-qm", "Write notes"], in: checkout)
+        let committed = await SessionCost.settledCost(worktrees: [checkout.path], design: .absent)
+        #expect(committed.reasons == [.unpushedCommits])
+    }
+
+    @Test func aBrokenBranchRefStillBlocksCleanup() async throws {
+        let repo = try GitRepo()
+        let remote = try GitRepo.bare()
+        try repo.addRemote(remote)
+        try repo.write(".git/refs/heads/main", "broken\n")
+
+        let outcome = await SessionCost.settledOutcome(worktrees: [repo.path])
+        #expect(outcome == .checkFailed)
+    }
+
     @Test func holdsOnlyTheReasonsOnTheAskList() {
         let all: [CleanupReason] = [.uncommittedChanges, .unpushedCommits, .unbuiltDesign,
                                     .unread, .snoozed]

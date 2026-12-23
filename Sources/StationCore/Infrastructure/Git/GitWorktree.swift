@@ -320,10 +320,13 @@ package enum GitWorktree {
     // longer know about the checkout, so filesystem removal remains the final fallback.
     // Branch deletion and pruning are best effort because a branch with unmerged commits
     // is deliberately kept.
-    package static func remove(worktreePath: String, projectPath: String?, branch: String?) async
+    package static func remove(worktreePath: String, projectPath: String?, branch: String?,
+                               claudeHistory: URL = ClaudeHistory.root) async
         -> Result<Void, Failure> {
         let tool = Git.tool()
-        return await Git.offMain {
+        let result: Result<Void, Failure> = await Git.offMain {
+            // Named while the folder is still there, since the name follows its real path.
+            let history = ClaudeHistory.folder(for: worktreePath, root: claudeHistory)
             // The folder goes first and is moved rather than deleted, so the caller waits
             // for a rename instead of for however many files the session left behind. What
             // git is told afterwards is the same either way: a checkout whose folder has
@@ -357,8 +360,16 @@ package enum GitWorktree {
                (try? FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty) == true {
                 try? FileManager.default.removeItem(at: parent)
             }
+            if let history { try? FileManager.default.removeItem(at: history) }
             WorktreeTrash.empty()
             return .success(())
         }
+        // Codex has to be started to be asked, which takes longer than the removal itself,
+        // so nobody waits for it. Only the app's own worktrees are cleared this way, never a
+        // folder the person made.
+        if case .success = result, owns(worktreePath) {
+            Task.detached(priority: .utility) { await CodexHistory.remove(folder: worktreePath) }
+        }
+        return result
     }
 }

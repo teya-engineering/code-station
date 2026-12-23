@@ -189,6 +189,98 @@ struct GitDiffExpandTests {
         #expect(opened.lines.last?.text == " line 60")
     }
 
+    // Git follows the last change with three unchanged lines when the file has them, so
+    // a hunk that ends with fewer has reached the end and there is no tail to offer. A
+    // change at line 7 ends with exactly three, which only the file's length tells apart.
+    @Test(arguments: [10, 9, 8, 7])
+    func aHunkThatReachesTheEndGetsNoTailRow(changing line: Int) async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(10))
+        try repo.commit("add app")
+        try repo.write("app.txt", file(10, changing: line))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        #expect(diff.lines.last?.gap == nil)
+        #expect(diff.lines.last?.text == " line 10" || diff.lines.last?.text == "+line 10 changed")
+    }
+
+    @Test func aFileWithoutAFinalNewlineGetsNoTailRow() async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", String(file(10).dropLast()))
+        try repo.commit("add app")
+        try repo.write("app.txt", String(file(10, changing: 7).dropLast()))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        #expect(diff.lines.contains { $0.text == "+line 7 changed" })
+        #expect(diff.lines.last?.gap == nil)
+    }
+
+    // Without the file to measure, the marker git writes after a file's last line is
+    // what says three unchanged lines reached the end.
+    @Test func theNoNewlineMarkerEndsTheFileWithoutMeasuringIt() {
+        let patch = """
+            diff --git a/app.txt b/app.txt
+            --- a/app.txt
+            +++ b/app.txt
+            @@ -6,5 +6,5 @@
+             line 6
+            -line 7
+            +line 7 changed
+             line 8
+             line 9
+             line 10
+            \\ No newline at end of file
+
+            """
+        let parsed = GitInspector.parse(patch, startingAt: 0, limit: 100,
+                                        revision: .workingTree, path: "app.txt")
+        #expect(parsed.lines.first?.gap?.count == 5)
+        #expect(parsed.lines.last?.gap == nil)
+    }
+
+    // With `diff.suppressBlankEmpty` git writes a blank unchanged line as a bare empty
+    // line, which still counts towards the lines after the last change.
+    @Test func aBlankUnchangedLineStillCountsTowardsTheTail() async throws {
+        var lines = file(60).split(separator: "\n").map(String.init)
+        lines[42] = ""
+        let text = lines.joined(separator: "\n") + "\n"
+        let repo = try GitRepo()
+        try repo.write("app.txt", text)
+        try repo.commit("add app")
+        try repo.git("config", "diff.suppressBlankEmpty", "true")
+        try repo.write("app.txt", text.replacingOccurrences(of: "line 40\n", with: "line 40 changed\n"))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        #expect(diff.lines.contains { $0.kind == .context && $0.text.isEmpty })
+        let tail = try #require(diff.lines.last?.gap)
+        #expect(tail.start == 44)
+    }
+
+    @Test func aChangeThreeLinesFromTheEndStillGetsItsTail() async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(10))
+        try repo.commit("add app")
+        try repo.write("app.txt", file(10, changing: 6))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        let tail = try #require(diff.lines.last?.gap)
+        #expect(tail.start == 10)
+        let opened = await GitInspector.expand(tail, .down, root: repo.path)
+        #expect(opened.lines.map(\.text) == [" line 10"])
+    }
+
+    @Test func aUsersDiffContextSettingDoesNotHideTheTail() async throws {
+        let repo = try GitRepo()
+        try repo.write("app.txt", file(60))
+        try repo.commit("add app")
+        try repo.git("config", "diff.context", "1")
+        try repo.write("app.txt", file(60, changing: 40))
+
+        let diff = await diff(of: "app.txt", in: repo)
+        let tail = try #require(diff.lines.last?.gap)
+        #expect(tail.start == 44)
+    }
+
     @Test func aLongTailComesBackAStepAtATime() async throws {
         let repo = try GitRepo()
         try repo.write("app.txt", file(200))
@@ -294,6 +386,37 @@ struct GitDiffExpandTests {
         let opened = await GitInspector.expand(gap, .up, root: repo.path)
         #expect(opened.lines.isEmpty)
         #expect(opened.gap == nil)
+    }
+
+    // Git quotes and escapes unusual names in a patch, and a user's config can change or
+    // drop the a/ and b/ prefixes. Either way the gap has to name the real file, or
+    // opening it reads nothing back.
+    @Test(arguments: [
+        ("café.txt", nil), ("with space.txt", nil), ("dir b/inner.txt", nil),
+        ("tab\there.txt", nil), ("quote\"d.txt", nil),
+        ("app.txt", "diff.noprefix"), ("app.txt", "diff.mnemonicPrefix"),
+    ] as [(String, String?)])
+    func aGapOpensWhateverTheFileIsCalled(path: String, setting: String?) async throws {
+        let repo = try GitRepo()
+        if let setting { try repo.git("config", setting, "true") }
+        try repo.write(path, file(60))
+        try repo.commit("add file")
+        try repo.write(path, file(60, changing: 30))
+
+        let diff = await diff(of: path, in: repo)
+        let gap = try #require(diff.lines.compactMap(\.gap).first)
+        #expect(gap.path == path)
+
+        let opened = await GitInspector.expand(gap, .all, root: repo.path)
+        #expect(opened.lines.first?.text == " line 1")
+        #expect(opened.lines.count == 26)
+    }
+
+    @Test func gitsQuotedNamesAreReadBack() {
+        #expect(GitInspector.unquoted("\"caf\\303\\251.txt\"") == "café.txt")
+        #expect(GitInspector.unquoted("\"tab\\there \\\"q\\\" back\\\\slash\"") == "tab\there \"q\" back\\slash")
+        #expect(GitInspector.unquoted("plain.txt") == "plain.txt")
+        #expect(GitInspector.unquoted("\"") == "\"")
     }
 
     private func diff(of path: String, in repo: GitRepo) async -> FileDiff {

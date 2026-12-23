@@ -89,6 +89,14 @@ final class AppSettings {
         }
     }
 
+    var buildOutputDelay: BuildOutputDelay {
+        didSet { Preferences.buildOutputDelay.write(buildOutputDelay, in: preferences) }
+    }
+
+    var buildOutputKinds: Set<BuildOutputKind> {
+        didSet { Preferences.setBuildOutputKinds(buildOutputKinds, in: preferences) }
+    }
+
     var statsEnabled: Bool {
         didSet { Preferences.statsEnabled.write(statsEnabled, in: preferences) }
     }
@@ -322,6 +330,8 @@ final class AppSettings {
         oldSessionAskReasons = Preferences.oldSessionAskReasons(in: preferences)
         oldSessionForceDelete = Preferences.oldSessionForceDelete(in: preferences)
         sweepsOrphanedWorktrees = Preferences.sweepsOrphanedWorktrees.read(in: preferences)
+        buildOutputDelay = Preferences.buildOutputDelay.read(in: preferences)
+        buildOutputKinds = Preferences.buildOutputKinds(in: preferences)
         sessionMemoryLimit = Preferences.sessionMemoryLimit.read(in: preferences)
         statsEnabled = Preferences.statsEnabled.read(in: preferences)
         statsRemovedSessionDays = Preferences.statsRemovedSessionDays.read(in: preferences)

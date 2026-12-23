@@ -98,6 +98,11 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     // site name of the deployment it looks at, and the time window in the person's words.
     package var troubleshootEnvironment: String?
     package var troubleshootTimeWindow: String?
+    // The brief as it was sent, so the Brief step can show what the agent started from.
+    package var troubleshootBrief: TroubleshootSentBrief?
+    // When the person let the agent leave read-only to draft the fix. Chat opens from
+    // then on, and the diagnosis stays where it was.
+    package var troubleshootHandedOffAt: Date?
     package var agent: AgentKind
     // Every time the session moved to another agent, oldest first. Empty for a session
     // that has only ever had one.
@@ -270,6 +275,7 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case importedAt
         case isTroubleshooting
         case troubleshootEnvironment, troubleshootTimeWindow
+        case troubleshootBrief, troubleshootHandedOffAt
         case agent, agentSwitches, mode, designPhase
         case designRevisions, approvedDesignRevisionID, sourceDesignSessionID
         case handedOffDesignRevisionID, designSourceSessionID
@@ -310,6 +316,10 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
             String.self, forKey: .troubleshootEnvironment)
         troubleshootTimeWindow = try container.decodeIfPresent(
             String.self, forKey: .troubleshootTimeWindow)
+        troubleshootBrief = try container.decodeIfPresent(
+            TroubleshootSentBrief.self, forKey: .troubleshootBrief)
+        troubleshootHandedOffAt = try container.decodeIfPresent(
+            Date.self, forKey: .troubleshootHandedOffAt)
         designSourceSessionID = try container.decodeIfPresent(
             UUID.self, forKey: .designSourceSessionID)
         mode = try container.decodeIfPresent(SessionMode.self, forKey: .mode)
@@ -380,6 +390,8 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encode(isTroubleshooting, forKey: .isTroubleshooting)
         try container.encodeIfPresent(troubleshootEnvironment, forKey: .troubleshootEnvironment)
         try container.encodeIfPresent(troubleshootTimeWindow, forKey: .troubleshootTimeWindow)
+        try container.encodeIfPresent(troubleshootBrief, forKey: .troubleshootBrief)
+        try container.encodeIfPresent(troubleshootHandedOffAt, forKey: .troubleshootHandedOffAt)
         try container.encode(agent, forKey: .agent)
         if !agentSwitches.isEmpty { try container.encode(agentSwitches, forKey: .agentSwitches) }
         try container.encode(mode, forKey: .mode)
