@@ -40,6 +40,7 @@ struct ChangesView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.showExternalNote) private var showExternalNote
     @Environment(\.openShell) private var openShell
+    @Environment(\.showInExplorer) var showInExplorer
 
     @State var commentDraft: CommentDraft?
     @State var toast: ReviewToast?
