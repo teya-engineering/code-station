@@ -63,6 +63,14 @@ struct Composer<Above: View, Accessory: View>: View {
     // Where the caret sits in the field. The menu is about the slash word the caret is in,
     // wherever that is in the prompt.
     @State private var caret: ComposerCaret?
+    // The files an `@` can name, read again each time the file menu opens since the agent
+    // keeps adding them, and what matches the word at the caret. Only Claude reads a
+    // mention, so only its prompts offer one.
+    @State private var fileIndex = FileMentionIndex()
+    @State private var fileIndexVersion = 0
+    @State private var fileMatches: [FileMentionCandidate] = []
+    @State private var fileSelection = 0
+    @State private var dismissedMention: FileMentionQuery?
     @State private var fieldLink = ComposerFieldLink()
     @State private var dictateShortcut = WindowKeyMonitor(AppCommand.dictate.info.keys)
     @State private var dictationKeys = DictationKeys()
@@ -79,6 +87,16 @@ struct Composer<Above: View, Accessory: View>: View {
         let text = runner.composer.draft(sessionID).text
         guard let caret, caret.text == text else { return nil }
         return SlashQuery.word(in: text, caret: caret.location)
+    }
+
+    private var mentionsFiles: Bool { agent == .claudeCode }
+
+    // The `@word` the caret is at the end of, if any, read the same way as the slash word.
+    private var mention: FileMentionQuery? {
+        guard mentionsFiles else { return nil }
+        let text = runner.composer.draft(sessionID).text
+        guard let caret, caret.text == text, let location = caret.location else { return nil }
+        return FileMention.typed(in: text, caret: location)
     }
 
     private func slashOffer(for word: SlashWord?) -> SlashOffer {
@@ -109,6 +127,9 @@ struct Composer<Above: View, Accessory: View>: View {
         let word = self.word
         let offer = slashOffer(for: word)
         let menuShown = !offer.isEmpty && isFocused && !blocked
+        let mention = self.mention
+        let fileMenuShown = !menuShown && mention != nil && mention != dismissedMention
+            && !fileMatches.isEmpty && isFocused && !blocked
         let menuNews: String? = menuShown ? word.flatMap { offerNews(offer, for: $0) } : nil
         let noticeShown = dictationHere?.notice(for: sessionID) != nil
 
@@ -130,6 +151,14 @@ struct Composer<Above: View, Accessory: View>: View {
                     .transition(.fadeIn)
             }
 
+            if fileMenuShown {
+                FileMentionMenu(files: fileMatches,
+                                selected: min(fileSelection, fileMatches.count - 1),
+                                choose: take,
+                                highlight: { fileSelection = $0 })
+                    .transition(.fadeIn)
+            }
+
             HStack(alignment: buttonAlignment, spacing: Space.md) {
                 // Typing during a turn is allowed. An agent that can take a prompt
                 // mid-turn gets it at its next step when settings say to steer; otherwise
@@ -145,6 +174,7 @@ struct Composer<Above: View, Accessory: View>: View {
                               onRecallDown: onRecallDown,
                               highlightsKeyword: agent == .claudeCode,
                               commandNames: SlashCommandNames(commands, agent: agent),
+                              mentionPaths: mentionsFiles ? fileIndex.known : [],
                               onCaretChange: { caret = $0 },
                               onSuggestionKey: onSuggestionKey,
                               onCommandKey: commandKey,
@@ -211,6 +241,7 @@ struct Composer<Above: View, Accessory: View>: View {
             }
         }
         .motion(Motion.reveal, value: menuShown)
+        .motion(Motion.reveal, value: fileMenuShown)
         .motion(Motion.reveal, value: noticeShown)
         .motion(Motion.reveal, value: runner.composer.insertion(sessionID) != nil)
         .smoothlyResizes(when: attachments.count)
@@ -238,7 +269,8 @@ struct Composer<Above: View, Accessory: View>: View {
             if let flight = runner.composer.flight(sessionID) { runner.composer.land(flight, in: sessionID) }
         }
 
-        watchingCommands(composer, roots: roots, word: word, menuNews: menuNews)
+        watchingMentions(watchingCommands(composer, roots: roots, word: word, menuNews: menuNews),
+                         roots: roots, mention: mention)
         .background {
             if dictationHere != nil {
                 WindowAnchor(monitor: dictateShortcut).keyMonitor(dictateShortcut, follows: .dictate)
@@ -307,6 +339,7 @@ struct Composer<Above: View, Accessory: View>: View {
                 let end = (text as NSString).length
                 caret = ComposerCaret(text: text, location: end)
                 dismissedWord = SlashQuery.word(in: text, caret: end)
+                dismissedMention = mentionsFiles ? FileMention.typed(in: text, caret: end) : nil
                 isFocused = true
                 fieldLink.placeCaret(end)
                 fieldLink.focus()
@@ -318,6 +351,41 @@ struct Composer<Above: View, Accessory: View>: View {
                         fieldLink.wash(range, holding: (text as NSString).substring(with: range))
                     }
                 }
+            }
+    }
+
+    // What keeps the file menu in step with the field: the files on offer and what matches
+    // the word at the caret.
+    private func watchingMentions(_ content: some View, roots: [String],
+                                  mention: FileMentionQuery?) -> some View {
+        content
+            // Read when a mention starts, and once on arrival for a draft that already
+            // holds one, so a path brought back from an earlier prompt is marked too.
+            .task(id: [agent.rawValue, String(mention != nil)] + roots) {
+                let arriving = fileIndexVersion == 0 && runner.composer.draft(sessionID).text.contains("@")
+                guard mentionsFiles, mention != nil || arriving else { return }
+                let loaded = await FileMentionIndex.load(roots: roots)
+                guard !Task.isCancelled else { return }
+                fileIndex = loaded
+                fileIndexVersion += 1
+            }
+            // Matched away from the main thread: a large checkout has enough files to be
+            // felt on every keystroke.
+            .task(id: "\(fileIndexVersion)|\(mention?.text ?? "\u{0}")") {
+                guard let text = mention?.text else {
+                    fileMatches = []
+                    return
+                }
+                let index = fileIndex
+                let found = await Task.detached(priority: .userInitiated) {
+                    FileMention.matches(text, in: index)
+                }.value
+                guard !Task.isCancelled else { return }
+                fileMatches = found
+            }
+            .onChange(of: mention) { _, typed in
+                fileSelection = 0
+                if typed != dismissedMention { dismissedMention = nil }
             }
     }
 
@@ -477,6 +545,7 @@ struct Composer<Above: View, Accessory: View>: View {
     // The rows that only work at the start of a prompt are passed over: with nothing else
     // on offer the arrows and return keep their usual meaning.
     private func commandKey(_ key: CommandKey) -> Bool {
+        if fileKey(key) { return true }
         let word = self.word
         let offer = slashOffer(for: word)
         guard !blocked, let word, !offer.isEmpty else { return false }
@@ -529,6 +598,52 @@ struct Composer<Above: View, Accessory: View>: View {
         if !reduceMotion {
             fieldLink.wash(NSRange(location: word.range.location, length: (command.typed as NSString).length),
                            holding: command.typed)
+        }
+    }
+
+    // The same keys for the file menu, which is only ever open when the command menu is
+    // not. Return picks as tab does: a word starting with `@` is a mention being written.
+    private func fileKey(_ key: CommandKey) -> Bool {
+        guard !blocked, isFocused, let mention, mention != dismissedMention,
+              !fileMatches.isEmpty else { return false }
+        let selected = min(fileSelection, fileMatches.count - 1)
+        switch key {
+        case .up:
+            fileSelection = (selected - 1 + fileMatches.count) % fileMatches.count
+            announce(FileMentionMenu.spoken(fileMatches[fileSelection]))
+        case .down:
+            fileSelection = (selected + 1) % fileMatches.count
+            announce(FileMentionMenu.spoken(fileMatches[fileSelection]))
+        case .complete, .submit:
+            take(fileMatches[selected])
+        case .cancel:
+            dismissedMention = mention
+        }
+        return true
+    }
+
+    // The path goes in place of the word typed, as if typed there so one undo takes it
+    // back, with a space after a file so the next word can follow and the menu closes. A
+    // folder keeps the menu open on what is inside it, the way a shell completes one
+    // level at a time.
+    private func take(_ file: FileMentionCandidate) {
+        guard let mention else { return }
+        let written = FileMention.written(file.path)
+        let opensFolder = file.isDirectory && !written.hasSuffix("\"")
+        let text = opensFolder ? written : written + " "
+        if !fieldLink.replace(mention.range, with: text) {
+            let done = (runner.composer.draft(sessionID).text as NSString)
+                .replacingCharacters(in: mention.range, with: text)
+            let end = mention.range.location + (text as NSString).length
+            runner.composer.editDraft(sessionID) { $0.text = done }
+            caret = ComposerCaret(text: done, location: end)
+            fieldLink.placeCaret(end)
+        }
+        fileSelection = 0
+        isFocused = true
+        if !reduceMotion {
+            fieldLink.wash(NSRange(location: mention.range.location, length: (written as NSString).length),
+                           holding: written)
         }
     }
 
