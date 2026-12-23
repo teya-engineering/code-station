@@ -748,14 +748,13 @@ extension ChangesView {
         .disabled(model.busy)
     }
 
-    // A deleted file has nothing left for the Explorer to open, so the item is there but
-    // greyed out rather than leading nowhere.
+    // A deleted file, or one outside the Explorer's folder when the repository is wider
+    // than it, has nothing to open, so the item is there but greyed out.
     private func goToFileEntries(_ file: GitChange) -> [MenuEntry] {
         guard let showInExplorer else { return [] }
-        let url = fileURL(file)
-        return [.item("Go to File", disabled: !FileManager.default.fileExists(atPath: url.path)) {
-            // The repository can be wider than the folder the Explorer lists.
-            if !showInExplorer(url) { showToast("Outside the Explorer's folder") }
+        let target = showInExplorer.target(for: fileURL(file))
+        return [.item("Go to File", disabled: target == nil) {
+            if let target { showInExplorer.reveal(target) }
         }]
     }
 

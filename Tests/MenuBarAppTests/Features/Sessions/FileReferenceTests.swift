@@ -57,6 +57,27 @@ struct FileReferenceTests {
         #expect(aliased.path == alias.appendingPathComponent("AGENTS.md").path)
     }
 
+    @Test func goToFileFromChangesMapsGitPathsOntoTheProjectFolder() throws {
+        let scratch = ScratchDirectory()
+        let repository = scratch.path("repo")
+        let project = repository.appendingPathComponent("app")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let changed = project.appendingPathComponent("main.swift")
+        try "main".write(to: changed, atomically: true, encoding: .utf8)
+        let readme = repository.appendingPathComponent("README.md")
+        try "readme".write(to: readme, atomically: true, encoding: .utf8)
+        let linked = scratch.path("linked")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: repository)
+        // The project was added through a symlink, while git names files by their real path.
+        let action = ShowInExplorerAction(roots: [linked.appendingPathComponent("app").path]) { _ in }
+        let gitPath = changed.resolvingSymlinksInPath()
+
+        let target = try #require(action.target(for: gitPath))
+        #expect(target.path == linked.appendingPathComponent("app/main.swift").path)
+        #expect(action.target(for: readme.resolvingSymlinksInPath()) == nil)
+        #expect(action.target(for: project.appendingPathComponent("deleted.swift")) == nil)
+    }
+
     @Test func theMenuIsCompactAndPreviewDoesNotDependOnExplorerEligibility() throws {
         let dialogs = DialogPresenter()
         let reference = FileReference(url: URL(fileURLWithPath: "/private/tmp/proposal.md"), line: nil, fragment: nil)

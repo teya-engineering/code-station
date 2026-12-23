@@ -322,7 +322,8 @@ struct SessionView: View {
             .overlay(alignment: .topLeading) { opinionLayer(session) }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })
-            .environment(\.showInExplorer, ShowInExplorerAction(perform: showInExplorer))
+            .environment(\.showInExplorer, ShowInExplorerAction(roots: explorerRoots(for: session),
+                                                                reveal: revealInExplorer))
             .environment(\.secondOpinionLineup, SecondOpinionLineup.reviewers(
                 installed: runner.catalog.availableAgents, author: session.agent))
             .onChange(of: tab) {
@@ -623,7 +624,12 @@ struct SessionView: View {
               let target = TranscriptLink.explorerTarget(for: url,
                                                          roots: explorerRoots(for: session))
         else { return false }
+        revealInExplorer(target)
+        return true
+    }
 
+    func revealInExplorer(_ target: TranscriptLink.ExplorerTarget) {
+        guard let session = store.session(sessionID) else { return }
         explorerShowsDesignFiles = target.root == store.designFilesURL(for: session)?.path
         if let checkout = store.checkoutProjects(for: session).first(where: { checkout in
             store.root(of: checkout) == target.root
@@ -633,7 +639,6 @@ struct SessionView: View {
         explorerReveal = ExplorerReveal(path: target.path, line: target.line)
         if tab == .conversation { fileReferenceReturn = true }
         tab = .explorer
-        return true
     }
 
     func openPreview(_ url: URL) -> Bool {

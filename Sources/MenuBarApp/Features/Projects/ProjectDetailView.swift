@@ -451,11 +451,9 @@ struct ProjectDetailView: View {
                                                          name: (project.path as NSString).lastPathComponent,
                                                          base: project.baseBranch)])
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .environment(\.showInExplorer, ShowInExplorerAction { url in
-                    guard url.path.pathRelative(to: project.path) != nil else { return false }
-                    explorerReveal = ExplorerReveal(path: url.path, line: nil)
+                .environment(\.showInExplorer, ShowInExplorerAction(roots: [project.path]) { target in
+                    explorerReveal = ExplorerReveal(path: target.path, line: target.line)
                     tab = .explorer
-                    return true
                 })
         case .explorer:
             ExplorerView(root: project.path, reveal: $explorerReveal)

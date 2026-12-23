@@ -19,13 +19,17 @@ struct ExplorerReveal: Equatable {
     let line: Int?
 }
 
-// Switches the screen to its Explorer tab with the file at this URL picked. Gives back
-// false when the file lies outside every folder the Explorer lists.
+// Switches the screen to its Explorer tab with a file picked. The lookup goes through
+// the same root matching as transcript links, since git reports paths with symlinks
+// resolved and the Explorer lists them as the folder was added.
 struct ShowInExplorerAction {
-    let perform: (URL) -> Bool
+    let roots: [String]
+    let reveal: (TranscriptLink.ExplorerTarget) -> Void
 
-    @discardableResult
-    func callAsFunction(_ url: URL) -> Bool { perform(url) }
+    // Nil when the file is gone or lies outside every folder the Explorer lists.
+    func target(for url: URL) -> TranscriptLink.ExplorerTarget? {
+        TranscriptLink.explorerTarget(for: url, roots: roots)
+    }
 }
 
 extension EnvironmentValues {
