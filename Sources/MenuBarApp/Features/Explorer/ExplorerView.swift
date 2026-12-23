@@ -19,6 +19,21 @@ struct ExplorerReveal: Equatable {
     let line: Int?
 }
 
+// Switches the screen to its Explorer tab with the file at this URL picked. Gives back
+// false when the file lies outside every folder the Explorer lists.
+struct ShowInExplorerAction {
+    let perform: (URL) -> Bool
+
+    @discardableResult
+    func callAsFunction(_ url: URL) -> Bool { perform(url) }
+}
+
+extension EnvironmentValues {
+    // Set by a screen that has both a Changes and an Explorer tab. Nil where there is no
+    // Explorer to go to.
+    @Entry var showInExplorer: ShowInExplorerAction? = nil
+}
+
 // One of the header's actions, asked for by a header that lives outside the pane. Find
 // without a mode opens in the mode used last.
 enum ExplorerCommand: Equatable {

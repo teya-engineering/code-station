@@ -712,8 +712,9 @@ extension ChangesView {
             // A file only the branch's commits changed can still be ticked off as read.
             let viewed = viewedMenuEntries(chosen, in: root)
             let viewedGroup: [MenuEntry] = viewed.isEmpty ? [] : viewed + [.separator]
-            let finder: [MenuEntry] = [.item("Reveal in Finder") { reveal(file) },
-                                       .item("Copy Path") { Pasteboard.copy(fileURL(file).path) }]
+            let finder: [MenuEntry] = goToFileEntries(file)
+                + [.item("Reveal in Finder") { reveal(file) },
+                   .item("Copy Path") { Pasteboard.copy(fileURL(file).path) }]
             guard !targets.isEmpty else { return viewedGroup + finder }
             return [.item(multiple ? "Commit \(targets.count) Files…" : "Commit This File…") {
                 beginCommit(with: targets)
@@ -745,6 +746,17 @@ extension ChangesView {
         .appTooltip("Include in the commit")
         .accessibilityLabel("Include " + file.path + " in commit")
         .disabled(model.busy)
+    }
+
+    // A deleted file has nothing left for the Explorer to open, so the item is there but
+    // greyed out rather than leading nowhere.
+    private func goToFileEntries(_ file: GitChange) -> [MenuEntry] {
+        guard let showInExplorer else { return [] }
+        let url = fileURL(file)
+        return [.item("Go to File", disabled: !FileManager.default.fileExists(atPath: url.path)) {
+            // The repository can be wider than the folder the Explorer lists.
+            if !showInExplorer(url) { showToast("Outside the Explorer's folder") }
+        }]
     }
 
     private func beginCommit(with chosen: [GitChange]) {

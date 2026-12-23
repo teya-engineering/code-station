@@ -21,6 +21,8 @@ struct ProjectDetailView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .sessions
+    // The file Changes asked the Explorer to open, cleared once it is shown.
+    @State private var explorerReveal: ExplorerReveal?
     @State private var choosingSessionKind: Project?
     @State private var terminalFocused = false
     // Only what this screen read itself. The strip draws from the shared cache first,
@@ -378,8 +380,14 @@ struct ProjectDetailView: View {
         case .changes:
             ChangesView(root: project.path)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.showInExplorer, ShowInExplorerAction { url in
+                    guard url.path.pathRelative(to: project.path) != nil else { return false }
+                    explorerReveal = ExplorerReveal(path: url.path, line: nil)
+                    tab = .explorer
+                    return true
+                })
         case .explorer:
-            ExplorerView(root: project.path)
+            ExplorerView(root: project.path, reveal: $explorerReveal)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
