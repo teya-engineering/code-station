@@ -162,15 +162,52 @@ struct ProjectSortTests {
         #expect(sections.map { $0.group?.title } == ["Projects"])
     }
 
-    @Test func flatGroupingIsOneUngroupedSection() {
+    @Test func byProjectGroupingIsOneSectionWithoutAHeading() {
         let alpha = Project(name: "alpha", path: "/a")
         let task = Project(name: "task", path: "/task", kind: .adHoc)
 
-        let sections = ProjectGrouping.flat.sections(of: [.project(alpha), .project(task)])
+        let sections = ProjectGrouping.byProject.sections(of: [.project(alpha), .project(task)])
 
         #expect(sections.count == 1)
         #expect(sections[0].group == nil)
         #expect(sections[0].items.map(\.name) == ["alpha", "task"])
+        #expect(!ProjectGrouping.byProject.listsSessions)
+    }
+
+    @Test func onlyUngroupedListsSessionsOnTheirOwn() {
+        #expect(ProjectGrouping.allCases.filter(\.listsSessions) == [.ungrouped])
+        #expect(ProjectGrouping.allCases.map(\.label) == ["By project", "By type", "Ungrouped"])
+    }
+
+    // The list without headings was saved as "flat" before sessions could stand on their
+    // own, and it is still what that saved choice has to bring back.
+    @Test func groupingKeepsTheSavedNames() throws {
+        let defaults = try #require(UserDefaults(suiteName: "ProjectSortTests.\(UUID())"))
+        #expect(Preferences.projectGrouping.read(in: defaults) == .byProject)
+        defaults.set("flat", forKey: "projectGrouping")
+        #expect(Preferences.projectGrouping.read(in: defaults) == .byProject)
+        Preferences.projectGrouping.write(.ungrouped, in: defaults)
+        #expect(Preferences.projectGrouping.read(in: defaults) == .ungrouped)
+    }
+
+    @Test func ungroupedSessionsMixProjectsInTheRailSort() {
+        let alpha = Project(name: "alpha", path: "/a")
+        let beta = Project(name: "beta", path: "/b")
+        var oldAlpha = session(in: alpha, hoursAgo: 5)
+        oldAlpha.title = "apple"
+        var newBeta = session(in: beta, hoursAgo: 1)
+        newBeta.title = "Zed"
+        var midAlpha = session(in: alpha, hoursAgo: 3)
+        midAlpha.title = "Mango"
+        var pinnedBeta = session(in: beta, hoursAgo: 9)
+        pinnedBeta.title = "Yak"
+        pinnedBeta.isPinned = true
+        let sessions = [oldAlpha, newBeta, midAlpha, pinnedBeta]
+
+        #expect(SessionSort.ordered(sessions, by: .lastUsed).map(\.title)
+                == ["Yak", "Zed", "Mango", "apple"])
+        #expect(SessionSort.ordered(sessions, by: .name).map(\.title)
+                == ["Yak", "apple", "Mango", "Zed"])
     }
 
     @Test func workspaceSessionsDoNotCountAsStandaloneProjectUse() {

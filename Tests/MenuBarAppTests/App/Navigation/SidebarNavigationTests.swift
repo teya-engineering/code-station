@@ -78,7 +78,7 @@ struct SidebarNavigationTests {
         }
         let workspace = try #require(harness.store.addWorkspace(name: "z-workspace",
             projectIDs: [projects[0].id, projects[1].id], leadProjectID: projects[0].id))
-        harness.settings.projectGrouping = .flat
+        harness.settings.projectGrouping = .byProject
         harness.store.selectHome()
         harness.mount()
         await waitForLayout(harness.hosting?.view)
@@ -112,7 +112,7 @@ struct SidebarNavigationTests {
         for index in 1...18 {
             projects.append(try TestStore.project(in: harness.store, named: "a-project-\(index)"))
         }
-        harness.settings.projectGrouping = .flat
+        harness.settings.projectGrouping = .byProject
         harness.store.selectHome()
         harness.mount()
         await waitForLayout(harness.hosting?.view)
@@ -254,7 +254,7 @@ struct SidebarNavigationTests {
         for index in 1...18 {
             _ = try TestStore.project(in: harness.store, named: "a-project-\(index)")
         }
-        harness.settings.projectGrouping = .flat
+        harness.settings.projectGrouping = .byProject
         harness.store.selectHome()
         harness.mount(reduceMotion: reduceMotion)
         await waitForLayout(harness.hosting?.view)
@@ -289,7 +289,7 @@ struct SidebarNavigationTests {
             SessionProject(projectID: projects[1].id, worktreePath: nil, worktreeBranch: nil)
         ]))
         harness.store.renameSession(session.id, to: "Review frontend and platform changes")
-        harness.settings.projectGrouping = .flat
+        harness.settings.projectGrouping = .byProject
         harness.store.selectHome()
         Preferences.setSidebarExpansion([workspace.id: false])
         harness.mount()
@@ -321,6 +321,50 @@ struct SidebarNavigationTests {
         #expect(await layoutSettles(harness.hosting?.view) { harness.scrollView != nil })
         #expect(harness.store.selection == .session(session.id))
         #expect(Preferences.sidebarExpansion()[workspace.id] == true)
+    }
+
+    // Ungrouped drops the project rows: every session is a card of its own, newest first
+    // whichever project it is in, so a folded project hides nothing and the cards all
+    // fit in one list without a see-more.
+    @Test func ungroupedListsEverySessionWithoutItsProjectRow() async throws {
+        let expansion = Preferences.sidebarExpansion()
+        defer { Preferences.setSidebarExpansion(expansion) }
+        let harness = try SidebarHarness()
+        defer { harness.close() }
+        let alpha = try TestStore.project(in: harness.store, named: "alpha")
+        let beta = try TestStore.project(in: harness.store, named: "beta")
+        harness.store.renameProject(alpha.id, to: "alpha")
+        harness.store.renameProject(beta.id, to: "beta")
+        var made: [ChatSession] = []
+        for index in 1...3 {
+            for project in [alpha, beta] {
+                let session = harness.store.newSession(in: project.id)
+                harness.store.renameSession(session.id, to: "Conversation \(index)")
+                made.append(session)
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        Preferences.setSidebarExpansion([alpha.id: false, beta.id: false])
+        harness.settings.projectGrouping = .ungrouped
+        harness.settings.projectSort = .lastUsed
+        harness.store.selectHome()
+        harness.mount()
+        await waitForLayout(harness.hosting?.view)
+        try harness.snapshot("ungrouped")
+
+        let scroll = try #require(harness.scrollView)
+        let document = try #require(scroll.documentView)
+        // Six cards, each with the line naming its project, and nothing else.
+        #expect(document.bounds.height > 6 * 60)
+
+        // The newest card is the first row of the list.
+        let newest = try #require(made.last)
+        let top = document.convert(NSPoint(x: document.bounds.midX,
+                                           y: document.isFlipped ? 0 : document.bounds.maxY),
+                                   to: nil)
+        try harness.click(x: 200, yFromTop: 820 - top.y + 30)
+        await waitForLayout(harness.hosting?.view)
+        #expect(harness.store.selection == .session(newest.id))
     }
 
     // Holding a card down opens the selection. From then on a click ticks a row rather

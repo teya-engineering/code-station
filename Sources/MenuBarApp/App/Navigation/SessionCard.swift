@@ -32,6 +32,9 @@ struct SessionCard: View {
     let branch: String?
     let uncommitted: Bool
     let connected: Bool
+    // The project or workspace the session belongs to, named on the card when no row
+    // above it says so, as in the ungrouped rail.
+    var place: String? = nil
     let isRenaming: Bool
     let checked: Bool?
     // Drawn in the foot of the card, inside its edge, such as the crew of a swarm the
@@ -151,6 +154,7 @@ struct SessionCard: View {
 
     private var accessibilityStatus: String {
         var labels = [word.capitalized]
+        if let place { labels.append("In \(place)") }
         if selected { labels.append("Currently viewing") }
         if session.isPinned { labels.append("Pinned") }
         if let snoozed { labels.append("Snoozed \(snoozed.phrase())") }
@@ -250,6 +254,17 @@ struct SessionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .truncationMode(.tail)
                         .changingName(session.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if let place {
+                    Text(place)
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .contentTransition(.opacity)
+                        .motion(Motion.control, value: place)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 

@@ -497,9 +497,9 @@ package enum Preferences {
     // which is the one the list has always been in.
     package static let projectSort = Preference("projectSort", fallback: ProjectSort.name)
 
-    // Whether the sidebar splits into sections by kind. An unset key reads as the flat
-    // list the rail has always shown.
-    package static let projectGrouping = Preference("projectGrouping", fallback: ProjectGrouping.flat)
+    // How the sidebar groups its sessions. An unset key reads as sessions under their
+    // project, the list the rail has always shown.
+    package static let projectGrouping = Preference("projectGrouping", fallback: ProjectGrouping.byProject)
 
     // Which terminal opens a shell in a window of its own. Held as a bundle ID so the
     // choice survives the app being moved or renamed. Unset follows the system.
