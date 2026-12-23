@@ -62,17 +62,26 @@ enum GitActions {
     private static let upstreamAdvancedAfterRewrite =
         "You rewrote commits that origin still has, and origin has newer work. Reconcile the changes in a terminal before pulling or pushing."
 
-    static func fetchOrigin(at root: String) async -> String? {
+    // Fetches origin, and the remote of the project's base branch when it has one of
+    // its own, so a comparison with upstream/main in a fork is as fresh as origin.
+    static func fetchOrigin(at root: String, base: String? = nil) async -> String? {
         guard let tool = Git.tool() else {
             return Git.notFoundMessage
         }
         let url = URL(fileURLWithPath: root)
         return await Git.offMain(lane: .slow) {
-            let origin = Git.run(tool, ["remote", "get-url", "origin"], in: url)
-            guard origin.ok else { return nil }
-            let fetch = Git.run(tool, ["fetch", "--quiet", "origin"], in: url,
-                                timeout: networkTimeout)
-            return fetch.ok ? nil : fetch.failureMessage
+            var remotes = ["origin"]
+            if let base, let remote = base.split(separator: "/", maxSplits: 1).first.map(String.init),
+               remote != "origin", !remote.hasPrefix("-") {
+                remotes.append(remote)
+            }
+            for remote in remotes {
+                guard Git.run(tool, ["remote", "get-url", "--", remote], in: url).ok else { continue }
+                let fetch = Git.run(tool, ["fetch", "--quiet", "--", remote], in: url,
+                                    timeout: networkTimeout)
+                if !fetch.ok { return fetch.failureMessage }
+            }
+            return nil
         }
     }
 
@@ -208,11 +217,13 @@ enum GitActions {
         }
     }
 
-    // Puts the checkout on `branch` with all of its local commits on top of origin. The
+    // Puts the checkout on `branch` with all of its local commits on top of the same
+    // branch on `remote`, which is origin unless the project has a base of its own. The
     // choice that calls this says when a rebase is needed, so preserving those commits is
     // explicit. A failed rebase aborts itself, and a checkout that started on another
     // branch is put back there so a failed session launch leaves the folder unchanged.
-    static func updateCheckout(to branch: String, at root: String) async -> String? {
+    static func updateCheckout(to branch: String, on remote: String = "origin",
+                               at root: String) async -> String? {
         guard let tool = Git.tool() else {
             return Git.notFoundMessage
         }
@@ -226,7 +237,7 @@ enum GitActions {
             let switched = Git.run(tool, ["switch", branch], in: url)
             guard switched.ok else { return switched.failureMessage }
 
-            switch reconcile(tool, in: url, with: "origin/\(branch)") {
+            switch reconcile(tool, in: url, with: "\(remote)/\(branch)", fetching: remote) {
             case .upToDate, .updated:
                 return nil
             case .updatedWithStashConflict:
@@ -443,11 +454,12 @@ enum GitActions {
     }
 
     private static func reconcile(_ tool: Git.Tool, in url: URL, with target: String,
+                                  fetching remote: String = "origin",
                                   refusingRewrittenCommits: Bool = false) -> GitPullOutcome {
         guard !GitBranches.blocksOtherActions(tool, url) else {
             return .failed("Finish or abort the current operation in Branches before pulling.")
         }
-        let fetch = Git.run(tool, ["fetch", "--quiet", "origin"], in: url,
+        let fetch = Git.run(tool, ["fetch", "--quiet", "--", remote], in: url,
                             timeout: networkTimeout)
         guard fetch.ok else { return .failed(fetch.failureMessage) }
 

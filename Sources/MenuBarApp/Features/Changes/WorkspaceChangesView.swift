@@ -40,7 +40,7 @@ struct WorkspaceChangesView: View {
     // remember is kept in the navigation memory, so a project opens where it was left.
     var body: some View {
         ChangesView(root: selectedRoot,
-                    repositories: roots.map { ChangesRepository(root: $0, name: name($0)) },
+                    repositories: roots.map { ChangesRepository(root: $0, name: name($0), base: base($0)) },
                     requestedPath: request?.root == selectedRoot ? request?.path : nil,
                     navigation: navigation,
                     review: review,
@@ -78,6 +78,14 @@ struct WorkspaceChangesView: View {
                                     claudeSessionID: current.agentSessionID(for: .claudeCode),
                                     recentChat: SideQuestion.recentChat(store.messages(of: sessionID)))
                             })
+    }
+
+    private func base(_ root: String) -> String? {
+        store.checkoutProjects(for: session).lazy.compactMap { checkout in
+            self.store.project(checkout.projectID).flatMap { project in
+                (checkout.worktreePath ?? project.path) == root ? project.baseBranch : nil
+            }
+        }.first
     }
 
     private func name(_ root: String) -> String {

@@ -137,10 +137,10 @@ struct NewSessionView: View {
         .onDisappear { retries.stopAll() }
         .task {
             guard project.isGitRepository else { return }
-            let local = await GitFreshness.check(at: project.path, fetch: false)
+            let local = await GitFreshness.check(at: project.path, fetch: false, base: project.baseBranch)
             freshness = local
             if let local { selectRecommendedStartPoint(for: local) }
-            let fetched = await GitFreshness.check(at: project.path, fetch: true)
+            let fetched = await GitFreshness.check(at: project.path, fetch: true, base: project.baseBranch)
             if let fetched {
                 freshness = fetched
                 selectRecommendedStartPoint(for: fetched)
@@ -198,7 +198,7 @@ struct NewSessionView: View {
 
     private func retryFetch() {
         guard let freshness else { return }
-        retries.start(project.id, path: project.path, after: freshness) { report in
+        retries.start(project.id, path: project.path, base: project.baseBranch, after: freshness) { report in
             self.freshness = report
             selectRecommendedStartPoint(for: report)
         }
@@ -233,7 +233,7 @@ struct NewSessionView: View {
         }
         pulling = true
         Task {
-            if let error = await GitActions.updateCheckout(to: branch, at: project.path) {
+            if let error = await GitActions.updateCheckout(to: branch, on: report.remote, at: project.path) {
                 pulling = false
                 dialogs.show(.updateFailure(error, project: project.name, report: report,
                                             forWorktree: useWorktree) {

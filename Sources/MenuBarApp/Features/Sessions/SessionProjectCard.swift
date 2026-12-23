@@ -351,8 +351,8 @@ private struct ReachedOriginRow: View {
     let report: GitFreshness.Report
 
     private var text: String {
-        guard !report.isStale, let branch = report.defaultBranch else { return "Fetched origin." }
-        return "Fetched origin. \(branch) is at its latest revision."
+        guard !report.isStale, let branch = report.defaultBranch else { return "Fetched \(report.remote)." }
+        return "Fetched \(report.remote). \(branch) is at its latest revision."
     }
 
     var body: some View {

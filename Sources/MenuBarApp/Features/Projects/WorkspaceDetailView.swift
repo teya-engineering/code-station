@@ -684,9 +684,9 @@ struct WorkspaceDetailView: View {
             if let branch = report.defaultBranch {
                 error = report.remoteRef == nil
                     ? await GitActions.switchBranch(branch, at: project.path)
-                    : await GitActions.updateCheckout(to: branch, at: project.path)
+                    : await GitActions.updateCheckout(to: branch, on: report.remote, at: project.path)
             }
-            let fresh = await GitFreshness.check(at: project.path, fetch: false)
+            let fresh = await GitFreshness.check(at: project.path, fetch: false, base: project.baseBranch)
             withAnimation(reduceMotion ? nil : Motion.reveal) {
                 if let fresh { freshness[project.id] = fresh }
                 updating.remove(project.id)
@@ -700,7 +700,7 @@ struct WorkspaceDetailView: View {
     private func checkFreshness(_ workspace: ProjectWorkspace) async {
         let repositories = workspace.projectIDs.compactMap(store.project)
             .filter(\.isGitRepository)
-            .map { (id: $0.id, path: $0.path) }
+            .map { (id: $0.id, path: $0.path, base: $0.baseBranch) }
         for fetch in [false, true] {
             // These land on their own after the page opens, so they arrive without motion.
             await GitFreshness.checkAll(repositories, fetch: fetch) { id, report in

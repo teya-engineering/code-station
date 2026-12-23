@@ -101,6 +101,7 @@ struct ChangesView: View {
     private var comparesToRemote: Bool { snapshot?.comparedToRemote == true }
     var repoRoot: String { snapshot?.root ?? root }
     private var repositoryName: String { repositories.first { $0.root == root }?.name ?? root }
+    private var projectBase: String? { repositories.first { $0.root == root }?.base }
 
     private var lastCommitPublished: Bool {
         guard let snapshot else { return false }
@@ -113,7 +114,8 @@ struct ChangesView: View {
         ChangesScreen(gitStats: gitStats,
                       otherRoots: repositories.map(\.root).filter { $0 != root },
                       firstPath: requestedPath ?? initiallySelectedPath,
-                      review: review, pullRequestBases: pullRequestBases, models: models,
+                      review: review, pullRequestBases: pullRequestBases,
+                      projectBase: projectBase, models: models,
                       textScale: { appSettings.textSize.scale },
                       comments: diffComments,
                       fetchFailed: { dialogs.show(.notice("Could not refresh origin", message: $0)) })
@@ -544,7 +546,8 @@ struct ChangesView: View {
         let prRef = pullRequestBaseRef
         let picked = model.comparesToRemote ? current : nil
         func item(_ ref: String, detail: String? = nil) -> MenuItem {
-            let detail = detail ?? (ref == branches.startedFrom ? "The branch this one started from" : nil)
+            let detail = detail ?? (ref == projectBase ? "The project's base"
+                : ref == branches.startedFrom ? "The branch this one started from" : nil)
             return MenuItem(label: ref, checked: ref == picked, detail: detail) { compare(with: ref) }
         }
         var groups: [MenuItemGroup] = []
@@ -583,9 +586,9 @@ struct ChangesView: View {
 
     private var pullRequestBaseRef: String? { model.pullRequestRef(pullRequestBases) }
 
-    // The branch picked for this project, else the pull request's base. Nil leaves git to
-    // the remote's default branch.
-    private var preferredRemoteRef: String? { navigation.compareRefs[root] ?? pullRequestBaseRef }
+    // The branch picked for this project, else the pull request's base, else the project's
+    // own base. Nil leaves git to origin's default branch.
+    private var preferredRemoteRef: String? { navigation.compareRefs[root] ?? pullRequestBaseRef ?? projectBase }
 
     private func remoteControls(_ snapshot: GitSnapshot, compact: Bool) -> some View {
         HStack(spacing: Space.sm) {

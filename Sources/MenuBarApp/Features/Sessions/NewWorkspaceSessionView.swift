@@ -234,7 +234,7 @@ struct NewWorkspaceSessionView: View {
         let ids = Set(projects.map(\.id))
         pending.formUnion(ids)
         defer { pending.subtract(ids) }
-        let repositories = projects.map { (id: $0.id, path: $0.path) }
+        let repositories = projects.map { (id: $0.id, path: $0.path, base: $0.baseBranch) }
         for fetch in [false, true] {
             await GitFreshness.checkAll(repositories, fetch: fetch) { id, report in
                 setReport(report, for: id)
@@ -358,7 +358,7 @@ struct NewWorkspaceSessionView: View {
             reachedOrigin: retries.reached.contains(project.id),
             retryFetch: {
                 guard let report = freshness[project.id] else { return }
-                retries.start(project.id, path: project.path, after: report) { report in
+                retries.start(project.id, path: project.path, base: project.baseBranch, after: report) { report in
                     setReport(report, for: project.id)
                 }
             },
@@ -469,7 +469,7 @@ struct NewWorkspaceSessionView: View {
         pulling = true
         Task {
             for (project, branch, report) in updates {
-                if let error = await GitActions.updateCheckout(to: branch, at: project.path) {
+                if let error = await GitActions.updateCheckout(to: branch, on: report.remote, at: project.path) {
                     pulling = false
                     dialogs.show(.updateFailure(error, project: project.name, report: report,
                                                 forWorktree: worktrees.contains(project.id)) {

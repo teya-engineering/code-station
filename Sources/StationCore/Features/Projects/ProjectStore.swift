@@ -852,6 +852,13 @@ package final class ProjectStore {
         scheduleIndexSave()
     }
 
+    package func setBaseBranch(_ ref: String?, forProject id: UUID) {
+        guard let i = projects.firstIndex(where: { $0.id == id }),
+              projects[i].baseBranch != ref else { return }
+        projects[i].baseBranch = ref
+        scheduleIndexSave()
+    }
+
     // Gives the project another day before its old sessions are offered for deletion or
     // taken by the sweep. Repeatable: each call adds a day to the deadline it already has.
     package func snoozeCleanup(forProject id: UUID, now: Date = Date()) {

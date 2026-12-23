@@ -321,6 +321,9 @@ extension ChangeCitation {
 struct ChangesRepository: Identifiable {
     let root: String
     let name: String
+    // The project's own base branch, such as upstream/main, which the checkout compares
+    // with unless a branch was picked or a pull request names its own.
+    var base: String? = nil
     var id: String { root }
 
     static func statusLabel(for snapshot: GitSnapshot?) -> String {

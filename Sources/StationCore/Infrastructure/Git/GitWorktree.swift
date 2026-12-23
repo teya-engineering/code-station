@@ -187,7 +187,10 @@ package enum GitWorktree {
         return await Git.offMain {
             prepareContainingFolder(for: planned.path)
             var arguments = ["-C", projectPath, "worktree", "add", planned.path, "-b", planned.branch]
-            if let base { arguments.append(base) }
+            // Git would have a branch started from a remote branch track it, and a plain
+            // push would then go to that branch's remote, which in a fork is upstream. The
+            // branch is the session's own, so it is published to origin under its own name.
+            if let base { arguments += ["--no-track", base] }
             return Result { () throws(GitFailure) in try Git.check(tool, arguments) }.map { _ in planned }
         }
     }

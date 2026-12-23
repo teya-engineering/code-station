@@ -281,6 +281,41 @@ struct GitFreshnessTests {
         #expect(SessionStartPoint.recommended(for: fine, worktree: true) == .currentCheckout)
     }
 
+    // A fork's work starts from upstream, so its base is read and fetched there rather
+    // than on origin, which trails it.
+    @Test func startsFromTheProjectsOwnBaseOnAnotherRemote() async throws {
+        let pair = try ClonedRepo()
+        let upstream = try pair.origin.clone()
+        try upstream.commitChange("upstream.txt", "upstream work")
+        try pair.clone.git("remote", "add", "upstream", upstream.path)
+
+        let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: true,
+                                                           base: "upstream/main"))
+        #expect(report.fetched)
+        #expect(report.remote == "upstream")
+        #expect(report.defaultBranch == "main")
+        #expect(report.remoteRef == "upstream/main")
+        #expect(report.behind == 1)
+        #expect(report.defaultBranchBehind == 1)
+        #expect(report.isStale)
+    }
+
+    // A base whose remote has since been removed cannot be fetched, so work starts from
+    // origin's default instead of failing.
+    @Test func fallsBackToOriginWhenTheBasesRemoteIsGone() async throws {
+        let pair = try ClonedRepo()
+        let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: false,
+                                                           base: "upstream/main"))
+        #expect(report.remote == "origin")
+        #expect(report.remoteRef == "origin/main")
+    }
+
+    @Test func namesTheBasesRemoteWhenItsFetchFails() {
+        let report = GitFreshness.Report(defaultBranch: "main", remoteRef: "upstream/main",
+                                         remote: "upstream", fetchAttempted: true)
+        #expect(report.fetchProblem == "Upstream could not be reached, so this may be out of date.")
+    }
+
     // MARK: - Fixtures
 
     // An origin and a clone of it, so fetches and behind-counts work without a network.

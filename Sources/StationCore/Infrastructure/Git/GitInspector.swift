@@ -210,6 +210,20 @@ package enum GitInspector {
         return nil
     }
 
+    // The remote branch a project's work starts from when it has no base of its own:
+    // origin's default, or the usual names when origin/HEAD is missing.
+    package static func originDefaultRef(at path: String) async -> String? {
+        guard let tool = Git.tool() else { return nil }
+        let url = URL(fileURLWithPath: path)
+        return await Git.offMain(lane: .interactive) {
+            var candidates = ["main", "master"]
+            if let named = originDefaultBranch(tool, in: url) { candidates.insert(named, at: 0) }
+            return candidates.lazy.map { "origin/" + $0 }.first {
+                Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/remotes/" + $0], in: url).ok
+            }
+        }
+    }
+
     // Every branch the remotes had at the last fetch, for picking the one to compare with,
     // and which of them `branch` was made from.
     package static func remoteBranches(at path: String, branch: String? = nil) async -> GitRemoteBranches {

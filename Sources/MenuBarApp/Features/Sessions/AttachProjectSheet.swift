@@ -734,7 +734,7 @@ struct AttachProjectSheet: View {
         activeFetches += 1
         defer { activeFetches -= 1 }
         for fetch in [false, true] {
-            let report = await GitFreshness.check(at: project.path, fetch: fetch)
+            let report = await GitFreshness.check(at: project.path, fetch: fetch, base: project.baseBranch)
             guard project.id == projectID else { return }
             guard let report else { continue }
             freshness = report
@@ -804,7 +804,7 @@ struct AttachProjectSheet: View {
 
     private func retryFetch() {
         guard let project, let freshness else { return }
-        retries.start(project.id, path: project.path, after: freshness) { report in
+        retries.start(project.id, path: project.path, base: project.baseBranch, after: freshness) { report in
             self.freshness = report
             selectRecommendedStartPoint(for: report)
         }
@@ -837,7 +837,7 @@ struct AttachProjectSheet: View {
         Task {
             if fastForwardsDefaultBranch, let branch = freshness?.defaultBranch,
                let remote = freshness?.remoteRef {
-                working = "Updating \(branch) from origin…"
+                working = "Updating \(branch) from \(freshness?.remote ?? "origin")…"
                 stage += 1
                 if let error = await GitActions.fastForwardBranch(branch, to: remote,
                                                                   at: project.path) {
@@ -849,9 +849,9 @@ struct AttachProjectSheet: View {
                     return
                 }
             } else if updatesCheckout, let report = freshness, let branch = report.defaultBranch {
-                working = "Updating \(branch) from origin…"
+                working = "Updating \(branch) from \(freshness?.remote ?? "origin")…"
                 stage += 1
-                if let error = await GitActions.updateCheckout(to: branch, at: project.path) {
+                if let error = await GitActions.updateCheckout(to: branch, on: report.remote, at: project.path) {
                     working = nil
                     dialogs.show(.updateFailure(error, project: project.name, report: report,
                                                 forWorktree: useWorktree) {

@@ -13,6 +13,8 @@ struct ChangesScreen {
     var firstPath: String?
     var review: ReviewTarget?
     var pullRequestBases: [PullRequestBase] = []
+    // The project's own base branch. Nil leaves it to origin's default.
+    var projectBase: String?
     var models: ChangesModels?
     var textScale: () -> CGFloat = { 1 }
     var comments: (GitChange?, [DiffLine]) -> DiffComments? = { _, _ in nil }
@@ -157,7 +159,7 @@ final class ChangesModel {
             if fetchOrigin { refreshFailed = false }
             if fetchOrigin, snapshot?.state == .ready {
                 readStage = .fetching
-                if let error = await GitActions.fetchOrigin(at: snapshot?.root ?? root) {
+                if let error = await GitActions.fetchOrigin(at: snapshot?.root ?? root, base: screen.projectBase) {
                     guard !Task.isCancelled, generation == refreshGeneration else { return }
                     refreshFailed = true
                     screen.fetchFailed(error)
@@ -172,6 +174,7 @@ final class ChangesModel {
             }
             if screen.review != nil { comparesToRemote = !navigation.lastCommitCompares.contains(root) }
             remoteRef = navigation.compareRefs[root] ?? pullRequestRef(screen.pullRequestBases, branch: branch)
+                ?? screen.projectBase
             readStage = .comparing
             fresh = await readSnapshot(root, comparesToRemote, remoteRef)
             guard !Task.isCancelled, generation == refreshGeneration else { return }
