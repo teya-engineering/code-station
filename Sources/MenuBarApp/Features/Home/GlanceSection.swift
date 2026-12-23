@@ -1048,19 +1048,31 @@ private struct GlanceLenses: View {
 
     @FocusState private var focusedLens: StatsLens?
     @Namespace private var lensTrack
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var stacked = false
+    @State private var room: CGFloat = 0
+    @State private var inlineWidth: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 0) {
             // Four cells share the strip, so at an ordinary window width a long name and
             // its reading do not fit one column's width. Then every reading goes under
             // its name, all together so the strip stays even, rather than names being
-            // cut down to their first word.
-            ViewThatFits(in: .horizontal) {
-                lensCells(stacked: false)
-                // The last choice is the one kept when nothing fits, and it is laid out at
-                // the width it asks for. Asking for none keeps it inside a narrow window.
-                lensCells(stacked: true)
-                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
+            // cut down to their first word. One set of cells only changes its inner axis,
+            // so focus, hover, tooltips and the underline carry across the change.
+            EvenColumns {
+                ForEach(StatsLens.allCases, id: \.self) { choice in
+                    lensCell(choice)
+                }
+            }
+            .background { inlineRuler }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                // Only a resize moves the cells. The first reading sets them in place.
+                let resized = room > 0
+                room = width
+                let fits = inlineWidth <= width
+                guard stacked == fits else { return }
+                withAnimation(resized && !reduceMotion ? Motion.reveal : nil) { stacked = !fits }
             }
             .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
                 step(lens: press.key == .rightArrow ? 1 : -1)
@@ -1078,64 +1090,81 @@ private struct GlanceLenses: View {
                                           bottomTrailingRadius: Radius.floating))
     }
 
-    private func lensCells(stacked: Bool) -> some View {
+    // The width the cells need to sit on one line each, measured from plain copies of their
+    // labels. A change in the readings may stack the strip so nothing is cut, but only a
+    // change in the room may put it back on one line. Otherwise a reading that grows and
+    // shrinks near the edge would flip the strip back and forth on its own.
+    private var inlineRuler: some View {
         EvenColumns {
-            ForEach(Array(StatsLens.allCases.enumerated()), id: \.element) { index, choice in
-                lensCell(choice, stacked: stacked)
-                    .overlay(alignment: .leading) {
-                        if index > 0 { Hairline(axis: .vertical) }
-                    }
+            ForEach(StatsLens.allCases, id: \.self) { choice in
+                lensLabel(choice, stacked: false)
             }
+        }
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            inlineWidth = width
+            if room > 0, width > room { stacked = true }
         }
     }
 
-    private func lensCell(_ choice: StatsLens, stacked: Bool) -> some View {
+    private func lensLabel(_ choice: StatsLens, stacked: Bool) -> some View {
+        let reading = readings.tile(choice) ?? StatsReport.Tile()
+        let locked = !statsOn && choice != .time
+        let picked = lens == choice
+        let change = ChangeFigure.isWorthSaying(reading.change) ? reading.change : nil
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xxs))
+            : AnyLayout(HStackLayout(spacing: Space.md))
+        return layout {
+            HStack(spacing: Space.md) {
+                Circle()
+                    .fill(choice.tint)
+                    .frame(width: Space.sm, height: Space.sm)
+                    .opacity(picked ? 1 : 0.45)
+                Text(choice.title)
+                    .font(Typography.body)
+                    .foregroundStyle(picked ? Color.primary : Color.secondary)
+            }
+            HStack(spacing: Space.md) {
+                Text(readings.text(for: choice))
+                    .font(Typography.title.weight(.semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: reading.value))
+                    .motion(Motion.control, value: reading.value)
+                if let change, !locked {
+                    ChangeFigure(change: change, lowerIsBetter: choice.lowerIsBetter)
+                        .transition(.fadeIn)
+                }
+            }
+        }
+        .padding(.horizontal, Space.xxl)
+    }
+
+    private func lensCell(_ choice: StatsLens) -> some View {
         let reading = readings.tile(choice) ?? StatsReport.Tile()
         let text = readings.text(for: choice)
         let locked = !statsOn && choice != .time
         let picked = lens == choice
         let change = ChangeFigure.isWorthSaying(reading.change) ? reading.change : nil
-        let name = HStack(spacing: Space.md) {
-            Circle()
-                .fill(choice.tint)
-                .frame(width: Space.sm, height: Space.sm)
-                .opacity(picked ? 1 : 0.45)
-            Text(choice.title)
-                .font(Typography.body)
-                .foregroundStyle(picked ? Color.primary : Color.secondary)
-        }
-        let figure = HStack(spacing: Space.md) {
-            Text(text)
-                .font(Typography.title.weight(.semibold))
-                .monospacedDigit()
-                .contentTransition(.numericText(value: reading.value))
-                .motion(Motion.control, value: reading.value)
-            if let change, !locked {
-                ChangeFigure(change: change, lowerIsBetter: choice.lowerIsBetter)
-                    .transition(.fadeIn)
-            }
-        }
         return Button { pickLens(choice) } label: {
-            Group {
-                if stacked {
-                    VStack(alignment: .leading, spacing: Space.xxs) { name; figure }
-                } else {
-                    HStack(spacing: Space.md) { name; figure }
+            lensLabel(choice, stacked: stacked)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(picked ? Theme.sunken : Color.clear)
+                // Under the underline, so the picked cell's colour runs to its edge.
+                .overlay(alignment: .leading) {
+                    if choice != StatsLens.allCases.first { Hairline(axis: .vertical) }
                 }
-            }
-            .padding(.horizontal, Space.xxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(picked ? Theme.sunken : Color.clear)
-            .overlay(alignment: .top) {
-                if picked {
-                    Rectangle()
-                        .fill(choice.tint)
-                        .frame(height: Space.xxs)
-                        .matchedGeometryEffect(id: "underline", in: lensTrack)
+                .overlay(alignment: .top) {
+                    if picked {
+                        Rectangle()
+                            .fill(choice.tint)
+                            .frame(height: Space.xxs)
+                            .matchedGeometryEffect(id: "underline", in: lensTrack)
+                    }
                 }
-            }
-            .opacity(locked ? 0.55 : 1)
-            .contentShape(Rectangle())
+                .opacity(locked ? 0.55 : 1)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(locked)

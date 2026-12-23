@@ -199,14 +199,14 @@ struct FormPair: Layout {
 }
 
 // Parts that share a row in columns of one width, such as a strip of readings. Its ideal
-// width is the widest part's times the count, so inside a ViewThatFits a row is only
-// picked when every part fits its column whole, not just when the parts fit in total.
+// width is the widest part's times the count, which is the room the row needs for every
+// part to fit its column whole, not just for the parts to fit in total.
 struct EvenColumns: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
         let count = CGFloat(subviews.count)
-        let width = proposal.width
-            ?? (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) * count
+        let ideal = (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) * count
+        let width = proposal.width.map { $0.isFinite ? $0 : ideal } ?? ideal
         let column = ProposedViewSize(width: width / count, height: nil)
         let height = proposal.height
             ?? subviews.map { $0.sizeThatFits(column).height }.max() ?? 0
