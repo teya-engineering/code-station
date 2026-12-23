@@ -254,7 +254,7 @@ struct GlanceSection: View {
                 .padding(Space.xxl)
             if statsOn && stats.isReading {
                 ProgressCard(title: "Reading your sessions",
-                             detail: "Numbers fill in as each one lands.",
+                             detail: "Numbers fill in one by one as they arrive.",
                              done: stats.total - stats.pending, total: stats.total,
                              unit: "sessions", compact: true)
                     .padding(.horizontal, Space.xxl)

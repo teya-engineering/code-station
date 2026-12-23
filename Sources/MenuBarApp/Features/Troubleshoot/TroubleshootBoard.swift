@@ -71,7 +71,7 @@ struct TroubleshootBoard: View {
         // A drawing's own "ask" button sends at once, and the answer lands in the
         // conversation, which may be put away. The note is the trace the click leaves.
         .environment(\.askAgent, AgentAsk(sessionID: session.id) { text in
-            tell(text, "Asked the agent. The answer lands in the conversation.")
+            tell(text, "Asked the agent. The answer will show up in the conversation.")
         })
     }
 
@@ -111,7 +111,7 @@ struct TroubleshootBoard: View {
             } else {
                 HStack(spacing: Space.md) {
                     if busy { LoopSpinner(size: Typography.Size.detail) }
-                    Text(busy ? "The timeline draws when the first readings land."
+                    Text(busy ? "The timeline appears once the agent pulls its first chart, trace or logs."
                               : "Nothing with a time on it yet. A chart, a trace or log lines put the first mark here.")
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
@@ -325,8 +325,8 @@ struct TroubleshootBoard: View {
                         .transition(.fadeIn)
                 } else if fetching == nil {
                     emptyNote(icon: "magnifyingglass", title: "Nothing filed under this lead yet",
-                              detail: busy ? "The agent is looking. What it finds for or against it lands here."
-                                           : "The agent is stopped. Resume, and what it finds for or against it lands here.")
+                              detail: busy ? "The agent is looking. Anything it finds for or against this lead shows up here."
+                                           : "The agent is stopped. Resume it to keep looking for evidence on this lead.")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -338,7 +338,7 @@ struct TroubleshootBoard: View {
             .accessibilityLabel("Evidence")
         } else {
             emptyNote(icon: "tray", title: "No evidence yet",
-                      detail: "Each trace, log search and chart the agent pulls lands here, filed under the lead it speaks to.")
+                      detail: "Each trace, log search and chart the agent pulls shows up here, grouped under the lead it belongs to.")
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
