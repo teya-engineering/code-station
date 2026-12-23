@@ -1051,13 +1051,16 @@ private struct GlanceLenses: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(Array(StatsLens.allCases.enumerated()), id: \.element) { index, choice in
-                    if index > 0 {
-                        Hairline(axis: .vertical)
-                    }
-                    lensCell(choice)
-                }
+            // Four cells share the strip, so at an ordinary window width a long name and
+            // its reading do not fit one column's width. Then every reading goes under
+            // its name, all together so the strip stays even, rather than names being
+            // cut down to their first word.
+            ViewThatFits(in: .horizontal) {
+                lensCells(stacked: false)
+                // The last choice is the one kept when nothing fits, and it is laid out at
+                // the width it asks for. Asking for none keeps it inside a narrow window.
+                lensCells(stacked: true)
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
             }
             .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
                 step(lens: press.key == .rightArrow ? 1 : -1)
@@ -1075,31 +1078,50 @@ private struct GlanceLenses: View {
                                           bottomTrailingRadius: Radius.floating))
     }
 
-    private func lensCell(_ choice: StatsLens) -> some View {
+    private func lensCells(stacked: Bool) -> some View {
+        EvenColumns {
+            ForEach(Array(StatsLens.allCases.enumerated()), id: \.element) { index, choice in
+                lensCell(choice, stacked: stacked)
+                    .overlay(alignment: .leading) {
+                        if index > 0 { Hairline(axis: .vertical) }
+                    }
+            }
+        }
+    }
+
+    private func lensCell(_ choice: StatsLens, stacked: Bool) -> some View {
         let reading = readings.tile(choice) ?? StatsReport.Tile()
         let text = readings.text(for: choice)
         let locked = !statsOn && choice != .time
         let picked = lens == choice
         let change = ChangeFigure.isWorthSaying(reading.change) ? reading.change : nil
+        let name = HStack(spacing: Space.md) {
+            Circle()
+                .fill(choice.tint)
+                .frame(width: Space.sm, height: Space.sm)
+                .opacity(picked ? 1 : 0.45)
+            Text(choice.title)
+                .font(Typography.body)
+                .foregroundStyle(picked ? Color.primary : Color.secondary)
+        }
+        let figure = HStack(spacing: Space.md) {
+            Text(text)
+                .font(Typography.title.weight(.semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: reading.value))
+                .motion(Motion.control, value: reading.value)
+            if let change, !locked {
+                ChangeFigure(change: change, lowerIsBetter: choice.lowerIsBetter)
+                    .transition(.fadeIn)
+            }
+        }
         return Button { pickLens(choice) } label: {
-            HStack(spacing: Space.md) {
-                Circle()
-                    .fill(choice.tint)
-                    .frame(width: Space.sm, height: Space.sm)
-                    .opacity(picked ? 1 : 0.45)
-                Text(choice.title)
-                    .font(Typography.body)
-                    .foregroundStyle(picked ? Color.primary : Color.secondary)
-                Text(text)
-                    .font(Typography.title.weight(.semibold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(value: reading.value))
-                    .motion(Motion.control, value: reading.value)
-                if let change, !locked {
-                    ChangeFigure(change: change, lowerIsBetter: choice.lowerIsBetter)
-                        .transition(.fadeIn)
+            Group {
+                if stacked {
+                    VStack(alignment: .leading, spacing: Space.xxs) { name; figure }
+                } else {
+                    HStack(spacing: Space.md) { name; figure }
                 }
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, Space.xxl)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
