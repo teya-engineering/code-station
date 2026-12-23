@@ -215,6 +215,16 @@ struct FileTreeTests {
         #expect(Set(withHidden.map(\.name)) == [".env", "View.swift"])
     }
 
+    @Test func theRecursiveWalkStopsAtTheLimit() async throws {
+        for index in 0..<10 {
+            try Data().write(to: root.appendingPathComponent("file\(index).txt"))
+        }
+
+        let files = await FileTree.files(beneath: root, includeHidden: false, limit: 3)
+
+        #expect(files.count == 3)
+    }
+
     @Test func givesAncestorDirectoriesFromRootToFile() {
         let root = URL(fileURLWithPath: "/project")
         let file = URL(fileURLWithPath: "/project/Sources/Feature/View.swift")

@@ -221,17 +221,19 @@ package enum FileTree {
         }.value
     }
 
-    package static func files(beneath url: URL, includeHidden: Bool) async -> [FileNode] {
+    // `limit` stops the walk early for a caller that only wants a sample, such as a list
+    // that would be cut down anyway, so a huge folder is not read to the end.
+    package static func files(beneath url: URL, includeHidden: Bool, limit: Int = .max) async -> [FileNode] {
         guard !Task.isCancelled else { return [] }
         let task = Task.detached(priority: .userInitiated) {
-            filesOnCurrentThread(beneath: url, includeHidden: includeHidden)
+            filesOnCurrentThread(beneath: url, includeHidden: includeHidden, limit: limit)
         }
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
     // DirectoryEnumerator uses a synchronous iterator, so it stays in a synchronous helper
     // even though the helper itself runs on the detached file-system task above.
-    private static func filesOnCurrentThread(beneath url: URL, includeHidden: Bool) -> [FileNode] {
+    private static func filesOnCurrentThread(beneath url: URL, includeHidden: Bool, limit: Int) -> [FileNode] {
         let keys: [URLResourceKey] = [
             .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey
         ]
@@ -243,6 +245,7 @@ package enum FileTree {
         var nodes: [FileNode] = []
         for case let entry as URL in entries {
             if Task.isCancelled { return nodes }
+            if nodes.count >= limit { break }
             if skipped.contains(entry.lastPathComponent) {
                 entries.skipDescendants()
                 continue

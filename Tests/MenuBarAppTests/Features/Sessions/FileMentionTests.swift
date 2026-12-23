@@ -59,6 +59,50 @@ struct FileMentionTests {
         #expect(!paths.contains("Main.swift"))
     }
 
+    @Test func aPickedFolderOffersWhatIsInsideItRatherThanItself() {
+        let index = index(["Sources/App/Main.swift", "Sources/Composer.swift", "Package.swift"])
+        let paths = FileMention.matches("sources/", in: index).map(\.path)
+        #expect(!paths.contains("Sources/"))
+        #expect(paths.first == "Sources/App/")
+        #expect(paths.contains("Sources/Composer.swift"))
+    }
+
+    @Test func aPickedFolderBesideTheSessionOffersWhatIsInsideIt() {
+        let index = index(["App.swift"], beside: ["/other/Shared": ["Lib/Util.swift", "Lib/Deep/More.swift"]])
+        let paths = FileMention.matches("/other/Shared/Lib/", in: index).map(\.path)
+        #expect(!paths.contains("/other/Shared/Lib/"))
+        #expect(paths.first == "/other/Shared/Lib/Deep/")
+        #expect(paths.contains("/other/Shared/Lib/Util.swift"))
+    }
+
+    // Return sends a prompt ending in a word such as `@dan` unless a file plainly starts
+    // with it.
+    @Test func onlyAMatchStartingWithWhatWasTypedIsClose() throws {
+        let index = index(["Sources/Composer.swift", "docs/standup.md", "Sources/App/Main.swift"])
+        let composer = try #require(FileMention.matches("compo", in: index).first)
+        #expect(FileMention.isClose(composer, to: "compo"))
+        let loose = try #require(FileMention.matches("stp", in: index).first)
+        #expect(!FileMention.isClose(loose, to: "stp"))
+        let inside = try #require(FileMention.matches("andu", in: index).first)
+        #expect(!FileMention.isClose(inside, to: "andu"))
+        let byPath = try #require(FileMention.matches("app/ma", in: index).first)
+        #expect(FileMention.isClose(byPath, to: "app/ma"))
+        #expect(!FileMention.isClose(composer, to: ""))
+    }
+
+    @Test func aPathHoldingAQuoteIsLeftOut() {
+        let index = index(["say \"hi\".md", "Sources/App.swift"])
+        #expect(!index.entries.contains { $0.candidate.path.contains("\"") })
+        #expect(index.known.contains("Sources/App.swift"))
+    }
+
+    @Test func entriesKeptUnderTheLimitAreTheSameEachTime() {
+        let files = (0..<200).map { "Folder\($0)/File.swift" }
+        let first = FileMentionIndex.build(roots: ["/repo"], listing: [files]).entries.map(\.candidate.path)
+        let second = FileMentionIndex.build(roots: ["/repo"], listing: [files]).entries.map(\.candidate.path)
+        #expect(first == second)
+    }
+
     @Test func nothingTypedOffersTheTopOfTheFolderWithFoldersFirst() {
         let index = index(["README.md", "Sources/App.swift", "Package.swift", "Sources/Deep/File.swift"])
         #expect(FileMention.matches("", in: index).map(\.path) == ["Sources/", "Package.swift", "README.md"])
@@ -105,7 +149,7 @@ struct FileMentionTests {
         #expect(Set(index.entries.map(\.candidate.path)) == ["Docs/", "Docs/Plan.md"])
     }
 
-    @Test func aPickedFileReplacesTheWordAndOneUndoTakesItBack() {
+    @Test func aPickedFileReplacesTheWordAndOneUndoTakesItBack() throws {
         let area = TextArea(text: .constant("read @comp"), isFocused: .constant(false),
                             isEnabled: true, font: .systemFont(ofSize: 13),
                             onSubmit: {}, onOversizedPaste: { _ in },
@@ -129,14 +173,34 @@ struct FileMentionTests {
         }
         let link = ComposerFieldLink()
         link.textView = view
+        // The test host has no event loop to close an undo group after each key, so each
+        // one is closed by hand the way a real key press would be.
+        let undo = try #require(view.undoManager)
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = true }
+        func asOneEvent(_ edit: () -> Void) {
+            undo.beginUndoGrouping()
+            edit()
+            undo.endUndoGrouping()
+        }
+        view.string = ""
+        undo.removeAllActions()
+        for letter in "read @comp" {
+            asOneEvent { view.insertText(String(letter), replacementRange: view.selectedRange()) }
+        }
 
-        #expect(link.replace(NSRange(location: 5, length: 5), with: "@Sources/Composer.swift "))
+        var replaced = false
+        asOneEvent { replaced = link.replace(NSRange(location: 5, length: 5), with: "@Sources/Composer.swift ") }
+        #expect(replaced)
         #expect(view.string == "read @Sources/Composer.swift ")
         #expect(view.selectedRange() == NSRange(location: 29, length: 0))
         #expect(view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 6,
                                                        effectiveRange: nil) as? NSColor == Theme.accentNSColor)
 
-        view.undoManager?.undo()
+        asOneEvent { view.insertText("x", replacementRange: view.selectedRange()) }
+        undo.undo()
+        #expect(view.string == "read @Sources/Composer.swift ")
+        undo.undo()
         #expect(view.string == "read @comp")
     }
 }

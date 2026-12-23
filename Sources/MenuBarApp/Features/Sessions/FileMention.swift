@@ -22,6 +22,7 @@ struct FileMentionCandidate: Identifiable, Equatable, Sendable {
     let isDirectory: Bool
     fileprivate let lowerName: String
     fileprivate let lowerShown: String
+    fileprivate let lowerPath: String
 
     var id: String { path }
 
@@ -38,6 +39,7 @@ struct FileMentionCandidate: Identifiable, Equatable, Sendable {
         }
         lowerName = name.lowercased()
         lowerShown = shown.lowercased()
+        lowerPath = path.lowercased()
     }
 }
 
@@ -61,14 +63,16 @@ enum FileMention {
     }
 
     // What goes into the prompt for a path. Claude reads a path with a space in it from
-    // quotes, the way the terminal version writes it.
+    // quotes, the way the terminal version writes it. There is no way to escape a quote
+    // inside one, so the index leaves out paths holding a quote.
     static func written(_ path: String) -> String {
-        path.contains(where: { $0.isWhitespace || $0 == "\"" }) ? "@\"\(path)\"" : "@\(path)"
+        path.contains(where: \.isWhitespace) ? "@\"\(path)\"" : "@\(path)"
     }
 
     // The nearest first: the name itself, then a name starting with the query, then one
     // holding it, then a path holding it, then the letters in order. A query with a slash
-    // in it is about where the file is, so it is matched against the whole path. With
+    // in it is about where the file is, so it is matched against the whole path. A folder
+    // just picked is not offered again, so its contents come up as the next level. With
     // nothing typed yet the top of the folder is offered, folders first.
     static func matches(_ query: String, in index: FileMentionIndex, limit: Int = 50) -> [FileMentionCandidate] {
         let query = query.lowercased()
@@ -88,6 +92,7 @@ enum FileMention {
         let byPath = query.contains("/")
         var found: [(candidate: FileMentionCandidate, rank: Int)] = []
         for entry in index.entries {
+            if query.hasSuffix("/"), matchedForm(of: entry.candidate, query: query) == query { continue }
             if let rank = rank(entry.candidate, query: query, byPath: byPath) {
                 found.append((entry.candidate, rank))
             }
@@ -102,8 +107,24 @@ enum FileMention {
         return found.prefix(limit).map(\.candidate)
     }
 
+    // Close enough that return can take it: the name or the path starts with what was
+    // typed. A looser match may just be a word that happens to start with `@`, such as a
+    // name, so return sends the prompt instead.
+    static func isClose(_ candidate: FileMentionCandidate, to query: String) -> Bool {
+        let query = query.lowercased()
+        guard !query.isEmpty, let rank = rank(candidate, query: query, byPath: query.contains("/"))
+        else { return false }
+        return rank <= 1
+    }
+
+    // A folder beside the session is written in full, so once one is picked the query is
+    // that full path, and it is matched in that form.
+    private static func matchedForm(of candidate: FileMentionCandidate, query: String) -> String {
+        query.hasPrefix("/") ? candidate.lowerPath : candidate.lowerShown
+    }
+
     private static func rank(_ candidate: FileMentionCandidate, query: String, byPath: Bool) -> Int? {
-        let shown = candidate.lowerShown
+        let shown = matchedForm(of: candidate, query: query)
         if byPath {
             if shown.hasPrefix(query) { return 0 }
             if shown.contains("/" + query) { return 1 }
@@ -203,6 +224,7 @@ struct FileMentionIndex: Sendable {
             let rootName = (root as NSString).lastPathComponent
             let base = root.hasSuffix("/") ? root : root + "/"
             var folders = Set<String>()
+            let files = files.filter { !$0.contains("\"") }
             for file in files {
                 var cursor = file.startIndex
                 while let slash = file[cursor...].firstIndex(of: "/") {
@@ -210,7 +232,8 @@ struct FileMentionIndex: Sendable {
                     cursor = file.index(after: slash)
                 }
             }
-            let all = folders.map { ($0, true) } + files.map { ($0, false) }
+            // Sorted so the entries kept under the limit are the same each time.
+            let all = folders.sorted().map { ($0, true) } + files.map { ($0, false) }
             for (relative, isDirectory) in all {
                 guard entries.count < limit else { break }
                 let path = isLead ? relative : base + relative
@@ -245,6 +268,9 @@ struct FileMentionIndex: Sendable {
                 Git.run(git, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                  in: url, timeout: 10)
             }.value
+            // A checkout too large to list in time would be slower still to walk, and the
+            // walk would bring in what `.gitignore` leaves out.
+            if output.timedOut { return [] }
             if output.ok {
                 var paths = output.text.split(separator: "\0").map(String.init)
                 // A list cut short ends partway through a path.
@@ -255,7 +281,7 @@ struct FileMentionIndex: Sendable {
         }
         let base = url.standardizedFileURL.path
         let prefix = base.hasSuffix("/") ? base : base + "/"
-        return await FileTree.files(beneath: url, includeHidden: false).compactMap { node in
+        return await FileTree.files(beneath: url, includeHidden: false, limit: FileMentionIndex.limit).compactMap { node in
             let path = node.url.standardizedFileURL.path
             return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : nil
         }

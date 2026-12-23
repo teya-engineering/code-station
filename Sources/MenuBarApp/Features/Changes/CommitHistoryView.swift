@@ -310,7 +310,7 @@ struct CommitHistoryView: View {
                     }
                     .motion(Motion.control, value: viewed)
                     .padding(.horizontal, Space.lg).frame(height: 30)
-                    .background(current ? Theme.accent.opacity(0.1) : .clear)
+                    .background(current ? Theme.selectionWash : .clear)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

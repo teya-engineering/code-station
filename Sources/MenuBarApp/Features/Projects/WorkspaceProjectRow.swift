@@ -73,7 +73,7 @@ struct WorkspaceProjectRow: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .appTooltip(name)
         }
-        .background(selected ? Theme.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+        .background(selected ? Theme.selectionWash : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
         .overlay(alignment: .leading) {
             if selected {
                 RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3).padding(.vertical, Space.md)

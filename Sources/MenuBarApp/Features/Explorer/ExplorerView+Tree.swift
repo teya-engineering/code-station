@@ -204,7 +204,7 @@ extension ExplorerView {
             .padding(.vertical, Space.sm)
             .padding(.trailing, Space.md)
             .padding(.leading, CGFloat(row.depth) * 13 + 6)
-            .surface(isDropTarget ? Theme.accent.opacity(0.12) : (isSelected ? Theme.accent.opacity(0.1) : .clear),
+            .surface(isDropTarget ? Theme.accent.opacity(0.12) : (isSelected ? Theme.selectionWash : .clear),
                      cornerRadius: Radius.inset,
                      border: isDropTarget ? Theme.accent.opacity(0.65) : (isSelected ? Theme.border : .clear))
             .overlay {

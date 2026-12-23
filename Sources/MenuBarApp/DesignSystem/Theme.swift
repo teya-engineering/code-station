@@ -83,6 +83,8 @@ enum Theme {
         light: NSColor(srgbRed: 0.184, green: 0.290, blue: 0.200, alpha: 1),
         dark: NSColor(srgbRed: 0.58, green: 0.76, blue: 0.60, alpha: 1))
     static let accent = Color(nsColor: accentNSColor)
+    // The row picked in a list or menu, laid behind it so its words stay readable.
+    static let selectionWash = accent.opacity(0.1)
     static let dotOn = Color(red: 0.243, green: 0.478, blue: 0.275)
     // The same green read as words on a green band, lifted in dark mode where the light
     // itself sinks into the band behind it.

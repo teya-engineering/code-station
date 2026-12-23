@@ -58,7 +58,7 @@ struct SlashCommandMenu: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: Space.xxs) {
             ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
                 row(command, index: index)
                     .id(index)
@@ -126,7 +126,7 @@ struct SlashCommandMenu: View {
             .padding(.horizontal, Space.md)
             .frame(height: ControlHeight.lg)
             .background(RoundedRectangle(cornerRadius: Radius.control)
-                .fill(isSelected ? Theme.accent.opacity(0.1) : Color.clear))
+                .fill(isSelected ? Theme.selectionWash : Color.clear))
             .contentShape(RoundedRectangle(cornerRadius: Radius.control))
         }
         .buttonStyle(.plain)

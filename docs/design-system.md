@@ -46,7 +46,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 
 | Colour | Says |
 | --- | --- |
-| `accent`, `accentFill`, `dotOn` | Ours, chosen, running fine. `accentFill` is for filled buttons. |
+| `accent`, `accentFill`, `dotOn` | Ours, chosen, running fine. `accentFill` is for filled buttons. `selectionWash` lies behind the picked row of a list or menu. |
 | `onFill` | Words and marks on any filled control or filled dot. |
 | `dotOff`, `dotGone` | Off but able to come back, and gone for good, such as a removed swarm member. |
 | `attention`, `attentionText`, `secret` | Stopped and waiting for a look. Words sit on `attentionWash`, edged with `attentionEdge`. |

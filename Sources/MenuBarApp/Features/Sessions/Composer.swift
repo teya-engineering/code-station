@@ -69,7 +69,11 @@ struct Composer<Above: View, Accessory: View>: View {
     @State private var fileIndex = FileMentionIndex()
     @State private var fileIndexVersion = 0
     @State private var fileMatches: [FileMentionCandidate] = []
+    // The query `fileMatches` was found for. Matching runs off the main thread, so while
+    // the person types it can trail the word at the caret.
+    @State private var fileMatchesQuery: String?
     @State private var fileSelection = 0
+    @State private var fileWalked = false
     @State private var dismissedMention: FileMentionQuery?
     @State private var fieldLink = ComposerFieldLink()
     @State private var dictateShortcut = WindowKeyMonitor(AppCommand.dictate.info.keys)
@@ -374,6 +378,7 @@ struct Composer<Above: View, Accessory: View>: View {
             .task(id: "\(fileIndexVersion)|\(mention?.text ?? "\u{0}")") {
                 guard let text = mention?.text else {
                     fileMatches = []
+                    fileMatchesQuery = nil
                     return
                 }
                 let index = fileIndex
@@ -382,9 +387,11 @@ struct Composer<Above: View, Accessory: View>: View {
                 }.value
                 guard !Task.isCancelled else { return }
                 fileMatches = found
+                fileMatchesQuery = text
             }
             .onChange(of: mention) { _, typed in
                 fileSelection = 0
+                fileWalked = false
                 if typed != dismissedMention { dismissedMention = nil }
             }
     }
@@ -602,19 +609,33 @@ struct Composer<Above: View, Accessory: View>: View {
     }
 
     // The same keys for the file menu, which is only ever open when the command menu is
-    // not. Return picks as tab does: a word starting with `@` is a mention being written.
+    // not. Return takes a row only once the arrows have walked to it or when the top row
+    // starts with what was typed, since an `@word` may be a name rather than a file.
     private func fileKey(_ key: CommandKey) -> Bool {
         guard !blocked, isFocused, let mention, mention != dismissedMention,
               !fileMatches.isEmpty else { return false }
+        // A key must act on what the word at the caret matches now, not on matches that
+        // are still catching up with the typing.
+        if fileMatchesQuery != mention.text {
+            fileMatches = FileMention.matches(mention.text, in: fileIndex)
+            fileMatchesQuery = mention.text
+            fileSelection = 0
+            guard !fileMatches.isEmpty else { return false }
+        }
         let selected = min(fileSelection, fileMatches.count - 1)
         switch key {
         case .up:
             fileSelection = (selected - 1 + fileMatches.count) % fileMatches.count
+            fileWalked = true
             announce(FileMentionMenu.spoken(fileMatches[fileSelection]))
         case .down:
             fileSelection = (selected + 1) % fileMatches.count
+            fileWalked = true
             announce(FileMentionMenu.spoken(fileMatches[fileSelection]))
-        case .complete, .submit:
+        case .complete:
+            take(fileMatches[selected])
+        case .submit:
+            guard fileWalked || FileMention.isClose(fileMatches[selected], to: mention.text) else { return false }
             take(fileMatches[selected])
         case .cancel:
             dismissedMention = mention
