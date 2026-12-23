@@ -3,7 +3,7 @@ import StationCore
 
 // Fetches the user asked to run again after the first pass failed, one per project. Both
 // new-session sheets keep one of these, so a retry behaves the same in each: it waits
-// longer when origin was only slow, it can be stopped, and a fetch that gets through
+// longer when the remote was only slow, it can be stopped, and a fetch that gets through
 // says so for a moment before the notice goes.
 @MainActor @Observable
 final class FreshnessRetries {
@@ -24,14 +24,14 @@ final class FreshnessRetries {
 
     // `onReport` gets the new report, failed or not. A stopped retry sends nothing, so
     // the card keeps the failure it had and the next retry waits just as long.
-    func start(_ id: UUID, path: String, after report: GitFreshness.Report,
+    func start(_ id: UUID, path: String, base: String? = nil, after report: GitFreshness.Report,
                onReport: @escaping @MainActor (GitFreshness.Report) -> Void) {
         guard attempts[id] == nil else { return }
         let wait = report.retryWait
         attempts[id] = Attempt(started: .now, wait: wait)
         reached.remove(id)
         tasks[id] = Task { [weak self] in
-            let result = await GitFreshness.check(at: path, fetch: true, timeout: wait)
+            let result = await GitFreshness.check(at: path, fetch: true, base: base, timeout: wait)
             guard !Task.isCancelled, let self else { return }
             attempts[id] = nil
             tasks[id] = nil

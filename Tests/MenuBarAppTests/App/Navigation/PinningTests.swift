@@ -33,6 +33,17 @@ struct PinningTests {
         #expect(loaded.session(session.id)?.isPinned == true)
     }
 
+    // A fork's base survives a relaunch, and older records simply have none.
+    @Test func keepsAProjectsBaseBranchAcrossRelaunch() throws {
+        let project = Project(name: "API", path: "/api")
+        var saved = project
+        saved.baseBranch = "upstream/main"
+        let decoded = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(saved))
+        #expect(decoded.baseBranch == "upstream/main")
+        let older = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project))
+        #expect(older.baseBranch == nil)
+    }
+
     @Test func recordsSavedBeforePinningStayUnpinned() throws {
         let projectID = UUID()
         let workspaceID = UUID()

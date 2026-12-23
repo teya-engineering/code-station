@@ -541,6 +541,43 @@ struct GitActionsTests {
         #expect(second.read("README.md") == "hello")
     }
 
+    // In a fork the base lives on upstream, which has to be as fresh as origin for the
+    // comparison with it to mean anything.
+    @Test func fetchAlsoReadsTheRemoteOfTheProjectsBase() async throws {
+        let upstream = try GitRepo.bare()
+        let first = try GitRepo()
+        try first.addRemote(upstream)
+        try first.git("push", "-q", "-u", "origin", "HEAD")
+        let fork = try upstream.clone(bare: true)
+
+        let second = try fork.clone()
+        try second.addRemote(upstream, named: "upstream")
+        try first.write("README.md", "moved on")
+        try first.git("commit", "-qam", "second")
+        try first.git("push", "-q")
+
+        #expect(await GitActions.fetchOrigin(at: second.path, base: "upstream/main") == nil)
+        #expect(try second.git("rev-list", "--count", "main..upstream/main") == "1")
+        #expect(try second.git("rev-list", "--count", "main..origin/main") == "0")
+    }
+
+    @Test func updateCheckoutCatchesUpWithTheProjectsBase() async throws {
+        let upstream = try GitRepo.bare()
+        let first = try GitRepo()
+        try first.addRemote(upstream)
+        try first.git("push", "-q", "-u", "origin", "HEAD")
+        let fork = try upstream.clone(bare: true)
+        let second = try fork.clone()
+        try second.addRemote(upstream, named: "upstream")
+        try first.write("README.md", "moved on")
+        try first.git("commit", "-qam", "second")
+        try first.git("push", "-q")
+
+        #expect(await GitActions.updateCheckout(to: "main", on: "upstream", at: second.path) == nil)
+        #expect(try second.git("rev-list", "--count", "main..upstream/main") == "0")
+        #expect(second.read("README.md") == "moved on")
+    }
+
     @Test func fetchWithoutAnOriginLeavesTheRepositoryAlone() async throws {
         let repo = try GitRepo()
         let head = repo.head

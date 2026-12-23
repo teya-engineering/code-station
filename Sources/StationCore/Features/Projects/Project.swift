@@ -34,6 +34,9 @@ package struct Project: Identifiable, Codable, Equatable, Sendable {
     // pass: it simply stops matching.
     package var snoozedUntil: Date?
     package var sidebarPlacement: SidebarPlacement?
+    // The remote branch new work starts from and is compared with, such as upstream/main
+    // in a fork. Nil leaves it to origin's default branch. Pushing still goes to origin.
+    package var baseBranch: String?
 
     package var url: URL { URL(fileURLWithPath: path) }
 
@@ -67,7 +70,7 @@ package struct Project: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, path, kind, isPinned, sidebarAvatarIndex, task, snoozedUntil
-        case sidebarPlacement
+        case sidebarPlacement, baseBranch
     }
 
     package init(from decoder: any Decoder) throws {
@@ -84,6 +87,7 @@ package struct Project: Identifiable, Codable, Equatable, Sendable {
         snoozedUntil = try container.decodeIfPresent(Date.self, forKey: .snoozedUntil)
         sidebarPlacement = try container.decodeIfPresent(SidebarPlacement.self,
                                                          forKey: .sidebarPlacement)
+        baseBranch = try container.decodeIfPresent(String.self, forKey: .baseBranch)
     }
 
     // Ad-hoc tasks created before the kind was stored can be identified by the private

@@ -14,6 +14,8 @@ A workspace with members can be set to work in that same folder of its own. Then
 
 A session can work in a member's folder directly, or in a Git worktree with its own branch. In a workspace, each Git member can get its own worktree. The app manages these worktrees under `~/.code-station/`, which keeps paths short and free of spaces.
 
+New work starts from a project's base branch. That is origin's default branch unless the person picks another remote branch for the project, as a fork does with `upstream/main`. The checks before a session starts fetch the base's remote and measure the folder against it, a new worktree starts from it, and the Changes view compares with it unless the person picks another branch or a pull request names its own. Pushing still goes to origin: a worktree's branch does not track the branch it started from, so its first push publishes it to origin under its own name rather than to the remote it was cut from. The choice is kept with the project in the app's own data, not in the repository's git config, so the app never writes settings into a person's repository.
+
 When a session starts, it records its own folders and worktree choices. Editing a workspace later does not change a conversation that already exists. This also holds for a session that started with no member: it keeps working in the workspace's own folder after a project is added, since moving it would lose the agent's conversation. Only sessions started afterwards work in the new lead.
 
 A workspace made for a short job can remove itself once it has sat with no session for a set number of days. The rule is off unless the person turns it on, when they make the workspace or later from its page, where they can also change the days or turn it off again. The wait counts from when the last session went, or from when the rule was turned on if that came later, so time spent empty before the rule existed is never held against the workspace. Removal follows a one hour warning, and takes only the grouping and the workspace's own folder: its projects and their files stay.
@@ -33,6 +35,7 @@ Removing a project from the app takes it out of every workspace that held it and
 ## Consequences
 
 - Sessions can run side by side on the same repository without sharing a checkout.
+- A fork needs no rebase onto upstream before a pull request, since its sessions start from upstream already. A base whose remote is later removed falls back to origin's default.
 - Worktrees take disk space, so the app removes a session's own worktrees with the session and cleans up any it finds left behind. A borrowed worktree is left for whoever made it.
 - The history the agents kept for a worktree goes with the worktree, since no one can resume a conversation once its folder is gone. Claude Code files history by folder and keeps it for a month, so its folder is removed. Codex never deletes a thread on its own and keeps its history in databases of its own, so Codex is asked through its app server to delete every thread filed under the worktree, including helper runs and review subagents. History for any other folder, such as a project's own, is never touched.
 - A conversation can grow to cover another project without losing its history or changing other sessions in the workspace.

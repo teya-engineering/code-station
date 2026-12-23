@@ -11,13 +11,18 @@ enum GitFreshness {
     struct Report: Sendable, Equatable {
         // nil when HEAD is detached.
         var currentBranch: String?
-        // The branch new work is expected to start from: what origin calls its default,
-        // or a local main or master when there is no remote to ask.
+        // The branch new work is expected to start from: the project's own base, else
+        // what origin calls its default, or a local main or master when there is no
+        // remote to ask.
         var defaultBranch: String?
-        // "origin/main" when the remote tracking ref exists. Comparisons prefer it over
-        // the local default branch, which can trail the remote just as a feature branch
-        // can.
+        // "origin/main" when the remote tracking ref exists, or the project's base, such
+        // as "upstream/main". Comparisons prefer it over the local default branch, which
+        // can trail the remote just as a feature branch can.
         var remoteRef: String?
+        // The remote the check fetches, which is the one `remoteRef` lives on.
+        var remote = "origin"
+        // The remote's name at the start of a sentence.
+        var remoteTitle: String { remote.prefix(1).uppercased() + remote.dropFirst() }
         // Commits the comparison target has that HEAD does not.
         var behind = 0
         // Commits that exist on only one side of the local default branch and its remote.
@@ -93,16 +98,17 @@ enum GitFreshness {
             return sentences.joined(separator: " ")
         }
 
-        // Why the answer may be old, naming the wait when origin was only slow.
+        // Why the answer may be old, naming the wait when the remote was only slow.
         var fetchProblem: String? {
             guard fetchFailed else { return nil }
+            let name = remoteTitle
             let cause: String
             if fetchTimedOut, let fetchWait {
-                cause = "Origin did not answer within \(counted(Int(fetchWait), "second"))"
+                cause = "\(name) did not answer within \(counted(Int(fetchWait), "second"))"
             } else if fetchFailure != nil {
-                cause = "Origin refused the fetch"
+                cause = "\(name) refused the fetch"
             } else {
-                cause = "Origin could not be reached"
+                cause = "\(name) could not be reached"
             }
             return lastFetch.map {
                 "\(cause), so this is as of the last fetch, \($0.formatted(.relative(presentation: .named)))."
@@ -151,37 +157,55 @@ enum GitFreshness {
     private static let maxConcurrentChecks = 3
 
     // nil when there is nothing to compare: no git, no repository, or no commits yet,
-    // and when the calling task is cancelled, which also stops a fetch in flight.
-    static func check(at path: String, fetch: Bool,
+    // and when the calling task is cancelled, which also stops a fetch in flight. `base`
+    // is the project's own base branch, such as "upstream/main". Its remote is fetched in
+    // place of origin, and a base whose remote is gone falls back to origin's default.
+    static func check(at path: String, fetch: Bool, base: String? = nil,
                       timeout: TimeInterval = fetchWaits[0]) async -> Report? {
         guard let tool = Git.tool() else { return nil }
         let url = URL(fileURLWithPath: path)
+        let configured = base == nil ? nil : await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: split(base, tool: tool, in: url)) }
+        }
+        if Task.isCancelled { return nil }
         var fetched: (output: Git.Output, wait: TimeInterval)?
         if fetch {
-            let output = await Git.runCancellable(tool, ["fetch", "--quiet", "origin"],
+            let output = await Git.runCancellable(tool, ["fetch", "--quiet", configured?.remote ?? "origin"],
                                                   in: url, timeout: timeout)
             if Task.isCancelled { return nil }
             fetched = (output, timeout)
         }
         return await withCheckedContinuation { [fetched] continuation in
             queue.async {
-                continuation.resume(returning: inspect(tool: tool, url: url, fetch: fetched))
+                continuation.resume(returning: inspect(tool: tool, url: url, base: configured, fetch: fetched))
             }
         }
+    }
+
+    // A base names a remote and a branch on it. Remote names can hold a slash, so the
+    // remote is the longest one the repository has that the base starts with.
+    private static func split(_ base: String?, tool: Git.Tool, in url: URL) -> (remote: String, branch: String)? {
+        guard let base, !base.hasPrefix("-") else { return nil }
+        let remotes = Git.run(tool, ["remote"], in: url)
+        guard remotes.ok else { return nil }
+        let remote = remotes.text.split(separator: "\n").map(String.init)
+            .filter { base.hasPrefix($0 + "/") && base.count > $0.count + 1 }
+            .max { $0.count < $1.count }
+        return remote.map { ($0, String(base.dropFirst($0.count + 1))) }
     }
 
     // Reads a few repositories side by side, so the wait is closer to the slowest of
     // them than the sum. Each report lands through the callback as soon as it is ready;
     // the screens showing many repositories fill in one row at a time instead of all
     // at once.
-    static func checkAll(_ repositories: [(id: UUID, path: String)], fetch: Bool,
+    static func checkAll(_ repositories: [(id: UUID, path: String, base: String?)], fetch: Bool,
                          onReport: @escaping @MainActor (UUID, Report) -> Void) async {
         await withTaskGroup(of: (UUID, Report?).self) { group in
             var pending = repositories.makeIterator()
             let addNext = { (group: inout TaskGroup<(UUID, Report?)>) in
                 guard let repository = pending.next() else { return }
-                group.addTask { [id = repository.id, path = repository.path] in
-                    (id, await check(at: path, fetch: fetch))
+                group.addTask { [id = repository.id, path = repository.path, base = repository.base] in
+                    (id, await check(at: path, fetch: fetch, base: base))
                 }
             }
             for _ in 0..<maxConcurrentChecks { addNext(&group) }
@@ -193,7 +217,7 @@ enum GitFreshness {
         }
     }
 
-    private static func inspect(tool: Git.Tool, url: URL,
+    private static func inspect(tool: Git.Tool, url: URL, base: (remote: String, branch: String)?,
                                 fetch: (output: Git.Output, wait: TimeInterval)?) -> Report? {
         guard Git.run(tool, ["rev-parse", "--verify", "--quiet", "HEAD"], in: url).ok else { return nil }
 
@@ -215,10 +239,20 @@ enum GitFreshness {
             }
         }
 
-        report.defaultBranch = defaultBranch(tool, in: url)
-        if let name = report.defaultBranch,
-           Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/\(name)"], in: url).ok {
-            report.remoteRef = "origin/\(name)"
+        if let base {
+            report.remote = base.remote
+            report.defaultBranch = base.branch
+            // A remote added a moment ago has no ref to start from until its first fetch.
+            if Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/remotes/\(base.remote)/\(base.branch)"],
+                       in: url).ok {
+                report.remoteRef = "\(base.remote)/\(base.branch)"
+            }
+        } else {
+            report.defaultBranch = defaultBranch(tool, in: url)
+            if let name = report.defaultBranch,
+               Git.run(tool, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/\(name)"], in: url).ok {
+                report.remoteRef = "origin/\(name)"
+            }
         }
 
         if let branch = report.defaultBranch, let remote = report.remoteRef {

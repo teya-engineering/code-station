@@ -33,6 +33,10 @@ struct ProjectDetailView: View {
     // How many sessions the agents ran in this folder that the app does not hold yet. The
     // button that brings them in only shows when there is something to bring.
     @State private var importableCount = 0
+    // The remote branches the project could take as its base, and the one origin names
+    // as its default, which is the base while the project has none of its own.
+    @State private var baseOptions: GitRemoteBranches?
+    @State private var originDefault: String?
     @State private var note = TransientNote()
 
     private var terminalScope: TerminalScope { .project(projectID) }
@@ -83,7 +87,10 @@ struct ProjectDetailView: View {
                 }
                 .appOverlays()
             }
-            .task(id: project.path) { await readGit(project) }
+            .task(id: project.path) {
+                await readGit(project)
+                await readBaseOptions(project)
+            }
             // A session ending is the moment the folder is most likely to have moved on.
             .task(id: store.standaloneSessions(for: projectID).map(\.summary)) { await readGit(project) }
             .task(id: orphanRefreshID(project)) { await refreshWorktrees(for: project) }
@@ -198,6 +205,10 @@ struct ProjectDetailView: View {
 
             StatusRule()
             shortcutsControl(project)
+            if let git, git.state == .ready, baseOptions?.refs.isEmpty == false {
+                StatusRule()
+                baseControl(project)
+            }
 
             Spacer(minLength: 12)
 
@@ -309,6 +320,63 @@ struct ProjectDetailView: View {
                     : "\(counted(saved.count, "saved command")), run in the project folder")
     }
 
+    // The branch new sessions start from and Changes compares with: origin's default
+    // unless the project names one of its own, as a fork does with upstream/main. A base
+    // the last fetch did not find reads in amber, since work then starts from origin's.
+    private func baseControl(_ project: Project) -> some View {
+        let own = project.baseBranch
+        let shown = own ?? originDefault ?? "origin"
+        let missing = own.map { baseOptions?.refs.contains($0) == false } ?? false
+        return HStack(spacing: Space.xs) {
+            StatusCaps(text: "BASE")
+            Text(shown)
+                .font(Typography.data.weight(.semibold))
+                .foregroundStyle(missing ? Theme.attentionText : own == nil ? Color.secondary : Color.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .contentTransition(.opacity)
+            MenuChevron()
+        }
+        .fixedSize()
+        .contentShape(Rectangle())
+        .hoverLift()
+        .motion(Motion.control, value: shown)
+        .appMenu(refreshOnOpen: { await readBaseOptions(project) }) { baseMenu(project) }
+        .appTooltip(missing
+                    ? "\(shown) was not found at the last fetch, so new sessions start from origin's default"
+                    : own == nil
+                    ? "New sessions start from origin's default branch. Pick another, such as upstream/main in a fork"
+                    : "New sessions start from \(shown), and Changes compares with it")
+        .accessibilityLabel("Base branch, \(shown)")
+    }
+
+    private func baseMenu(_ project: Project) -> [MenuEntry] {
+        let branches = baseOptions ?? GitRemoteBranches()
+        let current = project.baseBranch ?? originDefault
+        func item(_ ref: String) -> MenuItem {
+            MenuItem(label: ref, checked: ref == current,
+                     detail: ref == originDefault ? "Origin's default" : nil) {
+                // Origin's default is followed rather than written down, so the project
+                // moves with it if origin renames its main branch.
+                store.setBaseBranch(ref == originDefault ? nil : ref, forProject: project.id)
+            }
+        }
+        let groups = branches.remotes.map { remote in
+            MenuItemGroup(title: remote, items: branches.refs(on: remote).map(item))
+        }
+        return [.note("New sessions start from this branch, and Changes compares with it. Pushing still goes to origin."),
+                .searchable(groups: groups, prompt: "Filter remote branches",
+                            noResults: "No remote branch matches. Fetch to see new ones.")]
+    }
+
+    private func readBaseOptions(_ project: Project) async {
+        let branches = await GitInspector.remoteBranches(at: project.path)
+        let fallback = await GitInspector.originDefaultRef(at: project.path)
+        guard !Task.isCancelled else { return }
+        baseOptions = branches
+        originDefault = fallback
+    }
+
     private func shortcutMenu(_ project: Project, saved: [Shortcut]) -> [MenuEntry] {
         var entries: [MenuEntry] = saved.map { shortcut in
             let run = ShortcutRun(shortcut.id, in: shortcut.directory(projectPath: project.path))
@@ -376,7 +444,10 @@ struct ProjectDetailView: View {
         case .sessions:
             sessions(project)
         case .changes:
-            ChangesView(root: project.path)
+            ChangesView(root: project.path,
+                        repositories: [ChangesRepository(root: project.path,
+                                                         name: (project.path as NSString).lastPathComponent,
+                                                         base: project.baseBranch)])
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .explorer:
             ExplorerView(root: project.path)

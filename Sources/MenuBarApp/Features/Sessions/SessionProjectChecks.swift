@@ -14,16 +14,16 @@ struct SessionProjectConcern: Equatable {
         guard let report else { return nil }
         if report.fetchFailed {
             if report.fetchTimedOut {
-                reason = "Origin did not answer"
+                reason = "\(report.remoteTitle) did not answer"
             } else if report.fetchFailure != nil {
-                reason = "Origin refused the fetch"
+                reason = "\(report.remoteTitle) refused the fetch"
             } else {
-                reason = "Origin could not be reached"
+                reason = "\(report.remoteTitle) could not be reached"
             }
             tone = .failed
         } else if report.isStale {
             if report.defaultBranchHasDiverged {
-                reason = "Diverged from origin"
+                reason = "Diverged from \(report.remote)"
             } else if report.behind > 0 {
                 reason = "\(counted(report.behind, "commit")) behind"
             } else {
