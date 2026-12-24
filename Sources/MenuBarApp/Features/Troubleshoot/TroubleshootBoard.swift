@@ -226,6 +226,7 @@ struct TroubleshootBoard: View {
                         .motion(Motion.pop, value: supported)
                 }
             }
+            .frame(minHeight: ControlHeight.md)
             // The explainer hangs over the cards under it.
             .zIndex(1)
 
@@ -363,8 +364,32 @@ struct TroubleshootBoard: View {
 
     // MARK: - Evidence
 
-    @ViewBuilder
     private func evidenceColumn(_ lead: String?) -> some View {
+        // The heading shares the leads heading's height, so the first card on each side
+        // starts on the same line.
+        VStack(alignment: .leading, spacing: Space.md) {
+            HStack(spacing: Space.md) {
+                Text("Evidence").font(Typography.title)
+                Spacer(minLength: Space.sm)
+                if let lead, !evidence(under: lead).isEmpty {
+                    let count = evidence(under: lead).count
+                    Text(lead == TroubleshootDesk.unfiled ? "\(count) under no lead" : "\(count) under this lead")
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .motion(Motion.pop, value: count)
+                }
+            }
+            .frame(minHeight: ControlHeight.md)
+            evidenceBody(lead)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Evidence")
+    }
+
+    @ViewBuilder
+    private func evidenceBody(_ lead: String?) -> some View {
         if let lead {
             let filed = evidence(under: lead)
             let picked = pickedEvidence(under: lead)
@@ -407,8 +432,6 @@ struct TroubleshootBoard: View {
             .id(lead)
             .transition(.fadeIn)
             .motion(Motion.reveal, value: picked?.id)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Evidence")
         } else {
             emptyNote(icon: "tray", title: "No evidence yet",
                       detail: "Each trace, log search and chart the agent pulls shows up here, grouped under the lead it belongs to.")
@@ -429,7 +452,7 @@ struct TroubleshootBoard: View {
                     CaseMark(state: standing, held: !busy)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - Space.xxs }
                     Text(lead.title)
-                        .font(Typography.title)
+                        .font(Typography.body.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     Text(lead.state.word)
                         .font(Typography.caption)
@@ -443,7 +466,7 @@ struct TroubleshootBoard: View {
                 }
                 if let why = lead.why {
                     Text(why)
-                        .font(Typography.body)
+                        .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -451,9 +474,9 @@ struct TroubleshootBoard: View {
             .motion(Motion.control, value: lead.state)
         } else {
             VStack(alignment: .leading, spacing: Space.sm) {
-                Text("Other findings").font(Typography.title)
+                Text("Other findings").font(Typography.body.weight(.semibold))
                 Text("Evidence the agent filed under no lead.")
-                    .font(Typography.body)
+                    .font(Typography.detail)
                     .foregroundStyle(.secondary)
             }
         }
