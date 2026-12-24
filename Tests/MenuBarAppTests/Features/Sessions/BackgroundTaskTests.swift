@@ -429,6 +429,54 @@ struct BackgroundTaskTests {
         #expect(fixture.runner.state(id) == .waiting)
     }
 
+    // A full test suite can run for longer than the deadline while printing all the way.
+    // Only silence counts, so the wait goes stale once the task stops writing, and the
+    // card counts the quiet from its last write rather than from the start of the wait.
+    @MainActor @Test func aTaskThatKeepsWritingIsNeverCalledStale() async throws {
+        let fixture = try turn(script: Self.startsAWritingTask + """
+        cat > /dev/null
+        """, waitingStaleAfter: 0.4)
+        defer { fixture.tearDown() }
+        let id = fixture.session.id
+        #expect(await waitUntil { fixture.runner.state(id) == .waiting })
+
+        try? await Task.sleep(for: .seconds(1.2))
+        #expect(!fixture.runner.waitIsStale(id))
+
+        let hushedAt = Date()
+        try Data().write(to: fixture.scratch.path("hush"))
+        #expect(await waitUntil { fixture.runner.waitIsStale(id) })
+        let quietSince = try #require(fixture.runner.waitQuietSince(id))
+        #expect(quietSince > hushedAt.addingTimeInterval(-0.5))
+    }
+
+    // A task that writes again after the alarm was not stuck, so the row stops asking.
+    @MainActor @Test func aStaleTaskThatWritesAgainIsNoLongerStale() async throws {
+        let fixture = try turn(script: Self.startsAWritingTask + """
+        cat > /dev/null
+        """, waitingStaleAfter: 0.4)
+        defer { fixture.tearDown() }
+        let id = fixture.session.id
+        try Data().write(to: fixture.scratch.path("hush"))
+        #expect(await waitUntil { fixture.runner.waitIsStale(id) })
+
+        try Data("more\n".utf8).write(to: fixture.scratch.path("tasks/t1.output"))
+        #expect(await waitUntil { !fixture.runner.waitIsStale(id) })
+        #expect(fixture.runner.state(id) == .waiting)
+    }
+
+    // A Bash call sent to the background, the way Claude Code answers it, and a task that
+    // appends to its output file until the test leaves a `hush` file.
+    private static let startsAWritingTask = """
+    mkdir -p "$folder/tasks"
+    ( while [ ! -f "$folder/hush" ] && [ -d "$folder" ]; do date >> "$folder/tasks/t1.output"; sleep 0.05; done ) &
+    printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"swift test","run_in_background":true}}]}}'
+    printf '%s\\n' '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"b1","type":"tool_result","content":"Command running in background with ID: t1. Output is being written to: '"$folder"'/tasks/t1.output. You will be notified when it completes."}]}}'
+    printf '%s\\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t1","task_type":"local_bash","description":"Run the suite","tool_use_id":"b1"}]}'
+    printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+
+    """
+
     // The deadline belongs to the wait it was armed for. A wait that ends on its own has
     // to take its watchdog with it, or the next quiet moment inherits the alarm.
     @MainActor @Test func aWaitThatEndsIsNeverCalledStale() async throws {
@@ -942,6 +990,16 @@ struct BackgroundTaskTests {
         #expect(session.shellCommand(for: shellTask(id: "toolu_1", description: "Build it"))
             == "first try")
         #expect(session.shellCommand(for: shellTask(description: "Build it")) == "second try")
+    }
+
+    @Test func findsTheOutputFileClaudeCodeNamed() {
+        var call = ToolUse(id: "toolu_1", name: "Bash", input: #"{"command":"swift test"}"#)
+        call.result = "Command running in background with ID: task-1. Output is being written to: "
+            + "/private/tmp/claude-502/project/session/tasks/task-1.output. You will be notified when it completes."
+        let session = session(with: [call])
+        #expect(session.outputFile(for: shellTask())?.path
+            == "/private/tmp/claude-502/project/session/tasks/task-1.output")
+        #expect(session.outputFile(for: BackgroundTask(id: "task-2", kind: "local_bash", description: nil)) == nil)
     }
 
     // The model and window ride along on the newest report even when nothing grew.

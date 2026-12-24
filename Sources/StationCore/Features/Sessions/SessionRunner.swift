@@ -310,6 +310,7 @@ package final class SessionRunner {
     // task that never reports leaves the turn held open for good, so the state light has
     // to stop reading as a live session and start asking for someone.
     package func waitIsStale(_ sessionID: UUID) -> Bool { records[sessionID]?.wait?.isStale ?? false }
+    package func waitQuietSince(_ sessionID: UUID) -> Date? { records[sessionID]?.wait?.quietSince }
 
     package func waitIsOnLeftoverWakeup(_ sessionID: UUID) -> Bool {
         records[sessionID]?.wait?.onLeftoverWakeup ?? false
@@ -321,7 +322,7 @@ package final class SessionRunner {
     package func keepWaiting(_ sessionID: UUID) {
         guard let record = records[sessionID], record.wait != nil,
               let turn = record.turn else { return }
-        record.wait?.isStale = false
+        record.wait?.quietSince = nil
         startWaitWatchdog(sessionID, token: turn.token)
     }
 
@@ -441,10 +442,12 @@ package final class SessionRunner {
         // When the answer landed. The turn's own start says nothing about this: most of a
         // held-open turn can be work, or none of it can.
         package let since: Date
-        // Whether the wait has run past the point where a task was still going to report.
-        // Stored rather than worked out from `since` on demand: a row redraws when what it
-        // reads changes, and a deadline passing on its own changes nothing it can see.
-        package var isStale = false
+        // The last time any of the tasks showed a sign of life, set once they have been
+        // silent for long enough to call the wait stuck. Stored rather than worked out on
+        // demand: a row redraws when what it reads changes, and a deadline passing on its
+        // own changes nothing it can see.
+        package var quietSince: Date?
+        package var isStale: Bool { quietSince != nil }
         // Whether the only thing left holding the turn open is a wakeup set before the
         // last background task ended. An agent often sets a wakeup as a fallback while it
         // waits on a task, then forgets to call it off once the task reports back, so the
@@ -2725,33 +2728,63 @@ package final class SessionRunner {
     }
 
     // A wait that ends on its own always ends through `endHold`, so anything still armed
-    // when the deadline passes is a wait nothing is going to come back to. The turn is
-    // left running: its tasks are the CLI's children and may yet finish, and throwing away
-    // work nobody asked to stop would be worse than a row that says it needs someone.
+    // once the tasks have been silent past the deadline is a wait nothing is going to come
+    // back to. The turn is left running: its tasks are the CLI's children and may yet
+    // finish, and throwing away work nobody asked to stop would be worse than a row that
+    // says it needs someone.
     private func startWaitWatchdog(_ sessionID: UUID, token: UUID) {
         waitWatchdogs.removeValue(forKey: sessionID)?.cancel()
-        // A wakeup or a scheduled job is known to stay quiet until it is due, so the wait
-        // is only judged from that moment on. A recurring job is quiet between runs for as
-        // long as it lives, and nothing says when its next run is.
-        let turn = records[sessionID]?.turn
-        let quietUntil = ([turn?.wakeup?.due] + (turn?.cronJobs ?? []).map(\.quietUntil))
-            .compactMap { $0 }.max()
-        let deadline = waitingStaleAfter + max(0, quietUntil?.timeIntervalSinceNow ?? 0)
+        // A build or a test run can go on far past the deadline, so the clock counts from
+        // the last thing a task wrote rather than from the start of the wait. It is kept
+        // here rather than in the record, so a task printing steadily does not redraw
+        // every row that shows the session.
+        let checkEvery = min(30, waitingStaleAfter / 4)
         waitWatchdogs[sessionID] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(deadline))
-            guard !Task.isCancelled else { return }
-            self?.markWaitStale(sessionID, token: token)
+            var heardAt = Date()
+            var outputFiles: [String: URL?] = [:]
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(checkEvery))
+                guard !Task.isCancelled, let self,
+                      self.checkWait(sessionID, token: token, heardAt: &heardAt, outputFiles: &outputFiles)
+                else { return }
+            }
         }
     }
 
-    private func markWaitStale(_ sessionID: UUID, token: UUID) {
-        waitWatchdogs.removeValue(forKey: sessionID)
+    // Returns false once there is no longer a wait for this turn to watch.
+    private func checkWait(_ sessionID: UUID, token: UUID, heardAt: inout Date,
+                           outputFiles: inout [String: URL?]) -> Bool {
         // The turn is checked by token because a session can be on its next turn by now,
         // and that one's wait is its own.
         guard let record = records[sessionID], let wait = record.wait,
-              record.turn?.token == token, !wait.isStale else { return }
-        record.wait?.isStale = true
-        SessionLog.note("wait went stale after \(Int(Date().timeIntervalSince(wait.since)))s "
+              let turn = record.turn, turn.token == token else { return false }
+        let missing = wait.tasks.filter { outputFiles[$0.id] == nil }
+        if !missing.isEmpty {
+            let transcript = store.transcript(of: sessionID)
+            for task in missing { outputFiles[task.id] = .some(transcript.outputFile(for: task)) }
+        }
+        let lastWrite = wait.tasks.compactMap { outputFiles[$0.id] ?? nil }
+            .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+            .max()
+        if let lastWrite, lastWrite > heardAt { heardAt = lastWrite }
+        // A wakeup or a scheduled job is known to stay quiet until it is due, so the wait
+        // is only judged from that moment on. A recurring job is quiet between runs for as
+        // long as it lives, and nothing says when its next run is.
+        let quietUntil = ([turn.wakeup?.due] + turn.cronJobs.map(\.quietUntil)).compactMap { $0 }.max()
+        let silent = Date().timeIntervalSince(max(heardAt, quietUntil ?? .distantPast)) >= waitingStaleAfter
+        if silent, !wait.isStale {
+            markWaitStale(sessionID, quietSince: heardAt)
+        } else if !silent, wait.isStale {
+            // A task that writes again after the alarm is not stuck after all.
+            record.wait?.quietSince = nil
+        }
+        return true
+    }
+
+    private func markWaitStale(_ sessionID: UUID, quietSince: Date) {
+        guard let record = records[sessionID], let wait = record.wait else { return }
+        record.wait?.quietSince = quietSince
+        SessionLog.note("wait went stale after \(Int(Date().timeIntervalSince(quietSince)))s of quiet "
                         + "with \(wait.tasks.count) tasks still running", session: sessionID)
         // Named after the session the person can actually open: a Design companion has no
         // row of its own, so its own title would point at nothing.

@@ -472,6 +472,22 @@ extension [ChatMessage] {
         })
     }
 
+    // The file a background task's output goes to. Claude Code names it in its answer to
+    // the call that started the task, and names the file after the task. The other CLIs
+    // do not write one.
+    package func outputFile(for task: BackgroundTask) -> URL? {
+        let name = "/tasks/\(task.id).output"
+        for message in reversed() {
+            for tool in message.tools.reversed() {
+                guard let result = tool.result, let end = result.range(of: name) else { continue }
+                let token = result[..<end.upperBound].split(whereSeparator: \.isWhitespace).last ?? ""
+                guard let root = token.firstIndex(of: "/") else { continue }
+                return URL(fileURLWithPath: String(token[root...]))
+            }
+        }
+        return nil
+    }
+
     private func shellCommand(matching isWanted: (ToolUse) -> Bool) -> String? {
         for message in reversed() {
             guard let tool = message.tools.last(where: isWanted),

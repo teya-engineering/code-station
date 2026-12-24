@@ -10,9 +10,11 @@ struct WaitingNotice: View {
 
     let since: Date
     let tasks: [StationCore.BackgroundTask]
-    // Past the runner's deadline the session reads NEEDS YOU, so the card has to say that
-    // it is the thing asking, not go on reading like calm progress.
-    let isStale: Bool
+    // Set once the tasks have been silent past the runner's deadline. The session then
+    // reads NEEDS YOU, so the card has to say that it is the thing asking, not go on
+    // reading like calm progress.
+    let quietSince: Date?
+    private var isStale: Bool { quietSince != nil }
     // The work the check-in was set to watch has already reported back, so the only
     // thing the turn is waiting on is a timer the agent forgot to call off.
     let onLeftoverWakeup: Bool
@@ -39,8 +41,8 @@ struct WaitingNotice: View {
 
     // Read while the card draws, so the stale title counts up with the five second tick.
     private var title: String {
-        if isStale {
-            let quiet = RelativeTime.duration(since: since)
+        if let quietSince {
+            let quiet = RelativeTime.duration(since: quietSince)
             return tasks.count == 1 ? "Task quiet for \(quiet)" : "\(tasks.count) tasks quiet for \(quiet)"
         }
         if onLeftoverWakeup { return "Only a leftover check-in is left" }
