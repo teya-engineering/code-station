@@ -37,6 +37,60 @@ struct ContextMenuTests {
         #expect(!presenter.isOpen)
     }
 
+    @Test func escapeClosesAnOpenSubmenuBeforeTheMenu() {
+        let presenter = MenuPresenter()
+        presenter.show([.item("Pin") {},
+                        .submenu("Lifetime", [.item("Keep for good") {}])], at: .zero)
+
+        presenter.openSubmenu(1)
+        #expect(presenter.submenuEntries?.count == 1)
+
+        presenter.escape()
+        #expect(presenter.submenu == nil)
+        #expect(presenter.isOpen)
+
+        presenter.escape()
+        #expect(!presenter.isOpen)
+    }
+
+    @Test func aPickInASubmenuClosesBothMenus() throws {
+        var kept = false
+        let presenter = MenuPresenter()
+        presenter.show([.submenu("Lifetime", [.item("Keep for good") { kept = true }])], at: .zero)
+        presenter.openSubmenu(0, takingFocus: true)
+        #expect(presenter.submenuTakesFocus)
+
+        guard case .item(let row)? = presenter.submenuEntries?.first else {
+            Issue.record("Expected the submenu's row")
+            return
+        }
+        presenter.run(row)
+
+        #expect(kept)
+        #expect(!presenter.isOpen)
+        #expect(presenter.submenu == nil)
+    }
+
+    @Test func aNewMenuOpensWithItsSubmenusClosed() {
+        let presenter = MenuPresenter()
+        presenter.show([.submenu("Lifetime", [.item("Keep for good") {}])], at: .zero)
+        presenter.openSubmenu(0)
+
+        presenter.show([.submenu("Add to workspace", [.item("Payments") {}])], at: .zero)
+
+        #expect(presenter.submenu == nil)
+        #expect(presenter.submenuEntries == nil)
+    }
+
+    @Test func aDisabledSubmenuRowCannotOpen() {
+        guard case .item(let row) = MenuEntry.submenu("Lifetime", disabled: true, [.item("Keep") {}]) else {
+            Issue.record("Expected a row")
+            return
+        }
+        #expect(row.handler == nil)
+        #expect(row.isDisabled)
+    }
+
     @Test func refreshesTheCurrentMenuWithoutReplacingANewerMenu() {
         let presenter = MenuPresenter()
         let firstGeneration = presenter.show([

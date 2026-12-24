@@ -34,6 +34,9 @@ package final class ProjectNavigation {
     package var workspaceAddition: AddedToWorkspace?
     // A workspace that has just been made. Its row in the sidebar lands with rings.
     package var workspaceLanding: UUID?
+    // A project to turn into a workspace, asked for outside the sidebar. The sidebar
+    // owns the sheet that does it, so it opens it and clears this.
+    package var conversionRequest: UUID?
     package var pointedSidebarItem: UUID?
     // The row whose chevron is pointed at and ready to act, so the cards under it can
     // gather toward it.

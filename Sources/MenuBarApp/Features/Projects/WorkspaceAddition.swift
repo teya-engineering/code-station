@@ -18,6 +18,36 @@ enum WorkspaceAddition {
         return before
     }
 
+    // The add asked for from a menu or a page rather than a drop: the sidebar lands the
+    // tile in the workspace's row and follows with the receipt.
+    static func addAndLand(_ projectID: UUID, to workspaceID: UUID, store: ProjectStore) {
+        guard let before = add(projectID, to: workspaceID, store: store) else { return }
+        store.navigation.workspaceAddition = AddedToWorkspace(projectID: projectID, before: before)
+    }
+
+    // Every workspace, with the ones that already hold the project shown but not
+    // pickable, and a last row that starts a new workspace with it.
+    static func menu(for project: Project, store: ProjectStore,
+                     newWorkspace: @escaping () -> Void) -> [MenuEntry] {
+        var entries: [MenuEntry] = [.heading("Attach \(project.name) to")]
+        entries += store.workspaces.map { workspace in
+            let holds = workspace.projectIDs.contains(project.id)
+            let detail = !holds ? counted(workspace.projectIDs.count, "project")
+                : workspace.leadProjectID == project.id ? "leads" : "already in"
+            return .item(workspace.name, icon: "square.stack.3d.up", detail: detail,
+                         disabled: holds,
+                         help: holds ? "\(project.name) is already in \(workspace.name)" : nil) {
+                addAndLand(project.id, to: workspace.id, store: store)
+            }
+        }
+        if store.workspaces.isEmpty {
+            entries.append(.note("No workspaces yet."))
+        }
+        entries.append(.separator)
+        entries.append(.item("New workspace with \(project.name)…", icon: "plus", action: newWorkspace))
+        return entries
+    }
+
     static func receipt(for projectID: UUID, before: ProjectWorkspace, store: ProjectStore,
                         onUndo: @escaping () -> Void,
                         onOpen: (() -> Void)?,

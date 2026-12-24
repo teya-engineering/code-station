@@ -111,6 +111,11 @@ struct AppSidebar: View {
             store.navigation.workspaceAddition = nil
             carry.landInPlace(added, in: carrySurroundings)
         }
+        .onChange(of: store.navigation.conversionRequest) { _, id in
+            guard let id else { return }
+            store.navigation.conversionRequest = nil
+            if let project = store.project(id) { convertToWorkspace(project) }
+        }
         .onChange(of: store.navigation.projectToReveal) { _, id in
             guard let id else { return }
             if !orderedItems.contains(where: { $0.id == id }) { filterBox.clear() }
@@ -155,7 +160,8 @@ struct AppSidebar: View {
         // for the pair, and a cancel leaves both projects as they were.
         .sheet(item: $newWorkspace, onDismiss: carry.endPairing) { request in
             NewWorkspaceView(kind: request.kind, initialProjectIDs: request.projectIDs,
-                             initialName: request.name) { workspace in
+                             initialName: request.name,
+                             converting: request.converting) { workspace in
                 setExpanded(true, for: workspace.id)
                 store.selectWorkspace(workspace.id)
                 store.navigation.workspaceLanding = workspace.id
@@ -670,13 +676,13 @@ struct AppSidebar: View {
                     store.setPinned(!workspace.isPinned, forWorkspace: workspace.id)
                 },
                 .item("Rename…") { renamingID = workspace.id },
-                .item("New session") { newSession(in: workspace) }]
-            if workspace.removeWhenEmptyAfterDays != nil {
-                entries.append(.item("Keep for good", icon: "hourglass",
-                                     subtitle: "Stop removing it when it sits empty.") {
-                    keepForGood(workspace)
-                })
-            }
+                .item("New session") { newSession(in: workspace) },
+                .submenu("Lifetime", icon: "hourglass",
+                         detail: WorkspaceLifetime.menuDetail(days: workspace.removeWhenEmptyAfterDays),
+                         WorkspaceLifetime.menu(
+                            current: workspace.removeWhenEmptyAfterDays,
+                            keepForGood: { keepForGood(workspace) },
+                            setDays: { setLifetime($0, for: workspace) }))]
             entries.append(.separator)
             entries.append(.item("Delete workspace", kind: .destructive) {
                 confirmRemoveWorkspace(workspace)
@@ -994,6 +1000,13 @@ struct AppSidebar: View {
                 .item("Rename…") { renamingID = project.id },
                 .item("New session") { requestNewSession(in: project) },
                 .item("Import sessions…") { requestSessionImport(into: project) },
+                .separator,
+                .item("Convert to workspace…", icon: "square.stack.3d.up",
+                      subtitle: "\(project.name) leads, and you pick the projects to attach.") {
+                    convertToWorkspace(project)
+                },
+                .submenu("Add to workspace", icon: "plus.square.on.square",
+                         WorkspaceAddition.menu(for: project, store: store) { convertToWorkspace(project) }),
                 .separator]
             + cleanup
             + [.item("Reveal in Finder") { revealInFinder(project) },
@@ -1338,6 +1351,19 @@ struct AppSidebar: View {
         store.keepForGood(workspace: workspace.id)
         showNote("\(workspace.name) will stay until you delete it", icon: "checkmark")
     }
+
+    private func setLifetime(_ days: Int, for workspace: ProjectWorkspace) {
+        store.removeWhenEmpty(workspace: workspace.id, afterDays: days)
+        showNote("\(workspace.name) goes \(counted(days, "day")) after it empties", icon: "hourglass")
+    }
+
+    // Converting makes a new workspace led by the project. The project and its sessions
+    // stay where they are.
+    private func convertToWorkspace(_ project: Project) {
+        newWorkspace = NewWorkspaceRequest(projectIDs: [project.id], name: project.name,
+                                           converting: true)
+    }
+
 
     private func confirmRemoveWorkspace(_ workspace: ProjectWorkspace) {
         WorkspaceRemoval.confirm(workspace, in: store, runner: runner, dialogs: dialogs)
@@ -1950,6 +1976,8 @@ private struct NewWorkspaceRequest: Identifiable {
     let projectIDs: [UUID]
     var name = ""
     var kind = NewWorkspaceKind.projects
+    // Turning the first project into a workspace it leads, rather than making one.
+    var converting = false
 }
 
 // What decides a row's or a card's place in the rail that the person set themselves.

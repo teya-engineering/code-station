@@ -46,6 +46,7 @@ struct WorkspaceDetailView: View {
     // Set when a change of days made here put the workspace past its wait.
     @State private var shortenedPastWait = false
     @State private var lifeCardWashes = 0
+    @State private var keptRipples = 0
     @FocusState private var lifeSwitchFocused: Bool
     private var terminalScope: TerminalScope { .workspace(workspaceID) }
 
@@ -158,13 +159,18 @@ struct WorkspaceDetailView: View {
             .accessibilityLabel("Change \(workspace.name) icon")
             .appTooltip("Change icon")
 
-            // The title only reads the name. Renaming lives in the sidebar row's
-            // context menu, the same place projects and sessions are renamed.
-            Text(workspace.name)
-                .font(Typography.title)
-                .lineLimit(1)
+            RenameableTitle(name: workspace.name) { rename(workspace, to: $0) }
+                .layoutPriority(2)
 
-            Spacer(minLength: 12)
+            // The name keeps its room first: in a narrow header the pill gives up its
+            // sentence and keeps only the days.
+            ViewThatFits(in: .horizontal) {
+                lifePill(workspace, line: line, compact: false)
+                lifePill(workspace, line: line, compact: true)
+            }
+            .layoutPriority(1)
+
+            Spacer(minLength: Space.lg)
 
             HStack(spacing: Space.lg) {
                 // Both shells land in the same folder the drawer uses.
@@ -205,7 +211,6 @@ struct WorkspaceDetailView: View {
     private func statusStrip(_ workspace: ProjectWorkspace) -> some View {
         let lead = store.lead(of: workspace)
         return ViewThatFits(in: .horizontal) {
-            statusReadings(workspace, lead: lead, verdicts: true, revealLink: true, life: true)
             statusReadings(workspace, lead: lead, verdicts: true, revealLink: true)
             statusReadings(workspace, lead: lead, verdicts: true, revealLink: false)
             statusReadings(workspace, lead: lead, verdicts: false, revealLink: false)
@@ -213,11 +218,8 @@ struct WorkspaceDetailView: View {
         .statusBand(padding: 24)
     }
 
-    // The life reading is the first to go when the strip runs out of room: the card at
-    // the end of the page and the sidebar row both say the same.
     private func statusReadings(_ workspace: ProjectWorkspace, lead: Project?,
-                                verdicts: Bool, revealLink: Bool,
-                                life: Bool = false) -> some View {
+                                verdicts: Bool, revealLink: Bool) -> some View {
         HStack(spacing: Space.lg) {
             StatusCaps(text: "WORKSPACE · \(memberTally(workspace))",
                        tint: Theme.workspaceTint.ink)
@@ -241,11 +243,6 @@ struct WorkspaceDetailView: View {
                 freshnessVerdict(workspace)
                 uncommittedVerdict(workspace)
             }
-            if life, let line = lifeLine(workspace) {
-                lifeReading(line)
-                    .transition(.fadeIn)
-            }
-
             Spacer(minLength: 12)
 
             if revealLink, let lead {
@@ -263,30 +260,44 @@ struct WorkspaceDetailView: View {
         }
     }
 
-    // When the workspace removes itself, in a few capitals. It is a way to the card that
-    // sets the rule, which sits at the far end of a page that can be long.
-    private func lifeReading(_ line: EmptyWorkspaceSweep.LifeLine) -> some View {
-        let tint = line.isFinalHour ? Theme.attentionText : Theme.workspaceTint.ink
-        let text = line.timeLeft == nil ? "REMOVES ITSELF WHEN EMPTY" : line.when.uppercased()
-        return HStack(spacing: Space.lg) {
-            StatusRule()
-            Button { lifeCardWashes += 1 } label: {
-                HStack(spacing: Space.xs) {
-                    Image(systemName: "hourglass")
-                        .font(.system(size: Typography.Size.micro, weight: .semibold))
-                        .foregroundStyle(tint)
-                    StatusCaps(text: text, tint: tint)
-                        .contentTransition(.numericText())
-                }
-                .contentShape(Rectangle())
+    // How long the workspace lives, in one line beside its name. It is a way to the card
+    // that sets the rule, not a second control: a click washes the card and hands its
+    // switch the keyboard.
+    private func lifePill(_ workspace: ProjectWorkspace,
+                          line: EmptyWorkspaceSweep.LifeLine?, compact: Bool) -> some View {
+        let days = workspace.removeWhenEmptyAfterDays
+        let finalHour = line?.isFinalHour == true
+        let ink = finalHour ? Theme.attentionText : days == nil ? Color.secondary : Theme.workspaceTint.ink
+        let text = compact ? WorkspaceLifetime.shortHeadline(days: days, line: line)
+                           : WorkspaceLifetime.headline(days: days, line: line)
+        return Button {
+            lifeCardWashes += 1
+            lifeSwitchFocused = true
+        } label: {
+            HStack(spacing: Space.xs) {
+                Image(systemName: days == nil ? "checkmark.seal" : "hourglass")
+                    .font(Typography.caption.weight(.semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(text)
+                    .font(Typography.label)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
             }
-            .buttonStyle(.plain)
-            .hoverLift()
+            .foregroundStyle(ink)
+            .padding(.horizontal, Space.md)
+            .frame(height: ControlHeight.sm)
+            .background(Capsule().fill(finalHour ? Theme.attention.opacity(0.16)
+                                       : days == nil ? Theme.field : Theme.workspaceTint.fill))
+            .contentShape(Capsule())
             .motion(Motion.control, value: text)
-            .accessibilityLabel(line.text)
-            .accessibilityHint("Shows the setting at the end of the page.")
-            .appTooltip("Show when this workspace removes itself")
+            .motion(Motion.control, value: finalHour)
         }
+        .buttonStyle(.plain)
+        .hoverLift()
+        .fixedSize()
+        .accessibilityLabel(line?.text ?? WorkspaceLifetime.headline(days: days, line: line))
+        .accessibilityHint("Shows the lifetime setting.")
+        .appTooltip("Change how long this workspace lives")
     }
 
     // The folder made for a workspace with no member. It exists only once a session has
@@ -366,29 +377,25 @@ struct WorkspaceDetailView: View {
 
     // MARK: - Body
 
+    // Sessions on the left and what you change about the workspace on the rail, so the
+    // lifetime, the projects and the way out stay on screen however many sessions there are.
     private func content(_ workspace: ProjectWorkspace) -> some View {
         let sessions = store.sessions(in: workspace.id)
 
-        return ScrollViewReader { page in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.xxl) {
-                    if hasMissingProjects(workspace) { missingFolders(workspace) }
-                    projects(workspace)
-                    sessionList(workspace, sessions: sessions)
-                    lifetime(workspace, sessions: sessions)
-                        .id(Self.lifetimeSection)
-                }
-                .padding(Space.xxxl)
+        return SettingsRail(revealID: Self.lifetimeSection, revealTrigger: lifeCardWashes) {
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                if hasMissingProjects(workspace) { missingFolders(workspace) }
+                sessionList(workspace, sessions: sessions)
+                    .arrivesInTurn(0)
             }
-            // Asked for from the strip: bring the card into view and hand it the keyboard.
-            .onChange(of: lifeCardWashes) {
-                if reduceMotion {
-                    page.scrollTo(Self.lifetimeSection, anchor: .bottom)
-                } else {
-                    withAnimation(Motion.reveal) { page.scrollTo(Self.lifetimeSection, anchor: .bottom) }
-                }
-                lifeSwitchFocused = true
-            }
+        } rail: {
+            lifetime(workspace)
+                .id(Self.lifetimeSection)
+                .arrivesInTurn(1)
+            projects(workspace)
+                .arrivesInTurn(2)
+            removal(workspace, sessions: sessions)
+                .arrivesInTurn(3)
         }
     }
 
@@ -400,41 +407,25 @@ struct WorkspaceDetailView: View {
             .filter { $0 != workspace.leadProjectID }
             .compactMap(store.project)
 
-        return VStack(alignment: .leading, spacing: Space.lg) {
-            SectionRule(title: "PROJECTS") {
-                Text(lead != nil
-                     ? "The lead is the working directory. Defaults can still be changed per session."
-                     : attached.isEmpty
-                         ? "Add a project or a folder, or start a session without one."
-                         : "No project leads. Sessions work in the workspace's own folder.")
-                    .font(Typography.detail)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .motion(Motion.control, value: workspace.leadProjectID)
-            }
-
-            VStack(alignment: .leading, spacing: Space.lg) {
+        return RailCard(title: "Projects") {
+            RailReading(text: "\(workspace.projectIDs.count)")
+                .motion(Motion.pop, value: workspace.projectIDs.count)
+        } content: {
+            VStack(alignment: .leading, spacing: Space.md) {
                 if let lead {
                     leadRow(lead, workspace: workspace)
                         .transition(.fadeIn)
                 } else {
                     Text(attached.isEmpty
                          ? "No projects yet. Sessions here work in a folder of the workspace's own, with your MCP servers and skills."
-                         : "Sessions here work in a folder of the workspace's own. The projects below are attached for context, and the agent changes one only when asked.")
-                        .font(Typography.body)
+                         : "No project leads. Sessions work in the workspace's own folder, with these attached for context.")
+                        .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.fadeIn)
                 }
 
-                VStack(alignment: .leading, spacing: Space.md) {
-                    if lead != nil || !attached.isEmpty {
-                        Text("ATTACHED TO THE SAME CONVERSATION")
-                            .font(Typography.caps)
-                            .kerning(1.2)
-                            .foregroundStyle(.tertiary)
-                    }
+                VStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(attached) { project in
                         attachedRow(project, workspace: workspace)
                             .transition(.fold)
@@ -442,105 +433,93 @@ struct WorkspaceDetailView: View {
                     addProjectRow(workspace)
                 }
                 .motion(Motion.reveal, value: workspace.projectIDs)
-                .padding(.leading, Space.xl)
+                .padding(.leading, lead == nil ? 0 : Space.lg)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Theme.border).frame(width: 1.5)
+                    if lead != nil { Rectangle().fill(Theme.border).frame(width: 1.5) }
                 }
-                .padding(.leading, Space.xl)
             }
             // Giving up the lead moves no project, so the rows are told to move by it.
             .motion(Motion.reveal, value: workspace.worksInOwnFolder)
-            .padding(Space.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.floating).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: Radius.floating)
-                .stroke(Theme.accent.opacity(0.45), lineWidth: 1.4))
         }
     }
 
     private func leadRow(_ project: Project, workspace: ProjectWorkspace) -> some View {
-        HStack(spacing: Space.lg) {
-            ProjectTileView(name: project.name,
-                            tint: Theme.projectTint(for: project.name),
-                            side: 36)
-
-            VStack(alignment: .leading, spacing: Space.xs) {
-                nameLine(project, workspace: workspace, spacing: Space.md, isLead: true) {
-                    Text(project.name)
-                        .font(Typography.title)
-                        .lineLimit(1)
-                }
-                Text(summary(project, workspace: workspace))
-                    .font(Typography.data)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: 12)
-
-            checkoutControl(project, workspace: workspace, height: ControlHeight.md)
-            InlineLink(title: "No lead", size: Typography.Size.detail) {
-                store.setWorksInOwnFolder(true, inWorkspace: workspace.id)
-            }
-            .appTooltip("Sessions work in a folder of the workspace's own, with every project attached for context.")
-            GlyphButton(icon: "ellipsis")
-                .appMenu { projectMenu(project, workspace: workspace, isLead: true) }
-        }
-        // The hover fill wants room around the row, but the row's place in the card is
-        // set by the card's own padding, so the inset is given straight back.
-        .padding(.horizontal, Space.lg)
-        .padding(.vertical, Space.md)
-        .background(RoundedRectangle(cornerRadius: Radius.card)
-            .fill(hoveredProjectID == project.id ? Theme.field : .clear))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card))
-        .onTapGesture { open(project) }
-        .motion(Motion.hover, value: hoveredProjectID)
-        .onPointerHover { hovering(project, $0) }
-        .appTooltip(openHint(project))
-        .padding(.horizontal, -11)
-        .padding(.vertical, -9)
+        memberRow(project, workspace: workspace, isLead: true)
     }
 
     private func attachedRow(_ project: Project, workspace: ProjectWorkspace) -> some View {
-        HStack(spacing: Space.lg) {
+        memberRow(project, workspace: workspace, isLead: false)
+            .padding(.leading, Space.md)
+    }
+
+    // One project on the rail: its tile and name, where its checkout stands, and how new
+    // sessions check it out. The rest of what can be done to it is in its menu, which
+    // shows under the pointer.
+    private func memberRow(_ project: Project, workspace: ProjectWorkspace, isLead: Bool) -> some View {
+        let hovered = hoveredProjectID == project.id
+        return HStack(spacing: Space.sm) {
             ProjectTileView(name: project.name,
                             tint: Theme.projectTint(for: project.name),
-                            side: 30)
+                            side: ControlHeight.md)
 
             VStack(alignment: .leading, spacing: Space.xxs) {
-                nameLine(project, workspace: workspace, spacing: Space.sm, isLead: false) {
+                nameLine(project, workspace: workspace, spacing: Space.sm, isLead: isLead) {
                     Text(project.name)
                         .font(Typography.body.weight(.semibold))
                         .lineLimit(1)
                 }
-                Text(summary(project, workspace: workspace))
-                    .font(Typography.data)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                checkoutLine(project, workspace: workspace)
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 0)
 
-            checkoutControl(project, workspace: workspace, height: 28)
-            InlineLink(title: "Make lead", size: Typography.Size.detail) {
-                store.setLeadProject(project.id, inWorkspace: workspace.id)
-            }
-            GlyphButton(icon: "xmark", side: ControlHeight.md) {
-                store.removeProject(project.id, fromWorkspace: workspace.id)
-            }
-            .appTooltip("Remove from workspace")
+            checkoutControl(project, workspace: workspace, height: ControlHeight.sm)
+            GlyphButton(icon: "ellipsis", side: ControlHeight.sm)
+                .appMenu(revealedOnHover: hovered) { projectMenu(project, workspace: workspace, isLead: isLead) }
+                .appTooltip("More project actions")
+                .accessibilityLabel("\(project.name) actions")
         }
-        .padding(.horizontal, Space.lg)
-        .padding(.vertical, Space.lg)
-        .background(RoundedRectangle(cornerRadius: Radius.card)
-            .fill(hoveredProjectID == project.id ? Theme.field : Theme.sunken))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card))
+        .padding(.horizontal, Space.sm)
+        .padding(.vertical, Space.sm)
+        .background(RoundedRectangle(cornerRadius: Radius.control)
+            .fill(hovered ? Theme.field : .clear))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
         .onTapGesture { open(project) }
+        .appContextMenu { projectMenu(project, workspace: workspace, isLead: isLead) }
         .motion(Motion.hover, value: hoveredProjectID)
         .onPointerHover { hovering(project, $0) }
         .appTooltip(openHint(project))
+        .padding(.horizontal, -Space.sm)
+    }
+
+    // The branch and the chips about the checkout. In the narrow rail the branch goes
+    // first, then the freshness chip, since the strip and the tooltips say the same.
+    private func checkoutLine(_ project: Project, workspace: ProjectWorkspace) -> some View {
+        let branch = freshness[project.id]?.currentBranch ?? GitHead.branch(at: project.path)
+        let branchText = branch.map {
+            Text($0)
+                .font(Typography.data)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.sm) {
+                branchText
+                freshnessChip(project)
+                uncommittedChip(project, workspace: workspace)
+            }
+            HStack(spacing: Space.sm) {
+                freshnessChip(project)
+                uncommittedChip(project, workspace: workspace)
+            }
+            HStack(spacing: Space.sm) {
+                uncommittedChip(project, workspace: workspace)
+            }
+            HStack(spacing: Space.sm) {
+                branchText
+            }
+        }
     }
 
     // The chips keep their full width, so in a narrow pane they are dropped from the end
@@ -558,22 +537,10 @@ struct WorkspaceDetailView: View {
                     MonoChip(text: "FOLDER", size: Typography.Size.micro, tint: Theme.secondaryText)
                 }
                 if isLead {
-                    MonoChip(text: "LEAD · WORKING DIRECTORY", size: Typography.Size.micro, tint: Theme.accent)
+                    MonoChip(text: "LEAD", size: Typography.Size.micro, tint: Theme.accent)
+                        .appTooltip("The lead is the working directory. Defaults can still be changed per session.")
                 }
                 if missing { MonoChip(text: "MISSING", size: Typography.Size.micro, tint: Theme.deletion) }
-                freshnessChip(project)
-                uncommittedChip(project, workspace: workspace)
-            }
-            HStack(spacing: spacing) {
-                name
-                if missing { MonoChip(text: "MISSING", size: Typography.Size.micro, tint: Theme.deletion) }
-                freshnessChip(project)
-                uncommittedChip(project, workspace: workspace)
-            }
-            HStack(spacing: spacing) {
-                name
-                if missing { MonoChip(text: "MISSING", size: Typography.Size.micro, tint: Theme.deletion) }
-                freshnessChip(project)
             }
             HStack(spacing: spacing) {
                 name
@@ -647,7 +614,7 @@ struct WorkspaceDetailView: View {
         let count = workingTrees.uncommittedFileCount(at: project.path)
         Group {
             if count > 0 {
-                MonoChip(text: counted(count, "UNCOMMITTED FILE", plural: "UNCOMMITTED FILES"),
+                MonoChip(text: "\(count) UNCOMMITTED",
                          size: Typography.Size.micro, tint: Theme.attention)
                     .appTooltip(workspace.worktreeProjectIDs.contains(project.id)
                                 ? "\(counted(count, "file")) changed in the project folder. A worktree session starts from the last commit, so this work stays behind."
@@ -750,19 +717,18 @@ struct WorkspaceDetailView: View {
     }
 
     private func addProjectRow(_ workspace: ProjectWorkspace) -> some View {
-        HStack(spacing: Space.md) {
-            Text("+ Add project")
+        HStack(spacing: Space.sm) {
+            Image(systemName: "plus")
+                .font(Typography.caption.weight(.semibold))
+            Text("Add project or folder")
                 .font(Typography.body.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            Text("from your projects, or attach a folder that isn't one…")
-                .font(Typography.data)
-                .foregroundStyle(.tertiary)
+                .lineLimit(1)
             Spacer(minLength: 0)
         }
+        .foregroundStyle(Theme.accent)
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.md)
-        .overlay(RoundedRectangle(cornerRadius: Radius.card)
-            .stroke(Theme.border, lineWidth: 1.2))
+        .dashedSlot(Theme.border, cornerRadius: Radius.card)
         .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         .hoverFill(cornerRadius: Radius.card)
         .appMenu { addMenu(workspace) }
@@ -832,7 +798,7 @@ struct WorkspaceDetailView: View {
                         .font(Typography.body.weight(.semibold))
                     Text(workspace.projectIDs.isEmpty
                          ? "Start one with New session. It works in this workspace's own folder."
-                         : "The checkout choices above are what the first session will start with.")
+                         : "The checkout choices beside this are what the first session will start with.")
                         .font(Typography.body)
                         .foregroundStyle(.secondary)
                 }
@@ -896,38 +862,39 @@ struct WorkspaceDetailView: View {
 
     // MARK: - Lifetime
 
-    // The two ways a workspace ends, together at the end of the page: it removes itself
-    // once it sits empty, or it is deleted by hand.
-    private func lifetime(_ workspace: ProjectWorkspace,
-                          sessions: [ChatSession]) -> some View {
+    // First on the rail, so the rule is on screen however many sessions there are.
+    private func lifetime(_ workspace: ProjectWorkspace) -> some View {
         let line = lifeLine(workspace)
         let days = workspace.removeWhenEmptyAfterDays
-        return VStack(alignment: .leading, spacing: Space.lg) {
-            SectionRule("LIFETIME")
-            VStack(spacing: Space.md) {
-                WorkspaceLifeCard(
-                    workspaceName: workspace.name,
-                    offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
-                    onNote: workspace.projectIDs.isEmpty
-                        ? "On: it goes once it has had no session for a while. Its folder goes with it."
-                        : "On: it goes once it has had no session for a while. Its projects stay.",
-                    isOn: days != nil,
-                    days: days ?? lastRemovalDays ?? EmptyWorkspaceSweep.defaultDays,
-                    oldSessionDays: settings.oldSessionDays,
-                    line: line,
-                    caution: caution(workspace, line: line),
-                    switchFocus: $lifeSwitchFocused,
-                    onToggle: { on in
-                        if on { removeWhenEmpty(workspace) } else { keepForGood(workspace) }
-                    },
-                    onDays: { setRemovalDays($0, for: workspace) },
-                    onKeepForGood: { keepForGood(workspace) })
-                    .padding(Space.xl)
-                    .washes(on: lifeCardWashes, strength: 0.3, cornerRadius: Radius.floating, outset: 0)
-                    .cardSurface(cornerRadius: Radius.floating)
-                removal(workspace, sessions: sessions)
-            }
+        return RailCard(title: "Lifetime") {
+            RailReading(text: days.map { counted($0, "day") } ?? "Kept for good",
+                        tint: line?.isFinalHour == true ? Theme.attentionText : .secondary)
+        } content: {
+            WorkspaceLifeCard(
+                workspaceName: workspace.name,
+                offNote: "Off: the workspace stays until you delete it. Turn on for a short job.",
+                onNote: workspace.projectIDs.isEmpty
+                    ? "It goes once it has had no session for a while. Its folder goes with it."
+                    : "It goes once it has had no session for a while. Its projects stay.",
+                isOn: days != nil,
+                days: days ?? lastRemovalDays ?? EmptyWorkspaceSweep.defaultDays,
+                oldSessionDays: settings.oldSessionDays,
+                line: line,
+                caution: caution(workspace, line: line),
+                switchFocus: $lifeSwitchFocused,
+                onToggle: { on in
+                    if on { removeWhenEmpty(workspace) } else { keepForGood(workspace) }
+                },
+                onDays: { setRemovalDays($0, for: workspace) },
+                onKeepForGood: { keepForGood(workspace) })
         }
+        .background {
+            // One green ripple when the workspace is kept for good.
+            Color.clear
+                .washes(on: keptRipples, colour: Theme.addition, strength: 0.25,
+                        cornerRadius: Radius.floating, outset: 0)
+        }
+        .washes(on: lifeCardWashes, strength: 0.3, cornerRadius: Radius.floating, outset: 0)
     }
 
     // The life line as the sidebar row reads it, so the page and the row never disagree.
@@ -985,6 +952,7 @@ struct WorkspaceDetailView: View {
     private func keepForGood(_ workspace: ProjectWorkspace) {
         guard let days = workspace.removeWhenEmptyAfterDays else { return }
         lastRemovalDays = days
+        keptRipples += 1
         withAnimation(reduceMotion ? nil : Motion.leave) {
             store.keepForGood(workspace: workspace.id)
         }
@@ -999,35 +967,50 @@ struct WorkspaceDetailView: View {
                   staysFor: .seconds(5))
     }
 
-    // The way out of a workspace, at the end of the page rather than in the header, so it
-    // is never the button next to the one that starts work.
+    // The way out of a workspace, last on the rail rather than in the header, so it is
+    // never the button next to the one that starts work.
     private func removal(_ workspace: ProjectWorkspace,
                          sessions: [ChatSession]) -> some View {
         let members = workspace.projectIDs.compactMap(store.project)
         let folders = members.count { $0.kind == .folder }
         // With nothing in it there is nothing to say stays. A mix is not counted out: the
-        // strip has one line, and the dialog behind the button names each one.
+        // dialog behind the button names each one.
         let noun = folders == 0 ? "project" : "folder"
         let kept = members.isEmpty ? ""
-            : folders > 0 && folders < members.count ? " · what it holds stays"
-            : members.count == 1 ? " · its \(noun) stays"
-            : " · its \(counted(members.count, noun)) stay"
-        return FooterStrip(
-            title: "Delete this workspace",
-            detail: "\(counted(sessions.count, "session")) and their worktrees go with it\(kept)") {
-            ActionButton(title: "Delete workspace", tone: .danger, size: Typography.Size.detail) {
-                WorkspaceRemoval.confirm(workspace, in: store, runner: runner, dialogs: dialogs)
+            : folders > 0 && folders < members.count ? " What it holds stays."
+            : members.count == 1 ? " Its \(noun) stays."
+            : " Its \(noun)s stay."
+        return RailCard(title: "Delete workspace", tone: .danger) {
+            HStack(alignment: .center, spacing: Space.lg) {
+                Text("\(counted(sessions.count, "session")) and their worktrees go.\(kept)")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                ActionButton(title: "Delete…", tone: .danger, size: Typography.Size.detail) {
+                    WorkspaceRemoval.confirm(workspace, in: store, runner: runner, dialogs: dialogs)
+                }
+                .fixedSize()
+                .accessibilityLabel("Delete \(workspace.name)")
             }
         }
     }
 
-    // MARK: - Helpers
-
-    private func summary(_ project: Project, workspace: ProjectWorkspace) -> String {
-        var parts = [project.collapsedPath]
-        if let branch = GitHead.branch(at: project.path) { parts.append(branch) }
-        return parts.joined(separator: " · ")
+    // The sidebar keeps its own Rename…, which edits the row in place. Here the header is
+    // the field, and the sidebar row glows so the eye finds where the name changed too.
+    private func rename(_ workspace: ProjectWorkspace, to name: String) {
+        let old = workspace.name
+        store.renameWorkspace(workspace.id, to: name)
+        store.navigation.sidebarHighlight = workspace.id
+        note.show("Renamed to \(name)", icon: "pencil",
+                  action: HeaderNote.Action(title: "Undo") {
+                      store.renameWorkspace(workspace.id, to: old)
+                      note.dismiss()
+                  },
+                  staysFor: .seconds(5))
     }
+
+    // MARK: - Helpers
 
     private func toggleTerminal(_ workspace: ProjectWorkspace) {
         let directory = store.lead(of: workspace)?.path

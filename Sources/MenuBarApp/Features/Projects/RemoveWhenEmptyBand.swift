@@ -80,9 +80,9 @@ struct RemoveWhenEmptyBand: View {
     }
 }
 
-// The same setting on the workspace's own page, where the rule is live. The sentence ends
-// in a reading of what the clock is doing now, and the final hour offers the way to keep
-// the workspace.
+// The same setting on the workspace's rail, where the rule is live. Quick picks sit beside
+// the exact days, a timeline shows where the clock stands, and a reading says it in
+// words. The final hour offers the way to keep the workspace.
 struct WorkspaceLifeCard: View {
     let workspaceName: String
     let offNote: String
@@ -100,6 +100,7 @@ struct WorkspaceLifeCard: View {
     let onKeepForGood: () -> Void
 
     @State private var detailHeight: CGFloat = 0
+    @Namespace private var picks
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var finalHour: Bool { line?.isFinalHour == true }
@@ -143,20 +144,13 @@ struct WorkspaceLifeCard: View {
     }
 
     private var detail: some View {
-        VStack(alignment: .leading, spacing: Space.md) {
-            // The reading sits at the end of the sentence while the card is wide enough
-            // for one line, and drops under it when it is not.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.xl) {
-                    sentence
-                    Spacer(minLength: 0)
-                    reading
-                }
-                VStack(alignment: .leading, spacing: Space.md) {
-                    sentence
-                    reading
-                }
-            }
+        VStack(alignment: .leading, spacing: Space.lg) {
+            quickPicks
+            sentence
+            LifeTimeline(waitLabel: "empty for \(counted(days, "day"))",
+                         spent: WorkspaceLifetime.timelinePosition(line: line),
+                         warns: finalHour)
+            reading
             if let caution {
                 Text(caution)
                     .font(Typography.detail)
@@ -166,25 +160,49 @@ struct WorkspaceLifeCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, WorkspaceLifeGlyph.side + Space.lg)
         .padding(.top, Space.lg)
     }
 
-    private var sentence: some View {
-        HStack(spacing: Space.md) {
-            Text("Remove after")
-            DayField(days: Binding(get: { days }, set: { onDays($0) }),
-                     accessibilityLabel: "Days the workspace may sit empty",
-                     warns: finalHour)
-            Text("with no session in it.")
-            if days == oldSessionDays {
-                SameAsOldSessionsPill()
-                    .transition(.fadeIn)
+    private var quickPicks: some View {
+        HStack(spacing: Space.xs) {
+            Text("After")
+                .font(Typography.body)
+                .foregroundStyle(.secondary)
+                .padding(.trailing, Space.xs)
+            ForEach(WorkspaceLifetime.quickDays, id: \.self) { pick in
+                ChoicePill(title: counted(pick, "day"), selected: days == pick, thumb: picks,
+                           height: ControlHeight.sm) {
+                    if days != pick { onDays(pick) }
+                }
+                .accessibilityLabel("Remove after \(counted(pick, "day")) empty")
             }
+        }
+        .motion(Motion.control, value: days)
+    }
+
+    private var sentence: some View {
+        ViewThatFits(in: .horizontal) {
+            exactly(withPill: true)
+            exactly(withPill: false)
         }
         .font(Typography.body)
         .foregroundStyle(.secondary)
         .motion(Motion.control, value: days == oldSessionDays)
+    }
+
+    private func exactly(withPill: Bool) -> some View {
+        HStack(spacing: Space.md) {
+            Text("Or exactly")
+            DayField(days: Binding(get: { days }, set: { onDays($0) }),
+                     accessibilityLabel: "Days the workspace may sit empty",
+                     warns: finalHour)
+            Text("with no session in it")
+            if withPill, days == oldSessionDays {
+                SameAsOldSessionsPill()
+                    .transition(.fadeIn)
+            }
+        }
+        .fixedSize()
     }
 
     @ViewBuilder private var reading: some View {
@@ -193,17 +211,12 @@ struct WorkspaceLifeCard: View {
             HStack(spacing: Space.md) {
                 HStack(spacing: Space.md) {
                     TurningHourglass(colour: ink, size: Typography.Size.body, turning: finalHour)
-                    Text(line.when)
-                        .font(Typography.body.weight(.semibold))
-                        .foregroundStyle(ink)
-                        .lineLimit(1)
+                    Text("\(Text(line.when).font(Typography.body.weight(.semibold)).foregroundStyle(ink))\(line.why.map { ". \($0)" } ?? "")")
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.numericText())
-                    if let why = line.why {
-                        Text(why)
-                            .font(Typography.detail)
-                            .foregroundStyle(.secondary)
-                            .contentTransition(.numericText())
-                    }
+                    Spacer(minLength: 0)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([line.when, line.why].compactMap { $0 }.joined(separator: ". "))
@@ -217,7 +230,8 @@ struct WorkspaceLifeCard: View {
             }
             .padding(.leading, Space.lg)
             .padding(.trailing, finalHour ? Space.xs : Space.lg)
-            .frame(minHeight: ControlHeight.lg)
+            .padding(.vertical, Space.md)
+            .frame(maxWidth: .infinity, minHeight: ControlHeight.lg, alignment: .leading)
             .background {
                 // The wash is laid over the quiet fill, so the reading keeps one shape
                 // while its colour changes.

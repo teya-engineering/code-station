@@ -15,7 +15,11 @@ struct NewWorkspaceView: View {
     @Environment(AppSettings.self) private var settings
 
     private let kind: NewWorkspaceKind
+    // Set when the sheet turns its first project into a workspace that project leads.
+    // The lead is then fixed, and the name follows the picks until it is typed.
+    private let converting: Bool
     @State private var name = ""
+    @State private var nameTyped = false
     @FocusState private var nameFocused: Bool
     @State private var projectFilter = ""
     @State private var selected: [UUID] = []
@@ -36,10 +40,12 @@ struct NewWorkspaceView: View {
     private static let maxListHeight: CGFloat = 390
 
     init(kind: NewWorkspaceKind = .projects, initialProjectIDs: [UUID] = [],
-         initialName: String = "", onCreate: @escaping (ProjectWorkspace) -> Void) {
+         initialName: String = "", converting: Bool = false,
+         onCreate: @escaping (ProjectWorkspace) -> Void) {
         let projects = initialProjectIDs.uniqued()
         self.onCreate = onCreate
         self.kind = projects.isEmpty ? kind : .projects
+        self.converting = converting && !projects.isEmpty
         _name = State(initialValue: initialName)
         _selected = State(initialValue: projects)
         _leadProjectID = State(initialValue: projects.first)
@@ -70,7 +76,8 @@ struct NewWorkspaceView: View {
                                               set: { removalDays = $0 }),
                                 oldSessionDays: settings.oldSessionDays)
 
-            SheetFooter(primary: SheetAction(title: "Create", enabled: canCreate,
+            SheetFooter(primary: SheetAction(title: converting ? "Convert to workspace" : "Create",
+                                             enabled: canCreate,
                                              shortcut: .defaultAction,
                                              hint: "⏎",
                                              blockedReason: gap?.sentence,
@@ -81,13 +88,16 @@ struct NewWorkspaceView: View {
                                              action: create),
                         dismiss: sheetDismissal(puttingAway: $showsWhy) { dismiss() }) {
                 CreateHint(gap: gap,
-                           note: NewWorkspaceKind.note(kind, picked: picked.count, hasLead: lead != nil),
+                           note: converting
+                               ? NewWorkspaceKind.convertNote(lead: lead.flatMap(store.project)?.name ?? "The project")
+                               : NewWorkspaceKind.note(kind, picked: picked.count, hasLead: lead != nil),
                            replay: blockedClicks)
             }
         }
         .frame(width: 650)
         .background(Theme.background)
         .onAppear { nameFocused = true }
+        .onChange(of: selected) { _, _ in followPicks() }
         // A folder added here and then left out of the workspace has nothing using it.
         .onDisappear { store.forgetUnusedFolders() }
         .onChange(of: gap) { _, gap in
@@ -106,7 +116,10 @@ struct NewWorkspaceView: View {
                             stacked: true, ghostBack: picked.isEmpty)
                 .accessibilityHidden(true)
             SectionLabel("NAME", style: .field)
-            TextField("Workspace name", text: $name)
+            TextField("Workspace name", text: Binding(get: { name }, set: { typed in
+                if typed != name { nameTyped = true }
+                name = typed
+            }))
                 .textFieldStyle(.plain)
                 .font(Typography.body.weight(.semibold))
                 .focused($nameFocused)
@@ -188,7 +201,8 @@ struct NewWorkspaceView: View {
     }
 
     private var header: some View {
-        SheetTitle(name: kind == .scratch ? "New scratch workspace" : "New workspace",
+        SheetTitle(name: converting ? "Convert to workspace"
+                       : kind == .scratch ? "New scratch workspace" : "New workspace",
                    icon: kind == .scratch ? "square.dashed" : "square.stack.3d.up") {
             WhyButton(label: "What a workspace is", isOpen: $showsWhy) {
                 Text("A place to work with an agent. A scratch workspace holds no project: sessions run in a folder made for it, with your MCP servers and skills. Add projects and the lead becomes where the agent works. You can add them now or any time later.")
@@ -264,7 +278,11 @@ struct NewWorkspaceView: View {
 
     // Projects first, then the plain folders the app knows through its workspaces.
     private var filteredProjects: [Project] {
-        let listed = store.regularProjects + store.plainFolders
+        var listed = store.regularProjects + store.plainFolders
+        // The project being converted heads the list, since it is the one that leads.
+        if converting, let lead = leadProjectID, let index = listed.firstIndex(where: { $0.id == lead }) {
+            listed.insert(listed.remove(at: index), at: 0)
+        }
         let query = projectFilter.trimmed
         guard !query.isEmpty else { return listed }
         return listed.filter {
@@ -283,6 +301,8 @@ struct NewWorkspaceView: View {
                 EmptyView()
             }
             .toggleStyle(.appCheckbox)
+            .disabled(fixedLead(project.id))
+            .accessibilityLabel(project.name)
 
             ProjectDot(tint: Theme.projectTint(for: project.name), size: 10)
 
@@ -295,7 +315,9 @@ struct NewWorkspaceView: View {
                         MonoChip(text: "FOLDER", size: Typography.Size.micro,
                                  tint: Theme.secondaryText)
                     }
-                    if isLead {
+                    if isLead && converting {
+                        MonoChip(text: "LEAD", size: Typography.Size.micro, tint: Theme.accent)
+                    } else if isLead {
                         RemovableChip(text: "LEAD", tint: Theme.accent,
                                       removeLabel: "No lead: work in the workspace's own folder") {
                             leadProjectID = nil
@@ -312,7 +334,7 @@ struct NewWorkspaceView: View {
 
             Spacer(minLength: 10)
 
-            if isSelected && !isLead {
+            if isSelected && !isLead && !converting {
                 ActionButton(title: "Make lead", tone: .outlined, height: ControlHeight.sm, size: Typography.Size.caption) {
                     leadProjectID = project.id
                 }
@@ -337,12 +359,23 @@ struct NewWorkspaceView: View {
     // The first pick leads. Once the lead has been taken off on purpose, later picks keep
     // the workspace in its own folder rather than quietly bringing a lead back.
     private func toggle(_ id: UUID) {
+        guard !fixedLead(id) else { return }
         if let index = selected.firstIndex(of: id) {
             selected.remove(at: index)
             if leadProjectID == id { leadProjectID = selected.first }
         } else {
             add(id)
         }
+    }
+
+    private func fixedLead(_ id: UUID) -> Bool {
+        converting && id == leadProjectID
+    }
+
+    private func followPicks() {
+        guard converting, !nameTyped, let lead = leadProjectID.flatMap(store.project) else { return }
+        let others = selected.filter { $0 != lead.id }.compactMap(store.project).map(\.name)
+        name = ConvertedWorkspaceName.suggested(lead: lead.name, others: others)
     }
 
     private func add(_ id: UUID) {
@@ -396,6 +429,11 @@ enum NewWorkspaceKind: Equatable {
 
     // What the footer says once Create is on: where the sessions of this workspace will
     // work.
+    // What converting leaves in place, said before the click that does it.
+    static func convertNote(lead: String) -> String {
+        "A new workspace opens in the sidebar. \(lead) stays in Projects with its sessions."
+    }
+
     static func note(_ kind: NewWorkspaceKind, picked: Int, hasLead: Bool) -> String {
         if kind == .scratch { return "Sessions work in a folder of their own." }
         if picked == 0 { return "Nothing picked yet. Created like this, it is a scratch workspace." }

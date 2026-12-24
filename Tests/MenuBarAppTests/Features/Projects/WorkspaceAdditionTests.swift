@@ -145,4 +145,34 @@ struct WorkspaceAdditionTests {
         #expect(dialog.receipt?.rows[1].title == "Open sessions stay as they are")
         #expect(dialog.receipt?.rows[1].detail == "1 session keeps the projects it started with.")
     }
+
+    @Test func theAddToWorkspaceMenuOffersOnlyWorkspacesThatLackTheProject() throws {
+        let api = try gitProject(named: "api")
+        let web = try gitProject(named: "web")
+        let led = try #require(store.addWorkspace(name: "Led", projectIDs: [api.id], leadProjectID: api.id))
+        let joined = try #require(store.addWorkspace(name: "Joined", projectIDs: [web.id, api.id],
+                                                     leadProjectID: web.id))
+        let open = try #require(store.addWorkspace(name: "Open", projectIDs: [web.id], leadProjectID: web.id))
+        var asked = 0
+
+        let items = WorkspaceAddition.menu(for: api, store: store) { asked += 1 }
+            .compactMap { entry -> MenuItem? in
+                if case .item(let item) = entry { item } else { nil }
+            }
+        let row = { (name: String) in items.first { $0.label == name } }
+        #expect(row(led.name)?.isDisabled == true)
+        #expect(row(led.name)?.detail == "leads")
+        #expect(row(joined.name)?.detail == "already in")
+        #expect(row(open.name)?.isDisabled == false)
+        #expect(row(open.name)?.detail == "1 project")
+
+        let handler1 = try #require(row(open.name)?.handler)
+        handler1()
+        #expect(store.workspace(open.id)?.projectIDs == [web.id, api.id])
+        #expect(store.navigation.workspaceAddition?.projectID == api.id)
+
+        let handler2 = try #require(row("New workspace with \(api.name)…")?.handler)
+        handler2()
+        #expect(asked == 1)
+    }
 }

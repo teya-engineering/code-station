@@ -16,6 +16,7 @@ struct ProjectDetailView: View {
     @Environment(OrphanedWorktreeMonitor.self) private var orphanedWorktreeMonitor
     @Environment(TerminalStore.self) private var terminals
     @Environment(GitStatsCache.self) private var gitStats
+    @Environment(AppSettings.self) private var settings
 
     private enum Tab: Hashable { case sessions, changes, explorer }
 
@@ -40,6 +41,8 @@ struct ProjectDetailView: View {
     @State private var baseOptions: GitRemoteBranches?
     @State private var originDefault: String?
     @State private var note = TransientNote()
+    // Moved on by the rail's Rename, which hands the edit to the header's name.
+    @State private var renameRequests = 0
 
     private var terminalScope: TerminalScope { .project(projectID) }
     private var shortcutScope: ShortcutScope { .project(projectID) }
@@ -138,11 +141,9 @@ struct ProjectDetailView: View {
             .hoverLift(amount: Motion.smallLift)
             .accessibilityLabel("Change \(project.name) icon")
             .appTooltip("Change icon")
-            Text(project.name)
-                .font(Typography.title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .appTooltip(project.collapsedPath)
+            RenameableTitle(name: project.name, tooltip: "Rename \(project.name)",
+                            editRequest: renameRequests) { rename(project, to: $0) }
+                .layoutPriority(1)
 
             Spacer(minLength: 12)
 
@@ -471,14 +472,190 @@ struct ProjectDetailView: View {
 
     // MARK: - Sessions tab
 
+    // Sessions on the left and what you change about the project on the rail, so its
+    // facts and its way into a workspace never need a hover or a menu.
     private func sessions(_ project: Project) -> some View {
         let available = store.standaloneSessions(for: project.id)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Space.xxl) {
-                sessionList(project, sessions: available)
-            }
-            .padding(Space.xxxl)
+        return SettingsRail {
+            sessionList(project, sessions: available)
+                .arrivesInTurn(0)
+        } rail: {
+            workspacesCard(project)
+                .arrivesInTurn(1)
+            projectCard(project)
+                .arrivesInTurn(2)
+            removalCard(project, sessions: available)
+                .arrivesInTurn(3)
         }
+    }
+
+    // MARK: - Rail
+
+    // The way into a workspace leads the rail. Converting makes a new workspace the
+    // project leads; adding joins one that exists. Either way the project and its
+    // sessions stay here.
+    private func workspacesCard(_ project: Project) -> some View {
+        let memberships = store.workspaces.filter { $0.projectIDs.contains(project.id) }
+        return RailCard(title: memberships.isEmpty ? "Work across repositories"
+                                                   : "Work on it with other repositories") {
+            VStack(alignment: .leading, spacing: Space.lg) {
+                WiredSlots {
+                    SidebarIdentityTile(avatar: project.sidebarAvatar, name: project.name,
+                                        tint: Theme.projectTint(for: project.name))
+                }
+                Text("Convert \(project.name) into a workspace. It leads as the working directory, and the projects you attach join the same sessions.")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !memberships.isEmpty {
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text("ALREADY IN")
+                            .capsText()
+                            .foregroundStyle(.tertiary)
+                        ForEach(memberships) { workspace in
+                            membershipRow(workspace, project: project)
+                                .transition(.fadeIn)
+                        }
+                    }
+                    .motion(Motion.reveal, value: memberships.map(\.id))
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.md) { workspaceButtons(project) }
+                    VStack(alignment: .leading, spacing: Space.md) { workspaceButtons(project) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func workspaceButtons(_ project: Project) -> some View {
+        ActionButton(title: "Convert to workspace…", tone: .green, height: ControlHeight.md,
+                     size: Typography.Size.detail, icon: "square.stack.3d.up") {
+            store.navigation.conversionRequest = project.id
+        }
+        .fixedSize()
+        .disabled(store.isMissing(project))
+        ActionButton(title: "Add to a workspace", tone: .outlined, height: ControlHeight.md,
+                     size: Typography.Size.detail, disclosure: true)
+            .fixedSize()
+            .appMenu {
+                WorkspaceAddition.menu(for: project, store: store) {
+                    store.navigation.conversionRequest = project.id
+                }
+            }
+            .disabled(store.isMissing(project))
+    }
+
+    private func membershipRow(_ workspace: ProjectWorkspace, project: Project) -> some View {
+        let leads = workspace.leadProjectID == project.id
+        return Button { store.selectWorkspace(workspace.id) } label: {
+            HStack(spacing: Space.md) {
+                SidebarIdentityTile(avatar: workspace.sidebarAvatar, name: workspace.name,
+                                    tint: Theme.workspaceTint, stacked: true,
+                                    ghostBack: workspace.projectIDs.isEmpty)
+                Text(workspace.name)
+                    .font(Typography.body.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: Space.md)
+                MonoChip(text: leads ? "LEAD" : "ATTACHED", size: Typography.Size.micro,
+                         tint: leads ? Theme.accent : Theme.secondaryText)
+            }
+            .padding(.horizontal, Space.sm)
+            .padding(.vertical, Space.xs)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverFill(cornerRadius: Radius.control)
+        .padding(.horizontal, -Space.sm)
+        .accessibilityLabel("Open \(workspace.name), where \(project.name) \(leads ? "leads" : "is attached")")
+    }
+
+    // The facts that used to need a hover or a menu, each beside the action that changes it.
+    private func projectCard(_ project: Project) -> some View {
+        RailCard(title: "Project") {
+            VStack(alignment: .leading, spacing: 0) {
+                RailFact(label: "Name", value: project.name) {
+                    GlyphButton(icon: "pencil", side: ControlHeight.sm) { renameRequests += 1 }
+                        .appTooltip("Rename")
+                        .accessibilityLabel("Rename \(project.name)")
+                }
+                Hairline()
+                RailFact(label: "Folder", value: project.collapsedPath, monospaced: true) {
+                    GlyphButton(icon: "arrow.up.forward.app", side: ControlHeight.sm) { reveal(project) }
+                        .appTooltip("Reveal in Finder")
+                        .accessibilityLabel("Reveal \(project.name) in Finder")
+                }
+                .appTooltip(project.path)
+                if showsBase {
+                    Hairline()
+                    baseFact(project)
+                        .transition(.fadeIn)
+                }
+                Hairline()
+                cleanupFact(project)
+            }
+            .motion(Motion.reveal, value: showsBase)
+        }
+    }
+
+    private func baseFact(_ project: Project) -> some View {
+        let own = project.baseBranch
+        let shown = own ?? originDefault ?? "origin"
+        let missing = own.map { baseOptions?.refs.contains($0) == false } ?? false
+        return RailFact(label: "Base branch", value: shown, monospaced: true,
+                        valueTint: missing ? Theme.attentionText : .primary) {
+            GlyphButton(icon: "chevron.down", side: ControlHeight.sm)
+                .appMenu(refreshOnOpen: { await readBaseOptions(project) }) { baseMenu(project) }
+                .appTooltip("Change base")
+                .accessibilityLabel("Change base branch, \(shown)")
+        }
+        .motion(Motion.control, value: shown)
+    }
+
+    private func cleanupFact(_ project: Project) -> some View {
+        let snoozed = project.snoozedUntil.flatMap { ProjectSnooze.isActive($0) ? $0 : nil }
+        let value = snoozed.map { "Snoozed until \(ProjectSnooze.wakeDay($0))" }
+            ?? "Idle sessions after \(counted(settings.oldSessionDays, "day"))"
+        return RailFact(label: "Cleanup", value: value) {
+            GlyphButton(icon: "clock", side: ControlHeight.sm) {
+                store.snoozeCleanup(forProject: project.id)
+                note.show(snoozed == nil ? "Cleanup snoozed for a day" : "Cleanup snoozed one more day",
+                          icon: "clock")
+            }
+            .appTooltip(snoozed == nil ? "Snooze cleanup 1 day" : "Snooze cleanup 1 more day")
+            .accessibilityLabel(snoozed == nil ? "Snooze cleanup 1 day" : "Snooze cleanup 1 more day")
+        }
+    }
+
+    private func removalCard(_ project: Project, sessions: [ChatSession]) -> some View {
+        RailCard(title: "Remove project", tone: .danger) {
+            HStack(alignment: .center, spacing: Space.lg) {
+                Text("Its \(counted(sessions.count, "session")) go. The folder on disk stays.")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                ActionButton(title: "Remove…", tone: .danger, size: Typography.Size.detail) {
+                    ProjectRemoval.confirm(project, in: store, runner: runner, shortcuts: shortcuts,
+                                           dialogs: dialogs)
+                }
+                .fixedSize()
+                .accessibilityLabel("Remove \(project.name)")
+            }
+        }
+    }
+
+    // The sidebar keeps its own Rename…, which edits the row in place. Here the header is
+    // the field, and the sidebar row glows so the eye finds where the name changed too.
+    private func rename(_ project: Project, to name: String) {
+        let old = project.name
+        store.renameProject(project.id, to: name)
+        store.navigation.sidebarHighlight = project.id
+        note.show("Renamed to \(name)", icon: "pencil",
+                  action: HeaderNote.Action(title: "Undo") {
+                      store.renameProject(project.id, to: old)
+                      note.dismiss()
+                  },
+                  staysFor: .seconds(5))
     }
 
     private var gitVerdict: String {

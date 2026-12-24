@@ -60,6 +60,20 @@ enum MenuEntry {
                        handler: disabled ? nil : action))
     }
 
+    // A row that opens a second, smaller menu beside it, for a choice that belongs to the
+    // row's thing but would crowd the first menu. It opens under the pointer, on a click
+    // and on the right arrow key.
+    static func submenu(_ label: String,
+                        icon: String? = nil,
+                        detail: String? = nil,
+                        disabled: Bool = false,
+                        help: String? = nil,
+                        _ entries: [MenuEntry]) -> MenuEntry {
+        .item(MenuItem(label: label, icon: icon, detail: detail,
+                       isDisabled: disabled, help: help,
+                       handler: disabled ? nil : {}, submenu: entries))
+    }
+
     static func searchable(_ items: [MenuItem],
                            prompt: String,
                            noResults: String) -> MenuEntry {
@@ -142,6 +156,9 @@ struct MenuItem {
     var isDisabled = false
     var help: String?
     var handler: (() -> Void)? = nil
+    // The rows of the menu this row opens beside the first. Only plain rows, notes,
+    // headings and separators are drawn there.
+    var submenu: [MenuEntry]? = nil
 
     func matches(_ filter: String) -> Bool {
         let query = filter.trimmed
@@ -192,6 +209,21 @@ final class MenuPresenter {
 
     // The row of an unfolding menu that is open. Every menu opens with its rows closed.
     var unfolded: Int?
+    // The entry whose submenu is open beside the menu.
+    private(set) var submenu: Int?
+    // Set when the keyboard opened the submenu, so only then does focus move into it.
+    private(set) var submenuTakesFocus = false
+
+    func openSubmenu(_ index: Int?, takingFocus: Bool = false) {
+        submenuTakesFocus = index != nil && takingFocus
+        submenu = index
+    }
+
+    var submenuEntries: [MenuEntry]? {
+        guard let submenu, entries.indices.contains(submenu),
+              case .item(let item) = entries[submenu] else { return nil }
+        return item.submenu
+    }
 
     var isOpen: Bool { !entries.isEmpty }
 
@@ -204,6 +236,7 @@ final class MenuPresenter {
         subjectAnchor = FrameAnchor()
         self.entries = entries
         unfolded = nil
+        submenu = nil
         origin = point
         self.width = width.map { max($0, menuMinimumWidth) }
         self.trailingAnchor = trailingAnchor
@@ -222,12 +255,16 @@ final class MenuPresenter {
     func dismiss() {
         let restores = hasFileSubject
         entries = []
+        submenu = nil
         if restores { restoreFocus() }
     }
 
-    // Escape folds an open row first, and closes the menu when there is none.
+    // Escape closes an open submenu or folds an open row first, and closes the menu when
+    // there is neither.
     func escape() {
-        if unfolded != nil { unfolded = nil } else { dismiss() }
+        if submenu != nil { submenu = nil }
+        else if unfolded != nil { unfolded = nil }
+        else { dismiss() }
     }
 
     private func restoreFocus() {
@@ -242,6 +279,7 @@ final class MenuPresenter {
         guard let handler = item.handler else { return }
         let restores = hasFileSubject
         entries = []
+        submenu = nil
         if restores { restoreFocus() }
         handler()
     }
@@ -445,6 +483,119 @@ struct MenuChevron: View {
 
 // MARK: - Host
 
+// The menu card's own space. A row is measured in it and placed by the card's offset,
+// since an offset never asks for the row to be measured again.
+private let menuCardSpace = "menuCard"
+
+// How long a submenu stays while the pointer crosses another row on its way in.
+private let submenuGrace: Duration = .milliseconds(220)
+
+// The second menu a row opens beside the first. It holds plain rows only, and a pick
+// closes both menus.
+private struct SubmenuCard: View {
+    let entries: [MenuEntry]
+    let row: CGRect
+    let bounds: CGSize
+    let takesFocus: Bool
+    let keepOpen: () -> Void
+
+    @Environment(MenuPresenter.self) private var presenter
+    @State private var size: CGSize = .zero
+    @FocusState private var focused: Int?
+
+    private var items: [MenuItem] {
+        entries.compactMap { if case .item(let item) = $0 { item } else { nil } }
+    }
+
+    private var selectable: [Int] {
+        entries.indices.filter {
+            if case .item(let item) = entries[$0] { return item.handler != nil }
+            return false
+        }
+    }
+
+    var body: some View {
+        let hasChecks = items.contains(where: \.checked)
+        let hasIcons = items.contains { $0.icon != nil }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                switch entry {
+                case .item(let item):
+                    MenuItemRow(item: item, checkColumn: hasChecks, iconColumn: hasIcons,
+                                tintColumn: false, usesSharedMarkColumn: false,
+                                action: item.handler == nil ? nil : { presenter.run(item) })
+                        .focused($focused, equals: index)
+                        .accessibilityAddTraits(item.checked ? .isSelected : [])
+                case .separator:
+                    Divider()
+                        .overlay(Theme.hairline)
+                        .padding(.horizontal, Space.md)
+                        .padding(.vertical, Space.xs)
+                case .heading(let title):
+                    Text(title.uppercased())
+                        .font(Typography.caps)
+                        .kerning(Typography.capsKerning)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, Space.lg)
+                        .padding(.top, Space.sm)
+                        .padding(.bottom, Space.xs)
+                        .accessibilityAddTraits(.isHeader)
+                case .note(let text):
+                    Text(text)
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: menuSubtitleMaximumWidth, alignment: .leading)
+                        .padding(.horizontal, Space.lg)
+                        .padding(.vertical, Space.xs)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+        .padding(.vertical, Space.sm)
+        .frame(minWidth: menuMinimumWidth, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
+        .floatingCard(cornerRadius: Radius.floating)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onPointerHover { if $0 { keepOpen() } }
+        .offset(x: x, y: y)
+        .onAppear {
+            guard takesFocus else { return }
+            focused = entries.indices.first {
+                if case .item(let item) = entries[$0] { return item.checked && item.handler != nil }
+                return false
+            } ?? selectable.first
+        }
+        .onKeyPress(.leftArrow) {
+            presenter.openSubmenu(nil)
+            return .handled
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            guard !selectable.isEmpty else { return .ignored }
+            let current = selectable.firstIndex(of: focused ?? -1)
+                ?? (press.key == .downArrow ? selectable.count - 1 : 0)
+            let step = press.key == .downArrow ? 1 : selectable.count - 1
+            focused = selectable[(current + step) % selectable.count]
+            return .handled
+        }
+    }
+
+    // Beside the row on the right, or on the left when the window has no room there. Its
+    // first row lines up with the row it came from.
+    private var x: CGFloat {
+        let right = row.maxX + Space.xs
+        let left = row.minX - size.width - Space.xs
+        let x = right + size.width > bounds.width - Space.md ? left : right
+        return max(Space.md, x)
+    }
+
+    private var y: CGFloat {
+        let top = row.minY - Space.sm
+        return max(Space.md, min(top, bounds.height - size.height - Space.md))
+    }
+}
+
 // Resolving the button's bounds in the host keeps an open menu attached when a dialog
 // or sheet resizes, without reopening the menu or resetting its focus.
 struct MenuControlAnchorKey: PreferenceKey {
@@ -464,6 +615,10 @@ struct ContextMenuHost: View {
 
     @State private var measurement = OverlayMeasurement()
     @FocusState private var focusedItem: Int?
+    @State private var submenuClose: Task<Void, Never>?
+    // Where each row that opens a submenu sits in its card, so the submenu can hang
+    // beside it.
+    @State private var submenuRows: [Int: CGRect] = [:]
 
     private var size: CGSize { measurement.size }
 
@@ -494,6 +649,7 @@ struct ContextMenuHost: View {
 
                 card(maxHeight: max(0, geometry.size.height - 16),
                      opensUpward: opensUpward(in: geometry.size, controlFrame: controlFrame))
+                    .coordinateSpace(.named(menuCardSpace))
                     // A menu that matches its control follows its width; anything
                     // else takes the width its own rows ask for.
                     .fixedSize(horizontal: width == nil, vertical: false)
@@ -512,8 +668,49 @@ struct ContextMenuHost: View {
                     .opacity(0)
                     .keyboardShortcut(.escape, modifiers: [])
             }
+            // The submenu hangs beside the row it belongs to, wherever the menu
+            // itself ended up.
+            ZStack(alignment: .topLeading) {
+                if let index = presenter.submenu, let row = submenuRows[index],
+                   let entries = presenter.submenuEntries {
+                    SubmenuCard(entries: entries,
+                                row: row.offsetBy(dx: x(in: geometry.size, controlFrame: controlFrame),
+                                                  dy: y(in: geometry.size, controlFrame: controlFrame)),
+                                bounds: geometry.size,
+                                takesFocus: presenter.submenuTakesFocus,
+                                keepOpen: { submenuClose?.cancel() })
+                        .id(index)
+                        .transition(submenuOpening)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .allowsHitTesting(presenter.submenu != nil)
         }
         .ignoresSafeArea()
+    }
+
+    // A submenu slides a few points out of the menu it came from and leaves faster.
+    private var submenuOpening: AnyTransition {
+        guard !reduceMotion else { return .opacity.animation(Motion.reveal) }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(x: -6)).animation(Motion.reveal),
+                           removal: .opacity.animation(Motion.leave))
+    }
+
+    // Pointing at a row with a submenu opens it at once. Pointing at another row closes
+    // it only after a short grace, so a pointer crossing a row on its way into the
+    // submenu does not shut it.
+    private func pointed(at index: Int, item: MenuItem, inside: Bool) {
+        guard inside else { return }
+        submenuClose?.cancel()
+        if item.submenu != nil, item.handler != nil {
+            presenter.openSubmenu(index)
+            return
+        }
+        guard presenter.submenu != nil else { return }
+        submenuClose = Task { @MainActor in
+            try? await Task.sleep(for: submenuGrace)
+            if !Task.isCancelled { presenter.openSubmenu(nil) }
+        }
     }
 
     // The menu slides a few points out of the edge it is attached to, so it unfolds from
@@ -590,9 +787,16 @@ struct ContextMenuHost: View {
                                 iconColumn: hasIcons,
                                 tintColumn: hasTints,
                                 usesSharedMarkColumn: usesSharedMarkColumn,
-                                action: item.handler == nil ? nil : { presenter.run(item) },
-                                compact: presenter.hasFileSubject)
+                                action: item.handler == nil ? nil
+                                    : item.submenu == nil ? { presenter.run(item) }
+                                    : { presenter.openSubmenu(presenter.submenu == index ? nil : index) },
+                                compact: presenter.hasFileSubject,
+                                open: presenter.submenu == index,
+                                onHover: { pointed(at: index, item: item, inside: $0) })
                         .focused($focusedItem, equals: index)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(menuCardSpace)) } action: { frame in
+                            if item.submenu != nil { submenuRows[index] = frame }
+                        }
                         .overlay {
                             if presenter.hasFileSubject {
                                 FocusRingStroke(focused: focusedItem == index)
@@ -695,6 +899,17 @@ struct ContextMenuHost: View {
             guard !indices.isEmpty else { return .ignored }
             focusedItem = indices.first { $0 > (focusedItem ?? -1) } ?? indices.first
             return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            guard let index = focusedItem, presenter.entries.indices.contains(index),
+                  case .item(let item) = presenter.entries[index],
+                  item.submenu != nil, item.handler != nil else { return .ignored }
+            presenter.openSubmenu(index, takingFocus: true)
+            return .handled
+        }
+        .onChange(of: presenter.submenu) { old, new in
+            // Leaving a submenu by the keyboard hands focus back to the row it hung from.
+            if new == nil, let old, presenter.isOpen { focusedItem = old }
         }
         .onKeyPress(keys: [.upArrow, .downArrow, .home, .end]) { press in
             let indices = presenter.entries.indices.filter {
@@ -1069,6 +1284,9 @@ private struct MenuItemRow: View {
     let usesSharedMarkColumn: Bool
     let action: (() -> Void)?
     var compact = false
+    // Set while the submenu this row opens is on screen, so the row stays lit beside it.
+    var open = false
+    var onHover: ((Bool) -> Void)? = nil
 
     @State private var hovering = false
 
@@ -1085,10 +1303,15 @@ private struct MenuItemRow: View {
                 row
             }
         }
-        .onPointerHover { hovering = $0 }
+        .onPointerHover {
+            hovering = $0
+            onHover?($0)
+        }
         .motion(Motion.hover, value: hovering)
+        .motion(Motion.hover, value: open)
         .appTooltip(item.help)
         .accessibilityHint(item.help ?? "")
+        .accessibilityValue(item.submenu == nil ? "" : open ? "Expanded" : "Collapsed")
         .accessibilityRespondsToUserInteraction(!item.isDisabled)
     }
 
@@ -1159,6 +1382,12 @@ private struct MenuItemRow: View {
                     .foregroundStyle(item.detailColour.map(AnyShapeStyle.init)
                                      ?? AnyShapeStyle(.tertiary))
             }
+            if item.submenu != nil {
+                if item.detail == nil { Spacer(minLength: Space.xxl) }
+                Image(systemName: "chevron.right")
+                    .font(Typography.micro)
+                    .foregroundStyle(.secondary)
+            }
         }
         .foregroundStyle(item.kind == .destructive ? Theme.deletion : item.kind == .primary ? Theme.accent : Color.primary)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1166,7 +1395,7 @@ private struct MenuItemRow: View {
         .padding(.vertical, compact ? 0 : item.subtitle == nil ? Space.sm : Space.md)
         .frame(minHeight: compact ? ControlHeight.lg : nil)
         .background(RoundedRectangle(cornerRadius: Radius.inset)
-            .fill(action != nil && hovering ? (compact ? Theme.field : Color.primary.opacity(0.05))
+            .fill(action != nil && (hovering || open) ? (compact ? Theme.field : Color.primary.opacity(0.05))
                   : item.kind == .primary ? Theme.wash(Theme.accentNSColor, light: 0.10, dark: 0.16) : .clear)
             .padding(.horizontal, Space.xs))
         .opacity(item.isDisabled ? 0.38 : 1)

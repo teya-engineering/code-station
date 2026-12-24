@@ -22,6 +22,8 @@ A workspace made for a short job can remove itself once it has sat with no sessi
 
 Attaching a project to a session adds it to both the session and its workspace. A single-project session moves into a new workspace containing both projects. That workspace is a by-product rather than something the person set out to make, so it removes itself once it has sat empty for a week by default, unless they turn that off before attaching. A workspace the session is already in keeps its own rule.
 
+A project that outgrows itself can be converted to a workspace. Converting makes a new workspace that the project leads, with whatever other projects the person picks attached. The project itself does not change: it stays in the project list with its sessions, which keep working where they started. A conversion only adds, so it never moves a conversation or takes away a place the person already works in, and they can delete the new workspace without losing anything.
+
 A swarm's coordinator can create sessions too. Each worker or verifier it adds gets a new worktree of every Git project in the coordinator's session, forked from the coordinator's branch, and its work reaches the coordinator only through a merge (see [the swarm ADR](0012-swarm.md)). Creating one does not move the person away from the session they are looking at.
 
 Each attached project can use its folder, a new worktree, or a worktree already on disk. The session's linked Design conversation gets the same checkout. A note in each conversation's draft names the new folder and asks the agent to read its local instructions on the next turn. A failed save restores the session and workspace and removes any worktree created for the attachment.
