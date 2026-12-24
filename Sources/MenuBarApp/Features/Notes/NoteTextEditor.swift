@@ -319,6 +319,13 @@ struct NoteTextEditor: NSViewRepresentable {
                 textView.typingAttributes = NoteDocument.attributes()
                 return true
             }
+            // Return on an empty line of item text leaves the list, the way it does on an
+            // empty item. Otherwise it starts more text in the same item.
+            if block == .itemText {
+                guard line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+                parent.controller.setBlock(.text)
+                return true
+            }
             guard [.bullet, .numbered, .checklist].contains(block) else { return false }
             let marker = NoteDocument.markerLength(line, block: block)
             if line.dropFirst(marker).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

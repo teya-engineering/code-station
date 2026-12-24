@@ -28,8 +28,8 @@ import Testing
         "---\ntitle: Plan\n---", "| A | B |\n| - | - |\nRuns into text", "Text\n| A | B |\n| - | - |",
         "  | A | B |\n  | - | - |", "![alt](image.png)",
         "```swift\nlet x = 1\n```", "An `open code span", "<div>Keep</div>",
-        "- Parent\n   - Too deep", "  Indented text", "- Item\n\n  second paragraph", "line  \nbreak", "Title\n=====",
-        "[link][ref]\n\n[ref]: https://example.com", "1. One\n2. Two", "A &copy; symbol",
+        "- Parent\n   - Too deep", "  Indented text", "line  \nbreak", "Title\n=====",
+        "[link][ref]\n\n[ref]: https://example.com", "A &copy; symbol",
         "# Heading ##", "** not bold**", "- # Nested heading", "Text\n2. Not a list", "#### Deep heading",
         "[run](javascript:alert(1))", "[file](file:///etc/passwd)", "[host](//example.com/a)", "[gap](docs/a b.md)"
     ]) func unreadableSyntaxOpensAsLiteralSourceAndSurvivesAnEdit(_ part: String) throws {
@@ -129,6 +129,72 @@ import Testing
         let reparsed = try #require(MarkdownWritingDocument(result))
         #expect(reparsed.document.text == edited.text)
         #expect(reparsed.document.runs.contains { $0.text.hasSuffix("Deeper") && $0.indent == 2 })
+    }
+
+    @Test func moreTextInAListItemOpensInEditAndSurvivesAnEdit() throws {
+        let source = """
+        The import follows this flow:
+
+        1. Check S3 every few minutes,
+           oldest first.
+        2. Parse and validate each file.
+           - Read strictly.
+           - Store the rates
+             as Visa sends them.
+
+           Calculate the pairs from the stored rates.
+        3. Store each date's rates.
+
+        After the list.
+
+        """
+        let writing = try #require(MarkdownWritingDocument(source))
+        #expect(!writing.document.runs.contains { $0.block == .literal })
+        #expect(writing.document.text.contains("2. Parse and validate each file.\n• Read strictly."))
+        #expect(writing.document.runs.contains { $0.block == .itemText && $0.indent == 0 && $0.text == "Calculate the pairs from the stored rates." })
+        #expect(writing.markdown(afterEditing: NoteDocument(writing.document.attributed)) == source)
+
+        var edited = writing.document
+        let index = try #require(edited.runs.firstIndex { $0.block == .itemText })
+        edited.runs[index].text = "Calculate the currency pairs."
+        let result = writing.markdown(afterEditing: edited)
+        #expect(result == source.replacingOccurrences(of: "Calculate the pairs from the stored rates.", with: "Calculate the currency pairs."))
+        let reparsed = try #require(MarkdownWritingDocument(result))
+        #expect(reparsed.document.text == edited.text)
+    }
+
+    @Test func itemTextIsWrittenUnderTheItemItBelongsTo() {
+        let document = NoteDocument(runs: [
+            .init(text: "10. Ten", block: .numbered), .init(text: "\n"),
+            .init(text: "More of ten", block: .itemText), .init(text: "\n"),
+            .init(text: "☐ Box", block: .checklist, indent: 1), .init(text: "\n"),
+            .init(text: "• Under the box", block: .bullet, indent: 2), .init(text: "\n"),
+            .init(text: "Back on ten", block: .itemText), .init(text: "\n"),
+            .init(text: "11. Eleven", block: .numbered), .init(text: "\n"),
+            .init(text: "Plain")
+        ])
+        let markdown = document.markdown
+        #expect(markdown == "10. Ten\n\n    More of ten\n    - [ ] Box\n      - Under the box\n\n    Back on ten\n11. Eleven\n\nPlain")
+        #expect(MarkdownWritingDocument(markdown)?.document.text == document.text)
+    }
+
+    @Test func itemTextWithNoItemAboveItIsWrittenAsPlainText() {
+        let document = NoteDocument(runs: [.init(text: "Intro"), .init(text: "\n"), .init(text: "Left behind", block: .itemText)])
+        #expect(document.markdown == "Intro\n\nLeft behind")
+    }
+
+    @Test func linesOfOneSourceOrCodeBlockSitCloseAndOnlyTheLastKeepsTheGap() throws {
+        let writing = try #require(MarkdownWritingDocument("<div>\nOne\n</div>\n\nAfter\n"))
+        let text = writing.document.attributed
+        let string = text.string as NSString
+        func spacing(_ line: String) -> CGFloat? {
+            let location = string.range(of: line).location
+            return (text.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing
+        }
+        #expect(spacing("<div>") == 0)
+        #expect(spacing("One") == 0)
+        #expect(spacing("</div>") == Space.lg)
+        #expect(spacing("After") == Space.lg)
     }
 
     @Test func runsWithoutCodeOrIndentFieldsStillLoad() throws {

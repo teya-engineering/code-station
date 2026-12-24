@@ -7,8 +7,9 @@ struct NoteDocument: Codable, Equatable, Sendable {
     enum Block: String, Codable, Sendable, CaseIterable {
         // Literal is Markdown the editor cannot show as formatting. A table is drawn as a
         // grid and changed through its own controls, never by typing into the text. Both
-        // keep their source as written and are never offered as a style.
-        case text, title, heading, subheading, bullet, numbered, checklist, quote, code, literal, table
+        // keep their source as written and are never offered as a style. Item text is a
+        // further paragraph of the list item above it, sitting where that item's text starts.
+        case text, title, heading, subheading, bullet, numbered, checklist, quote, code, literal, table, itemText
 
         var title: String {
             switch self {
@@ -23,11 +24,14 @@ struct NoteDocument: Codable, Equatable, Sendable {
             case .code: "Code block"
             case .literal: "Markdown source"
             case .table: "Table"
+            case .itemText: "List item text"
             }
         }
 
         static let lists: Set<Block> = [.bullet, .numbered, .checklist]
-        static let styles = allCases.filter { $0 != .literal && $0 != .table }
+        // Blocks that sit at a list depth.
+        static let nested = lists.union([.itemText])
+        static let styles = allCases.filter { ![.literal, .table, .itemText].contains($0) }
     }
 
     struct Run: Codable, Equatable, Sendable {
@@ -37,7 +41,7 @@ struct NoteDocument: Codable, Equatable, Sendable {
         var block: Block = .text
         var link: String?
         var code = false
-        // How deep a list item sits. Zero for every other block.
+        // How deep a list item, or the text that carries it on, sits. Zero for every other block.
         var indent = 0
     }
 
@@ -102,7 +106,26 @@ struct NoteDocument: Codable, Equatable, Sendable {
             }
             offset = NSMaxRange(range)
         }
+        Self.closeVerbatimBlocks(in: result)
         return result
+    }
+
+    // Code and source lines are one block, so they sit close together, and only the last
+    // line of each block keeps the gap that parts it from the next one.
+    @MainActor private static func closeVerbatimBlocks(in text: NSMutableAttributedString) {
+        let string = text.string as NSString
+        var offset = 0
+        while offset < text.length {
+            let range = string.paragraphRange(for: NSRange(location: offset, length: 0))
+            offset = NSMaxRange(range)
+            let block = text.attribute(.noteBlock, at: range.location, effectiveRange: nil) as? String
+            guard block == Block.code.rawValue || block == Block.literal.rawValue,
+                  offset < text.length, text.attribute(.noteBlock, at: offset, effectiveRange: nil) as? String == block,
+                  let style = text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle,
+                  let closed = style.mutableCopy() as? NSMutableParagraphStyle else { continue }
+            closed.paragraphSpacing = 0
+            text.addAttribute(.paragraphStyle, value: closed, range: range)
+        }
     }
 
     @MainActor static func attributes(block: Block = .text, bold: Bool = false, italic: Bool = false,
@@ -112,12 +135,12 @@ struct NoteDocument: Codable, Equatable, Sendable {
             : code ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: bold ? .semibold : .regular)
             : NSFont.systemFont(ofSize: size, weight: bold || [.title, .heading, .subheading].contains(block) ? .semibold : .regular)
         if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
-        let indent = Block.lists.contains(block) ? indent : 0
+        let indent = Block.nested.contains(block) ? indent : 0
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 5
-        paragraph.paragraphSpacing = 12
-        paragraph.firstLineHeadIndent = CGFloat(indent) * 22
-        if [.bullet, .numbered, .checklist, .quote].contains(block) { paragraph.headIndent = CGFloat(indent + 1) * 22 }
+        paragraph.lineSpacing = block == .code || block == .literal ? Space.xxs : 5
+        paragraph.paragraphSpacing = Space.lg
+        paragraph.firstLineHeadIndent = CGFloat(block == .itemText ? indent + 1 : indent) * 22
+        if [.bullet, .numbered, .checklist, .quote, .itemText].contains(block) { paragraph.headIndent = CGFloat(indent + 1) * 22 }
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
             .noteBlock: block.rawValue
@@ -183,9 +206,10 @@ struct NoteDocument: Codable, Equatable, Sendable {
     }
 
     // List items sit on their own lines so the list stays tight. Every other block needs a
-    // blank line, or the next line would carry on the paragraph above it.
+    // blank line, or the next line would carry on the paragraph above it. A list item can
+    // follow item text straight away, as its marker ends the paragraph.
     static func separator(_ previous: Block, _ next: Block) -> String {
-        Block.lists.contains(previous) && Block.lists.contains(next) ? "\n" : "\n\n"
+        Block.nested.contains(previous) && Block.lists.contains(next) ? "\n" : "\n\n"
     }
 
     // One entry for each paragraph of the document, with each run of code lines as one block.
@@ -216,7 +240,8 @@ struct NoteDocument: Codable, Equatable, Sendable {
         var output: [(block: Block, text: String)] = []
         // Code and literal lines are kept whole, blank lines included, until the block ends.
         var verbatim: (block: Block, lines: [String])?
-        // Where each open list item's text starts, so a nested item lines up under it.
+        // Where each open list item's text starts, so a nested item or its further text
+        // lines up under it.
         var listContent: [Int] = []
         func flushCode() {
             guard let (block, lines) = verbatim else { return }
@@ -258,7 +283,7 @@ struct NoteDocument: Codable, Equatable, Sendable {
                 case .heading: prefix = "## "
                 case .subheading: prefix = "### "
                 case .bullet: prefix = "- "
-                case .numbered: prefix = "1. "
+                case .numbered: prefix = Self.number(first.text).map { "\($0). " } ?? "1. "
                 case .checklist: prefix = first.text.hasPrefix("☑") ? "- [x] " : "- [ ] "
                 case .quote: prefix = "> "
                 default: break
@@ -268,7 +293,11 @@ struct NoteDocument: Codable, Equatable, Sendable {
                     listContent.removeSubrange(level...)
                     let start = listContent.last ?? 0
                     indentation = String(repeating: " ", count: start)
-                    listContent.append(start + prefix.count)
+                    listContent.append(start + Self.contentWidth(prefix))
+                } else if block == .itemText, !listContent.isEmpty {
+                    let level = min(first.indent, listContent.count - 1)
+                    listContent.removeSubrange((level + 1)...)
+                    indentation = String(repeating: " ", count: listContent[level])
                 } else {
                     listContent = []
                 }
@@ -305,6 +334,17 @@ struct NoteDocument: Codable, Equatable, Sendable {
         if run.bold && ![.title, .heading, .subheading].contains(run.block) { text = "**\(text)**" }
         if let link = keptLink(run.link) { text = "[\(text)](<\(link.replacingOccurrences(of: ">", with: "%3E"))>)" }
         return text
+    }
+
+    // Markdown reads a checklist item's box as part of its text, so what nests under the
+    // item lines up after the dash, not after the box.
+    static func contentWidth(_ prefix: String) -> Int {
+        prefix.hasPrefix("- [") ? 2 : prefix.count
+    }
+
+    // The number a numbered item shows, which is the number written to disk.
+    static func number(_ text: String) -> Substring? {
+        text.range(of: #"^\d+(?=\. )"#, options: .regularExpression).map { text[$0] }
     }
 
     static func markerLength(_ text: String, block: Block) -> Int {

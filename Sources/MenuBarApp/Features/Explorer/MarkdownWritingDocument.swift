@@ -168,17 +168,17 @@ struct MarkdownWritingDocument {
 
         // Each item must sit where the editor would put it: a "- " or "1. " marker at the
         // column where the item above it starts its text, and the text one space after it.
+        // What follows the item's first paragraph, a nested list or more of its text, starts
+        // where that text starts.
         private mutating func appendList(_ list: ListItemContainer, depth: Int, column: Int) -> Bool {
-            if let ordered = list as? OrderedList, ordered.startIndex != 1 { return false }
             for item in list.listItems {
                 let children = Array(item.children)
                 guard let start = item.range?.lowerBound, start.column - 1 == column,
                       let paragraph = children.first as? Paragraph,
-                      let text = paragraph.range?.lowerBound,
-                      children.count == 1 || children.count == 2 && children[1] is ListItemContainer else { return false }
+                      let text = paragraph.range?.lowerBound else { return false }
                 let line = lines[start.line - 1].dropFirst(column)
                 let shape: (prefix: String, block: NoteDocument.Block, marker: String)? = switch (list is OrderedList, item.checkbox) {
-                case (true, nil): ("1. ", .numbered, "1. ")
+                case (true, nil): NoteDocument.number(String(line)).map { ("\($0). ", .numbered, "\($0). ") }
                 case (false, nil): ("- ", .bullet, "• ")
                 case (false, .unchecked): ("- [ ] ", .checklist, "☐ ")
                 case (false, .checked): ("- [x] ", .checklist, "☑ ")
@@ -188,9 +188,17 @@ struct MarkdownWritingDocument {
                       let paragraphLines = source.lines(of: paragraph),
                       appendParagraph(paragraph, block: shape.block, marker: shape.marker, depth: depth,
                                       span: (start.line - 1)..<paragraphLines.upperBound) else { return false }
-                if children.count == 2, let nested = children[1] as? ListItemContainer {
-                    let width = shape.block == .numbered ? 3 : 2
-                    guard appendList(nested, depth: depth + 1, column: column + width) else { return false }
+                let content = column + NoteDocument.contentWidth(shape.prefix)
+                for child in children.dropFirst() {
+                    switch child {
+                    case let more as Paragraph:
+                        guard more.range?.lowerBound.column == content + 1, let span = source.lines(of: more),
+                              appendParagraph(more, block: .itemText, depth: depth, span: span) else { return false }
+                    case let nested as ListItemContainer:
+                        guard appendList(nested, depth: depth + 1, column: content) else { return false }
+                    default:
+                        return false
+                    }
                 }
             }
             return true
