@@ -19,6 +19,7 @@ enum TroubleshootTrack {
     static let investigationAhead = "Starts when you send the brief"
     static let diagnosisAhead = "Written once the agent has found the cause"
     static let diagnosisWaiting = "No diagnosis yet. The agent writes it when a lead holds up."
+    static let diagnosisReady = "Ready"
 
     struct Standing: Equatable {
         // The brief has gone to the agent.
@@ -27,6 +28,8 @@ enum TroubleshootTrack {
         // The agent waits on an answer from the person.
         var asking = false
         var diagnosed = false
+        // The report has been opened since the diagnosis was written.
+        var read = false
         var handedOff = false
         var clock: String? = nil
     }
@@ -50,8 +53,11 @@ enum TroubleshootTrack {
                 StepTrack.Stop(title: TroubleshootStep.investigation.title, state: investigation,
                                value: standing.clock, busy: standing.busy && !standing.asking,
                                hint: "The timeline, the leads and the evidence under each"),
+                // A diagnosis is done the moment it is written. Until its report has been
+                // opened the stop says so, since the app never opens it for the person.
                 StepTrack.Stop(title: TroubleshootStep.diagnosis.title,
-                               state: !standing.diagnosed ? .ahead : standing.handedOff ? .done : .live,
+                               state: standing.diagnosed ? .done : .ahead,
+                               news: standing.diagnosed && !standing.read ? diagnosisReady : nil,
                                blocked: standing.diagnosed ? nil : diagnosisWaiting,
                                hint: "The cause, what it rests on and what to do next")]
     }
@@ -85,6 +91,9 @@ final class TroubleshootDesk {
     var lead: String?
     var evidence: [String: String] = [:]
     var showsRuledOut = false
+    // The diagnosis whose report was last on show, by when it was written. One written
+    // later has not been read yet.
+    var openedDiagnosis: Date?
 
     static let unfiled = "troubleshoot.unfiled"
 
@@ -123,16 +132,27 @@ struct TroubleshootTabView: View {
     @State private var composerFocused = false
     @State private var promptSentAt: Date?
     @State private var diagnosisRing: Int?
+    @State private var rings = 0
+    // The ending card is out of the reader's sight, so the band offers what it offers.
+    @State private var endingAway = false
+    @State private var replyJump: TranscriptJump?
 
     private var desk: TroubleshootDesk { .of(sessionID) }
 
     var body: some View {
         if let session = store.session(sessionID) {
-            let found = TroubleshootCase.read(store.messages(of: sessionID))
+            let messages = store.messages(of: sessionID)
+            let found = TroubleshootCase.read(messages)
             let standing = standing(session, found)
             let step = TroubleshootTrack.shown(desk.step, standing)
+            let run = run(session)
+            let ending = TroubleshootEnding.read(run, found: found, messages: messages,
+                                                 took: TroubleshootReport.took(session, found, messages: messages),
+                                                 read: standing.read)
             VStack(spacing: 0) {
                 TroubleshootTrackBand(session: session, found: found, standing: standing, step: step,
+                                      actions: TroubleshootTrackBand.actions(standing, step: step, ending: ending,
+                                                                             cardInView: !endingAway),
                                       ring: diagnosisRing,
                                       open: { desk.open($0, from: step) },
                                       act: { act($0, session: session, found: found, step: step) })
@@ -143,7 +163,7 @@ struct TroubleshootTabView: View {
                     // and the transcript its place while the page under it changes.
                     ZStack(alignment: .bottom) {
                         ZStack {
-                            page(step, session: session, found: found)
+                            page(step, session: session, found: found, ending: ending)
                                 .id(step)
                                 .transition(.stepPage(forward: desk.forward, reduceMotion: reduceMotion))
                         }
@@ -155,8 +175,12 @@ struct TroubleshootTabView: View {
                                                composerFocused: $composerFocused,
                                                promptSentAt: $promptSentAt,
                                                designEmpty: false, selectionEnabled: false,
-                                               placeholder: "Ask about the investigation…",
-                                               showsDesignAmbition: false)
+                                               placeholder: found.diagnosis != nil ? "Ask a follow-up…"
+                                                   : "Ask about the investigation…",
+                                               showsDesignAmbition: false,
+                                               restingLine: TroubleshootEnding.tabLine(ending, failed: run.failure != nil),
+                                               jump: replyJump)
+                                .environment(\.openDiagnosis, openDiagnosis)
                                 .padding(FloatingConversationLayout.inset(in: geometry.size))
                                 .transition(.fadeIn)
                         }
@@ -169,15 +193,47 @@ struct TroubleshootTabView: View {
                 // From here the step only changes when the person picks one.
                 if desk.step == nil { desk.step = step }
             }
-            .onChange(of: found.diagnosis != nil) { _, diagnosed in
-                guard diagnosed, step != .diagnosis else { return }
-                diagnosisRing = (diagnosisRing ?? 0) + 1
-                note.show("The diagnosis is ready", icon: "checkmark.seal")
+            .onChange(of: step) { endingAway = false }
+            // Having the report on show is what reads it. The app never opens it itself.
+            .onChange(of: step == .diagnosis ? found.diagnosedAt : nil, initial: true) { _, shown in
+                if let shown { desk.openedDiagnosis = shown }
+            }
+            .onChange(of: found.diagnosedAt) { _, written in
+                guard written != nil, step != .diagnosis else { return }
                 VoiceOver.announce("The diagnosis is ready")
+                // On the board the card says it, or the board says the card is waiting.
+                if step != .investigation { pointAtDiagnosis() }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Troubleshoot")
         }
+    }
+
+    // What the runner knows about the run, for the ending. Only the last turn's outcome is
+    // kept, and only while the app runs.
+    private func run(_ session: ChatSession) -> TroubleshootEnding.Run {
+        let state = runner.state(sessionID)
+        var failure: String?
+        if case .failed(let message) = state { failure = message }
+        let last = runner.lastTurnEnding(sessionID)
+        let asked = runner.question(sessionID).map { request in
+            // A call the agent asks leave to make has no question of its own, so the
+            // card names the call and what it would do.
+            let call = request.subject.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmed.nilIfBlank
+            return TroubleshootEnding.Asked(
+                words: request.questions.first?.text ?? call.map { "\(request.title): \($0)" } ?? request.title,
+                isQuestion: request.isQuestion, at: request.askedAt)
+        }
+        return .init(sent: session.isTroubleshooting, busy: state.isBusy, asked: asked, failure: failure,
+                     stoppedByPerson: last?.outcome == .stopped || runner.canContinueAfterStop(sessionID),
+                     lasted: last?.duration)
+    }
+
+    // An ending that happened this moment, as opposed to one read back from a transcript
+    // that has only now been loaded.
+    private func endingIsFresh(_ ending: TroubleshootEnding?) -> Bool {
+        if let asked = ending?.asked { return TurnEnding.isFresh(asked.at) }
+        return runner.lastTurnEnding(sessionID)?.isFresh() ?? false
     }
 
     private func standing(_ session: ChatSession, _ found: TroubleshootCase) -> TroubleshootTrack.Standing {
@@ -191,12 +247,15 @@ struct TroubleshootTabView: View {
         return .init(sent: session.isTroubleshooting, busy: busy,
                      asking: runner.question(sessionID) != nil,
                      diagnosed: found.diagnosis != nil,
+                     read: TroubleshootEnding.isRead(diagnosedAt: found.diagnosedAt, opened: desk.openedDiagnosis,
+                                                     handedOffAt: session.troubleshootHandedOffAt),
                      handedOff: session.troubleshootHandedOffAt != nil,
                      clock: clock)
     }
 
     @ViewBuilder
-    private func page(_ step: TroubleshootStep, session: ChatSession, found: TroubleshootCase) -> some View {
+    private func page(_ step: TroubleshootStep, session: ChatSession, found: TroubleshootCase,
+                      ending: TroubleshootEnding?) -> some View {
         switch step {
         case .brief:
             if session.isTroubleshooting {
@@ -210,8 +269,14 @@ struct TroubleshootTabView: View {
             }
         case .investigation:
             TroubleshootBoard(session: session, found: found, desk: desk,
+                              ending: ending, endingIsFresh: endingIsFresh(ending),
                               ask: { ask($0, quoted: $1) },
-                              tell: { tell($0, note: $1) })
+                              tell: { tell($0, note: $1) },
+                              chooseEnding: { choice in
+                                  if let ending { choose(choice, on: ending, session: session, found: found) }
+                              },
+                              endingAway: { endingAway = $0 },
+                              endingWaits: { noteWaiting($0) })
         case .diagnosis:
             if let diagnosis = found.diagnosis {
                 TroubleshootDiagnosisPage(session: session, found: found, diagnosis: diagnosis,
@@ -246,6 +311,73 @@ struct TroubleshootTabView: View {
         composerFocused = true
     }
 
+    // Opens the conversation at its folded size with the field ready, which is where an
+    // answer or a follow-up is typed.
+    private func openConversation() {
+        conversationExpanded = false
+        conversationMinimized = false
+        composerFocused = true
+    }
+
+    // The report, from the pointer a diagnosis leaves in the conversation. The panel is
+    // put away so the report under it can be read.
+    private var openDiagnosis: DiagnosisOpen {
+        DiagnosisOpen(sessionID: sessionID) {
+            let desk = TroubleshootDesk.of(sessionID)
+            desk.open(.diagnosis, from: desk.step ?? .investigation)
+            conversationExpanded = false
+            conversationMinimized = true
+            composerFocused = false
+        }
+    }
+
+    // What the ending card asks for. Its quiet action always leads to the conversation.
+    private func choose(_ choice: TroubleshootEndingCard.Choice, on ending: TroubleshootEnding,
+                        session: ChatSession, found: TroubleshootCase) {
+        switch choice {
+        case .main:
+            switch ending.action {
+            case .readDiagnosis: act(.readDiagnosis, session: session, found: found, step: .investigation)
+            case .resume: act(.resume, session: session, found: found, step: .investigation)
+            case .retry: act(.retry, session: session, found: found, step: .investigation)
+            case .answer: openConversation()
+            }
+        case .quiet:
+            openConversation()
+            if ending.quiet == .wholeReply, let reply = ending.replyID {
+                replyJump = TranscriptJump(messageID: reply, count: (replyJump?.count ?? 0) + 1)
+            }
+        }
+    }
+
+    // A diagnosis that landed where its card is not: the note says it, and the button
+    // the band now holds is ringed once.
+    private func pointAtDiagnosis() {
+        note.show("The diagnosis is ready", icon: "checkmark.seal")
+        guard !reduceMotion else { return }
+        rings += 1
+        let ring = rings
+        diagnosisRing = ring
+        // Cleared once it has played, or the button would ring again each time the band
+        // takes it back.
+        Task {
+            try? await Task.sleep(for: .seconds(Motion.jumpHold + Motion.washDuration + Motion.revealDuration))
+            if diagnosisRing == ring { diagnosisRing = nil }
+        }
+    }
+
+    // An ending arrived above a reader who is further down the board. Their own stop
+    // has already been answered with a note.
+    private func noteWaiting(_ ending: TroubleshootEnding) {
+        switch ending.kind {
+        case .found: if !ending.read { pointAtDiagnosis() }
+        case .stoppedByYou: break
+        case .reply, .question, .failed:
+            note.show(ending.title, icon: ending.symbol ?? "arrow.up")
+            VoiceOver.announce(ending.title)
+        }
+    }
+
     // Sends the agent something the board itself said, such as a lead to check as well.
     private func tell(_ text: String, note words: String) {
         runner.send(text, sessionID: sessionID)
@@ -260,12 +392,19 @@ struct TroubleshootTabView: View {
             runner.stop(sessionID)
             note.show("Stopped. Ask something, or resume, to carry on.", icon: "stop.fill")
             VoiceOver.announce("Stopped")
-        case .resume:
-            if !runner.continueAfterStop(sessionID) {
+        case .resume, .retry:
+            if !runner.continueAfterStop(sessionID), !runner.continueAfterFailure(sessionID) {
                 runner.send("Carry on with the diagnosis from where you stopped.", sessionID: sessionID)
             }
-            note.show("Carrying on from where it stopped", icon: "play.fill")
-            VoiceOver.announce("Carrying on")
+            if action == .retry {
+                note.show("Trying again", icon: "arrow.clockwise")
+                VoiceOver.announce("Trying again")
+            } else {
+                note.show("Carrying on from where it stopped", icon: "play.fill")
+                VoiceOver.announce("Carrying on")
+            }
+        case .answer:
+            openConversation()
         case .readDiagnosis:
             desk.open(.diagnosis, from: step)
         case .openChat:
@@ -320,9 +459,38 @@ struct TroubleshootTabView: View {
 
 // The band under the tabs. Its track is the way between the three steps. Beside it the
 // case is read in one line: where, that the agent only reads, since when, how much was
-// found and the kit it went with. Its far end holds the one thing to do next.
+// found and the kit it went with. Its far end holds the one thing to do next, unless the
+// ending card on the board is in view and already holds it.
 struct TroubleshootTrackBand: View {
-    enum Action { case stop, resume, readDiagnosis, fix, openChat }
+    enum Action: Equatable { case stop, resume, retry, answer, readDiagnosis, fix, openChat }
+
+    // What the band offers. A turn that runs can be stopped. Past that there is one main
+    // action on screen at a time: the ending card's while the card is in view, and the
+    // band's once the card is scrolled away, folded to its row or on another step. On the
+    // report itself the next thing is the fix.
+    static func actions(_ standing: TroubleshootTrack.Standing, step: TroubleshootStep,
+                        ending: TroubleshootEnding?, cardInView: Bool) -> [Action] {
+        var actions: [Action] = standing.busy ? [.stop] : []
+        let carded = step == .investigation && cardInView
+            && ending.map { !($0.kind == .found && $0.read) } == true
+        if standing.diagnosed && step == .diagnosis {
+            actions.append(standing.handedOff ? .openChat : .fix)
+        } else if let ending, ending.action != .readDiagnosis {
+            if !carded { actions.append(TroubleshootTrackBand.action(for: ending.action)) }
+        } else if standing.diagnosed {
+            if !carded { actions.append(.readDiagnosis) }
+        }
+        return actions
+    }
+
+    private static func action(for main: TroubleshootEnding.Action) -> Action {
+        switch main {
+        case .readDiagnosis: .readDiagnosis
+        case .resume: .resume
+        case .retry: .retry
+        case .answer: .answer
+        }
+    }
 
     @Environment(ConfigStore.self) private var configs
     @Environment(ClaudeCodeManager.self) private var claude
@@ -334,6 +502,7 @@ struct TroubleshootTrackBand: View {
     let found: TroubleshootCase
     let standing: TroubleshootTrack.Standing
     let step: TroubleshootStep
+    let actions: [Action]
     let ring: Int?
     let open: (TroubleshootStep) -> Void
     let act: (Action) -> Void
@@ -360,7 +529,7 @@ struct TroubleshootTrackBand: View {
                             proxy.scrollTo(StepTrack.Place(index: step.rawValue), anchor: .center)
                         }
                 }
-                actions
+                actionButtons
             }
         }
         .padding(.horizontal, Space.xl)
@@ -368,6 +537,7 @@ struct TroubleshootTrackBand: View {
         .overlay(alignment: .bottomTrailing) { kitPanel }
         .motion(Motion.control, value: standing)
         .motion(Motion.control, value: step)
+        .motion(Motion.reveal, value: actions)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Diagnosis, \(TroubleshootTrack.stops(standing)[step.rawValue].word)")
     }
@@ -377,7 +547,7 @@ struct TroubleshootTrackBand: View {
             track
             Spacer(minLength: Space.md)
             reading
-            actions
+            actionButtons
         }
     }
 
@@ -533,34 +703,48 @@ struct TroubleshootTrackBand: View {
 
     // MARK: What to do next
 
-    @ViewBuilder private var actions: some View {
+    private var actionButtons: some View {
         HStack(spacing: Space.md) {
-            if standing.busy {
-                ActionButton(title: "Stop", tone: .outlined, icon: "stop.fill") { act(.stop) }
-                    .appTooltip("Stop the turn. What was found so far stays on the board.")
-                    .transition(.opacity)
-            } else if standing.sent && !standing.diagnosed {
-                ActionButton(title: "Resume", tone: .green, icon: "play.fill") { act(.resume) }
-                    .appTooltip("Ask the agent to carry on. It is still told to only read.")
-                    .transition(.opacity)
-            }
-            if standing.diagnosed {
-                if step != .diagnosis {
-                    ActionButton(title: "Read the diagnosis", tone: .green) { act(.readDiagnosis) }
-                        .jumpRing(ring, cornerRadius: Radius.control)
-                        .transition(.opacity)
-                } else if standing.handedOff {
-                    ActionButton(title: "Open Chat", tone: .outlined, icon: "bubble.left.and.bubble.right") {
-                        act(.openChat)
-                    }
-                    .transition(.opacity)
-                } else {
-                    ActionButton(title: "Draft the fix in Chat", tone: .green) { act(.fix) }
-                        .appTooltip("Lets the agent edit files, after a confirm. Nothing is sent until you press send.")
-                        .transition(.opacity)
-                }
+            ForEach(actions, id: \.self) { action in
+                button(action).transition(arrival)
             }
         }
         .fixedSize()
+    }
+
+    // An action the band takes on fades in from the far end. One it gives up goes at
+    // once, since by then something else on screen holds it.
+    private var arrival: AnyTransition {
+        .asymmetric(insertion: (reduceMotion ? AnyTransition.opacity
+                                : .opacity.combined(with: .offset(x: Space.md))).animation(Motion.reveal),
+                    removal: .identity)
+    }
+
+    @ViewBuilder
+    private func button(_ action: Action) -> some View {
+        switch action {
+        case .stop:
+            ActionButton(title: "Stop", tone: .outlined, icon: "stop.fill") { act(.stop) }
+                .appTooltip("Stop the turn. What was found so far stays on the board.")
+        case .resume:
+            ActionButton(title: "Resume", tone: .green, icon: "play.fill") { act(.resume) }
+                .appTooltip("Ask the agent to carry on. It is still told to only read.")
+        case .retry:
+            ActionButton(title: "Try again", tone: .green, icon: "arrow.clockwise") { act(.retry) }
+                .appTooltip("Send the agent back in. It is still told to only read.")
+        case .answer:
+            ActionButton(title: "Answer", tone: .green) { act(.answer) }
+                .appTooltip("Open the conversation, where the agent is waiting on you.")
+        case .readDiagnosis:
+            ActionButton(title: "Read the diagnosis", tone: .green) { act(.readDiagnosis) }
+                .jumpRing(ring, cornerRadius: Radius.control)
+        case .openChat:
+            ActionButton(title: "Open Chat", tone: .outlined, icon: "bubble.left.and.bubble.right") {
+                act(.openChat)
+            }
+        case .fix:
+            ActionButton(title: "Draft the fix in Chat", tone: .green) { act(.fix) }
+                .appTooltip("Lets the agent edit files, after a confirm. Nothing is sent until you press send.")
+        }
     }
 }

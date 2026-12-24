@@ -48,10 +48,48 @@ enum FloatingConversationLayout {
         Space.lg + tabHead + Space.lg + line + (trailing > 0 ? Space.lg + trailing : 0) + Space.xl
     }
 
+    // What the small tab says while no turn runs, for a conversation with more to tell
+    // than that the work is done: the words, and how loudly they are said. A quiet line
+    // reads like the plain one, one that needs the person takes the attention colour, and
+    // one for a run that broke takes the warning colour. The ring round the head follows.
+    struct RestingLine: Equatable {
+        enum Tone: Equatable { case quiet, needsYou, failed }
+
+        let words: String
+        var tone: Tone = .quiet
+
+        var ink: Color {
+            switch tone {
+            case .quiet: Color.secondary
+            case .needsYou: ConcernTone.choice.ink
+            case .failed: ConcernTone.failed.ink
+            }
+        }
+
+        var ring: Color {
+            switch tone {
+            case .quiet: Color.clear
+            case .needsYou: Theme.attention
+            case .failed: Theme.deletion
+            }
+        }
+    }
+
+    // A turn that is running or waiting always speaks for itself. Only a conversation at
+    // rest, or one that needs the person, takes the caller's line.
+    static func resting(_ line: RestingLine?, for tone: SessionTone) -> RestingLine? {
+        switch tone {
+        case .running, .waiting: nil
+        case .needsYou, .idle: line
+        }
+    }
+
     // The one line on the small tab. It names the state in words, so the state never rests
     // on the colour of the ring alone. A running turn shows the bot's current working word.
-    static func minimizedLine(_ tone: SessionTone, word: String, waited: String?) -> String {
-        switch tone {
+    static func minimizedLine(_ tone: SessionTone, word: String, waited: String?,
+                              resting: RestingLine? = nil) -> String {
+        if let line = Self.resting(resting, for: tone) { return line.words }
+        return switch tone {
         case .running: "\(word)…"
         case .waiting: waited.map { "Waiting… \($0)" } ?? "Waiting…"
         case .needsYou: "Needs you"
@@ -73,8 +111,9 @@ enum FloatingConversationLayout {
             && point.y >= panel.height - minimizedSize.height
     }
 
-    static func minimizedAccessibilityValue(_ tone: SessionTone) -> String {
-        switch tone {
+    static func minimizedAccessibilityValue(_ tone: SessionTone, resting: RestingLine? = nil) -> String {
+        if let line = Self.resting(resting, for: tone) { return "Minimized. \(line.words)" }
+        return switch tone {
         case .running: "Minimized, working"
         case .waiting: "Minimized, waiting"
         case .needsYou: "Minimized, needs you"

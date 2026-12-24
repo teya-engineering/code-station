@@ -465,6 +465,7 @@ extension SessionView {
                     .environment(\.activeTranscriptTools, runner.runningTools(sessionID))
                     .environment(\.agentTranscriptFocus, agentFocus)
                     .environment(\.askAgent, askAgent)
+                    .environment(\.openDiagnosis, openDiagnosis)
                     .transition(.fadeIn)
                 }
                 ForEach(opinions(after: message.id)) { opinion in

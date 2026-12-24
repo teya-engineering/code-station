@@ -450,7 +450,7 @@ struct TroubleshootTrackTests {
 
     @Test func aFinishedCaseOpensOnItsDiagnosis() {
         let done = Standing(sent: true, diagnosed: true)
-        #expect(TroubleshootTrack.stops(done).map(\.state) == [.done, .done, .live])
+        #expect(TroubleshootTrack.stops(done).map(\.state) == [.done, .done, .done])
         #expect(TroubleshootTrack.stops(done)[2].blocked == nil)
         #expect(TroubleshootTrack.opening(done) == .diagnosis)
         // A step the person picked stays, even once the diagnosis is there.
@@ -459,6 +459,20 @@ struct TroubleshootTrackTests {
 
         let handedOff = Standing(sent: true, diagnosed: true, handedOff: true)
         #expect(TroubleshootTrack.stops(handedOff).map(\.state) == [.done, .done, .done])
+    }
+
+    @Test func aDiagnosisSaysItIsReadyUntilItsReportIsOpened() {
+        let unread = TroubleshootTrack.stops(Standing(sent: true, diagnosed: true))
+        #expect(unread[2].news == "Ready")
+        // A follow-up that runs leaves the word where it is.
+        #expect(TroubleshootTrack.stops(Standing(sent: true, busy: true, diagnosed: true))[2].news == "Ready")
+
+        let read = TroubleshootTrack.stops(Standing(sent: true, diagnosed: true, read: true))
+        #expect(read[2].state == .done)
+        #expect(read[2].news == nil)
+        // There is nothing to be ready before there is a diagnosis.
+        #expect(TroubleshootTrack.stops(Standing(sent: true, busy: true)).allSatisfy { $0.news == nil })
+        #expect(TroubleshootTrack.stops(Standing(sent: true)).allSatisfy { $0.news == nil })
     }
 }
 

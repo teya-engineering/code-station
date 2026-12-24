@@ -2,6 +2,13 @@ import AppKit
 import SwiftUI
 import StationCore
 
+// A message the transcript is asked to bring into view and ring once, such as a reply a
+// card quoted. `count` changes with each ask, so the same message can be asked for again.
+struct TranscriptJump: Equatable {
+    let messageID: UUID
+    let count: Int
+}
+
 // History and the composer share one floating surface over a design or a running app.
 struct DesignConversation: View {
     @Environment(AppSettings.self) private var appSettings
@@ -28,8 +35,15 @@ struct DesignConversation: View {
     var openChange: (@MainActor (String) -> Void)? = nil
     var runInShell: (@MainActor (String) -> Void)? = nil
     var showInExplorer: ((URL) -> Bool)? = nil
+    // What the small tab says while no turn runs, when the place the panel floats over
+    // has more to tell than that the work is done. Nil keeps the plain line.
+    var restingLine: FloatingConversationLayout.RestingLine? = nil
+    var jump: TranscriptJump? = nil
 
     @State private var minimizedWidth: CGFloat = 0
+    // The jump that has been made, so one is never made twice, and the message it rings.
+    @State private var jumped: Int?
+    @State private var ringed: TranscriptJump?
     @State private var hasOpenedConversation = false
     @State private var transcriptAtBottom = true
     @State private var transcriptPosition = ScrollPosition(edge: .bottom)
@@ -62,7 +76,8 @@ struct DesignConversation: View {
                                     composerFocused: $composerFocused,
                                     transcriptHeight: transcriptHeight,
                                     tabWidth: minimizedWidth,
-                                    tabValue: FloatingConversationLayout.minimizedAccessibilityValue(tone),
+                                    tabValue: FloatingConversationLayout.minimizedAccessibilityValue(
+                                        tone, resting: restingLine),
                                     resizes: !designEmpty,
                                     dismisses: dictation?.isListening(sessionID) != true,
                                     // While picking elements, a press on the canvas is a pick
@@ -103,15 +118,16 @@ struct DesignConversation: View {
     // turn is being worked on, the way its avatar does in the sidebar.
     private func minimizedConversation(_ session: ChatSession, tone: SessionTone) -> some View {
         let bot = AgentAvatarSelection.avatar(named: session.agentAvatarName, from: appSettings.agentAvatars)
+        let resting = FloatingConversationLayout.resting(restingLine, for: tone)
         return HStack(spacing: Space.lg) {
             Breathing(active: tone == .running) {
                 AgentAvatarView(image: bot.displayImage(for: sessionID), size: FloatingConversationLayout.tabHead)
             }
-            .overlay(Circle().stroke(tone == .idle ? Color.clear : tone.colour,
+            .overlay(Circle().stroke(resting?.ring ?? (tone == .idle ? Color.clear : tone.colour),
                                      lineWidth: FloatingConversationLayout.tabRing)
                 .padding(-FloatingConversationLayout.tabRingGap))
             .accessibilityHidden(true)
-            MinimizedConversationLine(tone: tone, personality: bot.personality,
+            MinimizedConversationLine(tone: tone, resting: resting, personality: bot.personality,
                                       spinnerVerbs: runner.spinnerVerbs(sessionID),
                                       waitingSince: runner.waitingSince(sessionID)) { lineWidth in
                 minimizedWidth = FloatingConversationLayout.tabWidth(line: lineWidth)
@@ -165,6 +181,8 @@ struct DesignConversation: View {
                             .environment(\.runningAgents, runner.runningAgents(sessionID))
                             .environment(\.previewsLocalServers, openPreview != nil)
                             .environment(\.activeTranscriptTools, runner.runningTools(sessionID))
+                            .jumpRing(ringed?.messageID == message.id ? ringed?.count : nil,
+                                      cornerRadius: Radius.control)
                     }
 
                     if !runner.state(sessionID).isBusy,
@@ -241,6 +259,20 @@ struct DesignConversation: View {
                 if transcriptAtBottom {
                     Task { proxy.scrollTo("design-transcript-bottom", anchor: .bottom) }
                 }
+            }
+            // Waits for the panel to open, so the scroll lands on text that has been laid
+            // out at the panel's width.
+            .task(id: jump) {
+                guard let jump, jump.count != jumped else { return }
+                jumped = jump.count
+                transcriptAtBottom = false
+                if !reduceMotion { try? await Task.sleep(for: .seconds(Motion.controlDuration)) }
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(jump.messageID, anchor: .top)
+                ringed = jump
+                try? await Task.sleep(for: .seconds(Motion.jumpHold + Motion.washDuration + Motion.revealDuration))
+                guard !Task.isCancelled else { return }
+                ringed = nil
             }
             // A new prompt always goes to the end, even when the user had scrolled back
             // or the composer growing while they typed pushed the end out of view. The
@@ -396,6 +428,8 @@ private struct MinimizedConversationLine: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let tone: SessionTone
+    // The caller's line for a conversation at rest, already checked against the tone.
+    let resting: FloatingConversationLayout.RestingLine?
     let personality: AgentPersonality
     let spinnerVerbs: ClaudeSpinnerVerbs?
     let waitingSince: Date?
@@ -408,19 +442,25 @@ private struct MinimizedConversationLine: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let word = words.word(after: context.date.timeIntervalSince(started))
             let line = FloatingConversationLayout.minimizedLine(
-                tone, word: word, waited: waitingSince.map { RelativeTime.duration(since: $0) })
+                tone, word: word, waited: waitingSince.map { RelativeTime.duration(since: $0) },
+                resting: resting)
+            let loud = resting.map { $0.tone != .quiet } ?? (tone == .needsYou)
             let font: Font = tone == .running || tone == .waiting ? Typography.code.weight(.medium)
-                : Typography.detail.weight(tone == .needsYou ? .semibold : .regular)
+                : Typography.detail.weight(loud ? .semibold : .regular)
             Text(line)
                 .font(font)
-                .foregroundStyle(tone == .needsYou ? Theme.attentionText
-                                 : tone == .idle ? Color.secondary : Color.primary)
+                .foregroundStyle(resting?.ink ?? (tone == .needsYou ? Theme.attentionText
+                                                  : tone == .idle ? Color.secondary : Color.primary))
                 .monospacedDigit()
                 .lineLimit(1)
                 .truncationMode(.tail)
+                // One resting line rolls into the next, and the first one lands in the
+                // place of the last working word.
+                .contentTransition(reduceMotion ? .opacity : .numericText())
                 .id(tone == .running ? word : "")
-                .transition(.fadeIn)
+                .transition(resting == nil ? .fadeIn : .land(reduceMotion: reduceMotion))
                 .motion(Motion.reveal, value: word)
+                .motion(Motion.reveal, value: resting)
                 .background {
                     Text(line).font(font).monospacedDigit().fixedSize().hidden()
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured($0) }

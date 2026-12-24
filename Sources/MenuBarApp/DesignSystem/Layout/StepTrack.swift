@@ -4,7 +4,7 @@ import SwiftUI
 // thing at a time, or a piece of work that moves from a brief to a handover. Each stop is
 // a dot and its name, joined to the next by a rule. A stop that is done wears a tick, the
 // one at work is filled, one that waits on the person wears the attention colour, and the
-// ones ahead stay quiet.
+// ones ahead stay quiet. The rule to a stop draws itself across when the stop is reached.
 struct StepTrack: View {
     struct Stop: Equatable {
         enum State: Equatable { case ahead, live, needsYou, done }
@@ -13,6 +13,9 @@ struct StepTrack: View {
         var state: State
         // A reading that rides behind the name, such as a clock.
         var value: String? = nil
+        // A word of news that rides behind the name until it has been seen, such as
+        // "Ready". It slides in when it is first said.
+        var news: String? = nil
         // The stop is at work, so its dot wears a ring that breathes.
         var busy = false
         // Why the stop cannot be opened yet. It dims the stop and becomes its hint.
@@ -64,9 +67,14 @@ struct StepTrack: View {
             ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
                 if index > 0 {
                     Capsule()
-                        .fill(stop.state == .ahead ? Theme.border : Theme.accent)
+                        .fill(Theme.border)
                         .frame(width: Space.xxl, height: Space.xxs)
-                        .motion(Motion.draw, value: stop.state)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(Theme.accent)
+                                .frame(width: stop.state == .ahead ? 0 : Space.xxl)
+                        }
+                        .motion(Motion.draw, value: stop.state == .ahead)
                         .accessibilityHidden(true)
                 }
                 StepTrackStop(stop: stop, number: index + 1, selected: selected == index, plate: plate,
@@ -92,6 +100,7 @@ private struct StepTrackStop: View {
     let plate: Namespace.ID
     let action: (() -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     @State private var completions: Int?
     @FocusState private var focused: Bool
@@ -114,7 +123,7 @@ private struct StepTrackStop: View {
         .appTooltip(stop.blocked ?? stop.hint)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stop.title)
-        .accessibilityValue([stop.word, stop.value].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue([stop.word, stop.news, stop.value].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(stop.blocked ?? stop.hint ?? "")
         .accessibilityAddTraits(opens ? .isButton : [])
         .accessibilityIdentifier("step-\(stop.title)")
@@ -143,6 +152,19 @@ private struct StepTrackStop: View {
                     .contentTransition(.numericText())
                     .transition(.fadeIn)
             }
+            if let news = stop.news {
+                Text(news)
+                    .font(Typography.caption.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(1)
+                    .fixedSize()
+                    // After the rule to the stop has drawn, so the track reads in order.
+                    .transition(.asymmetric(
+                        insertion: (reduceMotion ? AnyTransition.opacity
+                                    : .opacity.combined(with: .offset(x: -Space.sm)))
+                            .animation(Motion.reveal.delay(Motion.drawDuration)),
+                        removal: .identity))
+            }
         }
         .padding(.leading, Space.sm)
         .padding(.trailing, Space.lg)
@@ -162,6 +184,7 @@ private struct StepTrackStop: View {
         .motion(Motion.control, value: selected)
         .motion(Motion.control, value: stop.state)
         .motion(Motion.reveal, value: stop.value == nil)
+        .motion(Motion.reveal, value: stop.news == nil)
         .motion(Motion.hover, value: hovering)
     }
 

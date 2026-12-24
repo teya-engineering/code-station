@@ -1390,12 +1390,13 @@ struct AppSidebar: View {
 
     // The line under a session's title. A running session shows the call in flight
     // ("Bash · swift build"), which the runner keeps while the turn is alive. Everything
-    // else reads from the saved summary, so the rail never observes transcript writes.
-    // A pending permission is left out: a session waiting on one is already on the
-    // needs-you card above.
+    // else reads from the saved summary, so the rail never observes transcript writes
+    // while a turn runs. A pending permission is left out: a session waiting on one is
+    // already on the needs-you card above.
     private static func activity(_ session: ChatSession, of rowID: UUID, runner: SessionRunner,
                                  store: ProjectStore) -> String? {
         if let activity = runner.rowActivity(rowID, live: session.id) { return activity.label }
+        if let line = diagnosisLine(of: rowID, runner: runner, store: store) { return line }
         let runningTool = runner.state(session.id).isBusy ? runner.runningTool(session.id) : nil
         let tasks = runner.backgroundTasks(session.id)
         // A card with nothing to say draws no line, where a wider row would say so in words.
@@ -1407,6 +1408,18 @@ struct AppSidebar: View {
                                     lastTool: session.summary.lastTool,
                                     finished: store.hasFinished(session.id),
                                     backgroundTasks: tasks)
+    }
+
+    // A case at rest says where its diagnosis stands: ready to read, or read. Only a
+    // transcript already in memory is looked at, and only while no turn runs, so the rail
+    // neither pulls a conversation off disk nor redraws as a reply streams.
+    private static func diagnosisLine(of rowID: UUID, runner: SessionRunner, store: ProjectStore) -> String? {
+        guard let session = store.session(rowID), session.isTroubleshooting,
+              session.troubleshootHandedOffAt == nil, !runner.state(rowID).isBusy,
+              let messages = store.loadedTranscript(of: rowID),
+              let diagnosis = TroubleshootEvidence.diagnosis(in: messages) else { return nil }
+        return TroubleshootEnding.sidebarLine(read: TroubleshootEnding.isRead(
+            diagnosedAt: diagnosis.date, opened: TroubleshootDesk.of(rowID).openedDiagnosis, handedOffAt: nil))
     }
 
     // A worktree session owns its branch; anything else works on whatever the project

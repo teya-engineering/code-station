@@ -16,7 +16,7 @@ A diagnosis has to end in something a person can act on and pass to someone else
 
 **Next steps are for the person.** A step can carry a command, which the report offers to copy. The agent is told to give a command only when it is exact and safe to copy, and never to run it. One step can be marked as the fix: a change to the project's code.
 
-**The app never moves the person to the report.** A diagnosis that lands marks its stop on the track and says it is ready. The person opens it when they choose.
+**The app never moves the person to the report.** A diagnosis that lands says it is ready: on its stop on the track, and on a card at the top of the board that names the cause and holds the one button that opens the report. The person opens it when they choose. Having the report on show is what reads it. After that the track stops saying it is ready and the card folds to one row. A diagnosis written later is unread again. In the conversation the block is a short pointer to the report, with the same button, and never the report itself.
 
 **The report is where read-only ends, and only with a confirm.** While a case is open the agent is told to change nothing, and the session shows that as a standing rule. Drafting the fix asks the person first and says what will change. It then opens the chat in the same session, marks in the transcript that read-only is off, and puts a request for the fix in the composer without sending it. Read-only is an instruction to the agent and not a sandbox, so the confirm marks a change in what the agent is asked to do.
 

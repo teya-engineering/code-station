@@ -678,6 +678,16 @@ struct SessionView: View {
         }
     }
 
+    // From a diagnosis in the Chat transcript to its report, which lives on the
+    // Troubleshoot tab. Only a case has one.
+    var openDiagnosis: DiagnosisOpen? {
+        guard store.session(sessionID)?.isTroubleshooting == true else { return nil }
+        return DiagnosisOpen(sessionID: sessionID) { [sessionID] in
+            TroubleshootDesk.of(sessionID).step = .diagnosis
+            tab = .troubleshoot
+        }
+    }
+
     // The app a folder opens in comes up over the window, and a copy shows nothing at
     // all, so the note is all the window itself shows of the click.
     func showRailNote(_ text: String, icon: String = "arrow.up.forward.app") {
@@ -918,10 +928,15 @@ struct SessionView: View {
         }
         // Nothing has been said until the first message is dated.
         let isNew = conversation.summary.lastMessageAt == nil
+        // Only a case at rest is asked, so a transcript is not read on every token.
+        let diagnosed = isTroubleshooting && tone == .idle
+            && store.session(sessionID)?.troubleshootHandedOffAt == nil
+            && TroubleshootEvidence.diagnosis(in: store.messages(of: sessionID)) != nil
         return SessionStateReading(tone: tone,
                             since: isNew && tone != .running ? nil : since,
                             ticks: tone == .running || waitingSince != nil,
                             diagnosing: isTroubleshooting,
+                            diagnosed: diagnosed,
                             completionActivity: runner.rowActivity(sessionID, live: conversation.id),
                             isNew: isNew)
     }

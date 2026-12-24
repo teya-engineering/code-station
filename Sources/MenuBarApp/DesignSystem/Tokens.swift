@@ -335,6 +335,30 @@ enum CaseMetrics {
     static let stepNumber: CGFloat = 22
     static let sureBar = CGSize(width: 22, height: 6)
     static let popover: CGFloat = 320
+    // The card that says how a run ended: its mark, the ring round a mark that is not a
+    // seal, the mark on the one row the card folds to, that row, the column its actions
+    // keep, how wide its words run and the bars of its small meter.
+    static let endingMark: CGFloat = 44
+    static let endingMarkLine: CGFloat = 1.5
+    static let endingMarkSmall: CGFloat = 20
+    static let endingRow: CGFloat = 44
+    static let endingActions: CGFloat = 172
+    static let endingProse: CGFloat = 760
+    static let endingSureBar = CGSize(width: 13, height: 5)
+    // How much of the card may still show at the top of the board once it counts as
+    // scrolled away.
+    static let endingPeek: CGFloat = 30
+    // The seal: how many scallops run round its edge, how far each one's centre stands
+    // from the middle and how big it is, as shares of the seal's size, the weight of its
+    // edge and of its tick, how small it starts when it lands and how far the ring it
+    // sends out spreads.
+    static let sealScallops = 12
+    static let sealReach: CGFloat = 0.414
+    static let sealScallop: CGFloat = 0.127
+    static let sealEdge: CGFloat = 1.6
+    static let sealTick: CGFloat = 0.068
+    static let sealLanding: CGFloat = 0.78
+    static let sealRing: CGFloat = 1.7
 }
 
 // A page of a swarm's room, such as its brief or its handover: the widest it runs and its

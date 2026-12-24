@@ -349,15 +349,8 @@ struct TroubleshootDiagnosisPage: View {
             if let confidence = diagnosis.confidence {
                 Hairline()
                 HStack(alignment: .top, spacing: Space.md) {
-                    HStack(spacing: Space.xxs) {
-                        ForEach(1...3, id: \.self) { bar in
-                            Capsule()
-                                .fill(bar <= confidence.rawValue ? Theme.accent : Theme.field)
-                                .frame(width: CaseMetrics.sureBar.width, height: CaseMetrics.sureBar.height)
-                        }
-                    }
-                    .padding(.top, Space.xs)
-                    .accessibilityHidden(true)
+                    SureMeter(level: confidence.rawValue)
+                        .padding(.top, Space.xs)
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         Text("How sure: \(confidence.word.lowercased()).")
                             .font(Typography.body.weight(.semibold))

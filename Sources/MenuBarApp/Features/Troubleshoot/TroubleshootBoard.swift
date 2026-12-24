@@ -2,8 +2,9 @@ import SwiftUI
 import StationCore
 
 // The second step of a case: what happened on one line of time, the leads the agent is
-// following, and the evidence under whichever lead is picked. Everything on it is read off
-// the transcript, so the board fills as the agent works and never says more than the
+// following, and the evidence under whichever lead is picked. Once the agent is no longer
+// working, a card at the top says how the run ended. Everything on it is read off the
+// transcript, so the board fills as the agent works and never says more than the
 // conversation does.
 struct TroubleshootBoard: View {
     @Environment(ProjectStore.self) private var store
@@ -13,10 +14,29 @@ struct TroubleshootBoard: View {
     let session: ChatSession
     let found: TroubleshootCase
     @Bindable var desk: TroubleshootDesk
+    // How the run ended, for the card at the top. Nil while the agent works.
+    var ending: TroubleshootEnding? = nil
+    // The ending has only just happened, so its card lands instead of simply being there.
+    var endingIsFresh = false
     // Puts words in the conversation's field: the text, and whether it goes in as a quote.
     let ask: (String, Bool) -> Void
     // Sends the agent a message straight away, with the note that says so.
     let tell: (String, String) -> Void
+    var chooseEnding: (TroubleshootEndingCard.Choice) -> Void = { _ in }
+    // Told whether the card is out of the reader's sight, which is when the band has to
+    // offer what the card offers.
+    var endingAway: (Bool) -> Void = { _ in }
+    // Told when an ending arrives out of the reader's sight.
+    var endingWaits: (TroubleshootEnding) -> Void = { _ in }
+
+    // Where the card stands against the reader's place on the board.
+    @State private var place = TroubleshootEndingPlace()
+    @State private var endingHeight: CGFloat = 0
+    @State private var scroll = Scroll()
+
+    // How far the board is scrolled. Kept out of the view's state, so scrolling does not
+    // draw the board again.
+    private final class Scroll { var offset: CGFloat = 0 }
 
     @State private var width: CGFloat = 0
     @State private var showsWhy = false
@@ -49,30 +69,83 @@ struct TroubleshootBoard: View {
     var body: some View {
         let lead = pickedLead
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
-                timelineCard(lead)
-                if width >= CaseMetrics.columns {
-                    HStack(alignment: .top, spacing: Space.xl) {
-                        leadsColumn(lead).frame(width: CaseMetrics.leadsWidth)
+            VStack(alignment: .leading, spacing: 0) {
+                endingSlot
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    timelineCard(lead)
+                    if width >= CaseMetrics.columns {
+                        HStack(alignment: .top, spacing: Space.xl) {
+                            leadsColumn(lead).frame(width: CaseMetrics.leadsWidth)
+                            evidenceColumn(lead)
+                        }
+                    } else {
+                        leadsColumn(lead)
                         evidenceColumn(lead)
                     }
-                } else {
-                    leadsColumn(lead)
-                    evidenceColumn(lead)
                 }
             }
             .frame(maxWidth: CaseMetrics.reportWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(Space.xxxl)
             .padding(.bottom, FloatingConversationLayout.minimizedListGutter)
+            .smoothlyResizes(when: EndingRoom(arrival: ending?.arrival, landing: place.landing,
+                                              held: place.held, pinned: place.pinned != nil))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, offset in
+            scroll.offset = offset
+            followReader()
+        }
+        .onChange(of: endingHeight) { followReader() }
+        .onChange(of: ending?.arrival) { old, new in
+            let unseen = place.arrived(new, replacing: old, fresh: endingIsFresh)
+            if unseen, let ending { endingWaits(ending) }
+        }
+        .onChange(of: place.away, initial: true) { _, away in endingAway(away) }
         // A drawing's own "ask" button sends at once, and the answer lands in the
         // conversation, which may be put away. The note is the trace the click leaves.
         .environment(\.askAgent, AgentAsk(sessionID: session.id) { text in
             tell(text, "Asked the agent. The answer will show up in the conversation.")
         })
+    }
+
+    // MARK: - How the run ended
+
+    // What the room the card takes depends on, so the board opens and closes that room
+    // in one movement.
+    private struct EndingRoom: Equatable {
+        let arrival: TroubleshootEnding.Arrival?
+        let landing: Int?
+        let held: Bool
+        let pinned: Bool
+    }
+
+    // The card and the gap under it, as one part, so the rest of the board does not move
+    // when there is no card.
+    private var endingSlot: some View {
+        VStack(spacing: 0) {
+            if let ending, !place.held {
+                TroubleshootEndingCard(ending: ending, landing: place.landing, choose: chooseEnding)
+                    .padding(.bottom, Space.xl)
+                    .id(place.landing)
+                    .transition(.unfold(reduceMotion: reduceMotion))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: place.pinned, alignment: .top)
+        // A card that outgrows the room held for it is cut there. Left alone otherwise,
+        // so a card settling into place is not cut at its own edge.
+        .clipShape(Rectangle().inset(by: place.pinned == nil ? -Space.xxxl : 0))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { endingHeight = $0 }
+    }
+
+    // Scrolling reports far more often than the card's standing changes, so the board is
+    // only drawn again when it does.
+    private func followReader() {
+        var next = place
+        next.follow(offset: scroll.offset, height: endingHeight)
+        if next != place { place = next }
     }
 
     // MARK: - Timeline

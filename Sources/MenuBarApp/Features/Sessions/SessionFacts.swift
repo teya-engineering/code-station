@@ -191,12 +191,16 @@ struct SessionStateReading: Equatable {
     // A diagnosis runs like any other turn, but naming it is what tells the reader the
     // brief landed and the agent is working through it.
     var diagnosing = false
+    // A case at rest with its diagnosis written and the fix not yet handed to Chat. The
+    // work it was opened for is done, which "idle" would not say.
+    var diagnosed = false
     var completionActivity: SessionCompletionActivity?
     var isNew = false
 
     var word: String {
         if isNew && tone == .idle { return "NEW SESSION" }
         if diagnosing && tone == .running && completionActivity == nil { return "DIAGNOSING" }
+        if diagnosed && tone == .idle && completionActivity == nil { return "DIAGNOSED" }
         return tone.word(completionActivity: completionActivity)
     }
 

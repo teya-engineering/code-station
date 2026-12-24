@@ -608,3 +608,315 @@ private struct LaneLine: Shape {
         return path
     }
 }
+
+// MARK: - How a run ended
+
+// Why work on a case is at rest: it has its answer, the agent wants something from the
+// person, the run broke, or the person stopped it themselves, which is said quietly. The
+// tone tints the ending card. Each one also has a mark and words of its own, so the
+// reason never rests on colour.
+enum CaseEndingTone: Equatable {
+    case found, needsYou, failed, quiet
+
+    // The rail down the card and the ring round its mark.
+    var mark: Color {
+        switch self {
+        case .found: Theme.dotOn
+        case .needsYou: Theme.attention
+        case .failed: Theme.deletion
+        case .quiet: Theme.dotOff
+        }
+    }
+
+    // The bar beside words quoted on the card.
+    var quoteRule: Color { mark.opacity(0.55) }
+
+    var ink: Color {
+        switch self {
+        case .found: Theme.accent
+        case .needsYou: ConcernTone.choice.ink
+        case .failed: ConcernTone.failed.ink
+        case .quiet: Color.secondary
+        }
+    }
+
+    // Fades across the card from its leading edge.
+    var wash: Color {
+        switch self {
+        case .found: Theme.selectionWash
+        case .needsYou: ConcernTone.choice.wash
+        case .failed: ConcernTone.failed.wash
+        case .quiet: Color.clear
+        }
+    }
+
+    var edge: Color {
+        switch self {
+        case .found: Theme.accent.opacity(0.3)
+        case .needsYou: ConcernTone.choice.edge
+        case .failed: ConcernTone.failed.edge
+        case .quiet: Theme.border
+        }
+    }
+}
+
+// The mark on an ending card. A case with its answer wears a seal: a scalloped disc with
+// a tick. Any other ending wears its symbol on a disc ringed in the tone. A new value of
+// `landing` plays the mark in once: the seal's edge draws round, its fill lands inside
+// and the tick is drawn last, while a disc just lands. Nil draws the mark at rest, and so
+// does Reduce Motion. The mark is only shapes, so it may scale, but never from nothing.
+struct CaseEndingMark: View {
+    // Left nil for the seal.
+    var symbol: String? = nil
+    var tone: CaseEndingTone = .found
+    var size: CGFloat = CaseMetrics.endingMark
+    var landing: Int? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var landed: Bool
+    @State private var rings: Int?
+
+    init(symbol: String? = nil, tone: CaseEndingTone = .found, size: CGFloat = CaseMetrics.endingMark,
+         landing: Int? = nil) {
+        self.symbol = symbol
+        self.tone = tone
+        self.size = size
+        self.landing = landing
+        // A mark that arrives landing starts out unseen, so it is never drawn whole first.
+        _landed = State(initialValue: landing == nil)
+    }
+
+    var body: some View {
+        let shown = landed || reduceMotion
+        Group {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.4, weight: .semibold))
+                    .foregroundStyle(tone.ink)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(tone.mark.opacity(0.13)))
+                    .overlay(Circle().strokeBorder(tone.mark.opacity(0.7), lineWidth: CaseMetrics.endingMarkLine))
+                    .scaleEffect(shown ? 1 : CaseMetrics.sealLanding)
+                    .opacity(shown ? 1 : 0)
+                    .motion(Motion.pop, value: landed)
+            } else {
+                ZStack {
+                    SealShape()
+                        .fill(tone.mark)
+                        .scaleEffect(shown ? 1 : CaseMetrics.sealLanding)
+                        .opacity(shown ? 1 : 0)
+                        .motion(Motion.pop.delay(Motion.drawDuration), value: landed)
+                    SealShape()
+                        .trim(from: 0, to: shown ? 1 : 0)
+                        .stroke(tone.mark, lineWidth: CaseMetrics.sealEdge)
+                        .motion(Motion.draw, value: landed)
+                    SealTick()
+                        .trim(from: 0, to: shown ? 1 : 0)
+                        .stroke(Theme.onFill, style: StrokeStyle(lineWidth: size * CaseMetrics.sealTick,
+                                                                 lineCap: .round, lineJoin: .round))
+                        .motion(Motion.draw.delay(Motion.drawDuration + Motion.popDuration / 2), value: landed)
+                }
+                .frame(width: size, height: size)
+                .landingRings(rings, colour: tone.mark, cornerRadius: size, reach: CaseMetrics.sealRing,
+                              single: true)
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: landing) {
+            guard landing != nil, !reduceMotion else {
+                landed = true
+                return
+            }
+            if landed {
+                // The same mark landing again starts from unseen, without playing backwards.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { landed = false }
+                await Task.yield()
+            }
+            landed = true
+            guard symbol == nil else { return }
+            try? await Task.sleep(for: .seconds(Motion.drawDuration + Motion.popDuration))
+            guard !Task.isCancelled else { return }
+            rings = (rings ?? 0) + 1
+        }
+    }
+}
+
+// A disc with a scalloped edge, started at the top so its outline draws round from there.
+private struct SealShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let reach = side * CaseMetrics.sealReach
+        let radius = side * CaseMetrics.sealScallop
+        let half = Double.pi / Double(CaseMetrics.sealScallops)
+        // Each scallop is an arc through two points on the rim, bulging outward.
+        let chord = reach * sin(half)
+        let inset = reach * cos(half) - (max(0, radius * radius - chord * chord)).squareRoot()
+        let sweep = asin(min(1, chord / radius))
+        var path = Path()
+        for index in 0..<CaseMetrics.sealScallops {
+            let middle = (Double(index) + 0.5) * 2 * half - .pi / 2
+            let centre = CGPoint(x: rect.midX + inset * cos(middle), y: rect.midY + inset * sin(middle))
+            path.addArc(center: centre, radius: radius, startAngle: .radians(middle - sweep),
+                        endAngle: .radians(middle + sweep), clockwise: false)
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct SealTick: Shape {
+    // The tick's three corners, as shares of the seal's size.
+    private static let corners = [CGPoint(x: 0.323, y: 0.516), CGPoint(x: 0.443, y: 0.636),
+                                  CGPoint(x: 0.677, y: 0.37)]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let points = Self.corners.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) }
+        path.move(to: points[0])
+        for point in points.dropFirst() { path.addLine(to: point) }
+        return path
+    }
+}
+
+// How a run on a case ended, at the top of its board: the mark that says why, the words,
+// and the one thing to do next in a column of its own at the far end. The tone tints the
+// rail, the edge and a wash that fades across the card. The mark keeps to the top, and
+// the actions keep their column while the words beside them wrap.
+struct CaseEndingCard<Mark: View, Content: View, Actions: View>: View {
+    let tone: CaseEndingTone
+    // What the region is called, which is the card's own title.
+    let label: String
+    @ViewBuilder var mark: Mark
+    @ViewBuilder var content: Content
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        HStack(spacing: Space.xl) {
+            Color.clear.frame(width: CaseMetrics.endingMark, height: CaseMetrics.endingMark)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: Space.md) { actions }
+                .frame(minWidth: CaseMetrics.endingActions)
+                .fixedSize()
+        }
+        .overlay(alignment: .topLeading) { mark }
+        .padding(.horizontal, Space.xxl)
+        .padding(.vertical, Space.xl)
+        .caseEndingSurface(tone)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+}
+
+// The same ending once it has been dealt with, as one row that opens it again: the small
+// mark, what it is, and the answer on one line. It gives the board its room back.
+struct CaseEndingRow: View {
+    let label: String
+    let title: String
+    var hint: String? = nil
+    let action: () -> Void
+
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.md) {
+                CaseEndingMark(size: CaseMetrics.endingMarkSmall)
+                Text(label)
+                    .font(Typography.label)
+                    .foregroundStyle(CaseEndingTone.found.ink)
+                    .fixedSize()
+                Text(title)
+                    .font(Font.serif(Typography.Size.wordmark))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(Typography.micro)
+                    .foregroundStyle(hovering ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
+                    .offset(x: hovering ? Space.xxs : 0)
+            }
+            .padding(.leading, Space.xl)
+            .padding(.trailing, Space.lg)
+            .frame(maxWidth: .infinity, minHeight: CaseMetrics.endingRow, alignment: .leading)
+            .caseEndingSurface(.found, inset: Space.md)
+            .overlay(FocusRingStroke(focused: focused, cornerRadius: Radius.card))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
+            .motion(Motion.hover, value: hovering)
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .hoverFill(cornerRadius: Radius.card)
+        .onPointerHover { hovering = $0 }
+        .appTooltip(hint)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(label)
+        .accessibilityHint(hint ?? "")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+private extension View {
+    // The card an ending stands on: the card colour, the tone's wash fading across it,
+    // its edge, and a rail down the leading edge held `inset` clear of the corners.
+    func caseEndingSurface(_ tone: CaseEndingTone, inset: CGFloat = Space.lg) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card)
+        return background {
+            shape.fill(Theme.card)
+            shape.fill(LinearGradient(stops: [.init(color: tone.wash, location: 0),
+                                              .init(color: tone.wash.opacity(0), location: 0.56)],
+                                      startPoint: .leading, endPoint: .trailing))
+        }
+        .overlay(shape.strokeBorder(Theme.border))
+        .overlay(shape.strokeBorder(tone == .quiet ? Color.clear : tone.edge))
+        .overlay(alignment: .leading) {
+            UnevenRoundedRectangle(bottomTrailingRadius: Space.xxs, topTrailingRadius: Space.xxs)
+                .fill(tone.mark)
+                .frame(width: CaseMetrics.rail)
+                .padding(.vertical, inset)
+        }
+    }
+}
+
+// One fact on an ending card: a small mark or symbol and a few words, kept on one line
+// so a run of them wraps between facts rather than inside one.
+struct CaseEndingFact<Mark: View>: View {
+    let text: Text
+    @ViewBuilder var mark: Mark
+
+    var body: some View {
+        HStack(spacing: Space.sm) {
+            mark
+            text
+                .font(Typography.detail)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// How sure a finding is, as three small bars: one lit is low, all three is high. Always
+// written beside it in words. The bars grow in from the leading edge when `landing`.
+struct SureMeter: View {
+    // From one to three.
+    let level: Int
+    var bar = CaseMetrics.sureBar
+    var landing = false
+
+    var body: some View {
+        HStack(spacing: Space.xxs) {
+            ForEach(1...3, id: \.self) { index in
+                Capsule()
+                    .fill(index <= level ? Theme.accent : Theme.field)
+                    .frame(width: bar.width, height: bar.height)
+                    .wipesIn(active: landing, after: Motion.stagger * Double(index))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

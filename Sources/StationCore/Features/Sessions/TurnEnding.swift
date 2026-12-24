@@ -22,6 +22,11 @@ package struct TurnEnding: Equatable, Sendable {
     // A seal meeting an ending this recent is seeing it happen, so it stamps itself in.
     // Anything older is being read back and is simply there.
     package func isFresh(now: Date = Date()) -> Bool {
-        (0..<2).contains(now.timeIntervalSince(ended))
+        Self.isFresh(ended, now: now)
+    }
+
+    // The same test for any moment a run came to rest at, such as a question being asked.
+    package static func isFresh(_ moment: Date, now: Date = Date()) -> Bool {
+        (0..<2).contains(now.timeIntervalSince(moment))
     }
 }

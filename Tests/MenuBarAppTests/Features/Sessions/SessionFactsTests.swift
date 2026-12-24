@@ -81,6 +81,16 @@ struct SessionFactsTests {
         #expect(SessionStateReading(tone: .running, diagnosing: true).spokenWord == "Diagnosing")
     }
 
+    @Test func namesACaseAtRestWithItsDiagnosis() {
+        let diagnosed = SessionStateReading(tone: .idle, diagnosing: true, diagnosed: true)
+        #expect(diagnosed.word == "DIAGNOSED")
+        #expect(diagnosed.spokenWord == "Diagnosed")
+        // A follow-up that runs, or one that needs the person, says so instead.
+        #expect(SessionStateReading(tone: .running, diagnosing: true, diagnosed: true).word == "DIAGNOSING")
+        #expect(SessionStateReading(tone: .needsYou, diagnosing: true, diagnosed: true).word == "NEEDS YOU")
+        #expect(SessionStateReading(tone: .waiting, diagnosing: true, diagnosed: true).word == "WAITING")
+    }
+
     @Test func namesCompletionWorkWithoutHidingAttentionOrWaiting() {
         for activity in [SessionCompletionActivity.title, .recap, .finishing] {
             let running = SessionStateReading(tone: .running, diagnosing: true,

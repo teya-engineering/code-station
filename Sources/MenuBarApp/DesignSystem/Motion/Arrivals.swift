@@ -26,6 +26,30 @@ fileprivate struct ArrivesInTurn: ViewModifier {
     }
 }
 
+// Words or a bar written out rather than shown: uncovered from the leading edge on the
+// curve a line draws on, after `delay`. With `active` off they are simply there, for a
+// part that only writes itself out when what holds it has just landed. Under Reduce
+// Motion they are simply there too.
+fileprivate struct WipesIn: ViewModifier {
+    let active: Bool
+    let delay: TimeInterval
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var written = false
+
+    func body(content: Content) -> some View {
+        let shown = written || reduceMotion || !active
+        content
+            .mask(alignment: .leading) {
+                Rectangle().frame(maxWidth: shown ? .infinity : 0)
+            }
+            .onAppear {
+                guard active, !written else { return }
+                withAnimation(Motion.ring.delay(delay)) { written = true }
+            }
+    }
+}
+
 // A wash of colour behind a reading that has just changed, fading off on
 // `Motion.washDuration`, so the eye finds what moved. Nothing plays when the reading
 // first appears, and nothing plays under Reduce Motion.
@@ -70,6 +94,10 @@ enum Arrivals {
 extension View {
     func arrivesInTurn(_ index: Int, active: Bool = true) -> some View {
         modifier(ArrivesInTurn(index: index, active: active))
+    }
+
+    func wipesIn(active: Bool = true, after delay: TimeInterval = 0) -> some View {
+        modifier(WipesIn(active: active, delay: delay))
     }
 
     func washes<Value: Equatable>(on value: Value, colour: Color = Theme.brand, strength: Double = 0.6,

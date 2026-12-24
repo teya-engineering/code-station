@@ -51,43 +51,87 @@ struct TranscriptLeadBlock: View, Equatable {
     }
 }
 
-// The diagnosis in place of the block that carried it: the cause and what it leads to. The
-// whole report, with its evidence and next steps, is the Diagnosis step of the case.
+// Opens the report a diagnosis in the conversation points to. Set where a case's
+// conversation is drawn. Compared by session, so handing a new one down on every redraw
+// does not redraw its readers.
+struct DiagnosisOpen: Equatable {
+    let sessionID: UUID
+    let open: () -> Void
+
+    func callAsFunction() { open() }
+
+    static func == (lhs: DiagnosisOpen, rhs: DiagnosisOpen) -> Bool { lhs.sessionID == rhs.sessionID }
+}
+
+extension EnvironmentValues {
+    @Entry var openDiagnosis: DiagnosisOpen? = nil
+}
+
+// The diagnosis in place of the block that carried it: the cause, what the report holds
+// and the way to it. It is a pointer and not a second copy, since the whole report, with
+// its evidence and next steps, is the Diagnosis step of the case.
 struct TranscriptDiagnosisBlock: View, Equatable {
     let segment: MessageSegment
+
+    @Environment(\.openDiagnosis) private var openDiagnosis
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.segment == rhs.segment }
 
     var body: some View {
         if segment.isOpen {
             EmptyView()
         } else if let diagnosis = TroubleshootDiagnosisSpec.parse(segment.text) {
+            let holds = Self.holds(diagnosis)
             VStack(alignment: .leading, spacing: Space.md) {
                 Text("DIAGNOSIS").capsText().foregroundStyle(Theme.accent)
                 Text(diagnosis.cause)
                     .scaledSerif(Typography.Size.title, .regular)
                     .fixedSize(horizontal: false, vertical: true)
-                if let detail = diagnosis.detail {
-                    Text(TroubleshootBriefPage.marked(detail))
-                        .scaledText(Typography.Size.body)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                let parts = [
-                    diagnosis.ruledOut.isEmpty ? nil : "\(diagnosis.ruledOut.count) ruled out",
-                    diagnosis.nextSteps.isEmpty ? nil : counted(diagnosis.nextSteps.count, "next step"),
-                    diagnosis.confidence.map { "how sure: \($0.word.lowercased())" },
-                ].compactMap { $0 }
-                if !parts.isEmpty {
-                    Text(parts.joined(separator: " · "))
-                        .scaledText(Typography.Size.caption)
-                        .foregroundStyle(.tertiary)
+                    .accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.lg) {
+                        if let holds { parts(holds).fixedSize() }
+                        Spacer(minLength: 0)
+                        readButton
+                    }
+                    VStack(alignment: .leading, spacing: Space.md) {
+                        if let holds { parts(holds) }
+                        readButton
+                    }
                 }
             }
             .padding(Space.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardSurface()
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Diagnosis")
         } else {
             TranscriptBlockFailure(message: "This diagnosis could not be read.")
+        }
+    }
+
+    // What the report holds beyond the cause, in one line.
+    static func holds(_ diagnosis: TroubleshootDiagnosisSpec) -> String? {
+        [
+            diagnosis.nextSteps.isEmpty ? nil : counted(diagnosis.nextSteps.count, "next step"),
+            diagnosis.ruledOut.isEmpty ? nil : "\(diagnosis.ruledOut.count) ruled out",
+            diagnosis.confidence.map { "how sure: \($0.word.lowercased())" },
+        ].compactMap { $0 }.joined(separator: ", ").nilIfBlank
+    }
+
+    private func parts(_ holds: String) -> some View {
+        Text(holds)
+            .scaledText(Typography.Size.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+    }
+
+    // Left out where there is no report to open, such as a transcript read on its own.
+    @ViewBuilder private var readButton: some View {
+        if let openDiagnosis {
+            ActionButton(title: "Read the diagnosis", tone: .green, height: ControlHeight.sm) {
+                openDiagnosis()
+            }
         }
     }
 }

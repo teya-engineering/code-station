@@ -66,6 +66,28 @@ struct FloatingConversationLayoutTests {
         #expect(FloatingConversationLayout.minimizedAccessibilityValue(.needsYou) == "Minimized, needs you")
         #expect(FloatingConversationLayout.minimizedAccessibilityValue(.idle) == "Minimized")
     }
+
+    @Test func aRestingLineSpeaksOnlyWhileNoTurnRuns() {
+        let line = FloatingConversationLayout.RestingLine(words: "Stopped by you")
+        let loud = FloatingConversationLayout.RestingLine(words: "Ended with an error", tone: .failed)
+
+        #expect(FloatingConversationLayout.minimizedLine(.idle, word: "Brewing", waited: nil, resting: line)
+                == "Stopped by you")
+        // A stopped or failed turn reads as needing the person, and the caller's line
+        // still says which it is.
+        #expect(FloatingConversationLayout.minimizedLine(.needsYou, word: "Brewing", waited: nil, resting: loud)
+                == "Ended with an error")
+        #expect(FloatingConversationLayout.minimizedAccessibilityValue(.idle, resting: line)
+                == "Minimized. Stopped by you")
+        // A turn that runs or waits always speaks for itself.
+        #expect(FloatingConversationLayout.minimizedLine(.running, word: "Brewing", waited: nil, resting: line)
+                == "Brewing…")
+        #expect(FloatingConversationLayout.minimizedLine(.waiting, word: "Brewing", waited: "12s", resting: line)
+                == "Waiting… 12s")
+        #expect(FloatingConversationLayout.minimizedAccessibilityValue(.running, resting: line)
+                == "Minimized, working")
+        #expect(FloatingConversationLayout.resting(line, for: .waiting) == nil)
+    }
 }
 
 @MainActor
