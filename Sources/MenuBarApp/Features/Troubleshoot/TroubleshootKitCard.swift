@@ -101,33 +101,18 @@ struct TroubleshootKitCard: View {
                 fromText(reading.environmentFromText)
                     .padding(.leading, CaseMetrics.mark + Space.md)
             }
-            VStack(alignment: .leading, spacing: Space.sm) {
-                FlowRow(spacing: Space.sm) {
-                    ChoicePill(title: "Any", selected: picked == nil, height: ControlHeight.sm) { setEnvironment(nil) }
-                    ForEach(environments) { environment in
-                        ChoicePill(title: environment.title, selected: picked == environment,
-                                   dot: environment.isDangerous ? Theme.attention : nil,
-                                   height: ControlHeight.sm) { setEnvironment(environment) }
-                    }
+            FlowRow(spacing: Space.sm) {
+                ChoicePill(title: "Any", selected: picked == nil, height: ControlHeight.sm) { setEnvironment(nil) }
+                ForEach(environments) { environment in
+                    ChoicePill(title: environment.title, selected: picked == environment,
+                               dot: environment.isDangerous ? Theme.attention : nil,
+                               height: ControlHeight.sm) { setEnvironment(environment) }
                 }
-                Text(whereNote(picked))
-                    .font(Typography.caption)
-                    .foregroundStyle(picked?.isDangerous == true ? AnyShapeStyle(Theme.plan) : AnyShapeStyle(.secondary))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .motion(Motion.reveal, value: picked)
             }
         }
         .padding(Space.card)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Where: \(picked?.title ?? "Any environment")")
-    }
-
-    private func whereNote(_ environment: TroubleshootEnvironment?) -> String {
-        guard let environment else { return "The agent works out where to look." }
-        return environment.isDangerous
-            ? "\(environment.title) is live, so the agent is told to only read."
-            : "The agent looks in \(environment.title) first."
     }
 
     private func setEnvironment(_ environment: TroubleshootEnvironment?) {
