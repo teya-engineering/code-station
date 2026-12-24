@@ -213,14 +213,18 @@ struct TroubleshootKitCard: View {
 
     private var sourcesBlock: some View {
         let enabled = brief.mcpServersEnabled
-        let ready = sources.filter(\.answers).count
-        let checking = sources.contains { $0.state == .checking }
-        let mark: CaseMark.State = !enabled ? .off
-            : sources.contains { !$0.goes } ? .attention
+        let off = Set(kit.leftOutServers)
+        let taken = sources.filter { !off.contains($0.name) }
+        let leftOut = sources.count - taken.count
+        let ready = taken.filter(\.answers).count
+        let checking = taken.contains { $0.state == .checking }
+        let mark: CaseMark.State = !enabled || (hasManagedServers && taken.isEmpty) ? .off
+            : taken.contains { !$0.goes } ? .attention
             : checking ? .checking : .settled
         let summary = !enabled ? "Not used"
             : !hasManagedServers ? "\(session.agent.title)’s own"
-            : "\(ready) of \(sources.count) ready"
+            : taken.isEmpty ? "All left out"
+            : "\(ready) of \(taken.count) ready" + (leftOut > 0 ? ", \(leftOut) left out" : "")
         return VStack(alignment: .leading, spacing: Space.md) {
             HStack(spacing: Space.md) {
                 label("Sources", mark: mark)
@@ -249,7 +253,7 @@ struct TroubleshootKitCard: View {
             } else {
                 VStack(spacing: Space.xxs) {
                     ForEach(sources) { source in
-                        sourceRow(source, enabled: enabled)
+                        sourceRow(source, enabled: enabled, leftOut: off.contains(source.name))
                     }
                 }
                 .opacity(enabled ? 1 : 0.55)
@@ -259,23 +263,44 @@ struct TroubleshootKitCard: View {
         .padding(Space.card)
     }
 
-    private func sourceRow(_ source: TroubleshootSource, enabled: Bool) -> some View {
-        let standing: CaseMark.State = switch source.state {
-        case .ready, .configured: .settled
-        case .checking, .signingIn: .checking
-        case .needsSignIn, .cantConnect, .notAdded: .attention
-        case .off: .off
-        }
-        let state: CaseMark.State = enabled ? standing : .off
-        return KitStatusRow(name: source.name,
-                            word: enabled ? source.word(for: session.agent) : "Not used",
-                            state: state) {
-            if enabled, source.canSignIn {
+    // Ticked servers go along. Unticking one leaves it out of this case and the next ones
+    // for the project, whatever state it is in.
+    private func sourceRow(_ source: TroubleshootSource, enabled: Bool, leftOut: Bool) -> some View {
+        let word = !enabled ? "Not used" : leftOut ? "Left out" : source.word(for: session.agent)
+        let wantsLook = enabled && !leftOut && !source.goes
+        return HStack(spacing: Space.md) {
+            Toggle(isOn: Binding(
+                get: { !leftOut },
+                set: { on in
+                    var off = Set(kit.leftOutServers)
+                    if on { off.remove(source.name) } else { off.insert(source.name) }
+                    kit.leftOutServers = off.sorted()
+                })) {
+                Text(source.name)
+                    .font(Typography.data)
+                    .foregroundStyle(leftOut ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .toggleStyle(.appCheckbox)
+            .disabled(!enabled)
+            Spacer(minLength: Space.sm)
+            Text(word)
+                .font(Typography.caption)
+                .foregroundStyle(wantsLook ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(.secondary))
+                .lineLimit(1)
+                .fixedSize()
+                .contentTransition(.opacity)
+            if enabled, !leftOut, source.canSignIn {
                 ActionButton(title: "Sign in", tone: .attentionOutlined, height: ControlHeight.sm) { signIn(source) }
                     .accessibilityLabel("Sign in to \(source.name)")
                     .transition(.fadeIn)
             }
         }
+        .frame(minHeight: ControlHeight.sm)
+        .motion(Motion.control, value: word)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(source.name), \(word)")
     }
 
     // MARK: Skills
@@ -413,6 +438,9 @@ struct TroubleshootSentKit: View {
                     }
                     ForEach(sent.sourcesLeftBehind, id: \.self) { name in
                         KitStatusRow(name: name, word: "Left behind", state: .off)
+                    }
+                    ForEach(sent.sourcesLeftOut ?? [], id: \.self) { name in
+                        KitStatusRow(name: name, word: "Left out", state: .off)
                     }
                 }
                 Hairline()

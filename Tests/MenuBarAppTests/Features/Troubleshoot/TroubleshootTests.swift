@@ -255,9 +255,42 @@ struct TroubleshootTests {
                 ]),
             defaults: SessionSettings()).arguments
 
-        let override = #"mcp_servers={"grafana-platform-prd"={enabled=false,command="/usr/bin/false"}}"#
-        #expect(arguments.contains(override))
+        // A whole-table override would drop the servers the session keeps, so each one
+        // turned off is set on its own.
+        #expect(arguments.contains("mcp_servers.grafana-platform-prd.enabled=false"))
+        #expect(!arguments.contains { $0.hasPrefix("mcp_servers={") })
         #expect(!arguments.contains { $0.contains("grafana-platform-dev") })
+    }
+
+    @Test func claudeDeniesEveryToolOfAServerTheSessionLeavesOut() {
+        let arguments = AgentLaunchConfiguration(
+            settings: SessionSettings(
+                mcpServersEnabled: true,
+                disabledMCPServers: [
+                    DisabledMCPServer(name: "grafana-platform-prd", transport: .stdio),
+                    DisabledMCPServer(name: "grafana-edge-dev", transport: .streamableHTTP),
+                ]),
+            defaults: SessionSettings(permissionMode: .acceptEdits)).arguments
+
+        #expect(pair(arguments, after: "--disallowedTools") == "mcp__grafana-edge-dev,mcp__grafana-platform-prd")
+        #expect(!arguments.contains("--strict-mcp-config"))
+
+        let none = AgentLaunchConfiguration(
+            settings: SessionSettings(mcpServersEnabled: true),
+            defaults: SessionSettings(permissionMode: .acceptEdits)).arguments
+        #expect(!none.contains("--disallowedTools"))
+    }
+
+    @Test func copilotTurnsOffOnlyTheServersTheSessionLeavesOut() {
+        let arguments = AgentLaunchConfiguration(
+            agent: .copilot,
+            settings: SessionSettings(
+                mcpServersEnabled: true,
+                disabledMCPServers: [DisabledMCPServer(name: "grafana-platform-prd", transport: .stdio)]),
+            defaults: SessionSettings()).copilotPermissions
+
+        #expect(pair(arguments, after: "--disable-mcp-server") == "grafana-platform-prd")
+        #expect(!arguments.contains("--disable-builtin-mcps"))
     }
 
     // A server the agent could not reach when the brief went is named, so the agent does

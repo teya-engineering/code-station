@@ -249,7 +249,9 @@ enum TroubleshootTold {
         } else {
             let going = sources.filter(\.goes)
             let behind = sources.filter { !$0.goes }.map { "`\($0.name)`" }
-            var text = going.isEmpty ? "No MCP server is ready." : "Use \(counted(going.count, "MCP server"))."
+            var text = sources.isEmpty ? "Use no MCP servers."
+                : going.isEmpty ? "No MCP server is ready."
+                : "Use \(counted(going.count, "MCP server"))."
             if !behind.isEmpty { text += " Leave \(listed(behind)) behind until \(behind.count == 1 ? "it is" : "they are") ready." }
             lines.append(Line(icon: "server.rack", text: text, tone: behind.isEmpty ? .plain : .attention))
         }

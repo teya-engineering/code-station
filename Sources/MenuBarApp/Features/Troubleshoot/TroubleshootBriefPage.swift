@@ -45,7 +45,10 @@ struct TroubleshootBriefPage: View {
     // a pass so the card, the told lines and the start all agree.
     private struct Reading {
         let place: TroubleshootBriefReading
+        // Every server on the card, the ones the person left out among them.
         let sources: [TroubleshootSource]
+        let taken: [TroubleshootSource]
+        let leftOut: [TroubleshootSource]
         let skills: [String]
         let told: [TroubleshootTold.Line]
         let readiness: TroubleshootReadiness
@@ -56,18 +59,22 @@ struct TroubleshootBriefPage: View {
         let place = TroubleshootBriefReading(brief: brief, kit: kit, environments: TroubleshootEnvironment.all)
         let sources = TroubleshootSource.all(for: session.agent, servers: configs.servers,
                                              claude: claude, codex: codex, copilot: copilot)
+        let off = Set(kit.leftOutServers)
+        let taken = sources.filter { !off.contains($0.name) }
+        let leftOut = sources.filter { off.contains($0.name) }
         let chosen = TroubleshootSkills.chosen(skills, for: session.agent, selected: Set(kit.skills))
         let told = TroubleshootTold.lines(
             environment: place.environment, timeWindow: place.timeWindow, problem: brief.problem,
-            skills: chosen, sources: sources, hasManagedServers: !configs.servers.isEmpty,
+            skills: chosen, sources: taken, hasManagedServers: !configs.servers.isEmpty,
             mcpServersEnabled: brief.mcpServersEnabled, agent: session.agent)
         let dictating = dictation?.isListening(dictationID) == true || dictation?.isPreparing(dictationID) == true
         let readiness = TroubleshootReadiness(.init(
             agent: session.agent, agentAvailable: runner.catalog.isAvailable(session.agent),
             dictating: dictating, hasProblem: !brief.problem.isBlank || !brief.attachments.isEmpty,
             starting: isStarting, busy: runner.state(sessionID).isBusy,
-            mcpServersEnabled: brief.mcpServersEnabled, sources: sources))
-        return Reading(place: place, sources: sources, skills: chosen, told: told, readiness: readiness)
+            mcpServersEnabled: brief.mcpServersEnabled, sources: taken))
+        return Reading(place: place, sources: sources, taken: taken, leftOut: leftOut,
+                       skills: chosen, told: told, readiness: readiness)
     }
 
     var body: some View {
@@ -294,9 +301,9 @@ struct TroubleshootBriefPage: View {
 
     // MARK: - Starting
 
-    // Three steps, each of which can stop the start: work out which servers to hide while
-    // MCP is off, save that onto the session, then send the brief. The session already
-    // exists, so a failure here leaves the page as it was rather than a half-made case.
+    // Three steps, each of which can stop the start: work out which servers to hide, save
+    // that onto the session, then send the brief. The session already exists, so a
+    // failure here leaves the page as it was rather than a half-made case.
     private func startDiagnosis(_ reading: Reading) {
         guard reading.readiness.canStart else { return }
         isStarting = true
@@ -306,12 +313,19 @@ struct TroubleshootBriefPage: View {
         let projects = store.checkoutProjects(for: session).compactMap { store.project($0.projectID) }
         let directory = store.workingDirectories(for: session).first
         // A server that is not ready is left behind rather than stopping the rest.
-        let going = enableMCPServers ? reading.sources.filter(\.goes).map(\.name) : []
-        let leftBehind = enableMCPServers ? reading.sources.filter { !$0.goes }.map(\.name) : []
+        let going = enableMCPServers ? reading.taken.filter(\.goes).map(\.name) : []
+        let leftBehind = enableMCPServers ? reading.taken.filter { !$0.goes }.map(\.name) : []
+        let leftOut = enableMCPServers ? reading.leftOut : []
+        // A server the agent does not have needs no switching off, and Codex refuses a
+        // switch for a server it has no entry for.
+        let switchedOff = Set(leftOut.filter { $0.state != .notAdded }.map(\.name))
+        let leftOutServers = configs.servers.filter { switchedOff.contains($0.name) }.map { server in
+            DisabledMCPServer(name: server.name, transport: server.isRemote ? .streamableHTTP : .stdio)
+        }
 
         Task {
             defer { isStarting = false }
-            var disabledServers: [DisabledMCPServer] = []
+            var disabledServers = leftOutServers
             // Kiro and OpenCode are only handed the servers the session allows, so with MCP
             // off they get none of the app's. Servers in their own configuration still load:
             // neither has a way to switch those off for one session.
@@ -344,6 +358,7 @@ struct TroubleshootBriefPage: View {
                 brief: TroubleshootSentBrief(
                     problem: sent.problem.trimmed, sentAt: .now, timeWindow: place.timeWindow.nilIfBlank,
                     skills: reading.skills, sources: going, sourcesLeftBehind: leftBehind,
+                    sourcesLeftOut: leftOut.map(\.name),
                     mcpServersEnabled: enableMCPServers, attachments: sent.attachments.map(\.name),
                     told: reading.told.map(\.text)))
 

@@ -363,7 +363,10 @@ package enum SecondOpinion {
         let model = reviewer.model.map { ["--model", $0] } ?? []
         switch reviewer.agent {
         case .claudeCode:
-            let denied = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
+            var denied = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
+            if let off = servers.flatMap({ AgentLaunchConfiguration.claudeDeniedServers($0.disabled) }) {
+                denied.append(off)
+            }
             // Streamed like the others, so its lane can say what it is reading. With MCP,
             // plan mode is what keeps it to read-only tools: it runs a tool its server
             // marks read-only and refuses any other.
@@ -378,7 +381,9 @@ package enum SecondOpinion {
             var arguments = ["exec", "--json", "--skip-git-repo-check",
                              "--sandbox", "read-only",
                              "-c", #"approval_policy="never""#]
-            if let override = AgentLaunchConfiguration.disabledMCPServersOverride(codexServers) {
+            if servers != nil {
+                arguments += AgentLaunchConfiguration.codexServersSwitchedOff(codexServers)
+            } else if let override = AgentLaunchConfiguration.disabledMCPServersOverride(codexServers) {
                 arguments += ["-c", override]
             }
             for name in servers?.codexServers ?? [] {

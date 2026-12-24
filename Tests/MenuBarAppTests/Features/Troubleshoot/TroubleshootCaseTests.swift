@@ -326,6 +326,14 @@ struct TroubleshootBriefReadingTests {
         ])
     }
 
+    // Servers the person leaves out are not passed in, so with every one left out the
+    // agent is told it has none rather than that none is ready.
+    @Test func leavingEveryServerOutIsSaidPlainly() {
+        #expect(told(sources: []).contains("Use no MCP servers."))
+        #expect(told(sources: [.init(name: "grafana-edge-prd", state: .needsSignIn)])
+            .contains("No MCP server is ready. Leave `grafana-edge-prd` behind until it is ready."))
+    }
+
     @Test func anEmptyKitIsSaidInWords() {
         #expect(told(mcp: false) == [
             "Only read. Work out which environment this is from the text and the evidence.",
@@ -467,6 +475,21 @@ struct TroubleshootKitTests {
 
         #expect(Preferences.troubleshootKit(for: payments, in: store) == kit)
         #expect(Preferences.troubleshootKit(for: ledger, in: store) == nil)
+    }
+
+    @Test func aKitKeepsTheServersLeftOut() {
+        let store = scratchDefaults()
+        let payments = UUID()
+        let kit = TroubleshootKit(leftOutServers: ["grafana-platform-dev"])
+        Preferences.setTroubleshootKit(kit, for: payments, in: store)
+        #expect(Preferences.troubleshootKit(for: payments, in: store)?.leftOutServers == ["grafana-platform-dev"])
+    }
+
+    // A kit saved before servers could be left out still loads, and takes every server.
+    @Test func anOlderKitTakesEveryServer() throws {
+        let json = #"{"skills":["grafana-mcp"],"mcpServersEnabled":true,"environment":"prd"}"#
+        let kit = try JSONDecoder().decode(TroubleshootKit.self, from: Data(json.utf8))
+        #expect(kit == TroubleshootKit(skills: ["grafana-mcp"], environment: "prd"))
     }
 
     @Test func theSentBriefAndTheHandOffSurvivePersistence() throws {

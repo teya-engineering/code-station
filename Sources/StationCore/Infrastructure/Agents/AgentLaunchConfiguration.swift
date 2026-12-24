@@ -110,6 +110,11 @@ package struct AgentLaunchConfiguration: Sendable {
                 arguments += ["--mcp-config", board]
             }
             if board != nil { arguments += ["--allowedTools", "mcp__\(SwarmBoardServer.serverName)"] }
+            // Claude has no flag to switch off one server, but a denied server prefix
+            // takes every tool of that server away, and keeps its sign-in as it is.
+            if settings.mcpServersEnabled != false, let denied = Self.claudeDeniedServers(settings.disabledMCPServers ?? []) {
+                arguments += ["--disallowedTools", denied]
+            }
             if !addDirectories.isEmpty { arguments += ["--add-dir"] + addDirectories }
             // Forking keeps each checkpoint's conversation intact for rewinding.
             if let resume { arguments += ["--resume", resume, "--fork-session"] }
@@ -167,8 +172,12 @@ package struct AgentLaunchConfiguration: Sendable {
             }
         }
         if let effort { arguments += ["-c", "model_reasoning_effort=\(Self.tomlQuoted(effort))"] }
-        if let override = Self.disabledMCPServersOverride(settings.disabledMCPServers ?? []) {
-            arguments += ["-c", override]
+        if settings.mcpServersEnabled == false {
+            if let override = Self.disabledMCPServersOverride(settings.disabledMCPServers ?? []) {
+                arguments += ["-c", override]
+            }
+        } else {
+            arguments += Self.codexServersSwitchedOff(settings.disabledMCPServers ?? [])
         }
         // A dotted key sets this one server and leaves the rest of the table alone, so it
         // goes after the override above rather than into it.
@@ -213,6 +222,20 @@ package struct AgentLaunchConfiguration: Sendable {
             .replacingOccurrences(of: "\r", with: "\\r")
             .replacingOccurrences(of: "\t", with: "\\t")
         return "\"\(escaped)\""
+    }
+
+    // "mcp__a,mcp__b", or nil when no server is kept off.
+    package static func claudeDeniedServers(_ servers: [DisabledMCPServer]) -> String? {
+        let names = servers.map(\.name).filter { !$0.isEmpty }.sorted()
+        return names.isEmpty ? nil : names.map { "mcp__\($0)" }.joined(separator: ",")
+    }
+
+    // Turns off some servers and keeps the rest. A dotted key sets one server and leaves
+    // the others alone, where the whole-table override below would drop the ones kept.
+    // Codex reads a dot in a key as a step into a table, so only plain names fit here.
+    package static func codexServersSwitchedOff(_ servers: [DisabledMCPServer]) -> [String] {
+        servers.map(\.name).filter(ServerName.isValid).sorted()
+            .flatMap { ["-c", "mcp_servers.\($0).enabled=false"] }
     }
 
     // A plugin-provided server may appear in `codex mcp list` without existing in

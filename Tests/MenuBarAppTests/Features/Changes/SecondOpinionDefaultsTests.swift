@@ -148,7 +148,8 @@ struct SecondOpinionDefaultsTests {
         let arguments = SecondOpinion.arguments(for: SecondOpinion.Reviewer(agent: .codex), prompt: "p",
                                                 codexServers: [DisabledMCPServer(name: "browser", transport: .stdio)],
                                                 servers: .init())
-        #expect(arguments.contains(#"mcp_servers={"browser"={enabled=false,command="/usr/bin/false"}}"#))
+        #expect(arguments.contains("mcp_servers.browser.enabled=false"))
+        #expect(!arguments.contains { $0.hasPrefix("mcp_servers={") })
         #expect(arguments.contains("read-only"))
     }
 
@@ -162,6 +163,23 @@ struct SecondOpinionDefaultsTests {
         #expect(arguments.contains(#"approval_policy="never""#))
         #expect(!SecondOpinion.arguments(for: SecondOpinion.Reviewer(agent: .codex), prompt: "p")
             .contains { $0.contains("default_tools_approval_mode") })
+    }
+
+    // A reviewer goes without the servers its session leaves out, and keeps the rest.
+    @Test func reviewersGoWithoutTheServersTheSessionLeavesOut() throws {
+        let access = try #require(SecondOpinion.ServerAccess.session(
+            SessionSettings(disabledMCPServers: [DisabledMCPServer(name: "grafana-platform-prd", transport: .stdio)]),
+            codexServers: ["grafana-platform-prd", "grafana-edge"]))
+
+        let claude = SecondOpinion.arguments(for: SecondOpinion.Reviewer(agent: .claudeCode), prompt: "p", servers: access)
+        let denied = try #require(claude.firstIndex(of: "--disallowedTools"))
+        #expect(claude[denied + 1].hasSuffix(",mcp__grafana-platform-prd"))
+
+        let codex = SecondOpinion.arguments(for: SecondOpinion.Reviewer(agent: .codex), prompt: "p",
+                                            codexServers: access.disabled, servers: access)
+        #expect(codex.contains("mcp_servers.grafana-platform-prd.enabled=false"))
+        #expect(!codex.contains { $0.hasPrefix("mcp_servers={") })
+        #expect(codex.contains(#"mcp_servers.grafana-edge.default_tools_approval_mode="writes""#))
     }
 
     @Test func codexServersTheSessionKeepsOffOrCannotNameAreLeftOut() {
