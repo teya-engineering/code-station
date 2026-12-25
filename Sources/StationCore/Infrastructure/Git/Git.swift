@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // The one way the app starts git. Every part of the app that runs git goes through this
 // runner, so they all behave the same way: same lookup, same environment, same pipe
@@ -111,18 +112,38 @@ package enum Git {
 
     // Git is slow enough on a big repo to be felt, so it runs on a serial background
     // queue rather than the main thread or an unbounded number of shared workers.
-    package static func offMain<T: Sendable>(lane: Lane = .background,
+    //
+    // A read that is replaced by a newer one is cancelled, but by then its work may sit in
+    // the queue in front of the newer read. A caller that passes `skipped` gets it back
+    // instead when its task was cancelled before the work's turn came, so the queue moves
+    // on to work someone still waits for.
+    package static func offMain<T: Sendable>(lane: Lane = .background, skipped: T? = nil,
                                      _ work: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { continuation in
-            let queue = switch lane {
-            case .interactive: interactiveQueue
-            case .background: backgroundQueue
-            case .slow: slowQueue
+        let cancelled = CancelFlag()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let queue = switch lane {
+                case .interactive: interactiveQueue
+                case .background: backgroundQueue
+                case .slow: slowQueue
+                }
+                queue.async {
+                    if let skipped, cancelled.isSet {
+                        continuation.resume(returning: skipped)
+                    } else {
+                        continuation.resume(returning: work())
+                    }
+                }
             }
-            queue.async {
-                continuation.resume(returning: work())
-            }
+        } onCancel: {
+            cancelled.set()
         }
+    }
+
+    private final class CancelFlag: Sendable {
+        private let value = Atomic<Bool>(false)
+        var isSet: Bool { value.load(ordering: .relaxed) }
+        func set() { value.store(true, ordering: .relaxed) }
     }
 
     // Git commands use blocking process and pipe calls. Serial queues keep those calls

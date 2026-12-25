@@ -82,7 +82,8 @@ final class ChangesModel {
     init(root: String, navigation: ChangesNavigationMemory,
          readSnapshot: @escaping (_ root: String, _ comparingToRemote: Bool, _ remoteRef: String?) async -> GitSnapshot = {
         await GitInspector.snapshot(at: $0, lane: .interactive, comparingToLastCommit: true,
-                                   findingRemoteBase: true, comparingToRemote: $1, remoteRef: $2)
+                                   findingRemoteBase: true, comparingToRemote: $1, remoteRef: $2,
+                                   skippingIfCancelled: true)
     }) {
         self.root = root
         self.navigation = navigation
