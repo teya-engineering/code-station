@@ -48,6 +48,9 @@ struct RemoveWhenEmptyBand: View {
                 .modifier(AnimatedHeight(height: isOn ? detailHeight : 0, alignment: .top))
                 .clipped()
                 .allowsHitTesting(isOn)
+                // Hidden is not enough: its day field could still take focus as focus
+                // moves through the window, and write its days back on the way out.
+                .disabled(!isOn)
                 .accessibilityHidden(!isOn)
         }
         .workspaceLifeBand()
@@ -138,6 +141,9 @@ struct WorkspaceLifeCard: View {
                 .modifier(AnimatedHeight(height: isOn ? detailHeight : 0, alignment: .top))
                 .clipped()
                 .allowsHitTesting(isOn)
+                // Hidden is not enough: its day field could still take focus as focus
+                // moves through the window, and write its days back on the way out.
+                .disabled(!isOn)
                 .accessibilityHidden(!isOn)
         }
         .motion(Motion.control, value: finalHour)

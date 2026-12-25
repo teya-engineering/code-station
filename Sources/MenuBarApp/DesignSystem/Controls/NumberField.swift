@@ -107,7 +107,11 @@ struct NumberField: View {
     private var clamped: Binding<Int> {
         Binding(
             get: { value },
-            set: { value = resolved($0) }
+            // The text field also commits when it loses focus, with nothing typed.
+            set: { candidate in
+                let next = resolved(candidate)
+                if next != value { value = next }
+            }
         )
     }
 

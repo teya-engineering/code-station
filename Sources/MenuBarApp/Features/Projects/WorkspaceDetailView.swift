@@ -938,7 +938,9 @@ struct WorkspaceDetailView: View {
         }
     }
 
+    // Only the switch turns the rule on. Days that arrive while it is off are dropped.
     private func setRemovalDays(_ days: Int, for workspace: ProjectWorkspace) {
+        guard workspace.removeWhenEmptyAfterDays != nil else { return }
         let wasPastWait = pastWait(workspace)
         withAnimation(reduceMotion ? nil : Motion.control) {
             store.removeWhenEmpty(workspace: workspace.id, afterDays: days)
