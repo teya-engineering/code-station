@@ -6,7 +6,9 @@ import Synchronization
 // An agent edits the user's real working tree, so this is the main safety net for
 // "what did the agent just change?". The inspections have to be accurate and must never
 // write: each one only reads, and GIT_OPTIONAL_LOCKS=0 keeps it from touching the index
-// lock while the user's own git is running in the same repo.
+// lock while the user's own git is running in the same repo. The one exception is
+// that a slow status asks `GitIndexRefresh` to save the file times git learned. That
+// runs later and on its own, and gives way to any lock it finds.
 //
 // Git is started through the runner in `Git`, which the types that do change a
 // repository share.
@@ -24,10 +26,14 @@ package enum GitInspector {
     package static func snapshot(at path: String, commandTimeout: TimeInterval? = nil,
                          lane: Git.Lane = .background, comparingToLastCommit: Bool = false,
                          findingRemoteBase: Bool = false, comparingToRemote: Bool = false,
-                         remoteRef: String? = nil, comparisonBase: GitCompareBase? = nil) async -> GitSnapshot {
+                         remoteRef: String? = nil, comparisonBase: GitCompareBase? = nil,
+                         skippingIfCancelled: Bool = false) async -> GitSnapshot {
         guard let tool = Git.tool() else { return .state(.gitMissing) }
         let url = URL(fileURLWithPath: path)
-        return await Git.offMain(lane: lane) {
+        // A caller that skips must check for cancellation before reading the answer,
+        // since a skipped read answers with a failure.
+        let skipped: GitSnapshot? = skippingIfCancelled ? .state(.failed("Cancelled")) : nil
+        return await Git.offMain(lane: lane, skipped: skipped) {
             snapshot(tool: tool,
                      url: url,
                      commandTimeout: commandTimeout,
@@ -103,10 +109,7 @@ package enum GitInspector {
             }
         }
 
-        // -uall lists untracked files one by one instead of collapsing whole directories,
-        // which is what we need for per-file counts.
-        let status = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall"], in: url,
-                             timeout: commandTimeout)
+        let status = readStatus(tool, in: url, timeout: commandTimeout)
         var local: [String: GitChange]
         do {
             local = try statusByPath(status)
@@ -155,6 +158,16 @@ package enum GitInspector {
             snapshot.comparedToRemote = true
         }
         return snapshot
+    }
+
+    // -uall lists untracked files one by one instead of collapsing whole directories,
+    // which is what we need for per-file counts. Every status goes through here, since a
+    // slow one is the sign the index needs its file times saved.
+    private static func readStatus(_ tool: Git.Tool, in url: URL, timeout: TimeInterval? = nil) -> Git.Output {
+        let started = ContinuousClock.now
+        let output = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall"], in: url, timeout: timeout)
+        if output.ok { GitIndexRefresh.shared.noteStatus(took: .now - started, at: url, tool: tool) }
+        return output
     }
 
     package typealias LineCount = (added: Int?, removed: Int?, binary: Bool)
@@ -334,7 +347,7 @@ package enum GitInspector {
             var isDirectory: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
             guard exists && isDirectory.boolValue else { return 0 }
-            let status = Git.run(tool, ["status", "--porcelain=v1", "-z", "-uall"], in: url)
+            let status = readStatus(tool, in: url)
             if status.ok {
                 guard !status.truncated else { return nil }
                 return Set(parseStatus(status.text).map(\.path)).count

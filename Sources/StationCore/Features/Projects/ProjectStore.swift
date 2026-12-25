@@ -246,8 +246,8 @@ package final class ProjectStore {
     package var selectedProjectID: UUID? {
         get { navigation.selectedProjectID }
         set {
-            // A hidden folder has no page of its own, so it is never the project the
-            // window falls back to when nothing else is selected.
+            // A plain folder's page opens only through selectProject, so a folder is
+            // never the project the window falls back to when nothing else is selected.
             navigation.selectedProjectID = folders.contains { $0.id == newValue } ? nil : newValue
         }
     }
@@ -421,11 +421,13 @@ package final class ProjectStore {
 
     // Choosing a project is different from opening a conversation. Keeping the two
     // actions separate leaves the project screen available until a session is chosen.
+    // A plain folder opens its page only when asked for by name like this. It has no
+    // sidebar row, so it is never revealed there.
     package func selectProject(_ id: UUID, revealingInSidebar: Bool = true) {
-        guard project(id) != nil else { return }
-        selectedProjectID = id
+        guard let project = project(id) else { return }
+        navigation.selectedProjectID = id
         selection = nil
-        navigation.revealProject(id, enabled: revealingInSidebar)
+        navigation.revealProject(id, enabled: revealingInSidebar && project.kind != .folder)
     }
 
     package func selectSession(_ id: UUID, destination: SessionDestination = .conversation,
@@ -837,12 +839,22 @@ package final class ProjectStore {
         }
     }
 
-    package func renameProject(_ id: UUID, to name: String) {
-        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
-        let trimmed = name.trimmed
-        guard !trimmed.isEmpty else { return }
-        projects[i].name = trimmed
+    // A plain folder has a page of its own too, so the edits made there reach it as well.
+    private func updateMember(_ id: UUID, _ change: (inout Project) -> Void) {
+        if let i = projects.firstIndex(where: { $0.id == id }) {
+            change(&projects[i])
+        } else if let i = folders.firstIndex(where: { $0.id == id }) {
+            change(&folders[i])
+        } else {
+            return
+        }
         scheduleIndexSave()
+    }
+
+    package func renameProject(_ id: UUID, to name: String) {
+        let trimmed = name.trimmed
+        guard !trimmed.isEmpty, project(id)?.name != trimmed else { return }
+        updateMember(id) { $0.name = trimmed }
     }
 
     package func setPinned(_ isPinned: Bool, forProject id: UUID) {
@@ -853,10 +865,8 @@ package final class ProjectStore {
     }
 
     package func setBaseBranch(_ ref: String?, forProject id: UUID) {
-        guard let i = projects.firstIndex(where: { $0.id == id }),
-              projects[i].baseBranch != ref else { return }
-        projects[i].baseBranch = ref
-        scheduleIndexSave()
+        guard let current = project(id), current.baseBranch != ref else { return }
+        updateMember(id) { $0.baseBranch = ref }
     }
 
     // Gives the project another day before its old sessions are offered for deletion or
@@ -882,9 +892,7 @@ package final class ProjectStore {
     }
 
     package func setSidebarAvatarIndex(_ index: Int, forProject id: UUID) {
-        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
-        projects[i].sidebarAvatarIndex = index
-        scheduleIndexSave()
+        updateMember(id) { $0.sidebarAvatarIndex = index }
     }
 
     // MARK: - Workspaces

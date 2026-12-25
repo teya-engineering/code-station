@@ -354,7 +354,7 @@ struct WorkspaceDetailView: View {
         }
         .buttonStyle(.plain)
         .hoverLift()
-        .appTooltip("\(project.name) is the working directory here. \(project.kind == .folder ? "Show it in Finder." : "Open it.")")
+        .appTooltip("\(project.name) is the working directory here. Open it.")
     }
 
     // One word for the whole workspace: what the chips on the rows below add up to.
@@ -538,7 +538,7 @@ struct WorkspaceDetailView: View {
         .appContextMenu { projectMenu(project, workspace: workspace, isLead: isLead) }
         .motion(Motion.hover, value: hoveredProjectID)
         .onPointerHover { hovering(project, $0) }
-        .appTooltip(openHint(project))
+        .appTooltip("Open \(project.name)")
         .padding(.horizontal, -Space.sm)
     }
 
@@ -609,14 +609,8 @@ struct WorkspaceDetailView: View {
 
     // Leaving a workspace for one of its projects means leaving the rail's place in the
     // list as well, so the project screen opens with its row scrolled into view.
-    // A plain folder has no page of its own to open, so it is shown in Finder instead.
     private func open(_ project: Project) {
-        guard project.kind == .project else { reveal(project); return }
         store.selectProject(project.id, revealingInSidebar: true)
-    }
-
-    private func openHint(_ project: Project) -> String {
-        project.kind == .folder ? "Show \(project.name) in Finder" : "Open \(project.name)"
     }
 
     // Answers "is this project on main and up to date?" at a glance, next to the name.
@@ -808,9 +802,10 @@ struct WorkspaceDetailView: View {
 
     private func projectMenu(_ project: Project, workspace: ProjectWorkspace,
                              isLead: Bool) -> [MenuEntry] {
-        var entries: [MenuEntry] = project.kind == .folder
-            ? [.item("Add to projects") { store.addProject(at: project.url) }]
-            : [.item("Open project") { open(project) }]
+        var entries: [MenuEntry] = [.item(project.kind == .folder ? "Open folder" : "Open project") { open(project) }]
+        if project.kind == .folder {
+            entries.append(.item("Add to projects") { store.addProject(at: project.url) })
+        }
         entries.append(.item("Reveal in Finder") { reveal(project) })
         if isLead {
             entries.append(.item("Work in the workspace's own folder") {
