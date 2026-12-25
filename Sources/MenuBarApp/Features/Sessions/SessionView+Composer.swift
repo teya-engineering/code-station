@@ -94,9 +94,10 @@ extension SessionView {
                 SessionRunSettingsControls(sessionID: sessionID, wraps: true, takesShortcuts: true)
             }
 
-            // Ad-hoc tasks run in a private folder the app made for one prompt, so there
-            // is nothing there worth saving a command against.
-            if project.kind == .project {
+            // Ad-hoc tasks and a workspace's own home run in a folder the app made, so
+            // there is nothing there worth saving a command against. A plain folder a
+            // workspace leads with is real code, the same as a project.
+            if project.kind.joinsWorkspaces {
                 SessionRunButton(session: session, availableWidth: composerBarWidth,
                                  edit: { shortcutEditor = $0 })
             }
