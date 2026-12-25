@@ -161,7 +161,7 @@ struct ProjectDetailView: View {
                 .disabled(missing)
                 .opacity(missing ? 0.4 : 1)
 
-                if importableCount > 0 {
+                if importableCount > 0 && !isFolder(project) {
                     ActionButton(title: "Import sessions", tone: .outlined, size: Typography.Size.detail,
                                  icon: "square.and.arrow.down") {
                         requestSessionImport(project)
@@ -170,10 +170,12 @@ struct ProjectDetailView: View {
                     .help("Bring in \(counted(importableCount, "session")) the agents ran in this folder")
                 }
 
-                ActionButton(title: "New session", tone: .green, size: Typography.Size.detail) {
-                    requestNewSession(in: project)
+                if !isFolder(project) {
+                    ActionButton(title: "New session", tone: .green, size: Typography.Size.detail) {
+                        requestNewSession(in: project)
+                    }
+                    .disabled(missing)
                 }
-                .disabled(missing)
             }
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
@@ -484,9 +486,24 @@ struct ProjectDetailView: View {
                 .arrivesInTurn(1)
             projectCard(project)
                 .arrivesInTurn(2)
-            removalCard(project, sessions: available)
-                .arrivesInTurn(3)
+            Group {
+                if isFolder(project) {
+                    folderCard(project)
+                } else {
+                    removalCard(project, sessions: available)
+                }
+            }
+            .transition(.fadeIn)
+            .arrivesInTurn(3)
         }
+        .motion(Motion.reveal, value: project.kind)
+    }
+
+    // A plain folder that a workspace holds without it being a project. It has no
+    // sidebar row and no sessions of its own, so the page only reads it and offers to
+    // make it a project. It keeps its id, so its workspaces carry on unchanged.
+    private func isFolder(_ project: Project) -> Bool {
+        project.kind == .folder
     }
 
     // MARK: - Rail
@@ -590,8 +607,10 @@ struct ProjectDetailView: View {
                     baseFact(project)
                         .transition(.fadeIn)
                 }
-                Hairline()
-                cleanupFact(project)
+                if !isFolder(project) {
+                    Hairline()
+                    cleanupFact(project)
+                }
             }
             .motion(Motion.reveal, value: showsBase)
         }
@@ -644,12 +663,32 @@ struct ProjectDetailView: View {
         }
     }
 
+    private func folderCard(_ project: Project) -> some View {
+        RailCard(title: "Plain folder") {
+            HStack(alignment: .center, spacing: Space.lg) {
+                Text("It has no row in the sidebar and is forgotten once no workspace holds it.")
+                    .font(Typography.detail)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                ActionButton(title: "Add to projects", tone: .outlined, size: Typography.Size.detail) {
+                    guard store.addProject(at: project.url) != nil else { return }
+                    store.selectProject(project.id)
+                    note.show("Added \(project.name) to projects", icon: "plus")
+                }
+                .fixedSize()
+                .disabled(store.isMissing(project))
+                .accessibilityLabel("Add \(project.name) to projects")
+            }
+        }
+    }
+
     // The sidebar keeps its own Rename…, which edits the row in place. Here the header is
     // the field, and the sidebar row glows so the eye finds where the name changed too.
     private func rename(_ project: Project, to name: String) {
         let old = project.name
         store.renameProject(project.id, to: name)
-        store.navigation.sidebarHighlight = project.id
+        if !isFolder(project) { store.navigation.sidebarHighlight = project.id }
         note.show("Renamed to \(name)", icon: "pencil",
                   action: HeaderNote.Action(title: "Undo") {
                       store.renameProject(project.id, to: old)
@@ -714,22 +753,27 @@ struct ProjectDetailView: View {
         VStack(alignment: .leading, spacing: Space.md) {
             Text("No sessions yet")
                 .font(Typography.body.weight(.semibold))
-            Text("Start a session when you are ready to work in this project.")
+            Text(isFolder(project)
+                 ? "Sessions that use this folder live in its workspaces. Add it to projects to start sessions here on its own."
+                 : "Start a session when you are ready to work in this project.")
                 .font(Typography.body)
                 .foregroundStyle(.secondary)
-            HStack(spacing: Space.lg) {
-                ActionButton(title: "Start a new session", tone: .green) {
-                    requestNewSession(in: project)
-                }
-                .disabled(store.isMissing(project))
-                if importableCount > 0 {
-                    InlineLink(title: "Import \(importableCount) existing sessions") {
-                        requestSessionImport(project)
+                .fixedSize(horizontal: false, vertical: true)
+            if !isFolder(project) {
+                HStack(spacing: Space.lg) {
+                    ActionButton(title: "Start a new session", tone: .green) {
+                        requestNewSession(in: project)
                     }
                     .disabled(store.isMissing(project))
+                    if importableCount > 0 {
+                        InlineLink(title: "Import \(importableCount) existing sessions") {
+                            requestSessionImport(project)
+                        }
+                        .disabled(store.isMissing(project))
+                    }
                 }
+                .padding(.top, Space.xxs)
             }
-            .padding(.top, Space.xxs)
         }
         .padding(Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)

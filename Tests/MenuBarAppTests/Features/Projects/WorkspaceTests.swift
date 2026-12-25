@@ -395,6 +395,42 @@ struct WorkspaceTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
+    // A plain folder opens its page from its workspace, but it has no sidebar row to
+    // reveal and is never the page the window falls back to.
+    @Test func aPlainFolderOpensItsPageWithoutASidebarRow() throws {
+        let url = scratch.path("omnicorp")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let folder = try #require(store.addFolder(at: url))
+        _ = try #require(store.addWorkspace(name: "Omnicorp", projectIDs: [folder.id],
+                                            leadProjectID: folder.id))
+
+        store.selectProject(folder.id)
+
+        #expect(store.selectedProject?.id == folder.id)
+        #expect(store.navigation.projectToReveal == nil)
+        #expect(store.navigation.sidebarHighlight == nil)
+
+        store.selectedProjectID = folder.id
+        #expect(store.selectedProjectID == nil)
+    }
+
+    @Test func aPlainFolderTakesTheEditsMadeOnItsPage() throws {
+        let url = scratch.path("omnicorp")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let folder = try #require(store.addFolder(at: url))
+
+        store.renameProject(folder.id, to: "Omnicorp")
+        store.setBaseBranch("upstream/main", forProject: folder.id)
+        store.setSidebarAvatarIndex(3, forProject: folder.id)
+
+        let edited = try #require(store.project(folder.id))
+        #expect(edited.name == "Omnicorp")
+        #expect(edited.baseBranch == "upstream/main")
+        #expect(edited.sidebarAvatarIndex == 3)
+        #expect(edited.kind == .folder)
+        #expect(store.projects.isEmpty)
+    }
+
     @Test func aFolderNothingUsesIsForgotten() throws {
         let url = scratch.path("notes")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
