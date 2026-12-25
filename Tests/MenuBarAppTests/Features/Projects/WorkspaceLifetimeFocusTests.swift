@@ -25,6 +25,7 @@ struct WorkspaceLifetimeFocusTests {
             .environment(DialogPresenter())
             .environment(TerminalStore())
             .environment(WorkingTreeWatch(inspect: { _ in 0 }))
+            .environment(ShortcutStore(storageURL: scratch.path("shortcuts.json")))
             .environment(settings)
             .appOverlays()
         let hosting = NSHostingController(rootView: view)

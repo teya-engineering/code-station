@@ -84,18 +84,18 @@ package struct ShortcutRun: Hashable, Sendable {
     }
 }
 
-// The screen an output drawer is docked on. A project overview and each session in it are
-// separate screens, so each one remembers the run it is showing.
+// The screen an output drawer is docked on. A project overview, a workspace overview and
+// each session are separate screens, so each one remembers the run it is showing.
 package enum ShortcutScope: Hashable {
     case project(UUID)
+    case workspace(UUID)
     case session(UUID)
 
-    // A workspace screen has no shortcut chips, so nothing is ever filed under one.
-    package init?(_ owner: RemovedOwner) {
+    package init(_ owner: RemovedOwner) {
         switch owner {
         case .project(let id): self = .project(id)
+        case .workspace(let id): self = .workspace(id)
         case .session(let id): self = .session(id)
-        case .workspace: return nil
         }
     }
 }

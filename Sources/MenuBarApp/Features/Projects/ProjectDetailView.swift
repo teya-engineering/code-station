@@ -303,11 +303,11 @@ struct ProjectDetailView: View {
         return short == "now" ? "JUST NOW" : "\(short.uppercased()) AGO"
     }
 
-    // The commands available to this project, collapsed to a count and a menu. They are
-    // worth a whole row of chips in a session, where running the tests is part of the
-    // work in front of you; here they are one more thing the folder has, so they take the
-    // room of one reading. A run happens in the project folder, since a project screen is
-    // not looking at any one worktree.
+    // The commands available to this project, collapsed to a count and a menu. The
+    // Shortcuts card on the rail lists them in full, but the rail only shows on the
+    // Sessions tab, and the strip keeps them in reach from Changes and Explorer too. A
+    // run happens in the project folder, since a project screen is not looking at any
+    // one worktree.
     private func shortcutsControl(_ project: Project) -> some View {
         let saved = shortcuts.shortcuts(for: project.id).filter { $0.kind == .command }
         let running = shortcuts.runningCount(of: saved)
@@ -482,10 +482,12 @@ struct ProjectDetailView: View {
         } rail: {
             workspacesCard(project)
                 .arrivesInTurn(1)
-            projectCard(project)
+            shortcutsCard(project)
                 .arrivesInTurn(2)
-            removalCard(project, sessions: available)
+            projectCard(project)
                 .arrivesInTurn(3)
+            removalCard(project, sessions: available)
+                .arrivesInTurn(4)
         }
     }
 
@@ -567,6 +569,25 @@ struct ProjectDetailView: View {
         .hoverFill(cornerRadius: Radius.control)
         .padding(.horizontal, -Space.sm)
         .accessibilityLabel("Open \(workspace.name), where \(project.name) \(leads ? "leads" : "is attached")")
+    }
+
+    // A project screen is not looking at any one worktree, so commands run in the
+    // project folder.
+    private func shortcutsCard(_ project: Project) -> some View {
+        ShortcutsCard(
+            entries: shortcuts.shortcuts(for: project.id).map { shortcut in
+                ShortcutsCard.Entry(shortcut: shortcut,
+                                    run: ShortcutRun(shortcut.id,
+                                                     in: shortcut.directory(projectPath: project.path)))
+            },
+            scope: shortcutScope,
+            onNew: {
+                shortcutEditor = ShortcutEditorRequest(projectID: project.id, projectName: project.name)
+            },
+            onEdit: { shortcut in
+                shortcutEditor = ShortcutEditorRequest(shortcut: shortcut, projectName: project.name)
+            })
+            .disabled(store.isMissing(project))
     }
 
     // The facts that used to need a hover or a menu, each beside the action that changes it.

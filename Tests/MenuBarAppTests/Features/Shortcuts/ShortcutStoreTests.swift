@@ -332,12 +332,24 @@ struct ShortcutStoreTests {
         store.showOutput(ShortcutRun(id, in: FileManager.default.temporaryDirectory.path),
                          for: scope)
 
-        let owner = try #require(ShortcutScope(.session(sessionID)))
-        store.discard(owner)
+        store.discard(ShortcutScope(.session(sessionID)))
 
         #expect(store.output(for: scope) == nil)
-        // A workspace screen has no chips, so there is no scope to discard for one.
-        #expect(ShortcutScope(.workspace(UUID())) == nil)
+    }
+
+    // A workspace page docks its own drawer, apart from the drawers of its projects.
+    @Test func keepsAWorkspaceDrawerApartFromItsProjects() throws {
+        let store = emptyStore(url)
+        let id = try #require(store.add(name: "Build", text: "true"))
+        let workspaceID = UUID()
+        let run = ShortcutRun(id, in: FileManager.default.temporaryDirectory.path)
+        store.showOutput(run, for: .workspace(workspaceID))
+
+        #expect(store.output(for: .project(workspaceID)) == nil)
+        #expect(!store.hasOwnOrder(.workspace(workspaceID)))
+
+        store.discard(ShortcutScope(.workspace(workspaceID)))
+        #expect(store.output(for: .workspace(workspaceID)) == nil)
     }
 
     // An icon is what the chip is read by, so it has to survive the round trip to disk.

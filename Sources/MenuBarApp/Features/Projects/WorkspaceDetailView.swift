@@ -10,6 +10,7 @@ struct WorkspaceDetailView: View {
 
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
+    @Environment(ShortcutStore.self) private var shortcuts
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(TerminalStore.self) private var terminals
     @Environment(WorkingTreeWatch.self) private var workingTrees
@@ -19,6 +20,7 @@ struct WorkspaceDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var creatingSession: ProjectWorkspace?
+    @State private var shortcutEditor: ShortcutEditorRequest?
     @State private var terminalFocused = false
     // How each repository's checkout relates to the default branch and its remote, so
     // the rows can say which projects are on main and up to date. Filled in two passes:
@@ -49,6 +51,7 @@ struct WorkspaceDetailView: View {
     @State private var keptRipples = 0
     @FocusState private var lifeSwitchFocused: Bool
     private var terminalScope: TerminalScope { .workspace(workspaceID) }
+    private var shortcutScope: ShortcutScope { .workspace(workspaceID) }
 
     // The folder a shell opens in: the lead project, or a workspace's own folder while it
     // has no project at all.
@@ -66,6 +69,12 @@ struct WorkspaceDetailView: View {
                              && terminalDirectory(workspace) != nil) {
                     content(workspace)
                         .transition(.headerPage(reduceMotion: reduceMotion))
+                    if let openRun = shortcuts.output(for: shortcutScope) {
+                        ShortcutOutputDrawer(run: openRun) {
+                            shortcuts.showOutput(nil, for: shortcutScope)
+                        }
+                        .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
+                    }
                 }
                 if terminals.isOpen(terminalScope), let directory = terminalDirectory(workspace) {
                     TerminalDrawer(scope: terminalScope,
@@ -104,6 +113,12 @@ struct WorkspaceDetailView: View {
                     try? await Task.sleep(for: .seconds(Motion.ringDuration + Motion.ringGap + Motion.controlDuration))
                 }
                 ringed = false
+            }
+            .sheet(item: $shortcutEditor) { request in
+                ShortcutEditorView(request: request) { shortcut in
+                    shortcuts.saveShortcut(shortcut)
+                }
+                .appOverlays()
             }
             .sheet(item: $creatingSession) { workspace in
                 NewWorkspaceSessionView(workspace: workspace) { choice in
@@ -394,12 +409,47 @@ struct WorkspaceDetailView: View {
                 .arrivesInTurn(1)
             projects(workspace)
                 .arrivesInTurn(2)
-            removal(workspace, sessions: sessions)
+            shortcutsCard(workspace)
                 .arrivesInTurn(3)
+            removal(workspace, sessions: sessions)
+                .arrivesInTurn(4)
         }
     }
 
     private static let lifetimeSection = "lifetime"
+
+    // A shared shortcut shows once and runs where sessions here start: the lead, or the
+    // workspace's own folder when nothing leads. A project's own shortcut runs in that
+    // project, so with more than one project its row names which. The own folder is only
+    // read here, never made, since drawing the page should not create a folder on disk.
+    private func shortcutsCard(_ workspace: ProjectWorkspace) -> some View {
+        let lead = store.lead(of: workspace)
+        let home = lead ?? workspace.homeProjectID.flatMap(store.project)
+        let members = [home?.id].compactMap { $0 } + workspace.projectIDs.filter { $0 != home?.id }
+        let names = workspace.projectIDs.count > 1
+        let entries = shortcuts.shortcuts(for: members).compactMap { placement -> ShortcutsCard.Entry? in
+            guard let project = store.project(placement.projectID) else { return nil }
+            let shortcut = placement.shortcut
+            let owned = names && shortcut.projectID != nil
+            return ShortcutsCard.Entry(
+                shortcut: shortcut,
+                run: ShortcutRun(shortcut.id, in: shortcut.directory(projectPath: project.path)),
+                tint: owned ? Theme.projectTint(for: project.name) : nil,
+                place: owned ? project.name : nil)
+        }
+        return ShortcutsCard(
+            entries: entries,
+            scope: shortcutScope,
+            onNew: {
+                shortcutEditor = ShortcutEditorRequest(projectID: lead?.id, projectName: lead?.name)
+            },
+            onEdit: { shortcut in
+                shortcutEditor = ShortcutEditorRequest(
+                    shortcut: shortcut,
+                    projectName: shortcut.projectID.flatMap(store.project)?.name)
+            })
+            .disabled(hasMissingProjects(workspace))
+    }
 
     private func projects(_ workspace: ProjectWorkspace) -> some View {
         let lead = store.lead(of: workspace)

@@ -37,8 +37,18 @@ struct WorkspaceDetailLayoutTests {
                                                         leadProjectID: projects[0].id,
                                                         removeWhenEmptyAfterDays: 3))
 
+        // Long shortcut names and commands, with a prompt, fill the Shortcuts card.
+        let shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
+        shortcuts.add(name: "Run the whole integration suite against staging",
+                      text: "./gradlew integrationTest --tests '*Portal*' -Penvironment=staging",
+                      projectID: projects[1].id)
+        shortcuts.add(name: "Summarise the open pull requests for the deploy pipeline",
+                      text: "Summarise every open pull request.", kind: .prompt,
+                      availableInAllProjects: true)
+
         let view = WorkspaceDetailView(workspaceID: workspace.id)
             .environment(store)
+            .environment(shortcuts)
             .environment(SessionRunner(store: store, preferences: testPreferences.store, paths: [:]))
             .environment(DialogPresenter())
             .environment(TerminalStore())

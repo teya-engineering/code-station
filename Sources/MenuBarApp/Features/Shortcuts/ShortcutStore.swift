@@ -184,6 +184,8 @@ final class ShortcutStore {
         switch scope {
         case .project(let id): projectOrders[id] != nil
         case .session(let id): sessionOrders[id] != nil
+        // A workspace shows its projects' shortcuts in their own orders.
+        case .workspace: false
         }
     }
 
@@ -263,6 +265,7 @@ final class ShortcutStore {
         switch scope {
         case .project(let id): projectOrders[id] = ids
         case .session(let id): sessionOrders[id] = ids
+        case .workspace: return false
         }
         guard save() else {
             (projectOrders, sessionOrders) = previous

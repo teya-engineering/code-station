@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // shortcut output goes for the same reason.
         projects.onRemoved = { [weak self] owner in
             self?.terminals.discard(TerminalScope(owner))
-            if let scope = ShortcutScope(owner) { self?.shortcuts.discard(scope) }
+            self?.shortcuts.discard(ShortcutScope(owner))
         }
         connectStats()
         connectSwarms()

@@ -28,8 +28,10 @@ struct TaskDetailView: View {
     @State private var runFilter: TaskRunHistory.Filter = .all
     @State private var paneWidth: CGFloat = 1_000
     @State private var note = TransientNote()
+    @State private var shortcutEditor: ShortcutEditorRequest?
 
     private var terminalScope: TerminalScope { .project(projectID) }
+    private var shortcutScope: ShortcutScope { .project(projectID) }
 
     var body: some View {
         if let task = store.project(projectID) {
@@ -42,6 +44,12 @@ struct TaskDetailView: View {
                     // chosen lifts in under the tab that chose it.
                     Group { content(task) }
                         .transition(.headerPage(reduceMotion: reduceMotion))
+                    if let openRun = shortcuts.output(for: shortcutScope) {
+                        ShortcutOutputDrawer(run: openRun) {
+                            shortcuts.showOutput(nil, for: shortcutScope)
+                        }
+                        .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
+                    }
                 }
                 if terminals.isOpen(terminalScope) {
                     TerminalDrawer(scope: terminalScope,
@@ -57,6 +65,12 @@ struct TaskDetailView: View {
                                          focusTerminal: $terminalFocused)
                             .disabled(store.isMissing(task)))
             .headerNote(note, top: Theme.headerHeight + 8, trailing: Space.xxxl)
+            .sheet(item: $shortcutEditor) { request in
+                ShortcutEditorView(request: request) { shortcut in
+                    shortcuts.saveShortcut(shortcut)
+                }
+                .appOverlays()
+            }
             .taskRunSheet($askingTask) { asking, values, note in
                 startRun(asking, values: values, note: note)
             }
@@ -222,6 +236,7 @@ struct TaskDetailView: View {
                             spec.inputs = TaskTemplate.saving(input, in: spec)
                         }
                     }
+                    shortcutsCard(task)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -230,6 +245,24 @@ struct TaskDetailView: View {
             .padding(Space.xxxl)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
+    }
+
+    // Commands run in the task's folder, the one every run works in.
+    private func shortcutsCard(_ task: Project) -> some View {
+        ShortcutsCard(
+            entries: shortcuts.shortcuts(for: task.id).map { shortcut in
+                ShortcutsCard.Entry(shortcut: shortcut,
+                                    run: ShortcutRun(shortcut.id,
+                                                     in: shortcut.directory(projectPath: task.path)))
+            },
+            scope: shortcutScope,
+            onNew: {
+                shortcutEditor = ShortcutEditorRequest(projectID: task.id, projectName: task.name)
+            },
+            onEdit: { shortcut in
+                shortcutEditor = ShortcutEditorRequest(shortcut: shortcut, projectName: task.name)
+            })
+            .disabled(store.isMissing(task))
     }
 
     private func promptCard(_ task: Project, inputs: [TaskInput]) -> some View {
