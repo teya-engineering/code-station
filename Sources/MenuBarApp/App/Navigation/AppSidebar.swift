@@ -176,9 +176,6 @@ struct AppSidebar: View {
         .taskRunSheet($askingTask) { task, values, note in
             startRun(task, values: values, note: note)
         }
-        // A board's panel is wider than the sidebar, so the sidebar is drawn over the
-        // pane beside it rather than under it.
-        .zIndex(1)
     }
 
     // MARK: - Heading
@@ -1502,8 +1499,6 @@ struct AppSidebar: View {
                 .transition(.fold)
             }
             if showsOrphanedWorktreesStrip { OrphanedWorktreesStrip() }
-
-            if boards != nil { BoardSidebarStrip() }
 
             footerActions
 

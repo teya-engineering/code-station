@@ -28,7 +28,7 @@ Every session runs on the same Mac. Two full test suites or two big builds at th
 
 **Boards are for sessions on this Mac.** A session on a remote machine does not share this machine's resources, so it gets no board.
 
-**Boards are a tool, and they also show where the work is.** Message boards has a page in the Tools library that lists every board with what is on it, and it is where a board is made, turned off or deleted. A board also shows on Home, in a strip at the foot of the sidebar while any board has a message up, on the project and workspace pages, and on a session that knows one. Each of those leads to the board's own page. Boards have no entry of their own in the sidebar's main list.
+**Boards are a tool, and they also show where the work is.** Message boards has a page in the Tools library that lists every board with what is on it, and it is where a board is made, turned off or deleted. A board also shows on Home, on the project and workspace pages, and on a session that knows one. Each of those leads to the board's own page. Boards have no place in the sidebar.
 
 **Boards are kept with the app's other data.** The messages outlive a relaunch, and those that ran out of time while the app was closed come down when it opens. Deleting a session takes its messages down. Deleting a project or workspace takes it off its boards and deletes the board it owned.
 
