@@ -39,40 +39,73 @@ struct BoardSessionBox: View {
 
     private static let switchedOff: Double = 0.4
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.md) {
-            Toggle(isOn: $pick.tells) {
-                HStack(spacing: Space.md) {
-                    BoardTile()
-                    Text("Message boards")
-                        .font(Typography.body.weight(.semibold))
-                        .fixedSize()
-                    Text("The session will know about these from the start.")
-                        .font(Typography.detail)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-            }
-            .toggleStyle(.appSwitch)
-            .accessibilityLabel("Tell this session about the boards")
+    @State private var expanded = false
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+
+            // Kept mounted and folded by height, so the card closes smoothly instead of
+            // the rows vanishing before it shrinks.
             VStack(spacing: Space.xxs) {
                 ForEach(boards) { row($0) }
             }
             // The rows reach past the text edge, so the ticks line up with the tile above
             // while the hover wash still has room around them.
             .padding(.horizontal, -Space.md)
+            .padding(.top, Space.md)
             .opacity(pick.tells ? 1 : Self.switchedOff)
             .disabled(!pick.tells)
             .motion(Motion.control, value: pick.tells)
+            .frame(height: expanded ? nil : 0, alignment: .top)
+            .opacity(expanded ? 1 : 0)
+            .clipped()
+            .allowsHitTesting(expanded)
+            .accessibilityHidden(!expanded)
         }
+        .smoothlyResizes(when: expanded)
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface(cornerRadius: Radius.floating)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Message boards")
+    }
+
+    // The switch draws its whole row as one button, so the chevron sits outside it
+    // rather than in its label, where a click would also flip the switch.
+    private var header: some View {
+        HStack(spacing: Space.md) {
+            Toggle(isOn: $pick.tells) {
+                HStack(spacing: Space.md) {
+                    BoardTile()
+                    Text("Message boards")
+                        .font(Typography.body.weight(.semibold))
+                        .fixedSize()
+                    Text(summary)
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                        .motion(Motion.control, value: summary)
+                    Spacer(minLength: 0)
+                }
+            }
+            .toggleStyle(.appSwitch)
+            .accessibilityLabel("Tell this session about the boards")
+
+            GlyphButton(icon: expanded ? "chevron.up" : "chevron.down", side: ControlHeight.sm) {
+                expanded.toggle()
+            }
+            .appTooltip(expanded ? "Hide the boards" : "Show the boards")
+            .accessibilityLabel(expanded ? "Hide the boards" : "Show the boards")
+        }
+    }
+
+    private var summary: String {
+        let count = pick.known(of: boards).count
+        guard count > 0 else { return "The session will start without them." }
+        return "The session will know about \(count == 1 ? "1 board" : "\(count) boards") from the start."
     }
 
     private func row(_ board: MessageBoard) -> some View {
