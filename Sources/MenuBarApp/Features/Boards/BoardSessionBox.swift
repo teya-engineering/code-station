@@ -15,10 +15,6 @@ struct BoardSessionPick: Equatable {
         let ids = known(of: boards).map(\.id)
         return SessionBoardChoice(known: ids, skipped: boards.map(\.id).filter { !ids.contains($0) })
     }
-
-    func footerLine(of boards: [MessageBoard]) -> String {
-        MessageBoardWords.willKnow(known(of: boards).map(\.name), placeHasBoards: !boards.isEmpty)
-    }
 }
 
 extension MessageBoardStore {

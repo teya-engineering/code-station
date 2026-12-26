@@ -151,7 +151,6 @@ struct NewWorkspaceSessionView: View {
                              ready: canCreate,
                              warning: checks.footerWarning,
                              showWarning: { checks.failed.first.map { show($0.id) } },
-                             boardsLine: placeBoards.isEmpty ? nil : boardPick.footerLine(of: placeBoards),
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,

@@ -23,8 +23,6 @@ struct NewSessionFooter: View {
     // the way to its project. It does not hold the button.
     var warning: String? = nil
     var showWarning: (() -> Void)? = nil
-    // Which message boards the session will know about. Nil leaves the line out.
-    var boardsLine: String? = nil
     // Leaving the agent unset is deliberate: the app-wide choice remains the default
     // until this one launch says otherwise, so cancelling the sheet cannot change it.
     @Binding var selectedAgent: AgentKind?
@@ -69,18 +67,6 @@ struct NewSessionFooter: View {
                             .font(Typography.detail)
                             .foregroundStyle(chosenAgent == nil ? Theme.deletion : Theme.accent)
                             .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let boardsLine {
-                        HStack(spacing: Space.md) {
-                            Image(systemName: BoardMetrics.glyph)
-                                .accessibilityHidden(true)
-                            Text(boardsLine)
-                                .contentTransition(.opacity)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .font(Typography.detail)
-                        .foregroundStyle(Theme.accent)
-                        .motion(Motion.control, value: boardsLine)
                     }
                 }
                 .smoothlyResizes(when: warning)

@@ -415,16 +415,6 @@ package enum MessageBoardWords {
         return "Shared by \(board.places.count)"
     }
 
-    // What a new session will know, for the foot of the New session sheet.
-    package static func willKnow(_ names: [String], placeHasBoards: Bool) -> String {
-        guard placeHasBoards else { return "This project has no boards." }
-        switch names.count {
-        case 0: return "It won't know about any boards."
-        case 1: return "It will know about \(names[0])."
-        default: return "It will know about \(names.count) boards."
-        }
-    }
-
     // A few names as a phrase: "a", "a and b", "a, b and c".
     package static func list(_ names: [String]) -> String {
         switch names.count {

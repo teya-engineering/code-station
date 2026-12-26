@@ -132,7 +132,6 @@ struct NewSessionView: View {
                              ready: branchReady,
                              warning: checks.footerWarning,
                              showWarning: { jump = .to(project.id, after: jump) },
-                             boardsLine: boards == nil ? nil : boardPick.footerLine(of: placeBoards),
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,

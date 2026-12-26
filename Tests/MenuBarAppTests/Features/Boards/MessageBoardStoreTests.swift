@@ -597,7 +597,6 @@ final class BoardFixture {
         #expect(MessageBoardWords.messages(0) == "No messages")
         #expect(MessageBoardWords.messages(2) == "2 messages")
         #expect(MessageBoardWords.list(["a", "b", "c"]) == "a, b and c")
-        #expect(MessageBoardWords.willKnow(["Main Board"], placeHasBoards: true) == "It will know about Main Board.")
     }
 
     @Test func aCallRowSaysWhatTheAgentDidOnTheBoard() throws {
