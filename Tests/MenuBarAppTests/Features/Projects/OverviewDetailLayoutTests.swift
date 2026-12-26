@@ -112,6 +112,7 @@ struct OverviewDetailLayoutTests {
 
         await waitForLayout(host.view)
         #expect(button("New session") == nil)
+        #expect(button("Snooze cleanup 1 day") == nil)
         try #require(button("Add notes to projects")?.accessibilityPerformPress?() == true)
         try #require(await layoutSettles(host.view) { button("New session")?.isAccessibilityEnabled?() == true })
         #expect(store.project(folder.id)?.kind == .project)
@@ -245,13 +246,14 @@ struct OverviewDetailLayoutTests {
         if standalone {
             try #require(await layoutSettles(host.view) { button("Open Changes") != nil })
             #expect(button("Open Only in workspace") == nil)
+            #expect(button("Snooze cleanup 1 day") != nil)
             #expect(button("Convert to workspace") != nil)
             #expect(button("Open Mobile, where mobile leads") != nil)
         }
         try await settle("first")
         let projectsY = try frame(relatedAction).midY
         let shortcutsY = try frame("New shortcut").midY
-        #expect(try frame("Set up boards").minY >= 0)
+        #expect(try frame("Snooze cleanup 1 day").minY >= 0)
         #expect(button("Previous page")?.isAccessibilityEnabled?() == false)
         try click("Next page")
         try #require(await layoutSettles(host.view) { button("Next page")?.isAccessibilityEnabled?() == false })
@@ -332,7 +334,7 @@ struct OverviewDetailLayoutTests {
             window.setContentSize(CGSize(width: width, height: 1004))
             window.center()
             try await settle("width-\(width)")
-            if width == 1395 { #expect(try frame("Manage boards").minY >= 0) }
+            if width == 1395 { #expect(try frame("Snooze cleanup 1 day").minY >= 0) }
             #expect(try frame(menu).maxX <= CGFloat(width))
             if standalone {
                 #expect(try frame("Project commands").maxX <= CGFloat(width))

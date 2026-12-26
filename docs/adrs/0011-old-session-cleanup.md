@@ -24,7 +24,7 @@ When a session matches several rules, the safest reading wins every time:
 
 Nothing is deleted without a warning hour. Sessions that may go are gathered into one group, shown in the sidebar with a countdown, and deleted when it ends. A force delete deadline does not delete anything itself. It moves the session into the next countdown, so a deadline that is already in the past when it is set still gives the full hour.
 
-The person can always step in. Pinned, open and running sessions are never old. Keeping a session from the countdown or the review holds it out of cleanup for a week, and a project snooze holds its sessions for as long as it runs. When either ends, the wait for review starts over, so keeping a session never hands it straight to the next sweep.
+The person can always step in. Pinned, open and running sessions are never old. Keeping a session from the countdown or the review holds it out of cleanup for a week, and a project or workspace snooze holds its sessions for as long as it runs. A workspace session is held by either one, whichever lasts longer. When either ends, the wait for review starts over, so keeping a session never hands it straight to the next sweep.
 
 The app only acts on what git has told it. A session whose worktree could not be read is neither offered nor deleted. Worktrees are read again at the end of the countdown, and a session that gained a new reason to wait in that hour is spared unless that reason's rule also allows the deletion.
 

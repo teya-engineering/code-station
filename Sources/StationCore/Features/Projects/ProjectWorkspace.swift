@@ -30,6 +30,9 @@ package struct ProjectWorkspace: Identifiable, Codable, Equatable, Sendable {
     // When it last became empty: the moment it was made, or the moment its last session
     // went. Only read while it holds no session, since any session keeps it.
     package var emptySince: Date?
+    // Holds the workspace's sessions back from cleanup until this moment, the same way a
+    // project's snooze does for its own sessions.
+    package var snoozedUntil: Date?
 
     // What the folder made for a workspace with no project is called wherever a session
     // names the place it works in.
@@ -59,7 +62,7 @@ package struct ProjectWorkspace: Identifiable, Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, name, projectIDs, leadProjectID, worksInOwnFolder, homeProjectID, isPinned
         case sidebarAvatarIndex
-        case worktreeProjectIDs, sidebarPlacement, removeWhenEmptyAfterDays, emptySince
+        case worktreeProjectIDs, sidebarPlacement, removeWhenEmptyAfterDays, emptySince, snoozedUntil
     }
 
     package init(from decoder: any Decoder) throws {
@@ -84,6 +87,7 @@ package struct ProjectWorkspace: Identifiable, Codable, Equatable, Sendable {
         removeWhenEmptyAfterDays = try container.decodeIfPresent(
             Int.self, forKey: .removeWhenEmptyAfterDays)
         emptySince = try container.decodeIfPresent(Date.self, forKey: .emptySince)
+        snoozedUntil = try container.decodeIfPresent(Date.self, forKey: .snoozedUntil)
     }
 }
 

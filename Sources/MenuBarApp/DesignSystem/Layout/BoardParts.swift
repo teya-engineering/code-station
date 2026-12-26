@@ -52,19 +52,8 @@ struct BoardTile: View {
     var side: CGFloat = BoardMetrics.tile
     var tint: Theme.ProjectTint = Theme.boardTint
 
-    private var radius: CGFloat { side * 0.25 }
-
     var body: some View {
-        RoundedRectangle(cornerRadius: radius)
-            .fill(tint.fill)
-            .overlay(RoundedRectangle(cornerRadius: radius).stroke(tint.ring))
-            .overlay {
-                Image(systemName: BoardMetrics.glyph)
-                    .font(.system(size: side * 0.5, weight: .medium))
-                    .foregroundStyle(tint.ink)
-            }
-            .frame(width: side, height: side)
-            .accessibilityHidden(true)
+        SymbolTile(glyph: BoardMetrics.glyph, tint: tint, side: side)
     }
 }
 

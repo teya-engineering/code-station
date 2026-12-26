@@ -315,7 +315,7 @@ The message board page keeps its settings beside the work. `SettingsRail` (`Layo
 
 Project and workspace overviews share `OverviewHeader` and `OverviewLayout` (`Layout/OverviewLayout.swift`). The header combines the name, repository health and actions. `OverviewPolicyLabel` shows the workspace's lifetime beside its name. Projects keep their view tabs and Git controls below the header. `SessionOverviewMetrics` sets the header and row heights, column widths and breakpoints.
 
-`OverviewSessionTable` shows five sessions per page. The checkout column shows the branch and folder for a project session or the projects captured by a workspace session. Search, filters and sorting apply before paging. The related workspaces or projects sit beside Shortcuts below the table, followed by the message board summary. Each card grows with its rows. Reserve `emptyListHeight` for empty states. The cards scroll together and stack at 720 points. The sidebar opens as a drawer in windows up to 1000 points wide.
+`OverviewSessionTable` shows five sessions per page. The checkout column shows the branch and folder for a project session or the projects captured by a workspace session. Search, filters and sorting apply before paging. The related workspaces or projects sit beside Shortcuts below the table, followed by the summary cards: the session cleanup rule, where the project or workspace can be snoozed for a day, and then the message board summary. Each card grows with its rows. Reserve `emptyListHeight` for empty states. The cards scroll together and stack at 720 points. The sidebar opens as a drawer in windows up to 1000 points wide.
 
 Use `SheetTitle` with a count and trailing controls over each list. Pass `showsZero: true` to keep the count visible when a search has no matches. A session table uses `DiffPair` and `DiffBar` with the sum of the two counts as the scale, so the bar shows each side’s share. Keep each row’s identity when the order changes. Use `.listRow(index:from:reduceMotion:)` for a staggered arrival, passing the edge for a page change. Use `.followingContentHeight()` on a list that should resize to its measured height on `Motion.flightAcross()` while the sections below move with it.
 
@@ -533,6 +533,7 @@ Sizes come from `BoardMetrics`.
 
 | Need | Use |
 | --- | --- |
+| A card that stands for a setting or a tool | `SymbolTile`: a symbol on a rounded tile of one tint. `BoardTile` is drawn with it. |
 | A board wherever it is named | `BoardTile`: the board glyph on a tile of the board colour. Pass `tint:` the project's colour for a board that belongs to one project. `Dialog.Impact.Subject` takes `kind: .board` to draw it at the top of a dialog. |
 | The person, in a row that says who did something | `PersonTile` (`Layout/AgentPair.swift`) with a small `side` |
 | How much is on a board, in one chip | `BoardCountChip`: NO MESSAGES in grey, or the count lit green. |

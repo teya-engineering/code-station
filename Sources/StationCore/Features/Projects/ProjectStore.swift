@@ -901,11 +901,18 @@ package final class ProjectStore {
         scheduleIndexSave()
     }
 
-    // The snooze standing over a session, which is the one on the project it runs in. A
-    // workspace session takes the deadline of the project it leads, the same project its
-    // row is grouped under in the review sheet.
+    package func snoozeCleanup(forWorkspace id: UUID, now: Date = Date()) {
+        guard let i = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        workspaces[i].snoozedUntil = ProjectSnooze.extended(workspaces[i].snoozedUntil, now: now)
+        scheduleIndexSave()
+    }
+
+    // The snooze standing over a session. A workspace session is held back by a snooze on
+    // its workspace or on the project it works in, whichever lasts longer.
     package func snoozeDeadline(for session: ChatSession) -> Date? {
-        project(session.projectID)?.snoozedUntil
+        let fromProject = project(session.projectID)?.snoozedUntil
+        let fromWorkspace = session.workspaceID.flatMap(workspace)?.snoozedUntil
+        return [fromProject, fromWorkspace].compactMap(\.self).max()
     }
 
     package func setSidebarAvatarIndex(_ index: Int, forProject id: UUID) {

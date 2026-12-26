@@ -363,8 +363,14 @@ struct WorkspaceDetailView: View {
         } shortcuts: {
             shortcutsCard(workspace, metrics)
         } summary: {
-            if let messageBoards {
-                BoardSummary(placeID: workspaceID, boards: messageBoards, metrics: metrics, note: note)
+            VStack(spacing: metrics.group) {
+                CleanupSummary(tint: Theme.workspaceTint, snoozedUntil: workspace.snoozedUntil,
+                               metrics: metrics, note: note) {
+                    store.snoozeCleanup(forWorkspace: workspace.id)
+                }
+                if let messageBoards {
+                    BoardSummary(placeID: workspaceID, boards: messageBoards, metrics: metrics, note: note)
+                }
             }
         }
     }

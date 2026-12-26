@@ -536,8 +536,16 @@ struct ProjectDetailView: View {
         } shortcuts: {
             shortcutsCard(project, metrics)
         } summary: {
-            if let messageBoards {
-                BoardSummary(placeID: project.id, boards: messageBoards, metrics: metrics, note: note)
+            VStack(spacing: metrics.group) {
+                if !folder {
+                    CleanupSummary(tint: Theme.projectTint(for: project.name), snoozedUntil: project.snoozedUntil,
+                                   metrics: metrics, note: note) {
+                        store.snoozeCleanup(forProject: project.id)
+                    }
+                }
+                if let messageBoards {
+                    BoardSummary(placeID: project.id, boards: messageBoards, metrics: metrics, note: note)
+                }
             }
         }
     }

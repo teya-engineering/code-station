@@ -175,6 +175,52 @@ struct ProjectSnoozeStoreTests {
         store.snoozeCleanup(forProject: project.id, now: now)
         #expect(store.snoozeDeadline(for: session) == now.addingTimeInterval(86_400))
     }
+
+    // A workspace snooze holds back the workspace's sessions only. The lead project's own
+    // sessions still follow the project.
+    @Test func aWorkspaceSnoozeHoldsBackOnlyItsOwnSessions() throws {
+        let (store, _) = TestStore.make()
+        let project = try TestStore.project(in: store)
+        let workspace = try #require(store.addWorkspace(name: "Team", projectIDs: [project.id],
+                                                        leadProjectID: project.id))
+        let own = store.newSession(in: project.id)
+        let shared = try #require(store.newSession(in: workspace.id, projects: [SessionProject(projectID: project.id)]))
+
+        store.snoozeCleanup(forWorkspace: workspace.id, now: now)
+        store.snoozeCleanup(forWorkspace: workspace.id, now: now)
+
+        #expect(store.workspace(workspace.id)?.snoozedUntil == now.addingTimeInterval(2 * 86_400))
+        #expect(store.snoozeDeadline(for: shared) == now.addingTimeInterval(2 * 86_400))
+        #expect(store.snoozeDeadline(for: own) == nil)
+    }
+
+    // A workspace session is held back by whichever snooze lasts longer.
+    @Test func aWorkspaceSessionTakesTheLongerOfTheTwoSnoozes() throws {
+        let (store, _) = TestStore.make()
+        let project = try TestStore.project(in: store)
+        let workspace = try #require(store.addWorkspace(name: "Team", projectIDs: [project.id],
+                                                        leadProjectID: project.id))
+        let shared = try #require(store.newSession(in: workspace.id, projects: [SessionProject(projectID: project.id)]))
+
+        store.snoozeCleanup(forWorkspace: workspace.id, now: now)
+        store.snoozeCleanup(forProject: project.id, now: now)
+        store.snoozeCleanup(forProject: project.id, now: now)
+
+        #expect(store.snoozeDeadline(for: shared) == now.addingTimeInterval(2 * 86_400))
+    }
+
+    @Test func aWorkspaceSnoozeSurvivesReloadingTheIndex() throws {
+        let (store, scratch) = TestStore.make()
+        let project = try TestStore.project(in: store)
+        let workspace = try #require(store.addWorkspace(name: "Team", projectIDs: [project.id],
+                                                        leadProjectID: project.id))
+        store.snoozeCleanup(forWorkspace: workspace.id, now: now)
+
+        #expect(store.save())
+        let reloaded = ProjectStore(preferences: testPreferences.store, storeURL: scratch.path("projects.json"))
+
+        #expect(reloaded.workspace(workspace.id)?.snoozedUntil == now.addingTimeInterval(86_400))
+    }
 }
 
 // The review sheet rendered for real, so the grouping and the fold are exercised rather

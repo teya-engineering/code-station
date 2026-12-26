@@ -73,10 +73,16 @@ struct WorkspaceHeaderRow: View {
                     HStack(spacing: Space.md) {
                         if let checked { SidebarCheckbox(isOn: checked) }
                         tile(line, running: runningCount)
-                        Text(workspace.name)
-                            .font(Typography.body.weight(.semibold))
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: Space.xs) {
+                            Text(workspace.name)
+                                .font(Typography.body.weight(.semibold))
+                                .lineLimit(1)
+                            if let snoozedUntil = workspace.snoozedUntil, ProjectSnooze.isActive(snoozedUntil) {
+                                MonoChip(text: ProjectSnooze.badge(until: snoozedUntil), size: Typography.Size.micro)
+                                    .appTooltip("Cleanup snoozed until \(ProjectSnooze.wakeDay(snoozedUntil))")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
