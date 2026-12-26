@@ -38,6 +38,9 @@ struct DesignConversation: View {
     // What the small tab says while no turn runs, when the place the panel floats over
     // has more to tell than that the work is done. Nil keeps the plain line.
     var restingLine: FloatingConversationLayout.RestingLine? = nil
+    // The words the small tab walks through while a turn runs, in place of the bot's own,
+    // for a place with a trade of its own to name, such as a designer's desk.
+    var workingWords: [String]? = nil
     var jump: TranscriptJump? = nil
 
     @State private var minimizedWidth: CGFloat = 0
@@ -129,6 +132,7 @@ struct DesignConversation: View {
             .accessibilityHidden(true)
             MinimizedConversationLine(tone: tone, resting: resting, personality: bot.personality,
                                       spinnerVerbs: runner.spinnerVerbs(sessionID),
+                                      workingWords: workingWords,
                                       waitingSince: runner.waitingSince(sessionID)) { lineWidth in
                 minimizedWidth = FloatingConversationLayout.tabWidth(line: lineWidth)
             }
@@ -143,6 +147,9 @@ struct DesignConversation: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
                     if messages.isEmpty, showsDesignAmbition {
+                        TypingSketch(characters: runner.composer.draft(sessionID).text.count)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, Space.md)
                         VStack(alignment: .leading, spacing: Space.sm) {
                             Text("What would you like to design?")
                                 .font(Typography.body.weight(.medium))
@@ -432,6 +439,7 @@ private struct MinimizedConversationLine: View {
     let resting: FloatingConversationLayout.RestingLine?
     let personality: AgentPersonality
     let spinnerVerbs: ClaudeSpinnerVerbs?
+    var workingWords: [String]? = nil
     let waitingSince: Date?
     let measured: (CGFloat) -> Void
 
@@ -466,13 +474,67 @@ private struct MinimizedConversationLine: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured($0) }
                 }
         }
-        .onAppear { words = WorkingWords(personality: personality, spinnerVerbs: spinnerVerbs) }
-        .onChange(of: personality) { _, personality in
-            words = WorkingWords(personality: personality, spinnerVerbs: spinnerVerbs)
+        .onAppear { words = makeWords() }
+        .onChange(of: personality) {
+            words = makeWords()
             started = .now
         }
-        .onChange(of: spinnerVerbs) { _, spinnerVerbs in
-            words = WorkingWords(personality: personality, spinnerVerbs: spinnerVerbs)
+        .onChange(of: spinnerVerbs) { words = makeWords() }
+        .onChange(of: workingWords) { words = makeWords() }
+    }
+
+    private func makeWords() -> WorkingWords {
+        if let workingWords { return WorkingWords(order: workingWords.shuffled()) }
+        return WorkingWords(personality: personality, spinnerVerbs: spinnerVerbs)
+    }
+}
+
+// A small blank sheet over the first prompt that draws one more block for every few
+// characters typed, with the brush at the newest block. It shows the words turning into
+// a page before anything is sent. Under Reduce Motion the blocks just appear.
+private struct TypingSketch: View {
+    let characters: Int
+
+    static let width: CGFloat = 176
+    static let charactersPerBlock = 12
+    // Each block as shares of the sheet, in the order a page is roughed out.
+    private static let blocks: [CGRect] = [
+        CGRect(x: 0.07, y: 0.08, width: 0.86, height: 0.09), CGRect(x: 0.07, y: 0.25, width: 0.45, height: 0.1),
+        CGRect(x: 0.07, y: 0.4, width: 0.3, height: 0.05), CGRect(x: 0.07, y: 0.53, width: 0.27, height: 0.38),
+        CGRect(x: 0.365, y: 0.53, width: 0.27, height: 0.38), CGRect(x: 0.66, y: 0.53, width: 0.27, height: 0.38),
+        CGRect(x: 0.66, y: 0.25, width: 0.27, height: 0.1)
+    ]
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shown = min(Self.blocks.count, characters / Self.charactersPerBlock)
+        let height = Self.width / 1.6
+        let size = CGSize(width: Self.width, height: height)
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<shown, id: \.self) { index in
+                let frame = place(Self.blocks[index], in: size)
+                RoundedRectangle(cornerRadius: Radius.tag / 2)
+                    .fill(Color.primary.opacity(index == 1 ? 0.16 : 0.08))
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .transition(reduceMotion ? .opacity
+                                : .opacity.combined(with: .scale(scale: 0.4, anchor: .leading)).animation(Motion.draw))
+            }
+            let tip = shown > 0 ? place(Self.blocks[shown - 1], in: size) : CGRect(x: size.width * 0.07, y: size.height * 0.08, width: 0, height: 0)
+            Image(systemName: "paintbrush.pointed.fill")
+                .font(Typography.detail)
+                .foregroundStyle(Theme.accent)
+                .offset(x: tip.maxX - Space.xs, y: tip.minY - Space.md)
+                .motion(Motion.control, value: shown)
         }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .dashedSlot(Theme.dotOff, cornerRadius: Radius.tag)
+        .accessibilityHidden(true)
+    }
+
+    private func place(_ share: CGRect, in size: CGSize) -> CGRect {
+        CGRect(x: share.minX * size.width, y: share.minY * size.height,
+               width: share.width * size.width, height: share.height * size.height)
     }
 }

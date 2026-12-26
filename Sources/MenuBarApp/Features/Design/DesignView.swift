@@ -30,6 +30,12 @@ struct DesignView: View {
     @State private var hotNote: UUID?
     // The note whose pin was just clicked, so the panel scrolls to its card.
     @State private var revealedNote: UUID?
+    // Counted up when the pins should drop in again: the panel opening or the screen changing.
+    @State private var pinDrops = 0
+    // Counted up when a design's first version lands, for its one burst of confetti.
+    @State private var firstLandings = 0
+    // Ticked once a turn's "just now" has passed, so the small tab's resting line moves on.
+    @State private var restingTick = 0
 
     var body: some View {
         if let session = store.session(sessionID),
@@ -59,6 +65,22 @@ struct DesignView: View {
                 designEmpty = empty
                 conversationMinimized = false
                 conversationExpanded = empty
+                if !empty, !reduceMotion { firstLandings += 1 }
+            }
+            // The first prompt folds the panel, so the sheet being built shows behind it.
+            .onChange(of: promptSentAt) { _, sent in
+                guard sent != nil, designEmpty else { return }
+                conversationExpanded = false
+            }
+            .task(id: runner.lastTurnEnding(sessionID)?.ended) {
+                try? await Task.sleep(for: .seconds(Self.justNow))
+                if !Task.isCancelled { restingTick += 1 }
+            }
+            .onChange(of: canvas.selectedScreenID) {
+                if runner.designOpinions.opinion(sessionID) != nil { pinDrops += 1 }
+            }
+            .onChange(of: runner.designOpinions.opinion(sessionID) == nil) { _, closed in
+                if !closed { pinDrops += 1 }
             }
             .onDisappear {
                 store.release(sessionID, for: .open)
@@ -75,6 +97,21 @@ struct DesignView: View {
 
     private var latestPromptID: UUID? {
         store.messages(of: sessionID).last(where: { $0.role == .user })?.id
+    }
+
+    // What the small tab says while the design agent works: a designer's words.
+    static let designWords = ["Sketching", "Kerning", "Picking colours", "Nudging pixels", "Aligning",
+                              "Shading", "Inking", "Laying out", "Spacing things out", "Trying layouts"]
+
+    // How long after a turn the design still counts as just updated.
+    static let justNow: TimeInterval = 60
+
+    // What the small tab says over a design at rest. Just after a turn changed it, it says so.
+    private var restingLine: FloatingConversationLayout.RestingLine {
+        _ = restingTick
+        let ended = runner.lastTurnEnding(sessionID)?.ended
+        let fresh = ended.map { Date().timeIntervalSince($0) < Self.justNow } ?? false
+        return .init(words: fresh ? "Updated just now. Hover to refine" : "Design ready. Hover to refine")
     }
 
     // MARK: - Composer
@@ -125,7 +162,7 @@ struct DesignView: View {
                     .appTooltip(designWindow.isOpen
                         ? "Bring design window to front"
                         : "Open design in a separate window")
-                    .accessibilityLabel("Full screen")
+                    .accessibilityLabel("Open design in a separate window")
 
                     if let implementation {
                         if onOpenImplementation == nil {
@@ -147,8 +184,13 @@ struct DesignView: View {
                                 .motion(Motion.reveal, value: preparingHandoff)
                                 .disabled(preparingHandoff || busy)
                         } else {
-                            MonoChip(text: "BUILD UP TO DATE", size: Typography.Size.micro,
-                                     tint: Theme.accent)
+                            HStack(spacing: Space.xs) {
+                                CaseEndingMark(size: ControlHeight.xs * 0.7, landing: 1)
+                                    .accessibilityHidden(true)
+                                MonoChip(text: "BUILD UP TO DATE", size: Typography.Size.micro,
+                                         tint: Theme.accent)
+                            }
+                            .transition(.fadeIn)
                         }
                     } else {
                         ActionButton(title: preparingHandoff ? "Preparing…" : "Implement",
@@ -179,8 +221,14 @@ struct DesignView: View {
                     // throw away the composer, its focus and the transcript's scroll position.
                     ZStack(alignment: .bottom) {
                         canvasContent(session, directory: directory, busy: busy,
-                                      fitBottomInset: minimized ? FloatingConversationLayout.minimizedCanvasGutter : 0)
+                                      sealed: implementation != nil && !needsImplementationUpdate)
                             .frame(width: geometry.size.width, height: geometry.size.height)
+                        if firstLandings > 0 {
+                            Confetti(origin: CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 3))
+                                .id(firstLandings)
+                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                .accessibilityHidden(true)
+                        }
                         DesignConversation(session: session, size: workspace,
                                            conversationExpanded: $conversationExpanded,
                                            conversationMinimized: $conversationMinimized,
@@ -189,7 +237,9 @@ struct DesignView: View {
                                            designEmpty: designEmpty,
                                            selectionEnabled: selectionEnabled,
                                            placeholder: composerPlaceholder(session),
-                                               showsDesignAmbition: true)
+                                           showsDesignAmbition: true,
+                                           restingLine: designEmpty ? nil : restingLine,
+                                           workingWords: Self.designWords)
                             .padding([.top, .horizontal], panelInset)
                             .padding(.bottom, bottomInset + toolbarHeight)
                             .motion(Motion.reveal, value: minimized)
@@ -207,7 +257,7 @@ struct DesignView: View {
 
     @ViewBuilder
     private func canvasContent(_ session: ChatSession, directory: URL, busy: Bool,
-                               fitBottomInset: CGFloat) -> some View {
+                               sealed: Bool) -> some View {
         if let revision = canvas.revision, let url = canvas.screenURL(in: directory) {
             // The agent cannot see the canvas it draws into, so the canvas tells it how
             // much room there is.
@@ -221,26 +271,31 @@ struct DesignView: View {
                           onSelection: selectElement,
                           onSnapshot: receiveSnapshot,
                           onViewport: { runner.recordCanvasWidth($0, for: sessionID) },
-                          fitBottomInset: fitBottomInset,
                           pins: pins,
                           hotPin: hotNote?.uuidString,
+                          pinDrops: pinDrops,
                           onPin: { id in
                               hotNote = UUID(uuidString: id)
                               revealedNote = hotNote
                           },
-                          onPinHover: { id in hotNote = id.flatMap(UUID.init(uuidString:)) })
+                          onPinHover: { id in hotNote = id.flatMap(UUID.init(uuidString:)) },
+                          desk: DesignDesk(title: canvas.selectedScreen?.title ?? "Canvas",
+                                           wet: busy, sealed: sealed && !busy))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.white)
+                // A design that lands wipes in from where the blank sheet stood.
+                .transition(reduceMotion ? .opacity : .opacity.animation(Motion.wash))
         } else if busy {
-            PaneMessage(icon: "paintbrush.pointed",
-                        title: "Building the design",
-                        detail: "It appears here as soon as \(session.agent.title) writes it.")
-                .background(Theme.sunken)
+            BlankSheet(working: true) {
+                PaneMessage(icon: "paintbrush.pointed",
+                            title: "Building the design",
+                            detail: "It appears here as soon as \(session.agent.title) writes it.")
+            }
         } else {
-            PaneMessage(icon: "rectangle.on.rectangle.angled",
-                        title: "Your design appears here",
-                        detail: "Describe what to design in the prompt below.")
-                .background(Theme.sunken)
+            BlankSheet {
+                PaneMessage(icon: "rectangle.on.rectangle.angled",
+                            title: "Your design appears here",
+                            detail: "Describe what to design in the prompt below.")
+            }
         }
     }
 
@@ -297,7 +352,8 @@ struct DesignView: View {
             guard here, note.selector != nil || note.box != nil else { return nil }
             return DesignPin(id: note.id.uuidString, selector: note.selector, box: note.box,
                              severity: note.severity.rawValue, number: index + 1,
-                             label: "Note \(index + 1), \(note.category): \(note.text)")
+                             label: "Note \(index + 1), \(note.category): \(note.text)",
+                             kept: note.status == .kept)
         }
     }
 
@@ -339,7 +395,7 @@ struct DesignView: View {
         draft.reopen()
         dialogs.show(Dialog(
             title: "Implement this Design?",
-            content: AnyView(DesignImplementationDialog(draft: draft) { settings in
+            content: AnyView(DesignImplementationDialog(draft: draft, screens: canvas.manifest.screens) { settings in
                 implement(additionalContext: draft.text, settings: settings)
             }),
             actions: [], onCancel: { implementationFocused = true },
@@ -468,4 +524,33 @@ struct DesignSnapshotRequest: Equatable {
     var rect: CGRect?
     var additionalContext: String?
     var implementationSettings: DesignImplementationSettings?
+}
+
+// The sheet that waits on the desk before a design exists. While the first design is
+// being built it tries out rough layouts, so the wait shows work rather than an empty
+// page. Whatever it holds, such as a caption, sits over the sheet.
+private struct BlankSheet<Caption: View>: View {
+    var working = false
+    @ViewBuilder let caption: Caption
+
+    var body: some View {
+        GeometryReader { geometry in
+            let room = CGSize(width: max(0, geometry.size.width - DeskMargins.desk.sides * 2),
+                              height: max(0, geometry.size.height - DeskMargins.desk.top - DeskMargins.desk.bottom))
+            let width = min(room.width, room.height * 1.6)
+            let height = width / 1.6
+            ZStack {
+                DeskDots(origin: .zero, scale: 1)
+                SketchLoop(active: working)
+                    .frame(width: width, height: height)
+                    .background(Theme.card.opacity(0.7))
+                    .dashedSlot(Theme.dotOff, cornerRadius: Radius.tag)
+                    .position(x: geometry.size.width / 2,
+                              y: DeskMargins.desk.top + room.height / 2)
+                caption
+                    .position(x: geometry.size.width / 2,
+                              y: DeskMargins.desk.top + room.height / 2)
+            }
+        }
+    }
 }

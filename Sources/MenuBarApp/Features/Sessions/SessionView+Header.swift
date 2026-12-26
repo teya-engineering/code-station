@@ -734,6 +734,8 @@ extension SessionView {
             icon: "paintbrush.pointed",
             selected: tab == .design,
             hasContent: hasDesignFiles(session, of: session),
+            working: runner.state(session.id).isBusy,
+            actsOutOnHover: true,
             activate: { openDesign(for: session) })
     }
 

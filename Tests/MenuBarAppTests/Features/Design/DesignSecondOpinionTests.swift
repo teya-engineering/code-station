@@ -257,5 +257,18 @@ struct DesignSecondOpinionWebTests {
         _ = try await webView.evaluateJavaScript("window.__codeStationHidePins(true)")
         #expect(try await webView.evaluateJavaScript(
             "document.querySelector('[data-code-station-pins]').style.display") as? String == "none")
+
+        // A kept note's pin turns into a tick and wears the green of a note on its way.
+        coordinator.setPins([DesignPin(id: "n1", selector: "#amt", severity: "must", number: 1,
+                                       label: "Note 1, Accessibility: Contrast.", kept: true)],
+                            hot: nil, drops: 1, in: webView)
+        let kept = try #require(try await webView.evaluateJavaScript("""
+            (() => {
+              const b = document.querySelector('[data-code-station-pins] button');
+              return {text: b.textContent, label: b.getAttribute('aria-label')};
+            })()
+            """) as? [String: Any])
+        #expect(kept["text"] as? String == "✓")
+        #expect(kept["label"] as? String == "Note 1, Accessibility: Contrast. Kept.")
     }
 }

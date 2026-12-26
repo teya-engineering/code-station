@@ -444,15 +444,15 @@ struct SessionRunSettingsControls: View {
             .appMenu(edge: .top) {
                 var entries: [MenuEntry] = [
                     .item("Use Code Station default (\(appDefault.title))",
-                          icon: "paintbrush.pointed", iconTint: appDefault.tint,
+                          iconTint: appDefault.tint, stroke: appDefault.rank,
                           checked: override == nil) {
                         changeSettings { $0.designAmbition = nil }
                     },
                     .separator,
                 ]
                 entries += DesignAmbition.allCases.map { ambition in
-                    MenuEntry.item(ambition.title, icon: "paintbrush.pointed",
-                                   iconTint: ambition.tint,
+                    MenuEntry.item(ambition.title, iconTint: ambition.tint,
+                                   stroke: ambition.rank,
                                    checked: override == ambition,
                                    subtitle: ambition.detail) {
                         changeSettings { $0.designAmbition = ambition }
@@ -640,6 +640,9 @@ extension DesignAmbition {
     var pillInk: Color {
         self == .restrained ? Color(nsColor: .labelColor) : tint
     }
+
+    // From quiet to loud, for the stroke that draws the level.
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 }
 
 private struct AmbitionPill: View {
@@ -648,22 +651,13 @@ private struct AmbitionPill: View {
     // The level as it was before this change, so the word rolls up as the ambition rises
     // and down as it falls.
     @State private var previous: DesignAmbition?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         BarPill(fill: ambition.pillFill) {
             HStack(spacing: Space.sm) {
-                Image(systemName: "paintbrush.pointed")
-                    .font(Typography.label)
+                AmbitionStroke(level: ambition.rank, size: Typography.Size.body)
                     .foregroundStyle(ambition.tint)
-                    // On the glyph rather than the pill, for the same reason as the shield.
-                    .keyframeAnimator(initialValue: 1.0, trigger: reduceMotion ? nil : ambition) { glyph, scale in
-                        glyph.scaleEffect(scale)
-                    } keyframes: { _ in
-                        SpringKeyframe(1.25, duration: 0.15)
-                        SpringKeyframe(1.0, duration: 0.23, spring: .bouncy)
-                    }
-                RollingText(ambition.title, rising: rank(ambition) >= rank(previous ?? ambition),
+                RollingText(ambition.title, rising: ambition.rank >= (previous ?? ambition).rank,
                             font: Typography.label)
                     .foregroundStyle(ambition.pillInk)
                 MenuChevron(size: 8, tint: ambition == .restrained ? .secondary : ambition.tint.opacity(0.7))
@@ -671,9 +665,5 @@ private struct AmbitionPill: View {
         }
         .motion(Motion.pop, value: ambition)
         .onChange(of: ambition, initial: true) { _, now in previous = now }
-    }
-
-    private func rank(_ ambition: DesignAmbition) -> Int {
-        DesignAmbition.allCases.firstIndex(of: ambition) ?? 0
     }
 }

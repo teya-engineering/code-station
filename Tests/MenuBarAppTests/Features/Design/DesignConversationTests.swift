@@ -320,7 +320,9 @@ struct DesignConversationViewTests {
         let canvasFrame = viewport.convert(viewport.bounds, to: nil)
         let artboardFrame = viewport.convert(viewport.viewport.contentFrame, to: nil)
         #expect(abs(openingTab.minY - canvasFrame.minY - 12) < 1)
-        #expect(abs(openingTab.maxY - artboardFrame.minY - 56.0 / 3) < 1)
+        // The sheet keeps a strip of desk below it for the small tab, so the tab never covers it.
+        #expect(abs(artboardFrame.minY - canvasFrame.minY - DeskMargins.desk.bottom) < 1)
+        #expect(openingTab.maxY <= artboardFrame.minY)
         #expect(abs(canvasFrame.minY - DesignWebView.toolbarHeight) < 1)
         viewport.zoom(by: 1.5, at: CGPoint(x: 400, y: 300))
         viewport.pan(by: CGSize(width: 40, height: 20))
@@ -423,7 +425,7 @@ struct DesignConversationViewTests {
         #expect(abs(tab.minY - canvasFrame.minY - 12) < 1)
         viewport.fit()
         #expect(abs(viewport.viewport.contentFrame.maxY
-                    - viewport.bounds.height + FloatingConversationLayout.minimizedCanvasGutter) < 1)
+                    - viewport.bounds.height + DeskMargins.desk.bottom) < 1)
         try click(CGPoint(x: tab.midX, y: tab.midY))
         #expect(await layoutSettles(hosting.view) { !observer.minimized && observer.bounds.height == 326 })
         #expect(!observer.expanded)

@@ -82,7 +82,8 @@ extension View {
 // MARK: - Acting out
 
 // A glyph plays its part once when what it stands for is chosen: the brush makes a
-// stroke, the counts turn over, a replay arrow turns back, the rest give a small hop. It
+// stroke, the counts turn over, a replay arrow turns back, a reload arrow turns once, the
+// hammer taps, the window parts, the rest give a small hop. It
 // moves only the drawing of the symbol, never the button around it.
 struct ActOut: ViewModifier {
     let icon: String
@@ -99,6 +100,12 @@ struct ActOut: ViewModifier {
             content.symbolEffect(.rotate, options: .nonRepeating, value: trigger)
         } else if icon.hasPrefix("arrow.counterclockwise") {
             content.symbolEffect(.rotate.counterClockwise, options: .nonRepeating, value: trigger)
+        } else if icon == "arrow.clockwise" {
+            content.symbolEffect(.rotate.clockwise, options: .nonRepeating, value: trigger)
+        } else if icon.hasPrefix("hammer") {
+            content.symbolEffect(.wiggle.backward, options: .nonRepeating, value: trigger)
+        } else if icon == "arrow.up.left.and.arrow.down.right" {
+            content.symbolEffect(.breathe.plain, options: .nonRepeating, value: trigger)
         } else {
             content.symbolEffect(.bounce, options: .nonRepeating, value: trigger)
         }

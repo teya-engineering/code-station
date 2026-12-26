@@ -4,6 +4,8 @@ import StationCore
 
 struct DesignImplementationDialog: View {
     @Bindable var draft: DesignImplementationDraft
+    // The screens that go with the handoff, shown as the pack that is handed over.
+    var screens: [DesignScreen] = []
     let implement: (DesignImplementationSettings) -> Void
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(MenuPresenter.self) private var menus
@@ -47,10 +49,14 @@ struct DesignImplementationDialog: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: Space.xxl) {
-            VStack(alignment: .leading, spacing: Space.md) {
-                SheetTitle("Implement this Design?", icon: "hammer")
-                Text("The design and handoff notes are included.")
-                    .font(Typography.body).foregroundStyle(.secondary)
+            HStack(alignment: .center, spacing: Space.xl) {
+                VStack(alignment: .leading, spacing: Space.md) {
+                    SheetTitle("Implement this Design?", icon: "hammer")
+                    Text("The design and handoff notes are included.")
+                        .font(Typography.body).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HandoffPack(screens: screens, gathered: draft.isStarting)
             }
             VStack(alignment: .leading, spacing: Space.xl) {
                 summary
@@ -336,5 +342,79 @@ struct DesignImplementationDialog: View {
     private func announce(_ message: String) {
         guard let window = keys.anchor?.window else { return }
         VoiceOver.announce(message, from: window)
+    }
+}
+
+// What goes to Build, drawn as a small fan of sheets: up to three screens and the handoff
+// note. When the implementation starts they square up into one pack and a seal stamps it.
+// The sheets are plain shapes, so they may turn.
+private struct HandoffPack: View {
+    let screens: [DesignScreen]
+    let gathered: Bool
+
+    static let sheet = CGSize(width: 46, height: 32)
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shown = Array(screens.prefix(3))
+        let count = shown.count + 1
+        ZStack {
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, screen in
+                sheet(aspect: screen.aspect)
+                    .modifier(Fanned(index: index, count: count, gathered: gathered))
+            }
+            note
+                .modifier(Fanned(index: count - 1, count: count, gathered: gathered))
+            if gathered {
+                CaseEndingMark(size: ControlHeight.lg, landing: 1)
+                    .offset(x: Space.md, y: -Space.xs)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: Self.sheet.width * 2.4, height: Self.sheet.height * 2)
+        .motion(reduceMotion ? Motion.reveal : Motion.control, value: gathered)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(gathered ? "Handoff pack sealed" : "Handoff pack: \(counted(shown.count, "screen")) and the handoff note")
+    }
+
+    private func sheet(aspect: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Radius.tag / 2).fill(Theme.paper)
+            ArtboardGlyph(aspect: aspect, size: Self.sheet.height * 0.5)
+                .foregroundStyle(Theme.dotOff)
+        }
+        .frame(width: Self.sheet.width, height: Self.sheet.height)
+        .overlay(RoundedRectangle(cornerRadius: Radius.tag / 2).strokeBorder(Theme.border))
+        .elevation(.raised)
+    }
+
+    private var note: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            ForEach([0.8, 0.6, 0.7], id: \.self) { share in
+                Capsule().fill(Color.primary.opacity(0.18))
+                    .frame(width: Self.sheet.width * 0.7 * share, height: Space.xxs)
+            }
+        }
+        .padding(Space.sm)
+        .frame(width: Self.sheet.width, height: Self.sheet.height, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.tag / 2))
+        .overlay(RoundedRectangle(cornerRadius: Radius.tag / 2).strokeBorder(Theme.border))
+        .elevation(.raised)
+    }
+
+    private struct Fanned: ViewModifier {
+        let index: Int
+        let count: Int
+        let gathered: Bool
+
+        func body(content: Content) -> some View {
+            let middle = Double(count - 1) / 2
+            let step = Double(index) - middle
+            content
+                .rotationEffect(.degrees(gathered ? 0 : step * 8), anchor: .bottom)
+                .offset(x: gathered ? CGFloat(step) * 2 : CGFloat(step) * HandoffPack.sheet.width * 0.42,
+                        y: gathered ? CGFloat(-step) * 2 : abs(CGFloat(step)) * 3)
+        }
     }
 }

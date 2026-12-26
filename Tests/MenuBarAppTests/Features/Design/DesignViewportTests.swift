@@ -123,6 +123,44 @@ struct DesignViewportTests {
         #expect(abs(viewport.contentFrame.width - 920) < 0.001)
     }
 
+    @Test func onADeskTheFittedSheetKeepsRoomForItsTagMarksAndTheConversationTab() {
+        var viewport = DesignViewport()
+        viewport.margins = .desk
+        let margins = DeskMargins.desk
+        // Height limited: the sheet sits between the tag strip and the tab strip.
+        viewport.resize(to: CGSize(width: 1400, height: 700), contentSize: CGSize(width: 1440, height: 900))
+        #expect(abs(viewport.contentFrame.minY - margins.top) < 0.001)
+        #expect(abs(viewport.contentFrame.maxY - (700 - margins.bottom)) < 0.001)
+        #expect(abs(viewport.contentFrame.midX - 700) < 0.001)
+        // Width limited: the sides keep their margin and the sheet stays centred in the room.
+        viewport.resize(to: CGSize(width: 600, height: 900), contentSize: CGSize(width: 1440, height: 900))
+        #expect(abs(viewport.contentFrame.minX - margins.sides) < 0.001)
+        #expect(abs(viewport.contentFrame.maxX - (600 - margins.sides)) < 0.001)
+        #expect(abs(viewport.contentFrame.midY - (margins.top + (900 - margins.top - margins.bottom) / 2)) < 0.001)
+        // A small design is never blown up past actual size.
+        viewport.resize(to: CGSize(width: 1400, height: 900), contentSize: CGSize(width: 400, height: 300))
+        #expect(viewport.scale == 1)
+    }
+
+    @Test func zoomingToAScaleKeepsThePaneCentreStillAndStaysInRange() {
+        var viewport = DesignViewport()
+        viewport.resize(to: CGSize(width: 720, height: 600), contentSize: CGSize(width: 1440, height: 900))
+        let centre = CGPoint(x: 360, y: 300)
+        let designPoint = CGPoint(x: (centre.x - viewport.origin.x) / viewport.scale,
+                                  y: (centre.y - viewport.origin.y) / viewport.scale)
+        viewport.zoom(to: 1)
+        #expect(viewport.scale == 1)
+        #expect(abs(viewport.origin.x + designPoint.x - centre.x) < 0.001)
+        #expect(abs(viewport.origin.y + designPoint.y - centre.y) < 0.001)
+        #expect(!viewport.isFitted)
+        viewport.zoom(to: 100)
+        #expect(viewport.scale == DesignViewport.scaleRange.upperBound)
+        viewport.zoom(to: 0.0001)
+        #expect(viewport.scale == viewport.minimumScale)
+        viewport.zoom(to: .nan)
+        #expect(viewport.scale == viewport.minimumScale)
+    }
+
     @Test func zoomLimitsStillAllowVeryLargeArtboardsToFit() {
         var viewport = DesignViewport()
         viewport.resize(to: CGSize(width: 320, height: 200),

@@ -67,11 +67,15 @@ struct ActionButton: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
+    @State private var actOuts = 0
 
     var body: some View {
         Group {
             if let action {
-                Button(action: action) { shape }
+                Button {
+                    actOuts += 1
+                    action()
+                } label: { shape }
                     .buttonStyle(.plain)
                     .keyboardShortcut(keyboardShortcut)
             } else {
@@ -92,6 +96,7 @@ struct ActionButton: View {
                     .font(.system(size: size - 1, weight: .semibold))
                     .foregroundStyle(iconTint ?? label)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .actOut(icon, trigger: actOuts)
             }
             Text(title)
                 .font(.system(size: size, weight: .semibold))

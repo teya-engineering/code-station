@@ -36,6 +36,7 @@ enum MenuEntry {
                      icon: String? = nil,
                      iconTint: Color? = nil,
                      meter: Int? = nil,
+                     stroke: Int? = nil,
                      image: NSImage? = nil,
                      imageShape: MenuItem.ImageShape = .circle,
                      checked: Bool = false,
@@ -50,7 +51,7 @@ enum MenuEntry {
                      help: String? = nil,
                      action: @escaping () -> Void) -> MenuEntry {
         .item(MenuItem(label: label, kind: kind, projectTint: projectTint,
-                       icon: icon, iconTint: iconTint, meter: meter, image: image,
+                       icon: icon, iconTint: iconTint, meter: meter, stroke: stroke, image: image,
                        imageShape: imageShape, checked: checked,
                        showsUpdate: showsUpdate,
                        badge: badge, badgeTint: badgeTint, subtitle: subtitle,
@@ -132,6 +133,9 @@ struct MenuItem {
     // An effort meter in place of an icon, lit up to this many of its four bars, so each
     // level in an effort menu shows the same mark as the control that opened it.
     var meter: Int?
+    // An ambition stroke in place of an icon, at this level from quiet to loud, drawn in
+    // the icon tint.
+    var stroke: Int?
     var image: NSImage?
     var imageShape: ImageShape = .circle
     // Marks the row that is currently in force, for menus that pick one of a set.
@@ -757,9 +761,9 @@ struct ContextMenuHost: View {
         }
         let hasChecks = items.contains(where: \.checked)
         let hasTints = items.contains { $0.projectTint != nil }
-        let hasIcons = items.contains { $0.icon != nil || $0.image != nil || $0.meter != nil }
+        let hasIcons = items.contains { $0.icon != nil || $0.image != nil || $0.meter != nil || $0.stroke != nil }
         let hasCheckedIcons = items.contains {
-            $0.checked && ($0.icon != nil || $0.image != nil || $0.meter != nil)
+            $0.checked && ($0.icon != nil || $0.image != nil || $0.meter != nil || $0.stroke != nil)
         }
         // A check and an icon share one slot unless a row needs to show both.
         let usesSharedMarkColumn = hasChecks && hasIcons && !hasCheckedIcons
@@ -1337,6 +1341,10 @@ private struct MenuItemRow: View {
                     menuImage(image)
                 } else if let meter = item.meter {
                     EffortMeter(lit: meter, height: 12)
+                        .frame(width: 22, height: 22)
+                } else if let stroke = item.stroke {
+                    AmbitionStroke(level: stroke)
+                        .foregroundStyle(item.iconTint ?? Theme.accent)
                         .frame(width: 22, height: 22)
                 } else {
                     Image(systemName: item.icon ?? "square")

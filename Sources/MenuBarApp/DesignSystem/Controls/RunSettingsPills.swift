@@ -95,6 +95,59 @@ struct EffortMeter: View {
     }
 }
 
+// MARK: - Ambition
+
+// A design's ambition drawn as one brush stroke that gets heavier with each level: a thin
+// line, a full stroke, then a full stroke with a spark at its end. It takes its colour
+// from the foreground style. A new level sweeps the stroke in once, and the spark pops.
+struct AmbitionStroke: View {
+    // From quiet to loud, starting at zero.
+    let level: Int
+    var size: CGFloat = 16
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn: CGFloat = 1
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            StrokePath()
+                .trim(from: 0, to: drawn)
+                .stroke(style: StrokeStyle(lineWidth: level == 0 ? size * 0.1 : size * 0.2,
+                                           lineCap: .round, lineJoin: .round))
+                .frame(width: size, height: size * 0.7)
+                .frame(width: size, height: size)
+            if level >= 2 {
+                Image(systemName: "sparkle")
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .offset(x: size * 0.12, y: -size * 0.02)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: size * 0.15)))
+            }
+        }
+        .frame(width: size, height: size)
+        .motion(Motion.pop, value: level)
+        .onChange(of: level) {
+            guard !reduceMotion else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { drawn = 0 }
+            withAnimation(Motion.draw) { drawn = 1 }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // A gentle swash from the lower left to the upper right, the way a brush is dragged.
+    private struct StrokePath: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX + rect.width * 0.08, y: rect.maxY - rect.height * 0.15))
+            path.addCurve(to: CGPoint(x: rect.maxX - rect.width * 0.12, y: rect.minY + rect.height * 0.25),
+                          control1: CGPoint(x: rect.minX + rect.width * 0.4, y: rect.maxY + rect.height * 0.1),
+                          control2: CGPoint(x: rect.minX + rect.width * 0.55, y: rect.minY - rect.height * 0.1))
+            return path
+        }
+    }
+}
+
 struct EffortPill: View {
     let title: String
     let lit: Int

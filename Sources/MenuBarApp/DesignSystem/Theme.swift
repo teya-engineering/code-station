@@ -300,6 +300,17 @@ enum Theme {
     static let hairline = adaptive(
         light: NSColor(srgbRed: 0.46, green: 0.42, blue: 0.34, alpha: 0.06),
         dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.06))
+    // A design's sheet. Paper stays white in dark mode, since it is the page the design
+    // is drawn on, so anything drawn on it keeps a dark ink.
+    static let paper = Color(nsColor: .white)
+    // The dots on the desk a design's sheet lies on.
+    static let deskDot = adaptive(
+        light: NSColor(srgbRed: 0.46, green: 0.42, blue: 0.34, alpha: 0.3),
+        dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.13))
+    // A note's pin when it is only worth a look, on paper beside the red and amber ones.
+    static let pinNeutral = Color(red: 0.486, green: 0.494, blue: 0.451)
+    // Ink for marks drawn on paper, which stays white in dark mode too.
+    static let paperInk = Color(red: 0.2, green: 0.19, blue: 0.16)
     static let settingsBorder = adaptive(
         light: NSColor(srgbRed: 0.46, green: 0.42, blue: 0.34, alpha: 0.18),
         dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14))

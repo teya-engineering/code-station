@@ -18,6 +18,11 @@ struct HeaderTab: Identifiable {
     // How far the diff behind the destination has moved. It stands where the content dot
     // sits, but only while the tab is chosen: from another tab the dot says enough.
     var lineCounts: HeaderTabLineCounts?
+    // The content dot breathes while an agent is at work on what the tab shows.
+    var working = false
+    // The glyph plays its part when the pointer arrives, not only when the tab is chosen,
+    // for a tab whose glyph is a tool worth showing off, such as the Design tab's brush.
+    var actsOutOnHover = false
     let activate: () -> Void
 
     var id: String { label }
@@ -256,14 +261,16 @@ private struct HeaderTabDeckItem: View {
                             insertion: reduceMotion ? .opacity : .push(from: .bottom),
                             removal: .opacity.animation(Motion.leave)))
                 } else if let hasContent = tab.hasContent {
-                    Circle()
-                        .fill(Theme.dotOnText)
-                        .frame(width: Self.dotSize, height: Self.dotSize)
-                        .opacity(hasContent ? 1 : 0)
-                        .animation(nil, value: hasContent)
-                        .padding(.leading, Self.dotSlotWidth - Self.dotSize)
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
+                    Breathing(active: tab.working && hasContent) {
+                        Circle()
+                            .fill(Theme.dotOnText)
+                            .frame(width: Self.dotSize, height: Self.dotSize)
+                    }
+                    .opacity(hasContent ? 1 : 0)
+                    .animation(nil, value: hasContent)
+                    .padding(.leading, Self.dotSlotWidth - Self.dotSize)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
                 }
                 if let count = tab.count {
                     Text(verbatim: "\(count)")
@@ -294,6 +301,9 @@ private struct HeaderTabDeckItem: View {
         .motion(Motion.hover, value: hovering)
         .onChange(of: tab.selected) { _, selected in
             if selected { actOuts += 1 }
+        }
+        .onChange(of: hovering) { _, hovering in
+            if hovering, tab.actsOutOnHover, !tab.selected { actOuts += 1 }
         }
         .focused($focused)
         .accessibilityLabel(accessibilityLabel)
@@ -335,6 +345,7 @@ private struct HeaderTabDeckItem: View {
             tab.label
         }
         if let count = tab.count { label += ", \(count) waiting" }
+        if tab.working { label += ", agent working" }
         return label
     }
 

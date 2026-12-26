@@ -3,6 +3,14 @@ import SwiftUI
 import WebKit
 import StationCore
 
+// What the desk shows round a design's sheet: the sheet's name, whether the agent is
+// painting it now, and whether it wears the seal of a handoff that is still current.
+struct DesignDesk: Equatable {
+    var title: String
+    var wet = false
+    var sealed = false
+}
+
 struct DesignWebView: View {
     static let toolbarHeight: CGFloat = 28
 
@@ -20,56 +28,271 @@ struct DesignWebView: View {
     // A second opinion's notes on this screen, drawn as pins on the spots they are about.
     var pins: [DesignPin] = []
     var hotPin: String? = nil
+    // Counted up when the pins should drop in again, such as when the panel opens or the
+    // screen changes. Notes that simply arrive appear in place.
+    var pinDrops = 0
     var onPin: ((String) -> Void)? = nil
     var onPinHover: ((String?) -> Void)? = nil
+    // Nil lays the page edge to edge, the way a separate window or a reference shows it.
+    var desk: DesignDesk? = nil
 
-    @State private var scale: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var reading = DesignViewportReading()
     @State private var fitGeneration = 0
+    @State private var zoomRequest = DesignZoomRequest()
+    @State private var sweeps = 0
+
+    private var percent: Int { Int((reading.scale * 100).rounded()) }
 
     var body: some View {
         VStack(spacing: 0) {
+            // The desk and the marks round the sheet are laid behind and over the page
+            // rather than beside it, so a sheet zoomed past the pane never widens the pane.
             DesignWebContent(
                 url: url, readAccessURL: readAccessURL, screen: screen,
                 revision: revision, reloadGeneration: reloadGeneration,
                 selectionEnabled: selectionEnabled, snapshotRequest: snapshotRequest,
-                fitGeneration: fitGeneration,
+                fitGeneration: fitGeneration, zoomRequest: zoomRequest,
                 onSelection: onSelection, onSnapshot: onSnapshot,
-                onViewport: onViewport, onScale: { scale = $0 },
-                fitBottomInset: fitBottomInset,
-                pins: pins, hotPin: hotPin, onPin: onPin, onPinHover: onPinHover)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: Space.md) {
-                Text("Scroll to zoom · Drag to pan")
-                    .lineLimit(1)
-                    .foregroundStyle(.secondary)
-                    .appTooltip("Scrollable parts of the design scroll normally. Elsewhere, use the mouse wheel to zoom. "
-                        + "Drag to pan, or middle-drag over controls. "
-                        + "On a trackpad, pinch to zoom and use two fingers to pan. "
-                        + "Double-click the canvas background to fit.")
-                Spacer(minLength: 0)
-                Text("\(Int((scale * 100).rounded()))%")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Canvas zoom \(Int((scale * 100).rounded())) percent")
-                Button { fitGeneration += 1 } label: {
-                    Text("Fit")
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, Space.sm)
-                        .frame(height: 26)
-                        .contentShape(Rectangle())
+                onViewport: onViewport, onViewportChange: { reading = $0 },
+                fitBottomInset: fitBottomInset, showsDesk: desk != nil,
+                pins: pins, hotPin: hotPin, pinDrops: pinDrops, onPin: onPin, onPinHover: onPinHover)
+                .background(alignment: .topLeading) {
+                    if desk != nil {
+                        DeskDots(origin: reading.frame.origin, scale: reading.scale)
+                            .overlay(alignment: .topLeading) { sheetEdge }
+                    }
                 }
-                .buttonStyle(.plain)
-                .hoverLift()
-                .accessibilityLabel("Fit design to canvas")
+                .overlay(alignment: .topLeading) {
+                    if let desk {
+                        deskMarks(desk)
+                    }
+                }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            zoomStrip
+        }
+        .onChange(of: desk?.wet) { was, now in
+            // One sweep crosses the sheet when the agent puts the brush down.
+            if was == true, now == false, !reduceMotion { sweeps += 1 }
+        }
+    }
+
+    // The paper's soft edge, laid behind the page so it shows only round it.
+    private var sheetEdge: some View {
+        Rectangle()
+            .fill(Theme.paper)
+            .overlay(Rectangle().strokeBorder(Theme.border))
+            .elevation(.floating)
+            .frame(width: max(0, reading.frame.width), height: max(0, reading.frame.height))
+            .offset(x: reading.frame.minX, y: reading.frame.minY)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func deskMarks(_ desk: DesignDesk) -> some View {
+        let frame = reading.frame
+        let size = screen.flatMap { screen -> CGSize? in
+            guard let width = screen.width, let height = screen.height, width > 0, height > 0 else { return nil }
+            return CGSize(width: width, height: height)
+        } ?? CGSize(width: frame.width / max(reading.scale, 0.001), height: frame.height / max(reading.scale, 0.001))
+        return ZStack(alignment: .topLeading) {
+            CropMarks(snaps: reading.fits)
+                .frame(width: max(0, frame.width), height: max(0, frame.height))
+                .offset(x: frame.minX, y: frame.minY)
+            HStack(spacing: Space.md) {
+                ArtboardTag(title: desk.title, size: size, sealed: desk.sealed)
+                Spacer(minLength: Space.md)
+                if desk.wet {
+                    WetPaintTag()
+                        .transition(.asymmetric(
+                            insertion: reduceMotion ? .opacity
+                                : .opacity.combined(with: .offset(y: -Space.md)).animation(Motion.pop),
+                            removal: reduceMotion ? .opacity
+                                : .opacity.combined(with: .offset(y: Space.xxxl)).animation(Motion.leave)))
+                }
             }
-            .font(Typography.caption.weight(.medium))
-            .padding(.horizontal, Space.lg)
-            .frame(height: Self.toolbarHeight)
-            .background(Theme.card)
-            .overlay(alignment: .top) {
-                Hairline()
+            .frame(width: max(0, frame.width))
+            .offset(x: frame.minX, y: frame.minY - ArtboardMetrics.tagGap - ArtboardMetrics.tagHeight)
+            .motion(Motion.reveal, value: desk.wet)
+            if desk.wet {
+                FlowingDashes(colour: Theme.dotOn, lineWidth: 2, axis: .horizontal)
+                    .frame(width: max(0, frame.width), height: 2)
+                    .offset(x: frame.minX, y: frame.minY - 1)
+                    .transition(.opacity)
+            }
+            if sweeps > 0 {
+                SheetSweep()
+                    .id(sweeps)
+                    .frame(width: max(0, frame.width), height: max(0, frame.height))
+                    .clipped()
+                    .offset(x: frame.minX, y: frame.minY)
+            }
+            if reading.fits > 0, !reduceMotion {
+                FitRipple(reach: max(frame.width, frame.height))
+                    .id(reading.fits)
+                    .position(x: frame.midX, y: frame.midY)
             }
         }
+        .allowsHitTesting(false)
+    }
+
+    private var zoomStrip: some View {
+        HStack(spacing: Space.md) {
+            Text("Scroll to zoom · Drag to pan")
+                .lineLimit(1)
+                .foregroundStyle(.secondary)
+                .appTooltip("Scrollable parts of the design scroll normally. Elsewhere, use the mouse wheel to zoom. "
+                    + "Drag to pan, or middle-drag over controls. "
+                    + "On a trackpad, pinch to zoom and use two fingers to pan. "
+                    + "Double-click the canvas background to fit.")
+            Spacer(minLength: 0)
+            if desk != nil {
+                ZoomSlider(scale: reading.scale,
+                           range: reading.minimumScale...DesignViewport.scaleRange.upperBound) { scale in
+                    zoomRequest = DesignZoomRequest(generation: zoomRequest.generation + 1, scale: scale)
+                }
+                ZoomPercentButton(percent: percent) {
+                    zoomRequest = DesignZoomRequest(generation: zoomRequest.generation + 1, scale: 1)
+                }
+            } else {
+                Text("\(percent)%")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Canvas zoom \(percent) percent")
+            }
+            FitButton(fitted: desk == nil ? nil : reading.isFitted) { fitGeneration += 1 }
+        }
+        .font(Typography.caption.weight(.medium))
+        .padding(.horizontal, Space.lg)
+        .frame(height: Self.toolbarHeight)
+        .background(Theme.card)
+        .overlay(alignment: .top) {
+            Hairline()
+        }
+    }
+}
+
+// Asks the canvas for a zoom by a control that names a scale, such as the slider.
+struct DesignZoomRequest: Equatable {
+    var generation = 0
+    var scale: CGFloat = 1
+}
+
+// The zoom as a number. It counts as the zoom changes, and a click goes to actual size.
+private struct ZoomPercentButton: View {
+    let percent: Int
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("\(percent)%")
+                .monospacedDigit()
+                .foregroundStyle(hovering ? Color.primary : Color.secondary)
+                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(percent)))
+                .frame(minWidth: Space.xxxl + Space.lg, alignment: .trailing)
+                .padding(.horizontal, Space.xs)
+                .frame(height: ControlHeight.xs)
+                .background(hovering ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: Radius.inset))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.inset))
+        }
+        .buttonStyle(.plain)
+        .onPointerHover { hovering = $0 }
+        .motion(Motion.hover, value: hovering)
+        .appTooltip("Zoom to actual size")
+        .accessibilityLabel("Canvas zoom \(percent) percent")
+        .accessibilityHint("Zooms to actual size")
+    }
+}
+
+// Fit, which on a desk reads Fitted while the sheet sits where a fit puts it. Nil keeps
+// the plain word, for a page laid edge to edge.
+private struct FitButton: View {
+    let fitted: Bool?
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fits = 0
+
+    var body: some View {
+        Button {
+            fits += 1
+            action()
+        } label: {
+            HStack(spacing: Space.xs) {
+                if let fitted {
+                    Image(systemName: fitted ? "checkmark" : "arrow.down.right.and.arrow.up.left")
+                        .font(Typography.caption.weight(.semibold))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .actOut("fit", trigger: fits)
+                }
+                Text(fitted == true ? "Fitted" : "Fit")
+                    .contentTransition(reduceMotion ? .opacity : .interpolate)
+            }
+            .foregroundStyle(fitted == true ? Color.secondary : Theme.accent)
+            .padding(.horizontal, Space.sm)
+            .frame(height: ControlHeight.xs)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverLift()
+        .motion(Motion.control, value: fitted)
+        .accessibilityLabel(fitted == true ? "Design fitted to canvas" : "Fit design to canvas")
+    }
+}
+
+// The tag that hangs above a sheet while the agent paints it.
+private struct WetPaintTag: View {
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Circle().strokeBorder(Theme.dotOn.opacity(0.6), lineWidth: 1)
+                .frame(width: Space.xs, height: Space.xs)
+            Text("WET PAINT")
+                .font(.mono(Typography.Size.micro, .semibold))
+                .kerning(0.6)
+        }
+        .foregroundStyle(Theme.dotOnText)
+        .padding(.horizontal, Space.sm)
+        .frame(height: ControlHeight.xs)
+        .background(Theme.dotOn.opacity(0.13), in: RoundedRectangle(cornerRadius: Radius.tag))
+        .overlay(RoundedRectangle(cornerRadius: Radius.tag).strokeBorder(Theme.dotOn.opacity(0.36)))
+        .accessibilityLabel("The agent is changing this design")
+    }
+}
+
+// One band of light crossing the sheet when a turn's changes are in.
+private struct SheetSweep: View {
+    @State private var crossed = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            LinearGradient(colors: [Theme.dotOn.opacity(0), Theme.dotOn.opacity(0.14), Theme.dotOn.opacity(0)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(width: geometry.size.width / 3)
+                .offset(x: crossed ? geometry.size.width : -geometry.size.width / 3)
+        }
+        .onAppear { withAnimation(Motion.wash) { crossed = true } }
+        .accessibilityHidden(true)
+    }
+}
+
+// A ring that leaves the middle of the sheet once it has been fitted.
+private struct FitRipple: View {
+    let reach: CGFloat
+    @State private var spread = false
+
+    var body: some View {
+        Circle()
+            .stroke(Theme.accent.opacity(0.38), lineWidth: ArtboardMetrics.cropLine)
+            .frame(width: spread ? reach : Space.xxxl * 1.6, height: spread ? reach : Space.xxxl * 1.6)
+            .opacity(spread ? 0 : 0.9)
+            .onAppear {
+                withAnimation(Motion.ring.delay(Motion.controlDuration * 0.5)) { spread = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -82,16 +305,19 @@ struct DesignWebContent: NSViewRepresentable {
     let selectionEnabled: Bool
     let snapshotRequest: DesignSnapshotRequest?
     let fitGeneration: Int
+    var zoomRequest = DesignZoomRequest()
     let onSelection: (DesignElementSelection) -> Void
     let onSnapshot: (NSImage?, DesignSnapshotRequest) -> Void
     // The page reports its own width rather than the view reporting its frame.
     // `window.innerWidth` is the number the design's CSS is resolved against, so it stays
     // right whatever sits between the view's bounds and the layout viewport.
     var onViewport: ((Double) -> Void)? = nil
-    var onScale: ((CGFloat) -> Void)? = nil
+    var onViewportChange: ((DesignViewportReading) -> Void)? = nil
     var fitBottomInset: CGFloat = 0
+    var showsDesk = false
     var pins: [DesignPin] = []
     var hotPin: String? = nil
+    var pinDrops = 0
     var onPin: ((String) -> Void)? = nil
     var onPinHover: ((String?) -> Void)? = nil
 
@@ -121,27 +347,32 @@ struct DesignWebContent: NSViewRepresentable {
         webView.isInspectable = true
         let viewport = DesignCanvasViewport(webView: webView)
         coordinator.viewport = viewport
-        viewport.onScale = { [weak coordinator] scale in
-            Task { @MainActor in coordinator?.onScale?(scale) }
+        viewport.onChange = { [weak coordinator] reading in
+            Task { @MainActor in coordinator?.onViewportChange?(reading) }
         }
         return viewport
     }
 
     func updateNSView(_ viewport: DesignCanvasViewport, context: Context) {
         viewport.fitBottomInset = fitBottomInset
+        viewport.showsDesk = showsDesk
         let webView = viewport.webView
         context.coordinator.onSelection = onSelection
         context.coordinator.onSnapshot = onSnapshot
         context.coordinator.onViewport = onViewport
-        context.coordinator.onScale = onScale
+        context.coordinator.onViewportChange = onViewportChange
         context.coordinator.onPin = onPin
         context.coordinator.onPinHover = onPinHover
-        context.coordinator.setPins(pins, hot: hotPin, in: webView)
+        context.coordinator.setPins(pins, hot: hotPin, drops: pinDrops, in: webView)
         context.coordinator.readAccessURL = readAccessURL
         context.coordinator.setSelection(selectionEnabled, in: webView)
         if context.coordinator.fitGeneration != fitGeneration {
             context.coordinator.fitGeneration = fitGeneration
-            viewport.fit()
+            viewport.fit(glides: true)
+        }
+        if context.coordinator.zoomGeneration != zoomRequest.generation {
+            context.coordinator.zoomGeneration = zoomRequest.generation
+            viewport.zoom(to: zoomRequest.scale)
         }
 
         if let snapshotRequest,
@@ -184,26 +415,36 @@ struct DesignWebContent: NSViewRepresentable {
         var readAccessURL: URL?
         weak var viewport: DesignCanvasViewport?
         var fitGeneration = 0
+        var zoomGeneration = 0
         var snapshotID: UUID?
         var selectionEnabled = false
         var onSelection: ((DesignElementSelection) -> Void)?
         var onSnapshot: ((NSImage?, DesignSnapshotRequest) -> Void)?
         var onViewport: ((Double) -> Void)?
-        var onScale: ((CGFloat) -> Void)?
+        var onViewportChange: ((DesignViewportReading) -> Void)?
         var onPin: ((String) -> Void)?
         var onPinHover: ((String?) -> Void)?
         // The pins as last sent to the page, so they are sent again only when they change
-        // and once more after every load.
-        var pinsScript = ""
+        // and once more after every load. A drop asked for plays once, on the next send.
+        var pinsState = "[], null"
         var appliedPins = ""
+        var requestedDrops = 0
+        var droppedPins = 0
+        var pinsScript: String {
+            let drop = requestedDrops != droppedPins
+            return "window.__codeStationSetPins?.(\(pinsState), \(drop));"
+        }
 
-        func setPins(_ pins: [DesignPin], hot: String?, in webView: WKWebView) {
+        func setPins(_ pins: [DesignPin], hot: String?, drops: Int = 0, in webView: WKWebView) {
             let list = (try? JSONEncoder().encode(pins)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
             let hotValue = (try? JSONEncoder().encode(hot)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
-            pinsScript = "window.__codeStationSetPins?.(\(list), \(hotValue));"
-            guard !navigationPending, appliedPins != pinsScript else { return }
-            appliedPins = pinsScript
-            webView.evaluateJavaScript(pinsScript)
+            pinsState = "\(list), \(hotValue)"
+            requestedDrops = drops
+            guard !navigationPending, appliedPins != pinsState || requestedDrops != droppedPins else { return }
+            let script = pinsScript
+            appliedPins = pinsState
+            droppedPins = requestedDrops
+            webView.evaluateJavaScript(script)
         }
 
         func setSelection(_ enabled: Bool, in webView: WKWebView) {
@@ -251,7 +492,8 @@ struct DesignWebContent: NSViewRepresentable {
                 return
             }
             if body["kind"] as? String == "fit" {
-                viewport?.fit()
+                // On a desk only the desk itself fits, never a double-click on the design.
+                if viewport?.showsDesk != true { viewport?.fit() }
                 return
             }
             if body["kind"] as? String == "pin" {
@@ -269,10 +511,12 @@ struct DesignWebContent: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             navigationPending = false
-            appliedPins = pinsScript
+            let pins = pinsScript
+            appliedPins = pinsState
+            droppedPins = requestedDrops
             webView.evaluateJavaScript(
                 "window.__codeStationSetSelection?.(\(selectionEnabled)); "
-                    + "window.__codeStationReportViewport?.(); " + pinsScript)
+                    + "window.__codeStationReportViewport?.(); " + pins)
         }
 
         func webView(_ webView: WKWebView,
@@ -330,27 +574,99 @@ struct DesignWebContent: NSViewRepresentable {
         }
     }
 
+    // Colours for marks drawn inside the page, which sit on paper that stays white in
+    // dark mode, so they are always read in their light form.
+    static func css(_ colour: Color) -> String {
+        var hex = "#7c7e73"
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return }
+            hex = String(format: "#%02x%02x%02x", Int((rgb.redComponent * 255).rounded()),
+                         Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded()))
+        }
+        return hex
+    }
+
+    // The picker draws a reticle over the element under the pointer: a frame with a handle
+    // at each corner and a label naming the element and its size. It glides from one
+    // element to the next, and flashes once when an element is picked. It lives in its own
+    // layer, so the page's own styles are never touched.
     static let pickerHelpers = #"""
       var enabled = false;
       var highlighted = null;
-      var previousOutline = "";
-      var previousCursor = "";
+      var reticle = null;
+      const reticleColour = "\#(css(Theme.dotOn))";
+      const reticleInk = "\#(css(Theme.paperInk))";
+      const reticleCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+      function makeReticle() {
+        reticle = document.createElement("div");
+        reticle.setAttribute("data-code-station-reticle", "");
+        Object.assign(reticle.style, {position: "absolute", left: "0", top: "0", width: "0", height: "0",
+          zIndex: "2147483646", pointerEvents: "none", boxSizing: "border-box", borderRadius: "5px",
+          border: `1.5px solid ${reticleColour}`, background: `${reticleColour}1a`, opacity: "0",
+          transition: reticleCalm ? "opacity 120ms ease-out"
+            : "left 150ms cubic-bezier(.3,1.2,.45,1), top 150ms cubic-bezier(.3,1.2,.45,1), "
+              + "width 150ms cubic-bezier(.3,1.2,.45,1), height 150ms cubic-bezier(.3,1.2,.45,1), opacity 120ms ease-out"});
+        for (const [x, y] of [["left", "top"], ["right", "top"], ["left", "bottom"], ["right", "bottom"]]) {
+          const handle = document.createElement("i");
+          Object.assign(handle.style, {position: "absolute", width: "6px", height: "6px", borderRadius: "1.5px",
+            background: "#fff", boxShadow: `0 0 0 1.5px ${reticleColour}`, [x]: "-4px", [y]: "-4px"});
+          reticle.append(handle);
+        }
+        const label = document.createElement("b");
+        Object.assign(label.style, {position: "absolute", left: "-1.5px", bottom: "calc(100% + 6px)",
+          height: "18px", padding: "0 6px", borderRadius: "4px", background: reticleInk, color: "#fff",
+          font: "600 10.5px/18px ui-monospace, SFMono-Regular, Menlo, monospace", whiteSpace: "nowrap",
+          display: "flex", gap: "7px"});
+        reticle.append(label);
+      }
+
+      function nameFor(element) {
+        const classes = Array.from(element.classList).filter(Boolean).slice(0, 1);
+        return element.tagName.toLowerCase() + (element.id ? `#${element.id}` : classes.length ? `.${classes[0]}` : "");
+      }
 
       function clearHighlight() {
-        if (!highlighted) return;
-        highlighted.style.outline = previousOutline;
-        highlighted.style.cursor = previousCursor;
         highlighted = null;
+        if (reticle) reticle.style.opacity = "0";
       }
 
       function highlight(element) {
         if (highlighted === element) return;
-        clearHighlight();
+        if (!reticle) makeReticle();
+        if (!reticle.isConnected) document.documentElement.appendChild(reticle);
+        const first = !highlighted || reticle.style.opacity === "0";
         highlighted = element;
-        previousOutline = element.style.outline;
-        previousCursor = element.style.cursor;
-        element.style.outline = "2px solid #00a86b";
-        element.style.cursor = "crosshair";
+        const rect = element.getBoundingClientRect();
+        const place = () => Object.assign(reticle.style, {left: `${rect.left + window.scrollX}px`,
+          top: `${rect.top + window.scrollY}px`, width: `${rect.width}px`, height: `${rect.height}px`});
+        if (first) {
+          // A reticle that was hidden starts where it lands, rather than gliding from the last spot.
+          const transition = reticle.style.transition;
+          reticle.style.transition = "none";
+          place();
+          void reticle.offsetWidth;
+          reticle.style.transition = transition;
+        } else {
+          place();
+        }
+        const label = reticle.lastChild;
+        label.replaceChildren(nameFor(element));
+        const size = document.createElement("small");
+        Object.assign(size.style, {opacity: ".72", fontWeight: "400", fontSize: "10px"});
+        size.textContent = `${Math.round(rect.width)} × ${Math.round(rect.height)}`;
+        label.append(size);
+        // Near the top of the page the label hangs under the element instead.
+        const low = rect.top < 26;
+        label.style.bottom = low ? "auto" : "calc(100% + 6px)";
+        label.style.top = low ? "calc(100% + 6px)" : "auto";
+        reticle.style.opacity = "1";
+      }
+
+      function flashReticle() {
+        if (!reticle || reticleCalm || !reticle.animate) return;
+        reticle.animate([{boxShadow: `0 0 0 0 ${reticleColour}66`}, {boxShadow: `0 0 0 10px ${reticleColour}00`}],
+          {duration: 380, easing: "cubic-bezier(.2,.8,.2,1)"});
       }
 
       function selectorFor(element) {
@@ -374,7 +690,7 @@ struct DesignWebContent: NSViewRepresentable {
 
     static let pickerEvents = #"""
       document.addEventListener("mouseover", event => {
-        if (enabled && !event.target.closest?.("[data-code-station-pins]")) highlight(event.target);
+        if (enabled && !event.target.closest?.("[data-code-station-pins], [data-code-station-reticle]")) highlight(event.target);
       }, true);
 
       document.addEventListener("click", event => {
@@ -383,6 +699,7 @@ struct DesignWebContent: NSViewRepresentable {
         event.stopImmediatePropagation();
         const element = event.target;
         const rect = element.getBoundingClientRect();
+        flashReticle();
         window.webkit.messageHandlers.codeStationDesignSelection.postMessage({
           selector: selectorFor(element),
           tag: element.tagName.toLowerCase(),
@@ -527,7 +844,9 @@ struct DesignWebContent: NSViewRepresentable {
       var hotPin = null;
       var pinsHidden = false;
       var pinLayer = null;
-      const pinColours = {must: "#b3412e", should: "#b77a12", look: "#6b6b6b"};
+      const pinColours = {must: "\#(css(Theme.deletion))", should: "\#(css(Theme.attention))",
+                          look: "\#(css(Theme.pinNeutral))", kept: "\#(css(Theme.dotOn))"};
+      const pinsCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       function post(message) {
         window.webkit.messageHandlers.codeStationDesignSelection.postMessage(message);
       }
@@ -544,7 +863,9 @@ struct DesignWebContent: NSViewRepresentable {
         if (pin.box) return {x: pin.box.x, y: pin.box.y, w: pin.box.width, h: pin.box.height};
         return null;
       }
-      function drawPins() {
+      // A pin is a teardrop with its point on the spot. `drop` lets them fall in one after
+      // another, for when the person opened the panel or changed screen.
+      function drawPins(drop) {
         if (!pinLayer) {
           pinLayer = document.createElement("div");
           pinLayer.setAttribute("data-code-station-pins", "");
@@ -554,25 +875,39 @@ struct DesignWebContent: NSViewRepresentable {
         if (!pinLayer.isConnected) document.documentElement.appendChild(pinLayer);
         pinLayer.replaceChildren();
         pinLayer.style.display = pinsHidden ? "none" : "";
+        let order = 0;
         for (const pin of pins) {
           const rect = pinRect(pin);
           if (!rect) continue;
-          const colour = pinColours[pin.severity] || pinColours.look;
+          const colour = pin.kept ? pinColours.kept : pinColours[pin.severity] || pinColours.look;
           const hot = pin.id === hotPin;
           const outline = document.createElement("div");
           Object.assign(outline.style, {position: "absolute", left: `${rect.x - 4}px`, top: `${rect.y - 3}px`,
             width: `${rect.w + 8}px`, height: `${rect.h + 6}px`, boxSizing: "border-box", borderRadius: "6px",
-            border: `2px ${hot ? "solid" : "dashed"} ${colour}`, background: hot ? `${colour}22` : "transparent",
-            opacity: hot ? "1" : "0.7", pointerEvents: "none"});
+            border: `1.5px ${hot ? "solid" : "dashed"} ${colour}`, background: hot ? `${colour}22` : "transparent",
+            opacity: hot ? "1" : "0.7", pointerEvents: "none", transition: "background-color 120ms, opacity 120ms"});
           const button = document.createElement("button");
           button.type = "button";
-          button.textContent = String(pin.number);
+          button.textContent = pin.kept ? "✓" : String(pin.number);
           button.title = pin.label;
-          button.setAttribute("aria-label", pin.label);
+          button.setAttribute("aria-label", pin.kept ? `${pin.label} Kept.` : pin.label);
           Object.assign(button.style, {position: "absolute", left: `${rect.x + rect.w - 11}px`, top: `${rect.y - 11}px`,
-            width: "22px", height: "22px", borderRadius: "11px", border: "2px solid #fff", background: colour,
+            width: "22px", height: "22px", borderRadius: "50% 50% 50% 3px", border: "2px solid #fff", background: colour,
             color: "#fff", font: "600 11px -apple-system, system-ui, sans-serif", padding: "0", margin: "0",
-            cursor: "pointer", pointerEvents: "auto", boxShadow: hot ? `0 0 0 3px ${colour}55` : "0 1px 3px rgba(0,0,0,.3)"});
+            cursor: "pointer", pointerEvents: "auto", transformOrigin: "0 100%",
+            transform: hot ? "scale(1.18)" : "none",
+            transition: pinsCalm ? "none" : "transform 300ms cubic-bezier(.3,1.4,.45,1), box-shadow 120ms",
+            boxShadow: hot ? `0 0 0 3px ${colour}55` : "0 1px 3px rgba(0,0,0,.28)"});
+          if (drop && !pinsCalm && button.animate) {
+            const timing = {duration: 460, delay: order * 70 + 120, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards"};
+            button.animate([
+              {opacity: 0, transform: "translate(7px, -20px) scale(.9)"},
+              {opacity: 1, transform: "translate(0, 2px) scale(1.06, .92)", offset: .55},
+              {transform: "translate(0, -2px)", offset: .78},
+              {transform: hot ? "scale(1.18)" : "none"}], timing);
+            outline.animate([{opacity: 0}, {opacity: hot ? 1 : 0.7}], timing);
+          }
+          order += 1;
           button.addEventListener("click", event => {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -583,16 +918,16 @@ struct DesignWebContent: NSViewRepresentable {
           pinLayer.append(outline, button);
         }
       }
-      window.__codeStationSetPins = (list, hot) => {
+      window.__codeStationSetPins = (list, hot, drop) => {
         pins = Array.isArray(list) ? list : [];
         hotPin = hot || null;
-        drawPins();
+        drawPins(Boolean(drop));
       };
       window.__codeStationHidePins = hidden => {
         pinsHidden = Boolean(hidden);
         if (pinLayer) pinLayer.style.display = pinsHidden ? "none" : "";
       };
-      new ResizeObserver(() => { if (pins.length) drawPins(); }).observe(document.documentElement);
+      new ResizeObserver(() => { if (pins.length) drawPins(false); }).observe(document.documentElement);
 
       window.__codeStationSetSelection = value => {
         stopDrag();
@@ -614,6 +949,7 @@ struct DesignPin: Encodable, Equatable {
     let severity: String
     let number: Int
     let label: String
+    var kept = false
 }
 
 extension DesignElementSelection {
