@@ -522,7 +522,7 @@ private struct MessageCard: View {
 // The messages that came down in the last day, newest first, with how each one ended.
 // A page holds a fixed number, so a busy board does not build hundreds of rows.
 struct BoardRecord: View {
-    static let pageSize = 20
+    static let pageSize = 25
 
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store

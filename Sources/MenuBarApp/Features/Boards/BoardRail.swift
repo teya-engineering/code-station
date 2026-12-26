@@ -18,6 +18,7 @@ struct BoardRail: View {
     let flashes: Int
 
     @State private var editingPrompt = false
+    @State private var showsAllMembers = false
     @State private var promptDraft = ""
     @State private var saves = 0
     @FocusState private var promptFocused: Bool
@@ -82,8 +83,19 @@ struct BoardRail: View {
 
     // MARK: - Who uses this board
 
+    // A shared board can reach every project on the Mac, so the list shows the busiest
+    // few and folds the rest. Otherwise it pushes the prompt and the other cards out of
+    // sight.
+    private static let membersShown = 6
+
     private var membersCard: some View {
-        RailCard(title: "Who uses this board") {
+        let sessions = Dictionary(grouping: store.userSessions, by: \.containerID).mapValues(\.count)
+        let ordered = board.places.enumerated()
+            .sorted { (sessions[$0.element] ?? 0, -$0.offset) > (sessions[$1.element] ?? 0, -$1.offset) }
+            .map(\.element)
+        let folds = ordered.count > Self.membersShown + 1
+        let shown = folds && !showsAllMembers ? Array(ordered.prefix(Self.membersShown)) : ordered
+        return RailCard(title: "Who uses this board") {
             RailReading(text: board.isShared ? "Shared" : "One project")
         } content: {
             VStack(alignment: .leading, spacing: Space.md) {
@@ -92,9 +104,17 @@ struct BoardRail: View {
                         .font(Typography.detail)
                         .foregroundStyle(.tertiary)
                 }
-                ForEach(board.places, id: \.self) { placeID in
+                ForEach(shown, id: \.self) { placeID in
                     memberRow(placeID)
                         .transition(.unfold(reduceMotion: reduceMotion))
+                }
+                if folds {
+                    InlineLink(title: showsAllMembers ? "Show fewer" : "Show all \(ordered.count)",
+                               size: Typography.Size.detail,
+                               icon: showsAllMembers ? "chevron.up" : "chevron.down") {
+                        showsAllMembers.toggle()
+                    }
+                    .contentTransition(.opacity)
                 }
                 ActionButton(title: "Add a project or workspace", tone: .outlined, size: Typography.Size.detail,
                              icon: "plus")
@@ -102,7 +122,7 @@ struct BoardRail: View {
                     .disabled(candidates.isEmpty)
                     .appTooltip(candidates.isEmpty ? "Every project and workspace already uses it" : nil)
             }
-            .motion(Motion.reveal, value: board.places)
+            .motion(Motion.reveal, value: shown)
         }
     }
 
