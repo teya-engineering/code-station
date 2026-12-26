@@ -15,8 +15,8 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     package static let messageLimit = 280
     package static let promptLimit = 400
     package static let goneLimit = 400
-    // Messages that came down are kept this long, so the last hour can still be drawn
-    // just after midnight.
+    // The stretch the page looks back over, and so how long messages that came down are
+    // kept. It rolls with the clock, so the page never empties at midnight.
     package static let goneKept: TimeInterval = 24 * 3_600
 
     // Who did something on a board: the person, or a session. A session's name and place
@@ -96,6 +96,9 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     // The projects and workspaces whose new sessions are told about the board.
     package var places: [UUID]
     package var prompt: String
+    // The person wrote the prompt. A prompt the app wrote can be brought up to date by
+    // the app, but one the person wrote is theirs to keep.
+    package var customPrompt: Bool
     package var includesSwarms: Bool
     // The board the app starts with. It is always there, so it cannot be deleted.
     package var isMain: Bool
@@ -115,6 +118,7 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
         self.owner = owner
         self.places = places
         self.prompt = prompt ?? MessageBoardWords.defaultPrompt(for: name)
+        customPrompt = false
         includesSwarms = true
         isMain = false
         isOff = false
@@ -125,7 +129,7 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, owner, places, prompt, includesSwarms, isMain, isOff, messages, nextNumber, gone, createdAt
+        case id, name, owner, places, prompt, customPrompt, includesSwarms, isMain, isOff, messages, nextNumber, gone, createdAt
     }
 
     package init(from decoder: Decoder) throws {
@@ -136,6 +140,7 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
         places = try values.decode([UUID].self, forKey: .places)
         includesSwarms = try values.decodeIfPresent(Bool.self, forKey: .includesSwarms) ?? true
         isMain = try values.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
+        customPrompt = try values.decodeIfPresent(Bool.self, forKey: .customPrompt) ?? false
         isOff = try values.decodeIfPresent(Bool.self, forKey: .isOff) ?? false
         createdAt = try values.decode(Date.self, forKey: .createdAt)
         nextNumber = try values.decodeIfPresent(Int.self, forKey: .nextNumber) ?? 1
@@ -171,20 +176,44 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
 
     package func gone(since start: Date) -> [Gone] { gone.filter { $0.endedAt > start } }
 
-    package func goneToday(now: Date, calendar: Calendar = .current) -> [Gone] {
-        gone(since: calendar.startOfDay(for: now)).sorted { $0.endedAt > $1.endedAt }
+    // What came down in the last day, newest first.
+    package func goneLately(now: Date) -> [Gone] {
+        gone(since: now.addingTimeInterval(-Self.goneKept)).sorted { $0.endedAt > $1.endedAt }
     }
 
-    package func postedToday(now: Date, calendar: Calendar = .current) -> Int {
-        let day = calendar.startOfDay(for: now)
-        return messages.count { $0.postedAt >= day } + gone.count { $0.message.postedAt >= day }
+    package func postedLately(now: Date) -> Int {
+        let start = now.addingTimeInterval(-Self.goneKept)
+        return messages.count { $0.postedAt >= start } + gone.count { $0.message.postedAt >= start }
     }
 
-    // How many messages ran out of time today. A high count means sessions forget to
-    // remove what they post, or ask for too little time.
-    package func expiredToday(now: Date, calendar: Calendar = .current) -> Int {
-        let day = calendar.startOfDay(for: now)
-        return gone.count { $0.end == .expired && $0.endedAt >= day }
+    // How many messages ran out of time in the last day. A high count means sessions
+    // forget to remove what they post, or ask for too little time.
+    package func expiredLately(now: Date) -> Int {
+        let start = now.addingTimeInterval(-Self.goneKept)
+        return gone.count { $0.end == .expired && $0.endedAt >= start }
+    }
+
+    // The most messages that were up at the same moment in the last day. Each message up
+    // is one job running, so this shows whether sessions keep to the limit in the prompt.
+    package func mostAtOnce(now: Date) -> Int {
+        let start = now.addingTimeInterval(-Self.goneKept)
+        var edges: [(at: Date, step: Int)] = []
+        for item in gone where item.endedAt > start {
+            edges += [(item.message.postedAt, 1), (item.endedAt, -1)]
+        }
+        for message in messages {
+            edges += [(message.postedAt, 1), (now, -1)]
+        }
+        // A message that comes down at the moment another goes up never shared the board
+        // with it, so ends are counted before starts.
+        edges.sort { $0.at == $1.at ? $0.step < $1.step : $0.at < $1.at }
+        var up = 0
+        var most = 0
+        for edge in edges {
+            up += edge.step
+            most = max(most, up)
+        }
+        return most
     }
 
     // MARK: - Messages
@@ -325,10 +354,12 @@ package enum MessageBoardWords {
             + "remove the message as soon as you finish."
     }
 
-    // The main board covers the whole Mac, so its prompt talks about the Mac and not the board.
+    // The main board covers the whole Mac, so its prompt talks about the Mac and not the
+    // board. A Mac has room for two heavy jobs side by side, so it lets two run at once.
     package static let mainPrompt = "Other sessions also use this Mac. Before you run the full tests or a big build, "
-        + "read this board. If another session is using it, wait until its message is gone. Then post what you are "
-        + "doing and how long it should take, and remove the message as soon as you finish."
+        + "read this board. Two such jobs may run at the same time. If two other sessions already have a message up, "
+        + "wait until one of them is gone. Then post what you are doing and how long it should take, and remove the "
+        + "message as soon as you finish."
 
     package static func ownPrompt(for placeName: String) -> String {
         "Other sessions are working in \(placeName) too. Before you run the full tests or a big build, read this "

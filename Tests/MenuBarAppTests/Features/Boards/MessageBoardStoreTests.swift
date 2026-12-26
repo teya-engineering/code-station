@@ -155,7 +155,7 @@ final class BoardFixture {
         let gone = try #require(fixture.boards.board(board.id)?.gone.first)
         #expect(gone.end == .expired)
         #expect(gone.stood == 300)
-        #expect(fixture.boards.board(board.id)?.expiredToday(now: fixture.clock) == 1)
+        #expect(fixture.boards.board(board.id)?.expiredLately(now: fixture.clock) == 1)
         #expect(fixture.call(.remove, ["number": 1], from: first).contains("had already come down"))
     }
 
@@ -377,7 +377,44 @@ final class BoardFixture {
         #expect(again.boards(knownTo: session.id).map(\.id) == [board.id])
     }
 
-    @Test func theFirstBoardCannotBeDeletedRenamedOrGivenANewPrompt() throws {
+    @Test func theMainBoardKeepsAnEditedPromptUntilItIsReset() throws {
+        let scratch = ScratchDirectory(prefix: "boards")
+        let url = scratch.path("boards.json")
+        let fixture = BoardFixture(url: url)
+        let main = try #require(fixture.boards.mainBoard)
+
+        fixture.boards.setPrompt("Up to two sessions may run the full tests at once.", for: main.id)
+        let edited = fixture.make(url: url)
+        #expect(edited.mainBoard?.prompt == "Up to two sessions may run the full tests at once.")
+        #expect(edited.mainBoard?.customPrompt == true)
+
+        edited.resetPrompt(of: main.id)
+        let reset = fixture.make(url: url)
+        #expect(reset.mainBoard?.prompt == MessageBoardWords.mainPrompt)
+        #expect(reset.mainBoard?.customPrompt == false)
+
+        // Saving the default word for word is the same as never having edited it.
+        reset.setPrompt(MessageBoardWords.mainPrompt, for: main.id)
+        #expect(reset.mainBoard?.customPrompt == false)
+    }
+
+    @Test func aMainBoardPromptTheAppWroteIsBroughtUpToDate() throws {
+        let scratch = ScratchDirectory(prefix: "boards")
+        let url = scratch.path("boards.json")
+        let id = UUID()
+        let saved = """
+        {"boards":[{"id":"\(id.uuidString)","name":"Main Board","places":[],"prompt":"An older default.",
+        "isMain":true,"createdAt":"2026-12-26T09:47:04Z","messages":[],"nextNumber":1,"gone":[]}],
+        "knowledge":{},"seeded":true}
+        """
+        try Data(saved.utf8).write(to: url)
+
+        let fixture = BoardFixture(url: url)
+        #expect(fixture.boards.loadError == nil)
+        #expect(fixture.boards.board(id)?.prompt == MessageBoardWords.mainPrompt)
+    }
+
+    @Test func theFirstBoardCannotBeDeletedOrRenamed() throws {
         let scratch = ScratchDirectory(prefix: "boards")
         let url = scratch.path("boards.json")
         let fixture = BoardFixture(url: url)
@@ -389,12 +426,10 @@ final class BoardFixture {
         #expect(fixture.boards.boards.map(\.id) == [main.id, other.id])
 
         fixture.boards.rename(main.id, to: "My Mac")
-        fixture.boards.setPrompt("Join the queue.", for: main.id)
         fixture.boards.rename(other.id, to: "Port 9090")
         let again = fixture.make(url: url)
         #expect(again.boards.map(\.name) == ["Main Board", "Port 9090"])
         #expect(again.mainBoard?.id == main.id)
-        #expect(again.mainBoard?.prompt == MessageBoardWords.mainPrompt)
 
         again.delete(other.id)
         #expect(again.boards.map(\.id) == [main.id])
@@ -581,6 +616,46 @@ final class BoardFixture {
         #expect(board.gone.count == 1)
         board.prune(now: start.addingTimeInterval(25 * 3_600))
         #expect(board.isUntouched)
+    }
+
+    @Test func theLastDayRollsWithTheClockRatherThanStoppingAtMidnight() {
+        var board = MessageBoard(name: "Main Board", places: [], createdAt: start)
+        let session = actor("First")
+        for (hoursAgo, end) in [(30.0, false), (20.0, false), (2.0, true)] {
+            let posted = start.addingTimeInterval(-hoursAgo * 3_600)
+            let number = board.nextNumber
+            _ = board.post("swift test", by: session, minutes: 5, now: posted)
+            if end {
+                _ = board.sweep(now: posted.addingTimeInterval(600))
+            } else {
+                _ = board.remove(number, by: session, now: posted.addingTimeInterval(60))
+            }
+        }
+        _ = board.post("swift build", by: session, minutes: 30, now: start)
+
+        #expect(board.goneLately(now: start).map(\.id) == [3, 2])
+        #expect(board.postedLately(now: start) == 3)
+        #expect(board.expiredLately(now: start) == 1)
+    }
+
+    @Test func mostAtOnceCountsMessagesThatWereUpTogether() {
+        var board = MessageBoard(name: "Main Board", places: [], createdAt: start)
+        let (first, second, third) = (actor("First"), actor("Second"), actor("Third"))
+        let at = { (minutes: Double) in start.addingTimeInterval(minutes * 60) }
+        _ = board.post("swift test", by: first, minutes: 10, now: at(0))
+        _ = board.post("swift test", by: second, minutes: 10, now: at(2))
+        _ = board.remove(1, by: first, now: at(5))
+        _ = board.remove(2, by: second, now: at(6))
+        // Posted at the moment the last one came down, so never up beside it.
+        _ = board.post("swift build", by: third, minutes: 10, now: at(6))
+        #expect(board.mostAtOnce(now: at(7)) == 2)
+
+        _ = board.post("swift test", by: first, minutes: 10, now: at(8))
+        _ = board.post("swift test", by: second, minutes: 10, now: at(9))
+        #expect(board.mostAtOnce(now: at(10)) == 3)
+        // A day later the busy stretch has rolled out of the window.
+        _ = board.sweep(now: at(30))
+        #expect(board.mostAtOnce(now: at(30 + 24 * 60)) == 0)
     }
 
     @Test func theWordsStayPlain() {

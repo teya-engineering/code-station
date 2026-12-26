@@ -118,19 +118,20 @@ struct BoardMessageLine: View {
 }
 
 // A message on a plate of its author's colour, the way a board's card and its row show
-// the newest one. With `now` set, a thin bar along the bottom says how much of its time
-// is left.
+// the messages that are up. With `now` set, a thin bar along the bottom says how much of
+// its time is left.
 struct BoardMessagePlate: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
 
     let message: MessageBoard.Message
     var now: Date?
+    var lines = 2
 
     var body: some View {
         let tint = boards.tint(of: message.by, in: store)
         let shape = RoundedRectangle(cornerRadius: Radius.card)
-        BoardMessageLine(message: message, now: now)
+        BoardMessageLine(message: message, lines: lines, now: now)
             .padding(.horizontal, Space.lg)
             .padding(.vertical, Space.md)
             .frame(maxWidth: .infinity, alignment: .leading)

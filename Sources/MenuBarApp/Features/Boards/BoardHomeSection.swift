@@ -67,10 +67,10 @@ private struct BoardHomeCard: View {
         Button { store.selectBoard(board.id) } label: {
             VStack(alignment: .leading, spacing: Space.lg) {
                 head(now)
-                if let message = board.newest {
-                    BoardMessagePlate(message: message)
-                } else {
+                if board.messages.isEmpty {
                     quiet
+                } else {
+                    plates
                 }
                 hour(now)
                 Spacer(minLength: 0)
@@ -149,10 +149,25 @@ private struct BoardHomeCard: View {
         }
     }
 
-    // Who else has a message up, beside the one the card shows.
+    private var newestFirst: [MessageBoard.Message] { board.messages.sorted { $0.postedAt > $1.postedAt } }
+
+    // Jobs that run side by side show side by side. Several plates keep to one line each,
+    // so a busy board does not tower over the cards beside it.
+    private var plates: some View {
+        let up = newestFirst
+        return VStack(spacing: Space.sm) {
+            ForEach(up.prefix(BoardMetrics.platesShown)) { message in
+                BoardMessagePlate(message: message, lines: up.count > 1 ? 1 : 2)
+                    .transition(.unfold(reduceMotion: reduceMotion))
+            }
+        }
+        .motion(Motion.reveal, value: up.prefix(BoardMetrics.platesShown).map(\.number))
+    }
+
+    // Who else has a message up, beside the ones the card shows.
     private func foot(_ now: Date) -> some View {
-        let rest = board.messages.sorted { $0.postedAt > $1.postedAt }.dropFirst()
-        let posted = board.postedToday(now: now)
+        let rest = newestFirst.dropFirst(BoardMetrics.platesShown)
+        let posted = board.postedLately(now: now)
         return HStack(spacing: Space.md) {
             if !rest.isEmpty {
                 HStack(spacing: Space.sm) {
@@ -165,7 +180,7 @@ private struct BoardHomeCard: View {
                 }
             }
             Spacer(minLength: Space.md)
-            Text(posted == 0 ? "Nothing posted today" : "\(posted) posted today")
+            Text(posted == 0 ? "Nothing posted in 24h" : "\(posted) posted in 24h")
                 .font(Typography.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -177,7 +192,7 @@ private struct BoardHomeCard: View {
 
     private func spoken(_ now: Date) -> String {
         var parts = [board.name, reach, MessageBoardWords.messages(board.messages.count)]
-        if let message = board.newest {
+        for message in newestFirst.prefix(BoardMetrics.platesShown) {
             parts.append("\(boards.name(of: message.by, in: store)): \(message.text)")
         }
         return parts.joined(separator: ", ")

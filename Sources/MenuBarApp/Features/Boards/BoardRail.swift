@@ -2,7 +2,7 @@ import SwiftUI
 import StationCore
 
 // What can be changed about a board, beside its messages: who uses it, the prompt new
-// sessions get on a board the person made, whether swarms use it too, and deleting it.
+// sessions get, whether swarms use it too, and deleting it.
 struct BoardRail: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
@@ -28,13 +28,10 @@ struct BoardRail: View {
             .washes(on: flashes, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating, outset: 0,
                     active: flashed == "members")
             .arrivesInTurn(1)
-        // The main board keeps the prompt the app gives it, so there is nothing to show or edit.
-        if !board.isMain {
-            promptCard
-                .washes(on: saves, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating,
-                        outset: 0, active: saves > 0)
-                .arrivesInTurn(2)
-        }
+        promptCard
+            .washes(on: saves, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating,
+                    outset: 0, active: saves > 0)
+            .arrivesInTurn(2)
         swarmsCard
             .arrivesInTurn(3)
         if board.isMain {
@@ -222,10 +219,7 @@ struct BoardRail: View {
 
     // MARK: - Prompt
 
-    private var defaultPrompt: String {
-        boards.ownerName(of: board).map(MessageBoardWords.ownPrompt(for:))
-            ?? MessageBoardWords.defaultPrompt(for: board.name)
-    }
+    private var defaultPrompt: String { boards.defaultPrompt(of: board) }
 
     private var promptCard: some View {
         RailCard(title: "Prompt for new sessions") {
@@ -274,6 +268,12 @@ struct BoardRail: View {
                             .font(Typography.caption)
                             .foregroundStyle(.tertiary)
                         Spacer(minLength: Space.md)
+                        if board.prompt != defaultPrompt {
+                            InlineLink(title: "Reset", size: Typography.Size.detail,
+                                       icon: "arrow.counterclockwise", action: resetPrompt)
+                                .appTooltip("Go back to the prompt Code Station wrote")
+                                .transition(.fadeIn)
+                        }
                         InlineLink(title: "Edit", size: Typography.Size.detail, icon: "pencil") {
                             promptDraft = board.prompt
                             editingPrompt = true
@@ -283,7 +283,20 @@ struct BoardRail: View {
                 }
             }
             .motion(Motion.reveal, value: editingPrompt)
+            .motion(Motion.reveal, value: board.prompt == defaultPrompt)
         }
+    }
+
+    private func resetPrompt() {
+        let before = board.prompt
+        boards.resetPrompt(of: board.id)
+        saves += 1
+        note.show("Back to the default prompt. New sessions will get it.", icon: "arrow.counterclockwise",
+                  action: HeaderNote.Action(title: "Undo") { [boards, note, board] in
+                      boards.setPrompt(before, for: board.id)
+                      note.dismiss()
+                  },
+                  staysFor: .seconds(5))
     }
 
     private func savePrompt() {

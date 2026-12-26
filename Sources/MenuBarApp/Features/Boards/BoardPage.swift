@@ -3,7 +3,7 @@ import SwiftUI
 import StationCore
 
 // A message board's own page: the messages that are up, the last hour and the messages
-// that came down today, with the things that can be changed about the board on a rail
+// that came down in the last day, with the things that can be changed about the board on a rail
 // beside them. The app shows what sessions posted. It never stops a job.
 struct BoardPage: View {
     let boardID: UUID
@@ -138,8 +138,9 @@ struct BoardPage: View {
 
     private func band(_ board: MessageBoard) -> some View {
         let up = board.messages.count
-        let posted = board.postedToday(now: now)
-        let expired = board.expiredToday(now: now)
+        let posted = board.postedLately(now: now)
+        let expired = board.expiredLately(now: now)
+        let most = board.mostAtOnce(now: now)
         return HStack(spacing: Space.lg) {
             HStack(spacing: Space.sm) {
                 if up > 0 {
@@ -153,10 +154,17 @@ struct BoardPage: View {
             }
             .accessibilityElement(children: .combine)
             StatusRule()
-            count(posted, "posted today", "posted today")
+            count(posted, "posted in 24h", "posted in 24h")
+            if most > 1 {
+                StatusRule()
+                    .transition(.fadeIn)
+                count(most, "at once at most", "at once at most")
+                    .appTooltip("The most messages that were up at the same time in the last 24 hours")
+                    .transition(.fadeIn)
+            }
             StatusRule()
             count(expired, "expired on its own", "expired on their own")
-                .appTooltip("Messages that ran out of time today before anyone removed them")
+                .appTooltip("Messages that ran out of time in the last 24 hours before anyone removed them")
 
             Spacer(minLength: Space.lg)
 
@@ -172,6 +180,7 @@ struct BoardPage: View {
         .lineLimit(1)
         .motion(Motion.control, value: up)
         .motion(Motion.control, value: posted)
+        .motion(Motion.control, value: most)
         .motion(Motion.control, value: expired)
         .statusBand(padding: Space.xxxl)
     }
@@ -508,42 +517,86 @@ private struct MessageCard: View {
     }
 }
 
-// MARK: - Earlier today
+// MARK: - Last 24 hours
 
-// The messages that came down today, newest first, with how each one ended.
+// The messages that came down in the last day, newest first, with how each one ended.
+// A page holds a fixed number, so a busy board does not build hundreds of rows.
 struct BoardRecord: View {
+    static let pageSize = 20
+
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let board: MessageBoard
     let now: Date
     // The message a bar on the chart is pointing at, whose row lights up here.
     let lit: Int?
 
+    @State private var page = 1
+    // Which way the last page turn went, so the new rows slide in from that side.
+    @State private var travel: Edge?
+
     var body: some View {
-        let rows = board.goneToday(now: now)
+        let all = board.goneLately(now: now)
+        let window = PageWindow(total: all.count, page: page, size: Self.pageSize)
+        let rows = all[window.range]
+        let today = Calendar.current.startOfDay(for: now)
         VStack(alignment: .leading, spacing: Space.md) {
-            SectionRule(title: "EARLIER TODAY") {
-                if !rows.isEmpty {
-                    Text(verbatim: "\(rows.count)")
+            SectionRule(title: "LAST 24 HOURS") {
+                if !all.isEmpty {
+                    Text(verbatim: "\(all.count)")
                         .font(Typography.data)
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText())
                 }
             }
-            if rows.isEmpty {
-                Text("No message has come down today.")
+            if all.isEmpty {
+                Text("No message has come down in the last 24 hours.")
                     .font(Typography.detail)
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, minHeight: ControlHeight.xl)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(rows) { gone in
-                        row(gone)
-                            .transition(.fadeIn)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, gone in
+                        let previous = index > 0 ? rows[rows.startIndex + index - 1] : nil
+                        // The time alone reads as today, so the first of yesterday's rows on a
+                        // page says where yesterday starts.
+                        let startsYesterday = gone.message.postedAt < today
+                            && (previous.map { $0.message.postedAt >= today } ?? true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if startsYesterday {
+                                Text("Yesterday")
+                                    .font(Typography.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, Space.sm)
+                                    .frame(height: ControlHeight.md, alignment: .bottom)
+                            }
+                            row(gone)
+                        }
+                        .transition(.listRow(index: index, from: travel, reduceMotion: reduceMotion))
                     }
                 }
-                .motion(Motion.reveal, value: rows.map(\.id))
+                .frame(minHeight: window.last > 1 ? ControlHeight.lg * CGFloat(Self.pageSize) : nil, alignment: .top)
+                .motion(Motion.flightAcross(), value: rows.map(\.id))
+                if window.last > 1 {
+                    CompactPager(window: window, items: "messages", compact: false) { next in
+                        travel = next > window.page ? .trailing : .leading
+                        page = next
+                    }
+                    .padding(.horizontal, Space.sm)
+                    .transition(.fadeIn)
+                }
+            }
+        }
+        .motion(Motion.reveal, value: window.last > 1)
+        .onChange(of: window) { old, current in
+            // New messages coming down shift the rows without a page turn, so they arrive
+            // from below like any other new row.
+            if old.page == current.page { travel = nil }
+            if page != current.page { page = current.page }
+            if old.page != current.page {
+                AccessibilityNotification.Announcement(current.reading + " messages").post()
             }
         }
     }

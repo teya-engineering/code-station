@@ -18,6 +18,9 @@ enum BoardMetrics {
     // message is when the bar turns amber.
     static let expiryBar: CGFloat = 2
     static let lastStretch: TimeInterval = 60
+    // How many messages a board's card or row shows before it folds the rest. Several
+    // jobs can run side by side, so more than the newest one shows at a glance.
+    static let platesShown = 3
 
     // A board's row on the Message boards page: the tile, the column that names the
     // board, the column that draws its last hour, and the seal of a quiet board.

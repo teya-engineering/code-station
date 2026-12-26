@@ -18,17 +18,15 @@ enum BoardActions {
         entries += [
             .item("Post a message", icon: "square.and.pencil", action: post),
         ]
-        // The main board keeps the name and prompt the app gives it.
+        // The main board keeps the name the app gives it.
         if !board.isMain {
-            entries += [
-                .item("Rename", icon: "pencil", action: rename),
-                .item("Copy the prompt", icon: "doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(board.prompt, forType: .string)
-                    note.show("Prompt copied.", icon: "doc.on.doc")
-                }
-            ]
+            entries.append(.item("Rename", icon: "pencil", action: rename))
         }
+        entries.append(.item("Copy the prompt", icon: "doc.on.doc") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(board.prompt, forType: .string)
+            note.show("Prompt copied.", icon: "doc.on.doc")
+        })
         entries += [
             .item("Clear earlier messages", icon: "trash", disabled: board.gone.isEmpty) {
                 boards.clearRecord(of: board.id)

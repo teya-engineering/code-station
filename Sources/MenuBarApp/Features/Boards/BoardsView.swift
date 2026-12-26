@@ -123,7 +123,7 @@ struct BoardsView: View {
 
     private var chips: some View {
         let up = boards.boards.reduce(0) { $0 + $1.messages.count }
-        let expired = boards.expiredToday()
+        let expired = boards.expiredLately()
         return HStack(spacing: Space.md) {
             BannerChip(text: up > 0 ? "\(counted(up, "message")) up" : "No messages",
                        dot: up > 0 ? Theme.dotOn : Theme.dotOff,
@@ -138,7 +138,7 @@ struct BoardsView: View {
             }
             .arrivesInTurn(1)
             if expired.count > 0 {
-                BannerChip(text: "\(MessageBoardWords.expiredOnOwn(expired.count)) today", icon: "hourglass",
+                BannerChip(text: "\(MessageBoardWords.expiredOnOwn(expired.count)) in 24h", icon: "hourglass",
                            tone: .waiting,
                            hint: "Messages that ran out of time before anyone removed them. Shows the board it happened on.") {
                     if let board = expired.board { light(board) }
@@ -275,7 +275,7 @@ struct BoardsView: View {
 
 // MARK: - Row
 
-// One board on the page: who it is for, its newest message, its last hour, and its
+// One board on the page: who it is for, the messages that are up, its last hour, and its
 // options. The whole row opens the board. The switch, the More button and the link to
 // the other messages are buttons of their own inside it.
 private struct BoardListRow: View {
@@ -403,13 +403,13 @@ private struct BoardListRow: View {
 
     private var onBoard: some View {
         let all = messages
-        let rest = all.dropFirst()
+        let rest = all.dropFirst(BoardMetrics.platesShown)
         return VStack(alignment: .leading, spacing: Space.sm) {
             if all.isEmpty {
                 quiet
                     .transition(.fadeIn)
             } else {
-                ForEach(showsRest ? all : Array(all.prefix(1))) { message in
+                ForEach(showsRest ? all : Array(all.prefix(BoardMetrics.platesShown))) { message in
                     BoardMessagePlate(message: message, now: now)
                         .transition(.unfold(reduceMotion: reduceMotion))
                 }
@@ -429,7 +429,7 @@ private struct BoardListRow: View {
         .motion(Motion.control, value: board.isOff)
     }
 
-    // The link that unfolds the other messages inside the row. The row shows one, so a
+    // The link that unfolds the other messages inside the row. The row shows a few, so a
     // busy board does not push the others off the screen.
     private func more(_ count: Int) -> some View {
         Button { showsRest.toggle() } label: {
@@ -448,7 +448,7 @@ private struct BoardListRow: View {
         }
         .buttonStyle(.plain)
         .controlFocusRing(Radius.tag)
-        .accessibilityLabel(showsRest ? "Show only the newest message on \(board.name)"
+        .accessibilityLabel(showsRest ? "Show only the newest messages on \(board.name)"
                                       : "Show \(counted(count, "more message")) on \(board.name)")
     }
 
@@ -481,8 +481,8 @@ private struct BoardListRow: View {
 
     private var day: some View {
         let hour = BoardHour(board, now: now, boards: boards, store: store)
-        let posted = board.postedToday(now: now)
-        let expired = board.expiredToday(now: now)
+        let posted = board.postedLately(now: now)
+        let expired = board.expiredLately(now: now)
         return VStack(alignment: .leading, spacing: Space.xs) {
             // The last hour is left out when nothing was posted in it, since an empty
             // track says nothing.
@@ -499,14 +499,14 @@ private struct BoardListRow: View {
                 .accessibilityHidden(true)
             }
             HStack(spacing: Space.md) {
-                Text(posted == 0 ? "Nothing posted today" : "\(posted) posted today")
+                Text(posted == 0 ? "Nothing posted in 24h" : "\(posted) posted in 24h")
                     .foregroundStyle(.tertiary)
                     .contentTransition(.numericText())
                 if expired > 0 {
                     Text(MessageBoardWords.expiredOnOwn(expired))
                         .foregroundStyle(Theme.attentionText)
                         .contentTransition(.numericText())
-                        .appTooltip("Ran out of time today before anyone removed \(expired == 1 ? "it" : "them")")
+                        .appTooltip("Ran out of time in the last 24 hours before anyone removed \(expired == 1 ? "it" : "them")")
                         .transition(.fadeIn)
                 }
             }
@@ -579,7 +579,7 @@ private struct BoardsHowCard: View {
 
     private static let steps = [
         Step(id: 1, title: "It reads the board",
-             detail: "Before something heavy, like the full tests or a big build. If another session is using the Mac, it waits.",
+             detail: "Before something heavy, like the full tests or a big build. If the Mac is already busy, it waits.",
              tool: .read),
         Step(id: 2, title: "It posts what it's running",
              detail: "And how long that should take, with a minute or two to spare.", tool: .post),

@@ -87,9 +87,10 @@ package final class MessageBoardStore {
     }
 
     // Every Mac has one thing its sessions share from the start: itself. That board is
-    // always there, keeps first place, and keeps the name and prompt the app gives it,
-    // since the person can change neither. A list saved without one gets its shared board
-    // of that name marked, or a new one. True when anything changed.
+    // always there, keeps first place and keeps the name the app gives it. Its prompt is
+    // the app's until the person writes their own, so a better default reaches everyone
+    // who kept it. A list saved without one gets its shared board of that name marked,
+    // or a new one. True when anything changed.
     private func keepMainBoard() -> Bool {
         var changed = false
         if let index = boards.firstIndex(where: \.isMain) {
@@ -105,8 +106,11 @@ package final class MessageBoardStore {
             boards.insert(main, at: 0)
             changed = true
         }
-        if boards[0].name != Self.firstBoardName || boards[0].prompt != MessageBoardWords.mainPrompt {
+        if boards[0].name != Self.firstBoardName {
             boards[0].name = Self.firstBoardName
+            changed = true
+        }
+        if !boards[0].customPrompt, boards[0].prompt != MessageBoardWords.mainPrompt {
             boards[0].prompt = MessageBoardWords.mainPrompt
             changed = true
         }
@@ -185,11 +189,11 @@ package final class MessageBoardStore {
         boards(on: placeID).filter { !$0.isOff }
     }
 
-    // How many messages ran out of time today, over every board, and the first board
-    // it happened on.
-    package func expiredToday() -> (count: Int, board: UUID?) {
+    // How many messages ran out of time in the last day, over every board, and the first
+    // board it happened on.
+    package func expiredLately() -> (count: Int, board: UUID?) {
         let date = now()
-        let counts = boards.map { ($0.id, $0.expiredToday(now: date)) }
+        let counts = boards.map { ($0.id, $0.expiredLately(now: date)) }
         return (counts.reduce(0) { $0 + $1.1 }, counts.first { $0.1 > 0 }?.0)
     }
 
@@ -320,11 +324,32 @@ package final class MessageBoardStore {
         save()
     }
 
-    // The main board keeps the prompt the app gives it.
     package func setPrompt(_ prompt: String, for boardID: UUID) {
-        guard !prompt.isBlank, board(boardID)?.isMain == false else { return }
-        update(boardID) { $0.prompt = String(prompt.trimmed.prefix(MessageBoard.promptLimit)) }
+        guard !prompt.isBlank, let board = board(boardID) else { return }
+        let text = String(prompt.trimmed.prefix(MessageBoard.promptLimit))
+        let original = defaultPrompt(of: board)
+        update(boardID) {
+            $0.prompt = text
+            $0.customPrompt = text != original
+        }
         save()
+    }
+
+    package func resetPrompt(of boardID: UUID) {
+        guard let board = board(boardID) else { return }
+        let original = defaultPrompt(of: board)
+        update(boardID) {
+            $0.prompt = original
+            $0.customPrompt = false
+        }
+        save()
+    }
+
+    // The prompt the app writes for a board, which a reset goes back to.
+    package func defaultPrompt(of board: MessageBoard) -> String {
+        if board.isMain { return MessageBoardWords.mainPrompt }
+        return ownerName(of: board).map(MessageBoardWords.ownPrompt(for:))
+            ?? MessageBoardWords.defaultPrompt(for: board.name)
     }
 
     package func setIncludesSwarms(_ on: Bool, for boardID: UUID) {
