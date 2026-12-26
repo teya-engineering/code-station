@@ -99,7 +99,7 @@ enum SettingsSearchIndex {
         result("Orphaned worktrees", .sessions, .sessionsOrphanedWorktrees,
                "git checkout prune automatically treat like old sessions no session disk cleanup uncommitted branch"),
         result("Build files", .sessions, .sessionsBuildOutput,
-               "clear idle worktrees disk space free swift package .build output cache rebuild cleanup"),
+               "clear idle worktrees disk space free swift package .build rust cargo maven pom gradle target node npm node_modules output cache rebuild cleanup"),
         result("Theme", .appearance, .appearanceTheme,
                "appearance system light dark macos"),
         result("Sunlight", .appearance, .appearanceSunlight,

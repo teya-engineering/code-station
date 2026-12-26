@@ -4,33 +4,52 @@ import Foundation
 // session gets its own worktree, so every one of them grows its own copy, and a few
 // gigabytes each soon adds up to most of a disk.
 package enum BuildOutputKind: String, CaseIterable, Identifiable, Sendable {
+    case gradle
+    case maven
+    case node
+    case rust
     case swift
 
     package var id: String { rawValue }
 
     package var title: String {
         switch self {
+        case .gradle: "Gradle projects"
+        case .maven: "Maven projects"
+        case .node: "Node packages"
+        case .rust: "Rust crates"
         case .swift: "Swift packages"
         }
     }
 
     package var detail: String {
         switch self {
+        case .gradle: "The build and .gradle folders next to each Gradle build file. Downloads in ~/.gradle stay, so the next build only compiles again."
+        case .maven: "The target folder next to each pom.xml. Downloads in ~/.m2 stay, so the next build only compiles again."
+        case .node: "The node_modules folder next to each package.json. Packages must be installed again before the next run, which may need the network."
+        case .rust: "The target folder next to each Cargo.toml. Downloads in ~/.cargo stay, but the next build compiles every crate again."
         case .swift: "The .build folder next to each Package.swift. The next build downloads and compiles everything again."
         }
     }
 
-    // The file that says a folder holds a project of this kind. Only output beside a
+    // The files that say a folder holds a project of this kind. Only output beside a
     // marker git tracks is taken, so a folder that just happens to share the name is not.
-    package var marker: String {
+    package var markers: [String] {
         switch self {
-        case .swift: "Package.swift"
+        case .gradle: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
+        case .maven: ["pom.xml"]
+        case .node: ["package.json"]
+        case .rust: ["Cargo.toml"]
+        case .swift: ["Package.swift"]
         }
     }
 
-    package var folder: String {
+    package var folders: [String] {
         switch self {
-        case .swift: ".build"
+        case .gradle: ["build", ".gradle"]
+        case .maven, .rust: ["target"]
+        case .node: ["node_modules"]
+        case .swift: [".build"]
         }
     }
 }
@@ -78,23 +97,32 @@ package enum BuildOutputTrim {
               let git = Git.tool() else { return [] }
         let root = URL(fileURLWithPath: checkout, isDirectory: true)
 
+        // Two kinds can name the same folder, such as target beside both a pom.xml and
+        // a Cargo.toml, so each folder is only counted once.
         var found: [URL] = []
+        var seen: Set<String> = []
         for kind in kinds.sorted(by: { $0.rawValue < $1.rawValue }) {
-            let markers = Git.run(git, ["ls-files", "-z", "--", ":(glob)**/\(kind.marker)"],
+            let markers = Git.run(git, ["ls-files", "-z", "--"] + kind.markers.map { ":(glob)**/\($0)" },
                                   in: root, timeout: 30)
             guard markers.ok else { continue }
-            for marker in markers.text.split(separator: "\0") {
-                let parent = (String(marker) as NSString).deletingLastPathComponent
-                let relative = parent.isEmpty ? kind.folder : "\(parent)/\(kind.folder)"
-                let folder = root.appendingPathComponent(relative, isDirectory: true)
-                guard isRealFolder(folder),
-                      // The trailing slash matters: a pattern such as ".build/" only
-                      // matches a path git is told is a folder.
-                      Git.run(git, ["check-ignore", "-q", "--", "\(relative)/"],
-                              in: root, timeout: 30).ok,
-                      newestChange(in: folder, depth: freshnessDepth) < cutoff
-                else { continue }
-                found.append(folder)
+            let parents = Set(markers.text.split(separator: "\0").map {
+                (String($0) as NSString).deletingLastPathComponent
+            })
+            for parent in parents.sorted() {
+                for name in kind.folders {
+                    let relative = parent.isEmpty ? name : "\(parent)/\(name)"
+                    guard !seen.contains(relative) else { continue }
+                    let folder = root.appendingPathComponent(relative, isDirectory: true)
+                    guard isRealFolder(folder),
+                          // The trailing slash matters: a pattern such as ".build/" only
+                          // matches a path git is told is a folder.
+                          Git.run(git, ["check-ignore", "-q", "--", "\(relative)/"],
+                                  in: root, timeout: 30).ok,
+                          newestChange(in: folder, depth: freshnessDepth) < cutoff
+                    else { continue }
+                    seen.insert(relative)
+                    found.append(folder)
+                }
             }
         }
         return found

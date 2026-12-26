@@ -92,6 +92,62 @@ struct BuildOutputTrimTests {
     }
 }
 
+struct BuildOutputKindTrimTests {
+    private let repo: GitRepo
+    private let later = Date().addingTimeInterval(60)
+
+    init() throws {
+        repo = try GitRepo()
+        try repo.write(".gitignore", "build/\n.gradle/\ntarget/\nnode_modules/\n")
+        try repo.write("settings.gradle.kts", "rootProject.name = \"app\"")
+        try repo.write("app/build.gradle.kts", "plugins {}")
+        try repo.write("service/pom.xml", "<project/>")
+        try repo.write("service/Cargo.toml", "[package]")
+        try repo.write("web/package.json", "{}")
+        try repo.commit("projects")
+    }
+
+    private func build(_ folder: String) throws -> String {
+        try repo.write("\(folder)/output", "made by a build")
+        return repo.url.appendingPathComponent(folder).resolvingSymlinksInPath().path
+    }
+
+    private func candidates(_ kinds: Set<BuildOutputKind>) -> [String] {
+        BuildOutputTrim.candidates(in: repo.path, kinds: kinds, untouchedSince: later,
+                                   owns: { _ in true })
+            .map { $0.resolvingSymlinksInPath().path }
+            .sorted()
+    }
+
+    @Test func gradleTakesBothItsFoldersBesideAnyOfItsBuildFiles() throws {
+        let rootCache = try build(".gradle")
+        let moduleBuild = try build("app/build")
+
+        #expect(candidates([.gradle]) == [rootCache, moduleBuild].sorted())
+    }
+
+    @Test func aFolderTwoKindsShareIsTakenOnce() throws {
+        let target = try build("service/target")
+
+        #expect(candidates([.maven, .rust]) == [target])
+    }
+
+    @Test func eachKindTakesOnlyItsOwnFolders() throws {
+        let modules = try build("web/node_modules")
+        _ = try build("service/target")
+        _ = try build("app/build")
+
+        #expect(candidates([.node]) == [modules])
+    }
+
+    @Test func leavesAFolderWhoseNameMatchesButHasNoMarker() throws {
+        _ = try build("web/build")
+        _ = try build("app/node_modules")
+
+        #expect(candidates(Set(BuildOutputKind.allCases)).isEmpty)
+    }
+}
+
 struct BuildOutputSweepTests {
     private let now = Date()
     private var dayAgo: Date { now.addingTimeInterval(-86_400) }
