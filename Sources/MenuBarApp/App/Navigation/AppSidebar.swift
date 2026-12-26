@@ -80,7 +80,7 @@ struct AppSidebar: View {
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
                 }
         }
-        .frame(width: WorkspaceMetrics.sidebarWidth)
+        .frame(width: SessionOverviewMetrics.sidebarWidth)
         .background(Theme.sidebar)
         .background {
             if isDrawer {
@@ -535,6 +535,7 @@ struct AppSidebar: View {
     }
 
     private func openProject(_ project: Project) {
+        if isDrawer { hideSidebar?() }
         store.selectProject(project.id, revealingInSidebar: false)
         setExpanded(true, for: project.id)
         filterBox.reveal(project.id)

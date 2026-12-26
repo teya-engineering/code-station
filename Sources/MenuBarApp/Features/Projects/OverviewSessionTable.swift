@@ -1,7 +1,7 @@
 import SwiftUI
 import StationCore
 
-struct WorkspaceSessionQuery {
+struct OverviewSessionQuery {
     enum Filter: String, CaseIterable {
         case all = "All sessions"
         case changed = "With changes"
@@ -56,24 +56,30 @@ struct WorkspaceSessionQuery {
     }
 }
 
-struct WorkspaceSessionTable: View {
-    let workspace: ProjectWorkspace
-    let metrics: WorkspaceMetrics
-    let canStart: Bool
-    let start: () -> Void
+struct OverviewSessionTable<EmptyActions: View>: View {
+    let sessions: [ChatSession]
+    let metrics: SessionOverviewMetrics
+    var project: Project?
+    var folderBranch: String?
+    let emptyDetail: String
+    @ViewBuilder let emptyActions: EmptyActions
 
+    @Environment(\.showExternalNote) private var showNote
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
     @Environment(WorkingTreeWatch.self) private var workingTrees
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var query = WorkspaceSessionQuery()
+    @State private var query = OverviewSessionQuery()
     @State private var travel: Edge?
     @FocusState private var searching: Bool
 
     var body: some View {
-        let sessions = store.userSessions.filter { $0.workspaceID == workspace.id }
         let (window, rows) = query.results(in: sessions, unread: store.isUnread) { session in
+            if let project {
+                return [activity(session), branch(for: session), session.worktreePath ?? project.path]
+                    .compactMap { $0 }.joined(separator: " ")
+            }
             let names = store.checkoutProjects(for: session).compactMap { checkout -> String? in
                 guard let project = store.project(checkout.projectID) else { return nil }
                 return project.kind == .workspaceHome ? "Own folder" : project.name
@@ -82,9 +88,21 @@ struct WorkspaceSessionTable: View {
         }
         VStack(spacing: metrics.titleGap) {
             SheetTitle(name: "Sessions", count: window.total, showsZero: true) {
+                if project != nil, !metrics.stacked, !sessions.isEmpty, window.total == sessions.count {
+                    ViewThatFits(in: .horizontal) {
+                        Text(sessions.map { SessionTone($0.id, store: store, runner: runner) }.tally)
+                            .font(.mono(Typography.Size.micro))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .contentTransition(.numericText())
+                        Color.clear.frame(width: 0)
+                    }
+                    .transition(.fadeIn)
+                }
                 search
                 filter
             }
+            .motion(Motion.control, value: window.total == sessions.count)
             VStack(spacing: 0) {
                 if rows.isEmpty {
                     empty(noSessions: sessions.isEmpty)
@@ -98,7 +116,7 @@ struct WorkspaceSessionTable: View {
                                 .transition(.listRow(index: index, from: travel, reduceMotion: reduceMotion))
                         }
                     }
-                    .frame(minHeight: window.last > 1 ? metrics.rowHeight * CGFloat(WorkspaceSessionQuery.pageSize) : nil,
+                    .frame(minHeight: window.last > 1 ? metrics.rowHeight * CGFloat(OverviewSessionQuery.pageSize) : nil,
                            alignment: .top)
                     if window.last > 1 {
                         CompactPager(window: window, items: "sessions", compact: metrics.stacked) { page in
@@ -166,7 +184,7 @@ struct WorkspaceSessionTable: View {
             }
         }
         .appMenu(showsFocusRing: true) {
-            WorkspaceSessionQuery.Filter.allCases.map { option in
+            OverviewSessionQuery.Filter.allCases.map { option in
                 .item(option.rawValue, checked: option == query.filter) {
                     travel = nil
                     query.filter = option
@@ -190,7 +208,8 @@ struct WorkspaceSessionTable: View {
         HStack(spacing: metrics.gap) {
             sortButton(.title).frame(maxWidth: .infinity, alignment: .leading)
             if !metrics.stacked {
-                Text("Projects").frame(width: metrics.repositoryWidth, alignment: .leading)
+                Text(project == nil ? "Projects" : "Checkout")
+                    .frame(width: metrics.repositoryWidth, alignment: .leading)
                 Text("Status").frame(width: metrics.statusWidth, alignment: .leading)
             }
             if !metrics.narrow {
@@ -207,7 +226,7 @@ struct WorkspaceSessionTable: View {
         .overlay(alignment: .bottom) { Hairline() }
     }
 
-    private func sortButton(_ column: WorkspaceSessionQuery.Column) -> some View {
+    private func sortButton(_ column: OverviewSessionQuery.Column) -> some View {
         let selected = query.column == column
         return Button {
             travel = nil
@@ -236,17 +255,16 @@ struct WorkspaceSessionTable: View {
     private func empty(noSessions: Bool) -> some View {
         PaneMessage(icon: noSessions ? "square.stack.3d.up" : "magnifyingglass",
                     title: noSessions ? "No sessions yet" : "No matching sessions",
-                    detail: noSessions ? "Start a session to work in \(workspace.name)."
+                    detail: noSessions ? emptyDetail
                         : "Try another name or clear your filters.") {
             if noSessions {
-                ActionButton(title: "New session", tone: .green, icon: "plus", action: start)
-                    .disabled(!canStart)
+                emptyActions
             } else {
                 ActionButton(title: "Clear filters", tone: .outlined, action: clearFilters)
                     .accessibilityLabel("Clear filters")
             }
         }
-        .frame(minHeight: metrics.listHeight)
+        .frame(minHeight: metrics.emptyListHeight)
     }
 
     private func activity(_ session: ChatSession) -> String {
@@ -254,22 +272,34 @@ struct WorkspaceSessionTable: View {
         return line == SessionActivity.notStarted ? "Not started" : line
     }
 
+    private func branch(for session: ChatSession) -> String? {
+        session.worktreeBranch ?? (session.worktreePath == nil ? folderBranch : nil)
+    }
+
     private func row(_ session: ChatSession) -> some View {
-        let repositories = store.checkoutProjects(for: session).compactMap { checkout -> SessionRow.Repository? in
-            guard let project = store.project(checkout.projectID) else { return nil }
-            return SessionRow.Repository(id: project.id, name: project.kind == .workspaceHome ? "Own folder" : project.name,
-                                         usesWorktree: checkout.worktreePath != nil,
-                                         tint: Theme.projectTint(for: project.name))
+        let checkout: SessionRow.Checkout
+        if let project {
+            let path = session.worktreePath ?? project.path
+            checkout = .project(branch: branch(for: session), path: path,
+                                worktree: session.worktreePath != nil,
+                                changes: workingTrees.uncommittedFileCount(at: path))
+        } else {
+            checkout = .workspace(store.checkoutProjects(for: session).compactMap { checkout in
+                guard let project = store.project(checkout.projectID) else { return nil }
+                return SessionRow.Repository(id: project.id,
+                                             name: project.kind == .workspaceHome ? "Own folder" : project.name,
+                                             usesWorktree: checkout.worktreePath != nil,
+                                             tint: Theme.projectTint(for: project.name))
+            })
         }
         return SessionRow(session: session, tone: SessionTone(session.id, store: store, runner: runner),
-                          branch: nil, activity: activity(session),
-                          detail: .workspace(repositories, metrics, unread: store.isUnread(session.id)),
-                          onOpen: { store.selectSession(session.id) },
+                          activity: activity(session), checkout: checkout, metrics: metrics,
+                          unread: store.isUnread(session.id), onOpen: { store.selectSession(session.id) },
                           menu: { sessionMenu(session) })
     }
 
     private func sessionMenu(_ session: ChatSession) -> [MenuEntry] {
-        [
+        var items: [MenuEntry] = [
             .item("Open session") { store.selectSession(session.id) },
             SessionTitle.menuEntry(for: session.id, runner: runner, store: store),
             .item(session.isPinned ? "Unpin" : "Pin", icon: session.isPinned ? "pin.slash" : "pin") {
@@ -277,26 +307,67 @@ struct WorkspaceSessionTable: View {
                 query.page = 1
                 store.setPinned(!session.isPinned, forSession: session.id)
             },
-            SessionUnread.menuEntry(for: session.id, store: store),
-            .separator,
-            .item("Delete session", kind: .destructive) {
-                SessionRemoval.confirm(session, in: store, runner: runner,
-                                       workingTrees: workingTrees, dialogs: dialogs)
-            }
+            SessionUnread.menuEntry(for: session.id, store: store)
         ]
+        if let project {
+            items.append(.item("Reveal in Finder", icon: "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting(
+                    [URL(fileURLWithPath: session.worktreePath ?? project.path)])
+                showNote("Showed the session folder in Finder", "arrow.up.forward.app")
+            })
+        }
+        items.append(.separator)
+        let removesWorktree = project != nil && session.worktreePath != nil
+        items.append(.item(removesWorktree ? "Remove worktree" : "Delete session", kind: .destructive) {
+            SessionRemoval.confirm(session, in: store, runner: runner,
+                                   workingTrees: workingTrees, dialogs: dialogs)
+        })
+        return items
     }
 }
 
-extension SessionRow {
-    func workspaceRow(_ repositories: [Repository], metrics: WorkspaceMetrics, unread: Bool) -> some View {
+private struct SessionRow: View {
+    struct Repository: Identifiable {
+        let id: UUID
+        let name: String
+        let usesWorktree: Bool
+        let tint: Theme.ProjectTint
+    }
+
+    enum Checkout {
+        case workspace([Repository])
+        case project(branch: String?, path: String, worktree: Bool, changes: Int)
+
+        var description: String {
+            switch self {
+            case .workspace(let repositories):
+                return repositories.map { "\($0.name) (\($0.usesWorktree ? "worktree" : "project folder"))" }
+                    .joined(separator: ", ")
+            case .project(let branch, let path, let worktree, let changes):
+                let state = changes == 0 ? "Clean" : counted(changes, "uncommitted file")
+                return [worktree ? "Worktree" : "Project folder", branch, path.abbreviatedPath, state]
+                    .compactMap { $0 }.joined(separator: ", ")
+            }
+        }
+    }
+
+    let session: ChatSession
+    let tone: SessionTone
+    let activity: String
+    let checkout: Checkout
+    let metrics: SessionOverviewMetrics
+    let unread: Bool
+    let onOpen: () -> Void
+    let menu: () -> [MenuEntry]
+
+    var body: some View {
         let status = tone == .needsYou ? "Needs you" : tone.word.capitalized
         let date = RelativeTime.stamp(session.lastActivity)
         let stamp = date.prefix(1).uppercased() + date.dropFirst()
         let changes = session.summary
         let diff = changes.added + changes.removed == 0 ? "No changes"
             : "\(changes.added) added, \(changes.removed) removed"
-        let checkouts = repositories.map { "\($0.name) (\($0.usesWorktree ? "worktree" : "project folder"))" }
-        let details = ([status, diff] + checkouts).joined(separator: ", ")
+        let details = [status, diff, checkout.description].filter { !$0.isEmpty }.joined(separator: ", ")
         return HStack(spacing: metrics.gap) {
             Button(action: onOpen) {
                 HStack(spacing: metrics.gap) {
@@ -316,7 +387,7 @@ extension SessionRow {
                         .compactMap { $0 }.joined(separator: "\n"))
 
                     if !metrics.stacked {
-                        repositoryDetails(repositories, metrics: metrics)
+                        checkoutDetails
                         HStack(spacing: Space.sm) {
                             StateLight(tone: tone)
                             Text(status).font(Typography.detail).foregroundStyle(tone.wordColour)
@@ -358,6 +429,48 @@ extension SessionRow {
         .motion(Motion.control, value: session.isPinned)
     }
 
+    private var titleLine: some View {
+        HStack(spacing: Space.sm) {
+            Text(session.title)
+                .font(Typography.body.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if session.isPinned { PinnedMark() }
+        }
+    }
+
+    @ViewBuilder private var checkoutDetails: some View {
+        switch checkout {
+        case .workspace(let repositories):
+            repositoryDetails(repositories)
+        case .project(let branch, _, let worktree, let changes):
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                HStack(spacing: Space.xs) {
+                    Image(systemName: branch == nil ? "folder" : "arrow.triangle.branch")
+                    Text(branch ?? (worktree ? "Worktree" : "Project folder"))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(metrics.commandFont)
+                HStack(spacing: Space.xs) {
+                    if branch != nil && !metrics.showsOneProject {
+                        Text(worktree ? "Worktree" : "Project folder")
+                            .lineLimit(1)
+                        StatusDot()
+                    }
+                    Text(changes == 0 ? "Clean" : "\(changes) uncommitted")
+                        .foregroundStyle(changes == 0 ? Color.secondary : Theme.attentionText)
+                        .layoutPriority(1)
+                }
+                .font(Typography.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .frame(width: metrics.repositoryWidth, alignment: .leading)
+            .appTooltip(checkout.description)
+        }
+    }
+
     @ViewBuilder private var changeCounts: some View {
         let added = session.summary.added
         let removed = session.summary.removed
@@ -367,7 +480,7 @@ extension SessionRow {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 DiffBar(added: added, removed: removed, scale: added + removed,
-                        length: WorkspaceMetrics.changesBar)
+                        length: SessionOverviewMetrics.changesBar)
                     .wipesIn()
             }
         } else {
@@ -376,7 +489,7 @@ extension SessionRow {
         }
     }
 
-    private func repositoryDetails(_ repositories: [Repository], metrics: WorkspaceMetrics) -> some View {
+    private func repositoryDetails(_ repositories: [Repository]) -> some View {
         let visible = repositories.prefix(metrics.showsOneProject ? 1 : 2)
         return HStack(spacing: Space.sm) {
             ForEach(visible) { repository in

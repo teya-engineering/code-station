@@ -7,8 +7,8 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct SidebarNavigationTests {
-    @Test(arguments: [true, false])
-    func workspaceDrawerClosesAndReturnsToTheSplitView(reduceMotion: Bool) async throws {
+    @Test(arguments: [true, false], [true, false])
+    func overviewDrawerClosesAndReturnsToTheSplitView(reduceMotion: Bool, standalone: Bool) async throws {
         let previous = Preferences.sidebarExpansion()
         defer { Preferences.setSidebarExpansion(previous) }
         let harness = try SidebarHarness()
@@ -16,8 +16,13 @@ struct SidebarNavigationTests {
         let project = try TestStore.project(in: harness.store, named: "mobile")
         let workspace = try #require(harness.store.addWorkspace(name: "Mobile", projectIDs: [project.id],
                                                                 leadProjectID: project.id))
-        harness.store.selectWorkspace(workspace.id)
-        harness.mount(reduceMotion: reduceMotion, workspaceWindow: true)
+        let actions = standalone ? "Project actions" : "Workspace actions"
+        if standalone {
+            harness.store.selectProject(project.id)
+        } else {
+            harness.store.selectWorkspace(workspace.id)
+        }
+        harness.mount(reduceMotion: reduceMotion, overviewWindow: true)
         let window = try #require(harness.window)
         let view = try #require(harness.hosting?.view)
 
@@ -30,24 +35,24 @@ struct SidebarNavigationTests {
         }
 
         try #require(await layoutSettles(view) { find("Show sidebar", in: view) != nil })
-        try harness.snapshot("collapsed-\(reduceMotion)")
+        try harness.snapshot("\(standalone ? "project" : "workspace")-collapsed-\(reduceMotion)")
         try #require(find("Show sidebar", in: view)?.accessibilityPerformPress?() == true)
         try #require(await layoutSettles(view) { find("Hide sidebar", in: view) != nil })
         try await Task.sleep(for: .seconds(Motion.controlDuration + Motion.hoverDuration))
-        try harness.snapshot("drawer-\(reduceMotion)")
-        let canActOnWorkspace = find("Workspace actions", in: view)?.isAccessibilityEnabled?() == true
-        #expect(!canActOnWorkspace)
+        try harness.snapshot("\(standalone ? "project" : "workspace")-drawer-\(reduceMotion)")
+        let canActOnOverview = find(actions, in: view)?.isAccessibilityEnabled?() == true
+        #expect(!canActOnOverview)
         let hide = try #require(find("Hide sidebar", in: view)?.accessibilityFrame?())
-        #expect(window.convertFromScreen(hide).maxX <= WorkspaceMetrics.sidebarWidth)
+        #expect(window.convertFromScreen(hide).maxX <= SessionOverviewMetrics.sidebarWidth)
         try #require(find("Hide sidebar", in: view)?.accessibilityPerformPress?() == true)
         try #require(await waitUntil { find("Show sidebar", in: view) != nil })
         window.setContentSize(NSSize(width: 1280, height: 800))
         window.center()
         try #require(await layoutSettles(view) {
-            find("Hide sidebar", in: view) != nil && find("Workspace actions", in: view) != nil
+            find("Hide sidebar", in: view) != nil && find(actions, in: view) != nil
         })
         try await Task.sleep(for: .seconds(Motion.controlDuration + Motion.hoverDuration))
-        try harness.snapshot("docked-\(reduceMotion)")
+        try harness.snapshot("\(standalone ? "project" : "workspace")-docked-\(reduceMotion)")
     }
 
     @Test func restoresRevealsAndCollapsesTheCurrentConversation() async throws {
@@ -431,7 +436,7 @@ private final class SidebarHarness {
         settings.projectSort = .name
     }
 
-    func mount(reduceMotion: Bool = true, workspaceWindow: Bool = false) {
+    func mount(reduceMotion: Bool = true, overviewWindow: Bool = false) {
         let stats = GitStatsCache()
         let sidebar = AppSidebar(
             skills: SkillsManager(cacheURL: scratch.path("skills.json"), preferences: preferences),
@@ -440,10 +445,11 @@ private final class SidebarHarness {
                                 openSettings: {}),
             onReviewOldSessions: {}, paneOwnsFindShortcut: false, picks: picks)
         let content: AnyView
-        if workspaceWindow {
+        if overviewWindow {
             settings.skillsRefreshInterval = .never
             for agent in AgentKind.allCases { settings.setChecksForUpdates(false, for: agent) }
             content = AnyView(RootView()
+                .environment(stats)
                 .environment(DispatchStore(storeURL: scratch.path("dispatch.json")))
                 .environment(TerminalStore())
                 .environment(QuitGuard())
@@ -478,7 +484,7 @@ private final class SidebarHarness {
             .appOverlays()
         let hosting = NSHostingController(rootView: AnyView(view))
         hosting.sizingOptions = []
-        let size = NSSize(width: workspaceWindow ? 1000 : 318, height: 820)
+        let size = NSSize(width: overviewWindow ? 1000 : 318, height: 820)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

@@ -67,6 +67,9 @@ private struct HeaderTabSegment: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .controlFocusRing()
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .hoverLift(hovering)
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: hovering)

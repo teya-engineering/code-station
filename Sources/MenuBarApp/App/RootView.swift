@@ -62,13 +62,16 @@ struct RootView: View {
         if case .session(let id) = store.selection { id } else { nil }
     }
 
-    private var workspaceOpen: Bool {
-        if case .workspace = store.selection { return true }
-        return false
+    private var overviewOpen: Bool {
+        switch store.selection {
+        case .workspace: true
+        case nil: store.selectedProject.map { $0.kind != .adHoc } ?? false
+        default: false
+        }
     }
 
-    private var sidebarHidden: Bool { workspaceOpen && (sidebarHiddenOverride ?? narrowWindow) }
-    private var drawerOpen: Bool { workspaceOpen && narrowWindow && !sidebarHidden }
+    private var sidebarHidden: Bool { overviewOpen && (sidebarHiddenOverride ?? narrowWindow) }
+    private var drawerOpen: Bool { overviewOpen && narrowWindow && !sidebarHidden }
 
     private func closeDrawer() {
         sidebarHiddenOverride = nil
@@ -87,13 +90,13 @@ struct RootView: View {
                            }
                        },
                        paneOwnsFindShortcut: paneOwnsFindShortcut,
-                       hideSidebar: workspaceOpen ? { sidebarHiddenOverride = true } : nil,
+                       hideSidebar: overviewOpen ? { sidebarHiddenOverride = true } : nil,
                        showSidebar: sidebarHidden ? { sidebarHiddenOverride = false } : nil,
                        isDrawer: drawerOpen)
             Divider().overlay(Theme.hairline)
         }
         .fixedSize(horizontal: true, vertical: false)
-        .offset(x: sidebarHidden && !reduceMotion ? -WorkspaceMetrics.sidebarWidth : 0)
+        .offset(x: sidebarHidden && !reduceMotion ? -SessionOverviewMetrics.sidebarWidth : 0)
         .opacity(sidebarHidden ? 0 : 1)
         .allowsHitTesting(!sidebarHidden)
         .accessibilityHidden(sidebarHidden)
@@ -125,11 +128,12 @@ struct RootView: View {
                         }
                     }
             }
-            .onGeometryChange(for: Bool.self) { $0.size.width <= WorkspaceMetrics.drawerThreshold } action: {
+            .onGeometryChange(for: Bool.self) { $0.size.width <= SessionOverviewMetrics.drawerThreshold } action: {
                 narrowWindow = $0
                 sidebarHiddenOverride = nil
             }
             .onChange(of: store.selection) { sidebarHiddenOverride = nil }
+            .onChange(of: store.selectedProjectID) { sidebarHiddenOverride = nil }
             .motion(sidebarHidden ? Motion.leave : Motion.control, value: sidebarHiddenOverride)
             .overlay {
                 let id = cursorEffectSessionID
@@ -485,7 +489,10 @@ struct RootView: View {
                             .id(project.id)
                             .transition(.headerPage(reduceMotion: reduceMotion))
                     } else {
-                        ProjectDetailView(projectID: project.id)
+                        ProjectDetailView(projectID: project.id, showSidebar: revealSidebar)
+                            .disabled(drawerOpen)
+                            .accessibilityElement(children: drawerOpen ? .ignore : .contain)
+                            .accessibilityHidden(drawerOpen)
                             .id(project.id)
                             .transition(.headerPage(reduceMotion: reduceMotion))
                     }

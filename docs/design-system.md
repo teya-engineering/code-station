@@ -305,15 +305,17 @@ The full motion rules are in `CLAUDE.md`.
 
 From top to bottom:
 
-1. **Header band**: `.headerBand()`. Always 60 points tall, with the screen's name in `display` or `title`, and its actions on the right. Draw the name with `SheetTitle` (see Titles below).
+1. **Header band**: `.headerBand()`. Normally 60 points tall, with the screen's name in `display` or `title`, and its actions on the right. Draw the name with `SheetTitle` (see Titles below).
 2. **Status band** (optional): `.statusBand(padding:)`. 30 points tall. Says what state the thing is in, using the `Status...` parts.
 3. **Sub header** (optional): `.headerBand(height: Theme.subHeaderHeight)`. 48 points tall.
 4. **Content**: on `Theme.background`, inset by `Space.pane`. Sections are led by a `SectionRule`.
 5. **Footer strip** (optional): `FooterStrip`.
 
-The project page keeps its settings on a rail beside the work. `SettingsRail` (`Layout/SettingsRail.swift`) holds the main column on the left and a 348 point column of `RailCard`s on the right. Each column scrolls on its own, so the cards stay on screen however long the list grows. In a pane too narrow for both, the rail folds under the main column. The rail owns the scrolling and the padding, so pass the main column as plain content. The way out, such as a delete, is the last card and wears `tone: .danger`.
+The message board page keeps its settings beside the work. `SettingsRail` (`Layout/SettingsRail.swift`) holds the main column on the left and a 348 point column of `RailCard`s on the right. Each column scrolls on its own. In a pane too narrow for both, the rail folds under the main column. The rail owns the scrolling and the padding, so pass the main column as plain content.
 
-The workspace overview uses one scroll view. Its header combines the name and lifetime with the repository readings and actions. `WorkspaceMetrics` sets the height of the header and session rows, the column widths and the points where columns fold. Projects and Shortcuts sit side by side under the session table and stack at 720 points. A summary of the message boards sits below them. The sidebar opens as a drawer on this page in windows up to 1000 points wide.
+Project and workspace overviews share `OverviewHeader` and `OverviewLayout` (`Layout/OverviewLayout.swift`). The header combines the name, repository health and actions. `OverviewPolicyLabel` shows the project's cleanup rule or the workspace's lifetime beside its name. Projects keep their view tabs and Git controls below the header. `SessionOverviewMetrics` sets the header and row heights, column widths and breakpoints.
+
+`OverviewSessionTable` shows five sessions per page. The checkout column shows the branch and folder for a project session or the projects captured by a workspace session. Search, filters and sorting apply before paging. The related workspaces or projects sit beside Shortcuts below the table, followed by the message board summary. Each card grows with its rows. Reserve `emptyListHeight` for empty states. The cards scroll together and stack at 720 points. The sidebar opens as a drawer in windows up to 1000 points wide.
 
 Use `SheetTitle` with a count and trailing controls over each list. Pass `showsZero: true` to keep the count visible when a search has no matches. A session table uses `DiffPair` and `DiffBar` with the sum of the two counts as the scale, so the bar shows each side’s share. Keep each row’s identity when the order changes. Use `.listRow(index:from:reduceMotion:)` for a staggered arrival, passing the edge for a page change. Use `.followingContentHeight()` on a list that should resize to its measured height on `Motion.flightAcross()` while the sections below move with it.
 

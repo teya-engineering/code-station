@@ -29,6 +29,7 @@ struct ProjectFolderActionsTests {
             .environment(OrphanedWorktreeMonitor(preferences: scratch.preferences.store))
             .environment(terminals).environment(GitStatsCache()).environment(settings)
             .environment(DialogPresenter()).environment(menus).environment(TooltipPresenter())
+            .environment(\.accessibilityEnabled, true)
             .environment(\._accessibilityReduceMotion, reduceMotion)
         let host = NSHostingController(rootView: view)
         host.sizingOptions = []
@@ -51,7 +52,9 @@ struct ProjectFolderActionsTests {
         }
 
         await waitForLayout(host.view)
-        try click(NSPoint(x: 728, y: 730))
+        let tab = try #require(overviewControl("Changes", in: host.view)?.accessibilityFrame?())
+        let changes = window.convertFromScreen(tab)
+        try click(NSPoint(x: changes.midX, y: changes.midY))
         try #require(await waitUntil { fetchButton() != nil })
         try await capture("changes")
         try await openActions()

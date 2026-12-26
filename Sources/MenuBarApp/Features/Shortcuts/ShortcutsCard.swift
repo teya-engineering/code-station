@@ -23,7 +23,7 @@ struct ShortcutsCard: View {
     let scope: ShortcutScope
     // The project, workspace or task the page is about, as the order note names it.
     let ownerName: String
-    var overview: WorkspaceMetrics?
+    var overview: SessionOverviewMetrics?
     let onNew: () -> Void
     let onEdit: (Shortcut) -> Void
 
@@ -50,7 +50,7 @@ struct ShortcutsCard: View {
                     if entries.isEmpty {
                         PaneMessage(icon: "terminal", title: "No shortcuts yet",
                                     detail: "Save a command you run often.")
-                            .frame(minHeight: overview.listHeight)
+                            .frame(minHeight: overview.emptyListHeight)
                     } else {
                         rows(commands)
                         rows(prompts)
@@ -107,7 +107,7 @@ struct ShortcutsCard: View {
         let ids = group.map(\.id)
         return ForEach(group) { entry in
             ShortcutsCardRow(entry: entry, scope: scope, onEdit: onEdit,
-                             overview: overview, total: entries.count, ids: ids, reorder: $reorder) { id, position in
+                             overview: overview, ids: ids, reorder: $reorder) { id, position in
                 move(id, to: position, among: ids)
             }
             .overlay(alignment: .top) {
@@ -209,8 +209,7 @@ private struct ShortcutsCardRow: View {
     let entry: ShortcutsCard.Entry
     let scope: ShortcutScope
     let onEdit: (Shortcut) -> Void
-    let overview: WorkspaceMetrics?
-    let total: Int
+    let overview: SessionOverviewMetrics?
     let ids: [Shortcut.ID]
     @Binding var reorder: LiveReorder
     let onDrop: (Shortcut.ID, Int) -> Void
@@ -238,7 +237,7 @@ private struct ShortcutsCardRow: View {
         }
         .padding(.horizontal, overview?.rowInset ?? Space.sm)
         .padding(.vertical, overview == nil ? Space.sm : Space.xs)
-        .frame(minHeight: overview.map { max($0.shortcutRowMinimum, $0.listHeight / CGFloat(total)) })
+        .frame(minHeight: overview?.shortcutRowMinimum)
         .background(RoundedRectangle(cornerRadius: Radius.control)
             .fill(showsOutput ? Theme.field : .clear))
         .contentShape(RoundedRectangle(cornerRadius: Radius.control))

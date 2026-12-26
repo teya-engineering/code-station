@@ -7,6 +7,7 @@ import StationCore
 // it. Opening a session is the point where its transcript takes over the pane.
 struct ProjectDetailView: View {
     let projectID: UUID
+    var showSidebar: (() -> Void)?
 
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
@@ -42,7 +43,6 @@ struct ProjectDetailView: View {
     @State private var baseOptions: GitRemoteBranches?
     @State private var originDefault: String?
     @State private var note = TransientNote()
-    // Moved on by the rail's Rename, which hands the edit to the header's name.
     @State private var renameRequests = 0
 
     private var terminalScope: TerminalScope { .project(projectID) }
@@ -50,35 +50,9 @@ struct ProjectDetailView: View {
 
     var body: some View {
         if let project = store.project(projectID) {
-            VStack(spacing: 0) {
-                header(project)
-                statusStrip(project)
-                if store.isMissing(project) { missingFolder(project) }
-                RetainedPane(hidden: terminals.isMaximized(terminalScope)) {
-                    // The group hands the transition to each page, so whichever one is
-                    // chosen lifts in under the tab that chose it.
-                    Group { content(project) }
-                        .transition(.headerPage(reduceMotion: reduceMotion))
-                    if let openRun = shortcuts.output(for: shortcutScope) {
-                        ShortcutOutputDrawer(run: openRun) {
-                            shortcuts.showOutput(nil, for: shortcutScope)
-                        }
-                        .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
-                    }
-                }
-                if terminals.isOpen(terminalScope) {
-                    TerminalDrawer(scope: terminalScope,
-                                   directory: project.path,
-                                   focusTerminal: $terminalFocused)
-                        .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
-                }
+            GeometryReader { proxy in
+                overview(project, SessionOverviewMetrics(size: proxy.size, hasTabs: true))
             }
-            .background(Theme.background)
-            .motion(terminals.isOpen(terminalScope) ? Motion.reveal : Motion.leave,
-                    value: terminals.isOpen(terminalScope))
-            // Choosing a tab asks to see it, so a maximized terminal gives the room back.
-            .onChange(of: tab) { terminals.setMaximized(false, for: terminalScope) }
-            .headerNote(note, top: Theme.headerHeight + Space.md, trailing: Space.xxxl)
             .environment(\.showExternalNote, ExternalNote { text, icon in note.show(text, icon: icon) })
             .environment(\.openShell, OpenShell { directory in
                 terminals.openShell(for: terminalScope, directory: directory)
@@ -88,8 +62,10 @@ struct ProjectDetailView: View {
                                          focusTerminal: $terminalFocused)
                             .disabled(store.isMissing(project)))
             .sheet(item: $shortcutEditor) { request in
-                ShortcutEditorView(request: request) { shortcut in
-                    shortcuts.saveShortcut(shortcut)
+                ShortcutEditorView(request: request, subject: .init(name: project.name)) { shortcut in
+                    guard shortcuts.saveShortcut(shortcut) else { return false }
+                    note.show("Shortcut saved", icon: "checkmark")
+                    return true
                 }
                 .appOverlays()
             }
@@ -121,71 +97,156 @@ struct ProjectDetailView: View {
         }
     }
 
+    private func overview(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
+        VStack(spacing: 0) {
+            header(project, metrics)
+            projectTools(project, metrics)
+            if store.isMissing(project) { missingFolder(project) }
+            RetainedPane(hidden: terminals.isMaximized(terminalScope)) {
+                // The group hands the transition to each page, so whichever one is
+                // chosen lifts in under the tab that chose it.
+                Group { content(project, metrics) }
+                    .transition(.headerPage(reduceMotion: reduceMotion))
+                if let openRun = shortcuts.output(for: shortcutScope) {
+                    ShortcutOutputDrawer(run: openRun) {
+                        shortcuts.showOutput(nil, for: shortcutScope)
+                    }
+                    .background {
+                        if !terminalFocused {
+                            Button("") { shortcuts.showOutput(nil, for: shortcutScope) }
+                                .buttonStyle(.plain)
+                                .keyboardShortcut(.cancelAction)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
+                }
+            }
+            if terminals.isOpen(terminalScope) {
+                TerminalDrawer(scope: terminalScope,
+                               directory: project.path,
+                               focusTerminal: $terminalFocused)
+                    .transition(.drawer(from: .bottom, reduceMotion: reduceMotion))
+            }
+        }
+        .background(Theme.background)
+        .motion(Motion.control, value: shortcuts.output(for: shortcutScope))
+        .motion(Motion.reveal, value: project.kind)
+        .motion(terminals.isOpen(terminalScope) ? Motion.reveal : Motion.leave,
+                value: terminals.isOpen(terminalScope))
+        // Choosing a tab asks to see it, so a maximized terminal gives the room back.
+        .onChange(of: tab) { terminals.setMaximized(false, for: terminalScope) }
+        .headerNote(note, top: metrics.header + ControlHeight.xl + Space.md, trailing: Space.xxxl)
+    }
+
     // MARK: - Header
 
-    // Which project this is, and nothing else: its icon, its full name - never cut
-    // short - the views it can be read in, and the one action the screen is offering.
-    // The state of the folder reads on the strip under this one. The path is only a
-    // tooltip: it says the same thing the name does, at four times the length.
-    private func header(_ project: Project) -> some View {
-        // Asked once for the whole row: it is a stat call, and the row redraws often.
+    private func header(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
         let missing = store.isMissing(project)
-        return HStack(spacing: Space.lg) {
+        return OverviewHeader(metrics: metrics, showSidebar: showSidebar,
+                              start: isFolder(project) ? nil : { requestNewSession(in: project) },
+                              canStart: !missing, menuLabel: "Project actions", menu: { projectMenu(project) }) {
             Button { store.changeSidebarAvatar(forProject: project.id) } label: {
-                SidebarIdentityTile(
-                    avatar: project.sidebarAvatar,
-                    name: project.name,
-                    tint: Theme.projectTint(for: project.name))
+                SidebarIdentityTile(avatar: project.sidebarAvatar, name: project.name,
+                                    tint: Theme.projectTint(for: project.name),
+                                    side: metrics.stacked ? ControlHeight.xl : SessionOverviewMetrics.tile)
                     .contentShape(RoundedRectangle(cornerRadius: Radius.control))
             }
             .buttonStyle(.plain)
             .hoverLift(amount: Motion.smallLift)
             .accessibilityLabel("Change \(project.name) icon")
             .appTooltip("Change icon")
-            RenameableTitle(name: project.name, tooltip: "Rename \(project.name)",
-                            editRequest: renameRequests) { rename(project, to: $0) }
-                .layoutPriority(1)
 
-            Spacer(minLength: 12)
-
-            // Held at their natural width so a long project name is what gives way,
-            // rather than the controls shrinking until their labels wrap.
-            HStack(spacing: Space.lg) {
-                HeaderTabToggle(selection: $tab,
-                                options: [("Sessions", .sessions),
-                                          ("Changes", .changes),
-                                          ("Explorer", .explorer)])
-                TerminalToggle(isOpen: terminals.isOpen(terminalScope),
-                               directory: project.path) {
-                    toggleTerminal(directory: project.path)
-                }
-                .disabled(missing)
-                .opacity(missing ? 0.4 : 1)
-
-                if importableCount > 0 && !isFolder(project) {
-                    ActionButton(title: "Import sessions", tone: .outlined, size: Typography.Size.detail,
-                                 icon: "square.and.arrow.down") {
-                        requestSessionImport(project)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                HStack(spacing: Space.sm) {
+                    RenameableTitle(name: project.name, font: metrics.narrow ? Typography.title : Typography.display,
+                                    tooltip: "Rename \(project.name)", editRequest: renameRequests) {
+                        rename(project, to: $0)
                     }
-                    .disabled(missing)
-                    .help("Bring in \(counted(importableCount, "session")) the agents ran in this folder")
-                }
-
-                if !isFolder(project) {
-                    ActionButton(title: "New session", tone: .green, size: Typography.Size.detail) {
-                        requestNewSession(in: project)
+                    if !isFolder(project) {
+                        cleanupPolicy(project, compact: metrics.narrow)
+                            .layoutPriority(1)
                     }
-                    .disabled(missing)
                 }
+                HStack(spacing: Space.md) {
+                    if !metrics.stacked {
+                        Text(isFolder(project) ? "Plain folder" : "Project")
+                            .appTooltip(project.path)
+                        StatusRule()
+                    }
+                    if let git, git.state == .ready {
+                        checkout(git)
+                    } else {
+                        Text(gitVerdict).appTooltip(gitUnavailable)
+                    }
+                }
+                .font(Typography.detail)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .layoutPriority(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } tools: {
+            TerminalToggle(isOpen: terminals.isOpen(terminalScope), directory: project.path, compact: metrics.stacked) {
+                toggleTerminal(directory: project.path)
+            }
+            .disabled(missing)
+            .opacity(missing ? 0.4 : 1)
         }
-        .padding(.horizontal, Space.xxxl)
-        .headerBand()
     }
 
-    // MARK: - Status strip
+    private func cleanupPolicy(_ project: Project, compact: Bool) -> some View {
+        let snoozed = project.snoozedUntil.flatMap { ProjectSnooze.isActive($0) ? $0 : nil }
+        let days = counted(settings.oldSessionDays, "day")
+        let label = snoozed.map { "Snoozed until \(ProjectSnooze.wakeDay($0))" } ?? "Cleanup after \(days)"
+        let detail = snoozed == nil ? "Clean up idle sessions after \(days)" : label
+        let action = snoozed == nil ? "Snooze cleanup 1 day" : "Snooze cleanup 1 more day"
+        return OverviewPolicyLabel(icon: "clock", text: label, iconOnly: compact,
+                                   ink: snoozed == nil ? .secondary : Theme.accent,
+                                   fill: snoozed == nil ? Theme.field : Theme.accent.opacity(0.1))
+            .hoverLift()
+            .appMenu(showsFocusRing: true) {
+                [.item(action, icon: "clock", subtitle: detail) {
+                    store.snoozeCleanup(forProject: project.id)
+                    note.show(snoozed == nil ? "Cleanup snoozed for a day" : "Cleanup snoozed one more day",
+                              icon: "clock")
+                }]
+            }
+            .accessibilityLabel("Project cleanup")
+            .accessibilityValue(detail)
+            .appTooltip(detail)
+    }
+
+    private func projectMenu(_ project: Project) -> [MenuEntry] {
+        var items: [MenuEntry] = [
+            .item("Rename project", icon: "pencil") { renameRequests += 1 },
+            .item("Change icon", icon: "square.grid.2x2") { store.changeSidebarAvatar(forProject: project.id) },
+            .item("Reveal in Finder", icon: "folder", subtitle: project.collapsedPath) { reveal(project) }
+        ]
+        if importableCount > 0 && !isFolder(project) {
+            items.append(.item("Import sessions", icon: "square.and.arrow.down",
+                               detail: counted(importableCount, "session"), disabled: store.isMissing(project)) {
+                requestSessionImport(project)
+            })
+        }
+        if let messageBoards {
+            items.append(.item("Message boards", icon: BoardMetrics.glyph) {
+                BoardSettings.show(for: projectID, note: note, store: store, boards: messageBoards, dialogs: dialogs)
+            })
+        }
+        items.append(.separator)
+        if isFolder(project) {
+            items.append(.item("Add to projects", icon: "plus", disabled: store.isMissing(project)) {
+                promote(project)
+            })
+        } else {
+            items.append(.item("Remove project…", kind: .destructive, icon: "trash") {
+                ProjectRemoval.confirm(project, in: store, runner: runner, shortcuts: shortcuts, dialogs: dialogs)
+            })
+        }
+        return items
+    }
+
+    // MARK: - Repository
 
     private var git: GitSnapshot? {
         store.project(projectID).flatMap { gitStats.snapshot(at: $0.path) } ?? ownSnapshot
@@ -198,35 +259,34 @@ struct ProjectDetailView: View {
         gitStats.store(fresh, at: project.path)
     }
 
-    // Repository state stays beside the project name so the session list remains above
-    // the fold.
-    private func statusStrip(_ project: Project) -> some View {
-        HStack(spacing: Space.lg) {
-            if let git, git.state == .ready {
-                checkout(git)
-            } else {
-                // The strip has room for the verdict; the tooltip carries the explanation.
-                StatusCaps(text: gitVerdict).appTooltip(gitUnavailable)
-            }
-
-            StatusRule()
+    private func projectTools(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
+        HStack(spacing: metrics.gap) {
+            HeaderTabToggle(selection: $tab, options: [("Sessions", .sessions), ("Changes", .changes),
+                                                       ("Explorer", .explorer)])
             shortcutsControl(project)
+                .disabled(store.isMissing(project))
             if showsBase {
-                StatusRule()
-                    .transition(.fadeIn)
                 baseControl(project)
+                    .layoutPriority(1)
                     .transition(.fadeIn)
             }
-
-            Spacer(minLength: 12)
-
-            if let git, git.state == .ready { lastCommit(git) }
-            InlineLink(title: "Reveal in Finder", size: Typography.Size.detail) { reveal(project) }
-                .fixedSize()
-                .layoutPriority(1)
+            Spacer(minLength: 0)
+            if let git, git.state == .ready && !metrics.stacked {
+                lastCommit(git)
+                    .appTooltip(git.lastCommitSubject)
+            }
+            if importableCount > 0 && !isFolder(project) && !metrics.stacked {
+                InlineLink(title: "Import sessions", icon: "square.and.arrow.down") { requestSessionImport(project) }
+                    .disabled(store.isMissing(project))
+                    .controlFocusRing()
+                    .appTooltip("Bring in \(counted(importableCount, "session")) the agents ran in this folder")
+                    .transition(.fadeIn)
+            }
         }
+        .padding(.horizontal, metrics.inset)
+        .headerBand(Theme.statusBand, height: ControlHeight.xl)
         .motion(Motion.reveal, value: showsBase)
-        .statusBand(padding: 24)
+        .motion(Motion.reveal, value: importableCount > 0)
     }
 
     // The remote branches are read after the page opens, so the control arrives late.
@@ -234,42 +294,42 @@ struct ProjectDetailView: View {
         git?.state == .ready && baseOptions?.refs.isEmpty == false
     }
 
-    // Branch, drift and dirtiness as one reading, because they are one question: what
-    // state is this checkout in. Ahead and behind only appear when they are not zero -
-    // "0 / 0" is a figure that has to be read to learn there is nothing to say. Clicking
-    // opens the changes, which is what the reading is about.
     private func checkout(_ git: GitSnapshot) -> some View {
         let dirty = git.files.count
+        let branch = git.branch.isEmpty ? "detached" : git.branch
+        let state = dirty == 0 ? "Clean" : counted(dirty, "uncommitted file")
+        let detail = "\(branch) · \(state). \(driftSentence(git))"
         return Button { tab = .changes } label: {
             HStack(spacing: Space.md) {
                 HStack(spacing: Space.xs) {
                     Image(systemName: "arrow.triangle.branch")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text(git.branch.isEmpty ? "detached" : git.branch)
-                        .font(Typography.data.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    Text(branch).truncationMode(.middle)
                 }
+                .font(Typography.data.weight(.semibold))
                 if git.ahead > 0 { drift("arrow.up", count: git.ahead) }
                 if git.behind > 0 { drift("arrow.down", count: git.behind) }
-                StatusCaps(text: dirty == 0
-                               ? "CLEAN"
-                               : counted(dirty, "UNCOMMITTED FILE", plural: "UNCOMMITTED FILES"),
-                           tint: dirty == 0 ? Color.secondary : Theme.attentionText)
+                HStack(spacing: Space.xs) {
+                    Image(systemName: dirty == 0 ? "checkmark.circle" : "pencil.circle")
+                    Text(dirty == 0 ? "Clean" : "\(dirty) uncommitted")
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(dirty == 0 ? Theme.addition : Theme.attentionText)
+                .fixedSize()
             }
-            .fixedSize()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverLift()
-        .appTooltip(driftSentence(git))
+        .controlFocusRing()
+        .accessibilityLabel("Open Changes")
+        .accessibilityValue(detail)
+        .appTooltip([detail, git.lastCommitSubject].compactMap { $0 }.joined(separator: "\n"))
     }
 
     private func drift(_ icon: String, count: Int) -> some View {
         HStack(spacing: Space.xxs) {
             Image(systemName: icon)
-                .font(.system(size: 8, weight: .bold))
+                .font(.mono(Typography.Size.micro, .bold))
             Text("\(count)")
                 .font(Typography.data.weight(.semibold))
         }
@@ -306,11 +366,7 @@ struct ProjectDetailView: View {
         return short == "now" ? "JUST NOW" : "\(short.uppercased()) AGO"
     }
 
-    // The commands available to this project, collapsed to a count and a menu. The
-    // Shortcuts card on the rail lists them in full, but the rail only shows on the
-    // Sessions tab, and the strip keeps them in reach from Changes and Explorer too. A
-    // run happens in the project folder, since a project screen is not looking at any
-    // one worktree.
+    // Keep commands in reach from Changes and Explorer as well as Sessions.
     private func shortcutsControl(_ project: Project) -> some View {
         let saved = shortcuts.shortcuts(for: project.id).filter { $0.kind == .command }
         let running = shortcuts.runningCount(of: saved)
@@ -318,17 +374,19 @@ struct ProjectDetailView: View {
         let tint = running > 0 ? Theme.accent : failed > 0 ? Theme.deletion : Color.secondary
         return HStack(spacing: Space.sm) {
             Image(systemName: "bolt.fill")
-                .font(.system(size: 9, weight: .semibold))
+                .font(.mono(Typography.Size.micro, .semibold))
             Text(saved.isEmpty ? "Add" : "\(saved.count)")
                 .font(Typography.data.weight(.semibold))
-            if running > 0 { RunningDot(size: 5) }
+            if running > 0 { RunningDot(size: Space.sm) }
         }
         .foregroundStyle(tint)
         .padding(.horizontal, Space.md)
-        .frame(height: 20)
+        .frame(height: ControlHeight.xs)
         .surface(Theme.card, cornerRadius: Radius.inset,
                  border: running > 0 || failed > 0 ? tint.opacity(0.5) : Theme.border)
-        .appMenu { shortcutMenu(project, saved: saved) }
+        .hoverLift()
+        .appMenu(showsFocusRing: true) { shortcutMenu(project, saved: saved) }
+        .accessibilityLabel("Project commands")
         .appTooltip(saved.isEmpty
                     ? "Save a command for this project"
                     : "\(counted(saved.count, "saved command")), run in the project folder")
@@ -351,11 +409,10 @@ struct ProjectDetailView: View {
                 .contentTransition(.opacity)
             MenuChevron()
         }
-        .fixedSize()
         .contentShape(Rectangle())
         .hoverLift()
         .motion(Motion.control, value: shown)
-        .appMenu(refreshOnOpen: { await readBaseOptions(project) }) { baseMenu(project) }
+        .appMenu(showsFocusRing: true, refreshOnOpen: { await readBaseOptions(project) }) { baseMenu(project) }
         .appTooltip(missing
                     ? "\(shown) was not found at the last fetch, so new sessions start from origin's default"
                     : own == nil
@@ -453,10 +510,10 @@ struct ProjectDetailView: View {
         }
     }
 
-    @ViewBuilder private func content(_ project: Project) -> some View {
+    @ViewBuilder private func content(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
         switch tab {
         case .sessions:
-            sessions(project)
+            sessions(project, metrics)
         case .changes:
             ChangesView(root: project.path,
                         repositories: [ChangesRepository(root: project.path,
@@ -475,127 +532,144 @@ struct ProjectDetailView: View {
 
     // MARK: - Sessions tab
 
-    // Sessions on the left and what you change about the project on the rail, so its
-    // facts and its way into a workspace never need a hover or a menu.
-    private func sessions(_ project: Project) -> some View {
-        let available = store.standaloneSessions(for: project.id)
-        return SettingsRail {
-            sessionList(project, sessions: available)
-                .arrivesInTurn(0)
-        } rail: {
-            if messageBoards != nil {
-                BoardsRailCard(placeID: project.id, note: note)
-                    .arrivesInTurn(1)
-            }
-            workspacesCard(project)
-                .arrivesInTurn(1)
-            shortcutsCard(project)
-                .arrivesInTurn(2)
-            projectCard(project)
-                .arrivesInTurn(3)
-            Group {
-                if isFolder(project) {
-                    folderCard(project)
+    private func sessions(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
+        let folder = isFolder(project)
+        let missing = store.isMissing(project)
+        let detail = folder
+            ? "Sessions that use this folder live in its workspaces. Add it to projects to start sessions here and keep it in the sidebar when it leaves its last workspace."
+            : "Start a session to work in \(project.name)."
+        return OverviewLayout(metrics: metrics) {
+            if !orphanedWorktrees.isEmpty { orphanedStrip(project) }
+            OverviewSessionTable(sessions: store.standaloneSessions(for: project.id),
+                                 metrics: metrics, project: project, folderBranch: GitHead.branch(at: project.path),
+                                 emptyDetail: detail) {
+                if folder {
+                    ActionButton(title: "Add to projects", tone: .outlined, icon: "plus") { promote(project) }
+                        .disabled(missing)
+                        .accessibilityLabel("Add \(project.name) to projects")
                 } else {
-                    removalCard(project, sessions: available)
+                    HStack(spacing: Space.lg) {
+                        ActionButton(title: "New session", tone: .green, icon: "plus") { requestNewSession(in: project) }
+                        if importableCount > 0 {
+                            InlineLink(title: "Import \(counted(importableCount, "existing session"))") {
+                                requestSessionImport(project)
+                            }
+                        }
+                    }
+                    .disabled(missing)
                 }
             }
-            .transition(.fadeIn)
-            .arrivesInTurn(4)
+            .arrivesInTurn(0)
+        } related: {
+            workspaces(project, metrics)
+        } shortcuts: {
+            shortcutsCard(project, metrics)
+        } summary: {
+            if let messageBoards {
+                BoardSummary(placeID: project.id, boards: messageBoards, metrics: metrics, note: note)
+            }
         }
-        .motion(Motion.reveal, value: project.kind)
     }
 
-    // A plain folder that a workspace holds without it being a project. It has no
-    // sidebar row and no sessions of its own, so the page only reads it and offers to
-    // make it a project. It keeps its id, so its workspaces carry on unchanged.
     private func isFolder(_ project: Project) -> Bool {
         project.kind == .folder
     }
 
-    // MARK: - Rail
+    private func promote(_ project: Project) {
+        guard store.addProject(at: project.url) != nil else { return }
+        store.selectProject(project.id)
+        note.show("Added \(project.name) to projects", icon: "plus")
+    }
 
-    // The way into a workspace leads the rail. Converting makes a new workspace the
-    // project leads; adding joins one that exists. Either way the project and its
-    // sessions stay here.
-    private func workspacesCard(_ project: Project) -> some View {
+    private func workspaces(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
         let memberships = store.workspaces.filter { $0.projectIDs.contains(project.id) }
-        return RailCard(title: memberships.isEmpty ? "Work across repositories"
-                                                   : "Work on it with other repositories") {
-            VStack(alignment: .leading, spacing: Space.lg) {
-                WiredSlots {
-                    SidebarIdentityTile(avatar: project.sidebarAvatar, name: project.name,
-                                        tint: Theme.projectTint(for: project.name))
-                }
-                Text("Convert \(project.name) into a workspace. It leads as the working directory, and the projects you attach join the same sessions.")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !memberships.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text("ALREADY IN")
-                            .capsText()
-                            .foregroundStyle(.tertiary)
-                        ForEach(memberships) { workspace in
-                            membershipRow(workspace, project: project)
-                                .transition(.fadeIn)
+        let missing = store.isMissing(project)
+        return VStack(spacing: metrics.titleGap) {
+            SheetTitle(name: "Workspaces", count: memberships.count) {
+                InlineMenuLink(title: "Add to a workspace", icon: "plus")
+                    .appMenu(showsFocusRing: true) {
+                        WorkspaceAddition.menu(for: project, store: store) {
+                            store.navigation.conversionRequest = project.id
                         }
                     }
-                    .motion(Motion.reveal, value: memberships.map(\.id))
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.md) { workspaceButtons(project) }
-                    VStack(alignment: .leading, spacing: Space.md) { workspaceButtons(project) }
-                }
+                    .disabled(missing)
+                    .accessibilityLabel("Add to a workspace")
             }
+            .frame(height: ControlHeight.md)
+
+            VStack(spacing: 0) {
+                ForEach(Array(memberships.enumerated()), id: \.element.id) { index, workspace in
+                    membershipRow(workspace, project: project, metrics: metrics)
+                        .frame(height: metrics.projectRowHeight)
+                        .overlay(alignment: .bottom) { Hairline() }
+                        .transition(.listRow(index: index, from: nil, reduceMotion: reduceMotion))
+                }
+                VStack(spacing: Space.md) {
+                    if memberships.isEmpty {
+                        WiredSlots {
+                            SidebarIdentityTile(avatar: project.sidebarAvatar, name: project.name,
+                                                tint: Theme.projectTint(for: project.name))
+                        }
+                        .transition(.fadeIn)
+                    }
+                    if memberships.count <= 1 {
+                        Text("Let \(project.name) lead a new workspace and attach other projects to the same sessions.")
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.fadeIn)
+                    }
+                    ActionButton(title: "Convert to workspace…", tone: .outlined,
+                                 height: ControlHeight.md, icon: "square.stack.3d.up") {
+                        store.navigation.conversionRequest = project.id
+                    }
+                    .accessibilityLabel("Convert to workspace")
+                    .controlFocusRing()
+                    .disabled(missing)
+                }
+                .padding(.horizontal, metrics.rowInset)
+                .padding(.vertical, Space.md)
+                .frame(maxWidth: .infinity, minHeight: memberships.isEmpty ? metrics.emptyListHeight : nil)
+            }
+            .motion(Motion.flightAcross(), value: memberships.map(\.id))
+            .cardSurface()
         }
     }
 
-    @ViewBuilder private func workspaceButtons(_ project: Project) -> some View {
-        ActionButton(title: "Convert to workspace…", tone: .green, height: ControlHeight.md,
-                     size: Typography.Size.detail, icon: "square.stack.3d.up") {
-            store.navigation.conversionRequest = project.id
-        }
-        .fixedSize()
-        .disabled(store.isMissing(project))
-        ActionButton(title: "Add to a workspace", tone: .outlined, height: ControlHeight.md,
-                     size: Typography.Size.detail, disclosure: true)
-            .fixedSize()
-            .appMenu {
-                WorkspaceAddition.menu(for: project, store: store) {
-                    store.navigation.conversionRequest = project.id
-                }
-            }
-            .disabled(store.isMissing(project))
-    }
-
-    private func membershipRow(_ workspace: ProjectWorkspace, project: Project) -> some View {
+    private func membershipRow(_ workspace: ProjectWorkspace, project: Project, metrics: SessionOverviewMetrics) -> some View {
         let leads = workspace.leadProjectID == project.id
         return Button { store.selectWorkspace(workspace.id) } label: {
-            HStack(spacing: Space.md) {
+            HStack(spacing: metrics.gap) {
                 SidebarIdentityTile(avatar: workspace.sidebarAvatar, name: workspace.name,
                                     tint: Theme.workspaceTint, stacked: true,
-                                    ghostBack: workspace.projectIDs.isEmpty)
-                Text(workspace.name)
-                    .font(Typography.body.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: Space.md)
-                MonoChip(text: leads ? "LEAD" : "ATTACHED", size: Typography.Size.micro,
-                         tint: leads ? Theme.accent : Theme.secondaryText)
+                                    side: metrics.tight ? ControlHeight.md : ControlHeight.xl)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(workspace.name)
+                        .font(Typography.body.weight(.semibold))
+                        .lineLimit(1)
+                    Text(workspace.memberTally(in: store))
+                        .font(Typography.detail)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+                Spacer(minLength: 0)
+                MonoChip(text: leads ? "Lead" : "Attached", tint: leads ? Theme.accent : Theme.secondaryText, mono: false)
+                Image(systemName: "chevron.right").font(Typography.caption).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, Space.sm)
-            .padding(.vertical, Space.xs)
+            .padding(.horizontal, metrics.rowInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .controlFocusRing()
         .hoverFill(cornerRadius: Radius.control)
-        .padding(.horizontal, -Space.sm)
         .accessibilityLabel("Open \(workspace.name), where \(project.name) \(leads ? "leads" : "is attached")")
     }
 
     // A project screen is not looking at any one worktree, so commands run in the
     // project folder.
-    private func shortcutsCard(_ project: Project) -> some View {
+    private func shortcutsCard(_ project: Project, _ metrics: SessionOverviewMetrics) -> some View {
         ShortcutsCard(
             entries: shortcuts.shortcuts(for: project.id).map { shortcut in
                 ShortcutsCard.Entry(shortcut: shortcut,
@@ -604,6 +678,7 @@ struct ProjectDetailView: View {
             },
             scope: shortcutScope,
             ownerName: project.name,
+            overview: metrics,
             onNew: {
                 shortcutEditor = ShortcutEditorRequest(projectID: project.id, projectName: project.name)
             },
@@ -611,103 +686,6 @@ struct ProjectDetailView: View {
                 shortcutEditor = ShortcutEditorRequest(shortcut: shortcut, projectName: project.name)
             })
             .disabled(store.isMissing(project))
-    }
-
-    // The facts that used to need a hover or a menu, each beside the action that changes it.
-    private func projectCard(_ project: Project) -> some View {
-        RailCard(title: "Project") {
-            VStack(alignment: .leading, spacing: 0) {
-                RailFact(label: "Name", value: project.name) {
-                    GlyphButton(icon: "pencil", side: ControlHeight.sm) { renameRequests += 1 }
-                        .appTooltip("Rename")
-                        .accessibilityLabel("Rename \(project.name)")
-                }
-                Hairline()
-                RailFact(label: "Folder", value: project.collapsedPath, monospaced: true) {
-                    GlyphButton(icon: "arrow.up.forward.app", side: ControlHeight.sm) { reveal(project) }
-                        .appTooltip("Reveal in Finder")
-                        .accessibilityLabel("Reveal \(project.name) in Finder")
-                }
-                .appTooltip(project.path)
-                if showsBase {
-                    Hairline()
-                    baseFact(project)
-                        .transition(.fadeIn)
-                }
-                if !isFolder(project) {
-                    Hairline()
-                    cleanupFact(project)
-                }
-            }
-            .motion(Motion.reveal, value: showsBase)
-        }
-    }
-
-    private func baseFact(_ project: Project) -> some View {
-        let own = project.baseBranch
-        let shown = own ?? originDefault ?? "origin"
-        let missing = own.map { baseOptions?.refs.contains($0) == false } ?? false
-        return RailFact(label: "Base branch", value: shown, monospaced: true,
-                        valueTint: missing ? Theme.attentionText : .primary) {
-            GlyphButton(icon: "chevron.down", side: ControlHeight.sm)
-                .appMenu(refreshOnOpen: { await readBaseOptions(project) }) { baseMenu(project) }
-                .appTooltip("Change base")
-                .accessibilityLabel("Change base branch, \(shown)")
-        }
-        .motion(Motion.control, value: shown)
-    }
-
-    private func cleanupFact(_ project: Project) -> some View {
-        let snoozed = project.snoozedUntil.flatMap { ProjectSnooze.isActive($0) ? $0 : nil }
-        let value = snoozed.map { "Snoozed until \(ProjectSnooze.wakeDay($0))" }
-            ?? "Idle sessions after \(counted(settings.oldSessionDays, "day"))"
-        return RailFact(label: "Cleanup", value: value) {
-            GlyphButton(icon: "clock", side: ControlHeight.sm) {
-                store.snoozeCleanup(forProject: project.id)
-                note.show(snoozed == nil ? "Cleanup snoozed for a day" : "Cleanup snoozed one more day",
-                          icon: "clock")
-            }
-            .appTooltip(snoozed == nil ? "Snooze cleanup 1 day" : "Snooze cleanup 1 more day")
-            .accessibilityLabel(snoozed == nil ? "Snooze cleanup 1 day" : "Snooze cleanup 1 more day")
-        }
-    }
-
-    private func removalCard(_ project: Project, sessions: [ChatSession]) -> some View {
-        RailCard(title: "Remove project", tone: .danger) {
-            HStack(alignment: .center, spacing: Space.lg) {
-                Text("Its \(counted(sessions.count, "session")) go. The folder on disk stays.")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                ActionButton(title: "Remove…", tone: .danger, size: Typography.Size.detail) {
-                    ProjectRemoval.confirm(project, in: store, runner: runner, shortcuts: shortcuts,
-                                           dialogs: dialogs)
-                }
-                .fixedSize()
-                .accessibilityLabel("Remove \(project.name)")
-            }
-        }
-    }
-
-    private func folderCard(_ project: Project) -> some View {
-        RailCard(title: "Plain folder") {
-            HStack(alignment: .center, spacing: Space.lg) {
-                Text("It has no row in the sidebar and is forgotten once no workspace holds it.")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                ActionButton(title: "Add to projects", tone: .outlined, size: Typography.Size.detail) {
-                    guard store.addProject(at: project.url) != nil else { return }
-                    store.selectProject(project.id)
-                    note.show("Added \(project.name) to projects", icon: "plus")
-                }
-                .fixedSize()
-                .disabled(store.isMissing(project))
-                .accessibilityLabel("Add \(project.name) to projects")
-            }
-        }
     }
 
     // The sidebar keeps its own Rename…, which edits the row in place. Here the header is
@@ -726,11 +704,11 @@ struct ProjectDetailView: View {
 
     private var gitVerdict: String {
         switch git?.state {
-        case .notARepo: "NOT A GIT REPOSITORY"
-        case .gitMissing: "GIT NOT FOUND"
-        case .missingFolder: "FOLDER MISSING"
-        case .failed: "GIT COULD NOT READ THIS FOLDER"
-        case .ready, nil: "READING…"
+        case .notARepo: "Not a Git repository"
+        case .gitMissing: "Git not found"
+        case .missingFolder: "Folder missing"
+        case .failed: "Git could not read this folder"
+        case .ready, nil: "Reading…"
         }
     }
 
@@ -742,108 +720,6 @@ struct ProjectDetailView: View {
         case .failed(let message): message
         case .ready, nil: "Reading the repository…"
         }
-    }
-
-    private func sessionList(_ project: Project, sessions: [ChatSession]) -> some View {
-        VStack(alignment: .leading, spacing: Space.lg) {
-            SectionRule(title: "SESSIONS · \(sessions.count)") {
-                if !sessions.isEmpty {
-                    Text(sessions.map { tone($0) }.tally)
-                        .font(Font.mono(Typography.Size.micro))
-                        .kerning(0.6)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            if !orphanedWorktrees.isEmpty { orphanedStrip(project) }
-
-            if sessions.isEmpty {
-                emptySessions(project)
-            } else {
-                LazyVStack(spacing: Space.md) {
-                    ForEach(sessions) { session in
-                        SessionRow(session: session,
-                                   tone: tone(session),
-                                   branch: branch(session, project: project),
-                                   activity: SessionActivity.line(for: session, store: store,
-                                                                  runner: runner),
-                                   detail: .location(location(session, project: project)),
-                                   onOpen: { store.selectSession(session.id) },
-                                   menu: { sessionMenu(session, project: project) })
-                    }
-                }
-            }
-        }
-    }
-
-    private func emptySessions(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: Space.md) {
-            Text("No sessions yet")
-                .font(Typography.body.weight(.semibold))
-            Text(isFolder(project)
-                 ? "Sessions that use this folder live in its workspaces. Add it to projects to start sessions here on its own."
-                 : "Start a session when you are ready to work in this project.")
-                .font(Typography.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if !isFolder(project) {
-                HStack(spacing: Space.lg) {
-                    ActionButton(title: "Start a new session", tone: .green) {
-                        requestNewSession(in: project)
-                    }
-                    .disabled(store.isMissing(project))
-                    if importableCount > 0 {
-                        InlineLink(title: "Import \(importableCount) existing sessions") {
-                            requestSessionImport(project)
-                        }
-                        .disabled(store.isMissing(project))
-                    }
-                }
-                .padding(.top, Space.xxs)
-            }
-        }
-        .padding(Space.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.floating).fill(Theme.sunken))
-        .overlay(RoundedRectangle(cornerRadius: Radius.floating)
-            .stroke(Theme.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-    }
-
-    // MARK: - Reading a session
-
-    private func tone(_ session: ChatSession) -> SessionTone {
-        SessionTone(session.id, store: store, runner: runner)
-    }
-
-    private func location(_ session: ChatSession, project: Project) -> String {
-        let path = session.worktreePath ?? project.path
-        let count = workingTrees.uncommittedFileCount(at: path)
-        let state = count == 0 ? "clean" : "\(count) uncommitted"
-        return "\(path.abbreviatedPath) · \(state)"
-    }
-
-    private func branch(_ session: ChatSession, project: Project) -> String? {
-        session.worktreeBranch ?? GitHead.branch(at: project.path)
-    }
-
-    private func sessionMenu(_ session: ChatSession, project: Project) -> [MenuEntry] {
-        [
-            .item("Open session") { store.selectSession(session.id) },
-            SessionTitle.menuEntry(for: session.id, runner: runner, store: store),
-            .item(session.isPinned ? "Unpin" : "Pin",
-                  icon: session.isPinned ? "pin.slash" : "pin") {
-                store.setPinned(!session.isPinned, forSession: session.id)
-            },
-            SessionUnread.menuEntry(for: session.id, store: store),
-            .item("Reveal in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting(
-                    [URL(fileURLWithPath: session.worktreePath ?? project.path)])
-                showNote("Showed the session folder in Finder")
-            },
-            .separator,
-            .item(session.worktreePath == nil ? "Delete session" : "Remove worktree",
-                  kind: .destructive) { confirmRemove(session) }
-        ]
     }
 
     // A worktree is represented by its session everywhere else. The only separate rows
@@ -990,11 +866,6 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func confirmRemove(_ session: ChatSession) {
-        SessionRemoval.confirm(session, in: store, runner: runner,
-                               workingTrees: workingTrees, dialogs: dialogs)
-    }
-
     private func confirmPruneOrphans(_ project: Project) {
         let orphans = orphanedWorktrees.map {
             OrphanedWorktree(projectID: project.id,
@@ -1027,191 +898,6 @@ struct ProjectDetailView: View {
 
     private func reveal(_ project: Project) {
         NSWorkspace.shared.activateFileViewerSelecting([project.url])
-        showNote("Showed \(project.name) in Finder")
-    }
-
-    private func showNote(_ text: String) {
-        note.show(text, icon: "arrow.up.forward.app")
-    }
-}
-
-// One session as a row. Project and Workspace share it, so the two screens cannot drift
-// apart on what a session is: state and title on the left, what it is doing and where in
-// the middle, and its diff, last activity and menu on the right. The row itself opens the
-// session, leaving the scarce trailing space for actions that are not available elsewhere.
-struct SessionRow: View {
-    // Where the session's files live. A single project says it in one line; a workspace
-    // names its first repositories and keeps the complete checkout detail in a tooltip.
-    // A session in a workspace with no project always works in the same folder, so its
-    // row says which agent runs it instead, beside what it last did.
-    enum Detail {
-        case location(String)
-        case workspace([Repository], WorkspaceMetrics, unread: Bool)
-        case agent(AgentKind)
-    }
-
-    struct Repository: Identifiable {
-        let id: UUID
-        let name: String
-        let usesWorktree: Bool
-        let tint: Theme.ProjectTint
-    }
-
-    let session: ChatSession
-    let tone: SessionTone
-    let branch: String?
-    let activity: String
-    let detail: Detail
-    let onOpen: () -> Void
-    let menu: () -> [MenuEntry]
-
-    @State private var hovering = false
-
-    var body: some View {
-        switch detail {
-        case .agent(let agent): agentRow(agent)
-        case .location(let text): fullRow(text)
-        case .workspace(let repositories, let metrics, let unread):
-            workspaceRow(repositories, metrics: metrics, unread: unread)
-        }
-    }
-
-    // State, name, who runs it and what it last did, and when. A change count only shows
-    // once there is one, and the menu only under the pointer or keyboard focus, so a row
-    // nobody has worked in yet reads as one quiet line.
-    private func agentRow(_ agent: AgentKind) -> some View {
-        HStack(spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                stateLine
-                titleLine
-                HStack(spacing: Space.sm) {
-                    RoundedRectangle(cornerRadius: Radius.tag / 2)
-                        .fill(agent.tint)
-                        .frame(width: Space.md, height: Space.md)
-                    Text("\(agent.title) · \(activity)")
-                        .font(Typography.detail)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if session.summary.added > 0 || session.summary.removed > 0 {
-                DiffPair(added: session.summary.added,
-                         removed: session.summary.removed, size: Typography.Size.detail, spacing: Space.sm)
-            }
-            Text(RelativeTime.stamp(session.lastActivity))
-                .font(Typography.data)
-                .foregroundStyle(.tertiary)
-            GlyphButton(icon: "ellipsis")
-                .appMenu(revealedOnHover: hovering, menu)
-                .appTooltip("More session actions")
-                .accessibilityLabel("Session actions")
-        }
-        .modifier(RowSurface(tone: tone, hovering: $hovering, onOpen: onOpen, menu: menu))
-    }
-
-    private var stateLine: some View {
-        HStack(spacing: Space.sm) {
-            StateLight(tone: tone)
-            Text(tone.word)
-                .font(Typography.caps)
-                .kerning(0.9)
-                .foregroundStyle(tone.colour)
-                .contentTransition(.opacity)
-        }
-    }
-
-    var titleLine: some View {
-        HStack(spacing: Space.sm) {
-            Text(session.title)
-                .font(Typography.body.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if session.isPinned { PinnedMark() }
-        }
-    }
-
-    private func fullRow(_ location: String) -> some View {
-        HStack(spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.sm) {
-                HStack(spacing: Space.sm) {
-                    StateLight(tone: tone)
-                    Text(tone.word)
-                        .font(Typography.caps)
-                        .kerning(0.9)
-                        .foregroundStyle(tone.colour)
-                    if let branch {
-                        Text(branch)
-                            .font(Font.mono(Typography.Size.micro))
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                HStack(spacing: Space.sm) {
-                    Text(session.title)
-                        .font(Typography.body.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if session.isPinned { PinnedMark() }
-                }
-            }
-            .frame(minWidth: 220, idealWidth: 280, maxWidth: 320, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: Space.sm) {
-                Text(activity)
-                    .font(Typography.data)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(location)
-                    .font(Typography.data)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .trailing, spacing: Space.sm) {
-                DiffPair(added: session.summary.added,
-                         removed: session.summary.removed, size: Typography.Size.detail, spacing: Space.sm)
-                Text(RelativeTime.stamp(session.lastActivity))
-                    .font(Typography.data)
-                    .foregroundStyle(.tertiary)
-            }
-
-            // Destructive actions live in the menu: a bare bin in a row is one
-            // mis-click from losing a conversation.
-            GlyphButton(icon: "ellipsis")
-                .appMenu(menu)
-                .appTooltip("More session actions")
-        }
-        .modifier(RowSurface(tone: tone, hovering: $hovering, onOpen: onOpen, menu: menu))
-    }
-
-    // The card every session row sits on, and what it does under the pointer and a click.
-    private struct RowSurface: ViewModifier {
-        let tone: SessionTone
-        @Binding var hovering: Bool
-        let onOpen: () -> Void
-        let menu: () -> [MenuEntry]
-
-        func body(content: Content) -> some View {
-            content
-                .padding(.horizontal, Space.xl)
-                .padding(.vertical, Space.lg)
-                .background(RoundedRectangle(cornerRadius: Radius.floating)
-                    .fill(hovering ? Theme.field : Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: Radius.floating)
-                    .stroke(tone.ring, lineWidth: tone.ringWidth))
-                .contentShape(RoundedRectangle(cornerRadius: Radius.floating))
-                .onTapGesture(perform: onOpen)
-                .appContextMenu(menu)
-                .accessibilityAction(named: "Open session", onOpen)
-                .motion(Motion.hover, value: hovering)
-                .onPointerHover { hovering = $0 }
-        }
+        note.show("Showed \(project.name) in Finder", icon: "arrow.up.forward.app")
     }
 }

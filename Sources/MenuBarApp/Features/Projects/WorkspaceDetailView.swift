@@ -62,7 +62,7 @@ struct WorkspaceDetailView: View {
     var body: some View {
         if let workspace = store.workspace(workspaceID) {
             GeometryReader { proxy in
-                overview(workspace, WorkspaceMetrics(size: proxy.size))
+                overview(workspace, SessionOverviewMetrics(size: proxy.size))
             }
             .environment(\.showExternalNote, ExternalNote { text, _ in showNote(text) })
             .task(id: workspace.projectIDs) { await checkFreshness(workspace) }
@@ -89,7 +89,8 @@ struct WorkspaceDetailView: View {
                 ringed = false
             }
             .sheet(item: $shortcutEditor) { request in
-                ShortcutEditorView(request: request, workspace: workspace) { shortcut in
+                ShortcutEditorView(request: request, subject: .init(name: workspace.name, kind: .workspace,
+                                                                     empty: workspace.projectIDs.isEmpty)) { shortcut in
                     guard shortcuts.saveShortcut(shortcut) else { return false }
                     note.show("Shortcut saved", icon: "checkmark")
                     return true
@@ -109,7 +110,7 @@ struct WorkspaceDetailView: View {
         }
     }
 
-    private func overview(_ workspace: ProjectWorkspace, _ metrics: WorkspaceMetrics) -> some View {
+    private func overview(_ workspace: ProjectWorkspace, _ metrics: SessionOverviewMetrics) -> some View {
         VStack(spacing: 0) {
             header(workspace, metrics)
             RetainedPane(hidden: terminals.isMaximized(terminalScope)
@@ -148,7 +149,7 @@ struct WorkspaceDetailView: View {
         .coordinateSpace(name: workspaceID)
         .overlay(alignment: .topLeading) {
             if showsLifetime {
-                let width = min(WorkspaceMetrics.panelWidth, metrics.size.width - Space.xl)
+                let width = min(SessionOverviewMetrics.panelWidth, metrics.size.width - Space.xl)
                 lifetime(workspace)
                     .frame(width: width)
                     .fixedSize(horizontal: false, vertical: true)
@@ -166,17 +167,14 @@ struct WorkspaceDetailView: View {
 
     // MARK: - Header
 
-    private func header(_ workspace: ProjectWorkspace, _ metrics: WorkspaceMetrics) -> some View {
+    private func header(_ workspace: ProjectWorkspace, _ metrics: SessionOverviewMetrics) -> some View {
         let line = lifeLine(workspace)
         let temporary = workspace.removeWhenEmptyAfterDays != nil
         let justKept = justKept(workspace)
-        return HStack(spacing: metrics.stacked ? Space.md : Space.lg) {
-            if let showSidebar {
-                GlyphButton(icon: "sidebar.left", action: showSidebar)
-                    .accessibilityLabel("Show sidebar")
-                    .appTooltip("Show sidebar")
-                    .transition(.fadeIn)
-            }
+        let missing = hasMissingProjects(workspace)
+        return OverviewHeader(metrics: metrics, showSidebar: showSidebar,
+                              start: { creatingSession = workspace }, canStart: !missing,
+                              menuLabel: "Workspace actions", menu: { workspaceMenu(workspace) }) {
             Button { store.changeSidebarAvatar(forWorkspace: workspace.id) } label: {
                 SidebarIdentityTile(
                     avatar: workspace.sidebarAvatar,
@@ -184,7 +182,7 @@ struct WorkspaceDetailView: View {
                     tint: Theme.workspaceTint,
                     stacked: true,
                     ghostBack: workspace.projectIDs.isEmpty,
-                    side: metrics.stacked ? ControlHeight.xl : WorkspaceMetrics.tile,
+                    side: metrics.stacked ? ControlHeight.xl : SessionOverviewMetrics.tile,
                     stackShift: temporary || justKept ? ProjectTileBack.ringedShift : ProjectTileBack.shift)
                     .contentShape(RoundedRectangle(cornerRadius: Radius.control))
                     // The same ring the sidebar row wears: a dashed edge while sessions
@@ -231,7 +229,7 @@ struct WorkspaceDetailView: View {
                         Text("Workspace")
                         StatusRule()
                     }
-                    Text(memberTally(workspace))
+                    Text(workspace.memberTally(in: store))
                         .contentTransition(.numericText())
                         .motion(Motion.pop, value: workspace.projectIDs.count)
                     if !metrics.narrow {
@@ -244,36 +242,15 @@ struct WorkspaceDetailView: View {
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: Space.md) {
-                let shellBlocked = hasMissingProjects(workspace)
-                    || (workspace.leadProjectID == nil && !workspace.projectIDs.isEmpty)
-                TerminalToggle(isOpen: terminals.isOpen(terminalScope),
-                               directory: terminalDirectory(workspace) ?? "", compact: metrics.stacked) {
-                    toggleTerminal(workspace)
-                }
-                .disabled(shellBlocked)
-                .opacity(shellBlocked ? 0.4 : 1)
-
-                Group {
-                    if metrics.narrow {
-                        GlyphButton(icon: "plus", side: ControlHeight.lg, raised: true) { creatingSession = workspace }
-                    } else {
-                        ActionButton(title: "New session", tone: .green, icon: "plus") { creatingSession = workspace }
-                    }
-                }
-                .disabled(hasMissingProjects(workspace))
-                .accessibilityLabel("New session")
-                .controlFocusRing()
-                GlyphButton(icon: "ellipsis")
-                    .appMenu(showsFocusRing: true) { workspaceMenu(workspace) }
-                    .accessibilityLabel("Workspace actions")
-                    .appTooltip("Workspace actions")
+        } tools: {
+            let shellBlocked = missing || (workspace.leadProjectID == nil && !workspace.projectIDs.isEmpty)
+            TerminalToggle(isOpen: terminals.isOpen(terminalScope),
+                           directory: terminalDirectory(workspace) ?? "", compact: metrics.stacked) {
+                toggleTerminal(workspace)
             }
-            .fixedSize()
+            .disabled(shellBlocked)
+            .opacity(shellBlocked ? 0.4 : 1)
         }
-        .padding(.horizontal, metrics.inset)
-        .headerBand(height: metrics.header)
     }
 
     private func workspaceMenu(_ workspace: ProjectWorkspace) -> [MenuEntry] {
@@ -283,7 +260,9 @@ struct WorkspaceDetailView: View {
             .item("Workspace lifetime", icon: "hourglass") { showsLifetime = true }
         ]
         if let messageBoards {
-            items.append(.item("Message boards", icon: BoardMetrics.glyph) { showBoards(messageBoards) })
+            items.append(.item("Message boards", icon: BoardMetrics.glyph) {
+                BoardSettings.show(for: workspaceID, note: note, store: store, boards: messageBoards, dialogs: dialogs)
+            })
         }
         if let lead = store.lead(of: workspace) {
             items.append(.item("Reveal lead in Finder", icon: "folder") { reveal(lead) })
@@ -307,27 +286,11 @@ struct WorkspaceDetailView: View {
         return Button {
             showsLifetime.toggle()
         } label: {
-            HStack(spacing: Space.xs) {
-                Image(systemName: days == nil ? "checkmark.seal" : "hourglass")
-                    .font(Typography.caption.weight(.semibold))
-                    .contentTransition(.symbolEffect(.replace))
-                if !iconOnly {
-                    Text(text)
-                        .font(Typography.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                    MenuChevron(size: Typography.Size.micro, tint: ink)
-                        .environment(\.menuIsOpen, showsLifetime)
-                }
-            }
-            .foregroundStyle(ink)
-            .padding(.horizontal, Space.md)
-            .frame(height: ControlHeight.sm)
-            .background(Capsule().fill(finalHour ? Theme.attention.opacity(0.16)
-                                       : days == nil ? Theme.field : Theme.workspaceTint.fill))
-            .contentShape(Capsule())
-            .motion(Motion.control, value: text)
-            .motion(Motion.control, value: finalHour)
+            OverviewPolicyLabel(icon: days == nil ? "checkmark.seal" : "hourglass",
+                                text: text, iconOnly: iconOnly, ink: ink,
+                                fill: finalHour ? Theme.attention.opacity(0.16)
+                                    : days == nil ? Theme.field : Theme.workspaceTint.fill)
+                .environment(\.menuIsOpen, showsLifetime)
         }
         .buttonStyle(.plain)
         .hoverLift()
@@ -344,16 +307,6 @@ struct WorkspaceDetailView: View {
     private func ownFolder(_ workspace: ProjectWorkspace) -> Project? {
         guard workspace.projectIDs.isEmpty else { return nil }
         return workspace.homeProjectID.flatMap(store.project)
-    }
-
-    private func memberTally(_ workspace: ProjectWorkspace) -> String {
-        let members = workspace.projectIDs.compactMap(store.project)
-        let folders = members.count { $0.kind == .folder }
-        let projects = members.count - folders
-        guard !members.isEmpty else { return "No projects" }
-        return [projects > 0 ? counted(projects, "project") : nil,
-                folders > 0 ? counted(folders, "folder") : nil]
-            .compactMap { $0 }.joined(separator: " · ")
     }
 
     // One word for the whole workspace: what the chips on the rows below add up to.
@@ -395,80 +348,32 @@ struct WorkspaceDetailView: View {
 
     // MARK: - Body
 
-    private func content(_ workspace: ProjectWorkspace, _ metrics: WorkspaceMetrics) -> some View {
+    private func content(_ workspace: ProjectWorkspace, _ metrics: SessionOverviewMetrics) -> some View {
         let missing = hasMissingProjects(workspace)
-        let columns = metrics.stacked
-            ? AnyLayout(VStackLayout(spacing: metrics.group))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: metrics.columnGap))
-        return ScrollView {
-            VStack(alignment: .leading, spacing: metrics.group) {
-                if missing { missingFolders(workspace) }
-                WorkspaceSessionTable(workspace: workspace, metrics: metrics, canStart: !missing) {
-                    creatingSession = workspace
-                }
-                .arrivesInTurn(0)
-                columns {
-                    projects(workspace, metrics)
-                        .frame(width: metrics.stacked ? nil : metrics.projectsWidth)
-                        .arrivesInTurn(1)
-                    shortcutsCard(workspace, metrics)
-                        .arrivesInTurn(2)
-                }
-                if let messageBoards {
-                    boardsSummary(messageBoards, metrics)
-                        .arrivesInTurn(3)
-                }
+        return OverviewLayout(metrics: metrics) {
+            if missing { missingFolders(workspace) }
+            OverviewSessionTable(sessions: store.userSessions.filter { $0.workspaceID == workspace.id },
+                                 metrics: metrics, emptyDetail: "Start a session to work in \(workspace.name).") {
+                ActionButton(title: "New session", tone: .green, icon: "plus") { creatingSession = workspace }
+                    .disabled(missing)
             }
-            .padding(.horizontal, metrics.inset)
-            .padding(.vertical, metrics.group)
-            .frame(maxWidth: WorkspaceMetrics.maximumWidth)
-            .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .contain)
-        }
-    }
-
-    private func boardsSummary(_ boards: MessageBoardStore, _ metrics: WorkspaceMetrics) -> some View {
-        let names = boards.boardsTold(in: workspaceID).map(\.name)
-        let off = names.isEmpty
-        let action = boards.boards(on: workspaceID).isEmpty ? "Set up boards" : "Manage boards"
-        return HStack(spacing: Space.lg) {
-            BoardTile(side: ControlHeight.xl)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                HStack(spacing: Space.md) {
-                    Text("Message boards").font(Typography.body.weight(.semibold))
-                    MonoChip(text: off ? "Off" : "\(names.count) on", tint: off ? nil : Theme.addition, mono: false)
-                }
-                Text(off ? "Let sessions coordinate builds and tests so they don’t run at the same time."
-                     : "New sessions share updates on \(MessageBoardWords.list(names)).")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.opacity)
+            .arrivesInTurn(0)
+        } related: {
+            projects(workspace, metrics)
+        } shortcuts: {
+            shortcutsCard(workspace, metrics)
+        } summary: {
+            if let messageBoards {
+                BoardSummary(placeID: workspaceID, boards: messageBoards, metrics: metrics, note: note)
             }
-            Spacer(minLength: 0)
-            ActionButton(title: action, tone: .outlined, height: ControlHeight.md) { showBoards(boards) }
-                .controlFocusRing()
-                .accessibilityLabel(action)
         }
-        .padding(.vertical, Space.md)
-        .padding(.horizontal, metrics.rowInset)
-        .frame(minHeight: metrics.boardHeight)
-        .cardSurface()
-        .motion(Motion.control, value: names)
-    }
-
-    private func showBoards(_ boards: MessageBoardStore) {
-        let card = BoardsRailCard(placeID: workspaceID, note: note, settings: true)
-            .environment(store).environment(boards)
-        dialogs.show(Dialog(title: "Message boards", content: AnyView(card), actions: [],
-                            width: FormMetrics.dialogWidth, isModal: true, framesItself: true,
-                            fitsWindow: true, hugsContent: true))
     }
 
     // A shared shortcut shows once and runs where sessions here start: the lead, or the
     // workspace's own folder when nothing leads. A project's own shortcut runs in that
     // project, so with more than one project its row names which. The own folder is only
     // read here, never made, since drawing the page should not create a folder on disk.
-    private func shortcutsCard(_ workspace: ProjectWorkspace, _ metrics: WorkspaceMetrics) -> some View {
+    private func shortcutsCard(_ workspace: ProjectWorkspace, _ metrics: SessionOverviewMetrics) -> some View {
         let lead = store.lead(of: workspace)
         let home = lead ?? workspace.homeProjectID.flatMap(store.project)
         let members = [home?.id].compactMap { $0 } + workspace.projectIDs.filter { $0 != home?.id }
@@ -499,9 +404,8 @@ struct WorkspaceDetailView: View {
             .disabled(hasMissingProjects(workspace))
     }
 
-    private func projects(_ workspace: ProjectWorkspace, _ metrics: WorkspaceMetrics) -> some View {
+    private func projects(_ workspace: ProjectWorkspace, _ metrics: SessionOverviewMetrics) -> some View {
         let members = workspace.projectIDs.compactMap(store.project)
-        let height = max(metrics.projectRowMinimum, metrics.listHeight / CGFloat(max(1, members.count)))
         return VStack(spacing: metrics.titleGap) {
             SheetTitle(name: "Projects", count: members.count) {
                 InlineMenuLink(title: "Add project or folder", icon: "plus")
@@ -514,7 +418,7 @@ struct WorkspaceDetailView: View {
                 if members.isEmpty {
                     PaneMessage(icon: "folder", title: "No projects yet",
                                 detail: "Sessions work in the workspace’s own folder with your MCP servers and skills.")
-                        .frame(minHeight: metrics.listHeight)
+                        .frame(minHeight: metrics.emptyListHeight)
                 } else {
                     if workspace.leadProjectID == nil {
                         Text("No project leads. Sessions work in the workspace’s own folder, with these attached for context.")
@@ -525,7 +429,7 @@ struct WorkspaceDetailView: View {
                     }
                     ForEach(Array(members.enumerated()), id: \.element.id) { index, project in
                         memberRow(project, workspace: workspace, metrics: metrics)
-                            .frame(height: height)
+                            .frame(height: metrics.projectRowHeight)
                             .overlay(alignment: .top) {
                                 if index > 0 || workspace.leadProjectID == nil { Hairline() }
                             }
@@ -539,7 +443,7 @@ struct WorkspaceDetailView: View {
         }
     }
 
-    private func memberRow(_ project: Project, workspace: ProjectWorkspace, metrics: WorkspaceMetrics) -> some View {
+    private func memberRow(_ project: Project, workspace: ProjectWorkspace, metrics: SessionOverviewMetrics) -> some View {
         let lead = workspace.leadProjectID == project.id
         let branch = freshness[project.id]?.currentBranch ?? GitHead.branch(at: project.path)
         let missing = store.isMissing(project)
@@ -985,5 +889,17 @@ struct WorkspaceDetailView: View {
                 dialogs.show(.notice(failure.title, message: failure.message))
             }
         }
+    }
+}
+
+extension ProjectWorkspace {
+    @MainActor func memberTally(in store: ProjectStore) -> String {
+        let members = projectIDs.compactMap(store.project)
+        let folders = members.count { $0.kind == .folder }
+        let projects = members.count - folders
+        guard !members.isEmpty else { return "No projects" }
+        return [projects > 0 ? counted(projects, "project") : nil,
+                folders > 0 ? counted(folders, "folder") : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }

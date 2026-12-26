@@ -3,7 +3,7 @@ import Testing
 @testable import MenuBarApp
 @testable import StationCore
 
-struct WorkspaceSessionQueryTests {
+struct OverviewSessionQueryTests {
     private func sessions(_ count: Int) -> [ChatSession] {
         let projectID = UUID()
         return (0..<count).map { index in
@@ -17,7 +17,7 @@ struct WorkspaceSessionQueryTests {
     }
 
     @Test func shortLastPageAndDeletion() {
-        var query = WorkspaceSessionQuery()
+        var query = OverviewSessionQuery()
         let six = sessions(6)
         let first = query.results(in: six, unread: { _ in false }, details: { _ in "" })
         #expect(first.window.reading == "1–5 of 6")
@@ -45,7 +45,7 @@ struct WorkspaceSessionQueryTests {
     @Test func filtersAndSearchReachEveryPageAndResetThePage() {
         var data = sessions(14)
         data[5].isPinned = true
-        var query = WorkspaceSessionQuery()
+        var query = OverviewSessionQuery()
         func matches() -> [String] {
             query.results(in: data, unread: { $0 == data[2].id }) { session in
                 session.id == data[2].id ? "checkout-api" : session.summary.lastTool ?? ""
@@ -75,7 +75,7 @@ struct WorkspaceSessionQueryTests {
     @Test func bothSortDirectionsKeepPinsFirstAndUseBothChangeCounts() {
         var data = sessions(12)
         data[4].isPinned = true
-        var query = WorkspaceSessionQuery()
+        var query = OverviewSessionQuery()
         func firstTwo() -> [String] {
             query.results(in: data, unread: { _ in false }, details: { _ in "" }).rows.prefix(2).map(\.title)
         }

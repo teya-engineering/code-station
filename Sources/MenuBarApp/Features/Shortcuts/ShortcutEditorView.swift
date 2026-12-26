@@ -23,12 +23,12 @@ struct ShortcutEditorView: View {
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(ShortcutStore.self) private var store
     @State private var draft: ShortcutDraft
-    private let workspace: ProjectWorkspace?
+    private let subject: Dialog.Impact.Subject?
     private let onSave: (Shortcut) -> Bool
 
-    init(request: ShortcutEditorRequest, workspace: ProjectWorkspace? = nil, onSave: @escaping (Shortcut) -> Bool) {
+    init(request: ShortcutEditorRequest, subject: Dialog.Impact.Subject? = nil, onSave: @escaping (Shortcut) -> Bool) {
         _draft = State(initialValue: ShortcutDraft(request: request))
-        self.workspace = workspace
+        self.subject = subject
         self.onSave = onSave
     }
 
@@ -59,8 +59,7 @@ struct ShortcutEditorView: View {
     }
 
     private var removalAction: (() -> Void)? {
-        guard let workspace, !draft.isNew, let shortcut = store.shortcut(draft.value.id) else { return nil }
-        let subject = Dialog.Impact.Subject(name: workspace.name, kind: .workspace, empty: workspace.projectIDs.isEmpty)
+        guard let subject, !draft.isNew, let shortcut = store.shortcut(draft.value.id) else { return nil }
         return {
             dialogs.show(shortcutRemovalDialog(shortcut, store: store, subject: subject) { dismiss() })
         }
