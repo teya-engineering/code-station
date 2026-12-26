@@ -107,3 +107,40 @@ extension View {
                              cornerRadius: cornerRadius, outset: outset, active: active))
     }
 }
+
+extension AnyTransition {
+    static func listRow(index: Int, from edge: Edge?, reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let shift: AnyTransition = if let edge {
+            .offset(x: edge == .trailing ? Space.lg : -Space.lg)
+        } else {
+            .offset(y: Space.md)
+        }
+        return .asymmetric(
+            insertion: .opacity.combined(with: shift)
+                .animation(Motion.reveal.delay(Motion.stagger * Double(min(index, Arrivals.limit)))),
+            removal: .opacity.animation(Motion.leave))
+    }
+}
+
+extension View {
+    func followingContentHeight() -> some View {
+        modifier(FollowContentHeight())
+    }
+}
+
+private struct FollowContentHeight: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var height: CGFloat?
+
+    func body(content: Content) -> some View {
+        content.fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured in
+                withAnimation(height == nil || reduceMotion ? nil : Motion.flightAcross()) {
+                    height = measured
+                }
+            }
+            .frame(height: reduceMotion ? nil : height, alignment: .top)
+            .clipped()
+    }
+}

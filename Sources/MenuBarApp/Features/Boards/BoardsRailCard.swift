@@ -12,8 +12,10 @@ struct BoardsRailCard: View {
 
     let placeID: UUID
     let note: TransientNote
+    var settings = false
 
     @State private var washes = 0
+    @State private var told = false
 
     // One board the place could be on. The place's own board has a row before it has
     // been made, so there is always a switch that makes it.
@@ -44,8 +46,30 @@ struct BoardsRailCard: View {
     }
 
     var body: some View {
+        if settings {
+            VStack(spacing: 0) {
+                SheetTitle(name: "Message boards") {
+                    GlyphButton(icon: "xmark") { dialogs.dismiss() }
+                        .accessibilityLabel("Close message board settings")
+                }
+                .padding([.horizontal, .top], Space.pane)
+                ScrollView {
+                    list.padding(Space.pane)
+                        .accessibilityElement(children: .contain)
+                }
+                SheetFooter(dismissTitle: "Done", dismissTone: .green, dismiss: dialogs.dismiss) { EmptyView() }
+            }
+            .background(Theme.card)
+            .focusBoundary()
+            .onDisappear { dialogs.restoreFocus() }
+        } else {
+            rail
+        }
+    }
+
+    private var rail: some View {
         let count = boards.boards(on: placeID).count
-        RailCard(title: "Message boards") {
+        return RailCard(title: "Message boards") {
             RailReading(text: count == 0 ? "Off" : "\(count) on")
                 .motion(Motion.control, value: count)
         } content: {
@@ -110,7 +134,9 @@ struct BoardsRailCard: View {
     private var list: some View {
         let untold = boards.untold(in: placeID)
         return VStack(alignment: .leading, spacing: Space.lg) {
-            Text("New sessions in this \(kind) will know about the board that's on. A \(kind) uses one board at a time.")
+            Text(settings
+                 ? "Choose one board for new sessions to coordinate builds and tests. Turning on a board switches off the current one for this workspace."
+                 : "New sessions in this \(kind) will know about the board that's on. A \(kind) uses one board at a time.")
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -127,16 +153,27 @@ struct BoardsRailCard: View {
             if !untold.isEmpty {
                 untoldStrip(untold)
                     .transition(.unfold(reduceMotion: reduceMotion))
+            } else if settings && told {
+                Label("Existing sessions will hear about this board with their next message.", systemImage: "checkmark")
+                    .font(Typography.detail)
+                    .foregroundStyle(Theme.addition)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.fadeIn)
             }
         }
-        .motion(Motion.control, value: untold.isEmpty)
+        .motion(settings ? Motion.flightAcross() : Motion.control, value: untold.isEmpty)
     }
 
     private func line(_ row: Row) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(spacing: Space.md) {
                 Button {
-                    if let board = row.board { store.selectBoard(board.id) }
+                    if settings && !row.on {
+                        set(true, for: row)
+                    } else if let board = row.board {
+                        if settings { dialogs.dismiss() }
+                        store.selectBoard(board.id)
+                    }
                 } label: {
                     HStack(spacing: Space.md) {
                         BoardTile(side: BoardMetrics.headerTile, tint: tint(of: row))
@@ -146,7 +183,7 @@ struct BoardsRailCard: View {
                             HStack(spacing: Space.sm) {
                                 Text(row.name)
                                     .font(Typography.label)
-                                    .foregroundStyle(row.on ? Color.primary : Color.secondary)
+                                    .foregroundStyle(row.on || settings ? Color.primary : Color.secondary)
                                     .lineLimit(1)
                                 if row.on, let board = row.board, !board.isQuiet {
                                     BoardCountChip(count: board.messages.count)
@@ -161,10 +198,11 @@ struct BoardsRailCard: View {
                     .motion(Motion.control, value: row.on)
                 }
                 .buttonStyle(.plain)
-                .disabled(!row.on)
-                .hoverFill(cornerRadius: Radius.inset, active: row.on)
+                .disabled(!row.on && !settings)
+                .hoverFill(cornerRadius: Radius.inset, active: row.on || settings)
+                .controlFocusRing()
                 .appTooltip(row.on ? "Open \(row.name)" : nil)
-                .accessibilityLabel(row.on ? "Open the board \(row.name)" : row.name)
+                .accessibilityLabel(row.on ? "Open the board \(row.name)" : settings ? "Turn on \(row.name)" : row.name)
 
                 Toggle(isOn: Binding(get: { row.on }, set: { set($0, for: row) })) { EmptyView() }
                     .toggleStyle(.appSwitch)
@@ -194,7 +232,7 @@ struct BoardsRailCard: View {
             }
         }
         .font(Typography.data)
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(settings ? .secondary : .tertiary)
     }
 
     private func summary(of row: Row) -> String {
@@ -214,6 +252,7 @@ struct BoardsRailCard: View {
 
     private func untoldStrip(_ sessions: [ChatSession]) -> some View {
         let one = sessions.count == 1
+        let action = settings ? "Tell existing sessions" : one ? "Tell it now" : "Tell them now"
         let on = boards.boardsTold(in: placeID)
         return HStack(spacing: Space.md) {
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -226,8 +265,10 @@ struct BoardsRailCard: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            ActionButton(title: one ? "Tell it now" : "Tell them now", tone: .outlined, height: ControlHeight.sm,
+            ActionButton(title: action, tone: .outlined, height: ControlHeight.sm,
                          size: Typography.Size.caption) { tell(sessions) }
+                .accessibilityLabel(action)
+                .controlFocusRing()
         }
         .padding(.vertical, Space.md)
         .padding(.leading, Space.lg)
@@ -238,12 +279,14 @@ struct BoardsRailCard: View {
     // MARK: - Actions
 
     private func set(_ on: Bool, for row: Row) {
+        told = false
         let before = boards.board(of: placeID)
         if row.own, on {
             boards.turnOnOwnBoard(for: placeID)
         } else if let board = row.board {
             boards.setPlace(placeID, on: on, for: board.id)
         }
+        guard !settings else { return }
         let after = boards.board(of: placeID)
         let instead = on ? before.map { " instead of \($0.name)" } ?? ""
                          : after.map { " They'll know about \($0.name) instead." } ?? ""
@@ -286,6 +329,10 @@ struct BoardsRailCard: View {
         let on = boards.boardsTold(in: placeID)
         let what = on.count == 1 ? on[0].name : "the boards"
         boards.tellNow(sessions.map(\.id))
+        if settings {
+            told = true
+            return
+        }
         note.show("\(counted(sessions.count, "session")) will hear about \(what) with \(sessions.count == 1 ? "its" : "their") next message.",
                   icon: "checkmark", staysFor: .seconds(4))
     }

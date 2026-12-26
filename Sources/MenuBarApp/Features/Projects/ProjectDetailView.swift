@@ -1046,7 +1046,7 @@ struct SessionRow: View {
     // row says which agent runs it instead, beside what it last did.
     enum Detail {
         case location(String)
-        case repositories([Repository])
+        case workspace([Repository], WorkspaceMetrics, unread: Bool)
         case agent(AgentKind)
     }
 
@@ -1068,10 +1068,11 @@ struct SessionRow: View {
     @State private var hovering = false
 
     var body: some View {
-        if case .agent(let agent) = detail {
-            agentRow(agent)
-        } else {
-            fullRow
+        switch detail {
+        case .agent(let agent): agentRow(agent)
+        case .location(let text): fullRow(text)
+        case .workspace(let repositories, let metrics, let unread):
+            workspaceRow(repositories, metrics: metrics, unread: unread)
         }
     }
 
@@ -1122,7 +1123,7 @@ struct SessionRow: View {
         }
     }
 
-    private var titleLine: some View {
+    var titleLine: some View {
         HStack(spacing: Space.sm) {
             Text(session.title)
                 .font(Typography.body.weight(.semibold))
@@ -1132,7 +1133,7 @@ struct SessionRow: View {
         }
     }
 
-    private var fullRow: some View {
+    private func fullRow(_ location: String) -> some View {
         HStack(spacing: Space.xl) {
             VStack(alignment: .leading, spacing: Space.sm) {
                 HStack(spacing: Space.sm) {
@@ -1165,18 +1166,11 @@ struct SessionRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                switch detail {
-                case .location(let text):
-                    Text(text)
-                        .font(Typography.data)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                case .repositories(let repositories):
-                    repositoryDetails(repositories)
-                case .agent:
-                    EmptyView()
-                }
+                Text(location)
+                    .font(Typography.data)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1219,93 +1213,5 @@ struct SessionRow: View {
                 .motion(Motion.hover, value: hovering)
                 .onPointerHover { hovering = $0 }
         }
-    }
-
-    @ViewBuilder
-    private func repositoryDetails(_ repositories: [Repository]) -> some View {
-        if repositories.isEmpty {
-            Text("No repositories")
-                .font(Typography.data)
-                .foregroundStyle(.tertiary)
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.sm) {
-                    ForEach(Array(repositories.prefix(2))) { repository in
-                        repositoryChip(repository,
-                                       showsMode: hasMixedCheckoutModes(repositories))
-                    }
-                    if repositories.count > 2 {
-                        MonoChip(text: "+\(repositories.count - 2)", size: Typography.Size.micro)
-                    }
-                    if !hasMixedCheckoutModes(repositories) {
-                        Text(checkoutSummary(repositories))
-                            .font(Typography.caps)
-                            .foregroundStyle(.tertiary)
-                            .fixedSize()
-                    }
-                }
-                .fixedSize(horizontal: true, vertical: false)
-
-                HStack(spacing: Space.sm) {
-                    ProjectDot(tint: repositories[0].tint, size: 5)
-                    Text("\(repositories.count) repositories")
-                    Text("·")
-                        .foregroundStyle(.tertiary)
-                    Text(checkoutSummary(repositories))
-                }
-                .font(Font.mono(Typography.Size.micro))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-                Text("\(repositories.count) repositories · \(checkoutSummary(repositories))")
-                    .font(Font.mono(Typography.Size.micro))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .appTooltip {
-                Tooltip(
-                    title: "Repositories in this session",
-                    rows: repositories.map {
-                        Tooltip.Row(label: $0.name,
-                                    value: $0.usesWorktree ? "Worktree" : "Folder")
-                    })
-            }
-        }
-    }
-
-    private func repositoryChip(_ repository: Repository, showsMode: Bool) -> some View {
-        HStack(spacing: Space.xs) {
-            ProjectDot(tint: repository.tint, size: 5)
-            Text(repository.name)
-                .font(Font.mono(Typography.Size.micro))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            if showsMode {
-                Text("· \(repository.usesWorktree ? "worktree" : "folder")")
-                    .font(Typography.caps)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize()
-            }
-        }
-        .padding(.horizontal, Space.sm)
-        .padding(.vertical, Space.xxs)
-        .background(RoundedRectangle(cornerRadius: Radius.inset).fill(Theme.field))
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private func hasMixedCheckoutModes(_ repositories: [Repository]) -> Bool {
-        repositories.contains(where: \.usesWorktree)
-            && repositories.contains { !$0.usesWorktree }
-    }
-
-    private func checkoutSummary(_ repositories: [Repository]) -> String {
-        let worktrees = repositories.count(where: \.usesWorktree)
-        let folders = repositories.count - worktrees
-        if folders == 0 { return counted(worktrees, "worktree") }
-        if worktrees == 0 { return counted(folders, "folder") }
-        return "\(counted(worktrees, "worktree")) · \(counted(folders, "folder"))"
     }
 }

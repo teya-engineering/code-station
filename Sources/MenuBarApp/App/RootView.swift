@@ -23,6 +23,8 @@ struct RootView: View {
     @Environment(AccountUsageMonitor.self) private var accountUsage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var skills = SkillsManager()
+    @State private var narrowWindow = false
+    @State private var sidebarHiddenOverride: Bool?
     @State private var commandPalette = GlobalCommandPaletteController()
     // Only ever one at a time, and a second one asked for while the first is up would
     // replace it rather than stack, so which one is showing is a single choice.
@@ -60,23 +62,75 @@ struct RootView: View {
         if case .session(let id) = store.selection { id } else { nil }
     }
 
+    private var workspaceOpen: Bool {
+        if case .workspace = store.selection { return true }
+        return false
+    }
+
+    private var sidebarHidden: Bool { workspaceOpen && (sidebarHiddenOverride ?? narrowWindow) }
+    private var drawerOpen: Bool { workspaceOpen && narrowWindow && !sidebarHidden }
+
+    private func closeDrawer() {
+        sidebarHiddenOverride = nil
+    }
+
+    private var sidebar: some View {
+        HStack(spacing: 0) {
+            AppSidebar(skills: skills,
+                       tools: tools,
+                       onReviewOldSessions: { sheet = .oldSessions },
+                       onReviewCleanup: { line in
+                           sheet = switch line {
+                           case .goes: .cleanupGoing
+                           case .deadline: .cleanupDeadline
+                           case .waits: .cleanupWaiting
+                           }
+                       },
+                       paneOwnsFindShortcut: paneOwnsFindShortcut,
+                       hideSidebar: workspaceOpen ? { sidebarHiddenOverride = true } : nil,
+                       showSidebar: sidebarHidden ? { sidebarHiddenOverride = false } : nil,
+                       isDrawer: drawerOpen)
+            Divider().overlay(Theme.hairline)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .offset(x: sidebarHidden && !reduceMotion ? -WorkspaceMetrics.sidebarWidth : 0)
+        .opacity(sidebarHidden ? 0 : 1)
+        .allowsHitTesting(!sidebarHidden)
+        .accessibilityHidden(sidebarHidden)
+        .frame(width: sidebarHidden || drawerOpen ? 0 : nil, alignment: .leading)
+        .zIndex(1)
+    }
+
+    private var revealSidebar: (() -> Void)? {
+        guard sidebarHidden || drawerOpen else { return nil }
+        return { sidebarHiddenOverride = false }
+    }
+
     private var layout: some View {
         ZStack(alignment: .top) {
             HStack(spacing: 0) {
-                AppSidebar(skills: skills,
-                           tools: tools,
-                           onReviewOldSessions: { sheet = .oldSessions },
-                           onReviewCleanup: { line in
-                               sheet = switch line {
-                               case .goes: .cleanupGoing
-                               case .deadline: .cleanupDeadline
-                               case .waits: .cleanupWaiting
-                               }
-                           },
-                           paneOwnsFindShortcut: paneOwnsFindShortcut)
-                Divider().overlay(Theme.hairline)
+                sidebar
                 detail
+                    .overlay {
+                        if drawerOpen {
+                            Theme.scrim
+                                .onTapGesture(perform: closeDrawer)
+                                .transition(.fadeIn)
+                                .background {
+                                    Button("", action: closeDrawer)
+                                        .buttonStyle(.plain)
+                                        .keyboardShortcut(.cancelAction)
+                                        .accessibilityHidden(true)
+                                }
+                        }
+                    }
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width <= WorkspaceMetrics.drawerThreshold } action: {
+                narrowWindow = $0
+                sidebarHiddenOverride = nil
+            }
+            .onChange(of: store.selection) { sidebarHiddenOverride = nil }
+            .motion(sidebarHidden ? Motion.leave : Motion.control, value: sidebarHiddenOverride)
             .overlay {
                 let id = cursorEffectSessionID
                 if id != nil || settings.cursorEffects.schedule == .always {
@@ -412,7 +466,10 @@ struct RootView: View {
                     .id(SessionOpenRequest(sessionID: id, destination: opening))
                     .transition(.headerPage(reduceMotion: reduceMotion))
             case .workspace(let id):
-                WorkspaceDetailView(workspaceID: id)
+                WorkspaceDetailView(workspaceID: id, showSidebar: revealSidebar)
+                    .disabled(drawerOpen)
+                    .accessibilityElement(children: drawerOpen ? .ignore : .contain)
+                    .accessibilityHidden(drawerOpen)
                     .id(id)
                     .transition(.headerPage(reduceMotion: reduceMotion))
             case .board(let id):

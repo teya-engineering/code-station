@@ -473,15 +473,7 @@ struct ShortcutsView: View {
 
     private func remove(_ draft: ShortcutDraft) {
         guard let shortcut = store.shortcut(draft.value.id) else { return }
-        var rows = [Dialog.Impact.Row(title: "Saved \(shortcut.kind.rawValue)",
-                                     detail: "Removed from all projects.")]
-        if store.isRunningAnywhere(shortcut.id) {
-            rows.append(.init(title: "Running commands", detail: "Stopped right away."))
-        }
-        rows.append(.init(title: "Projects and conversations", detail: "Kept unchanged.", kept: true))
-        dialogs.show(.impact("Remove \(shortcut.name)?", rows: rows,
-                             warning: "This shortcut cannot be restored after removal.", action: "Remove shortcut") {
-            store.remove(shortcut.id)
+        dialogs.show(shortcutRemovalDialog(shortcut, store: store) {
             if let first = matches.first { select(first) }
             else { add() }
         })

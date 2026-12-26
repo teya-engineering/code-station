@@ -7,6 +7,49 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct SidebarNavigationTests {
+    @Test(arguments: [true, false])
+    func workspaceDrawerClosesAndReturnsToTheSplitView(reduceMotion: Bool) async throws {
+        let previous = Preferences.sidebarExpansion()
+        defer { Preferences.setSidebarExpansion(previous) }
+        let harness = try SidebarHarness()
+        defer { harness.close() }
+        let project = try TestStore.project(in: harness.store, named: "mobile")
+        let workspace = try #require(harness.store.addWorkspace(name: "Mobile", projectIDs: [project.id],
+                                                                leadProjectID: project.id))
+        harness.store.selectWorkspace(workspace.id)
+        harness.mount(reduceMotion: reduceMotion, workspaceWindow: true)
+        let window = try #require(harness.window)
+        let view = try #require(harness.hosting?.view)
+
+        func find(_ label: String, in element: AnyObject) -> AnyObject? {
+            if element.accessibilityLabel?() == label { return element }
+            for child in element.accessibilityChildren?() ?? [] {
+                if let hit = find(label, in: child as AnyObject) { return hit }
+            }
+            return nil
+        }
+
+        try #require(await layoutSettles(view) { find("Show sidebar", in: view) != nil })
+        try harness.snapshot("collapsed-\(reduceMotion)")
+        try #require(find("Show sidebar", in: view)?.accessibilityPerformPress?() == true)
+        try #require(await layoutSettles(view) { find("Hide sidebar", in: view) != nil })
+        try await Task.sleep(for: .seconds(Motion.controlDuration + Motion.hoverDuration))
+        try harness.snapshot("drawer-\(reduceMotion)")
+        let canActOnWorkspace = find("Workspace actions", in: view)?.isAccessibilityEnabled?() == true
+        #expect(!canActOnWorkspace)
+        let hide = try #require(find("Hide sidebar", in: view)?.accessibilityFrame?())
+        #expect(window.convertFromScreen(hide).maxX <= WorkspaceMetrics.sidebarWidth)
+        try #require(find("Hide sidebar", in: view)?.accessibilityPerformPress?() == true)
+        try #require(await waitUntil { find("Show sidebar", in: view) != nil })
+        window.setContentSize(NSSize(width: 1280, height: 800))
+        window.center()
+        try #require(await layoutSettles(view) {
+            find("Hide sidebar", in: view) != nil && find("Workspace actions", in: view) != nil
+        })
+        try await Task.sleep(for: .seconds(Motion.controlDuration + Motion.hoverDuration))
+        try harness.snapshot("docked-\(reduceMotion)")
+    }
+
     @Test func restoresRevealsAndCollapsesTheCurrentConversation() async throws {
         let expansion = Preferences.sidebarExpansion()
         let groups = Preferences.collapsedSidebarGroups()
@@ -388,14 +431,29 @@ private final class SidebarHarness {
         settings.projectSort = .name
     }
 
-    func mount(reduceMotion: Bool = true) {
+    func mount(reduceMotion: Bool = true, workspaceWindow: Bool = false) {
         let stats = GitStatsCache()
-        let view = AppSidebar(
+        let sidebar = AppSidebar(
             skills: SkillsManager(cacheURL: scratch.path("skills.json"), preferences: preferences),
             tools: ToolsActions(configureServers: {}, openSkills: {}, openDocker: {},
                                 openDispatch: {}, openShortcuts: {}, openBoards: {},
                                 openSettings: {}),
             onReviewOldSessions: {}, paneOwnsFindShortcut: false, picks: picks)
+        let content: AnyView
+        if workspaceWindow {
+            settings.skillsRefreshInterval = .never
+            for agent in AgentKind.allCases { settings.setChecksForUpdates(false, for: agent) }
+            content = AnyView(RootView()
+                .environment(DispatchStore(storeURL: scratch.path("dispatch.json")))
+                .environment(TerminalStore())
+                .environment(QuitGuard())
+                .environment(AccountUsageMonitor(sources: []))
+                .environment(ScheduledTaskService(store: store, runner: runner, agentAvatarName: { nil }))
+                .environment(\.accessibilityEnabled, true))
+        } else {
+            content = AnyView(sidebar)
+        }
+        let view = content
             .environment(store)
             .environment(swarms)
             .environment(runner)
@@ -420,13 +478,14 @@ private final class SidebarHarness {
             .appOverlays()
         let hosting = NSHostingController(rootView: AnyView(view))
         hosting.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 318, height: 820),
+        let size = NSSize(width: workspaceWindow ? 1000 : 318, height: 820)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
         window.contentViewController = hosting
-        window.setContentSize(NSSize(width: 318, height: 820))
-        hosting.view.frame = NSRect(x: 0, y: 0, width: 318, height: 820)
+        window.setContentSize(size)
+        hosting.view.frame = NSRect(origin: .zero, size: size)
         window.center()
         window.orderFront(nil)
         self.hosting = hosting

@@ -257,6 +257,7 @@ struct TerminalDrawer: View {
 struct TerminalToggle: View {
     let isOpen: Bool
     let directory: String
+    var compact = false
     let toggle: () -> Void
 
     @Environment(\.showExternalNote) private var showExternalNote
@@ -266,11 +267,11 @@ struct TerminalToggle: View {
         HStack(spacing: Space.sm) {
             Text(">_")
                 .font(Typography.data.weight(.semibold))
-            Text("Terminal")
-                .font(Typography.label)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(isOpen ? Theme.onFill.opacity(0.75) : Color.secondary)
+            if !compact {
+                Text("Terminal")
+                    .font(Typography.label)
+                MenuChevron(size: Space.md, tint: isOpen ? Theme.onFill.opacity(0.75) : Color.secondary)
+            }
         }
         .foregroundStyle(isOpen ? Theme.onFill : Color.primary)
         .padding(.horizontal, Space.lg)
@@ -282,10 +283,11 @@ struct TerminalToggle: View {
         // Lifted inside the menu's button, so the tooltip outside it is never scaled.
         .hoverLift(hovering)
         .onPointerHover { hovering = $0 }
-        .appMenu {
+        .appMenu(showsFocusRing: true) {
             terminalEntries(isOpen: isOpen, toggle: toggle, directory: directory,
                             note: showExternalNote.show)
         }
+        .accessibilityLabel("Terminal")
         .appTooltip("Open a shell here or in \(SystemTerminal.appName)")
     }
 }

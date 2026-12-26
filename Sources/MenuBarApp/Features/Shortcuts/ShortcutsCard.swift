@@ -23,6 +23,7 @@ struct ShortcutsCard: View {
     let scope: ShortcutScope
     // The project, workspace or task the page is about, as the order note names it.
     let ownerName: String
+    var overview: WorkspaceMetrics?
     let onNew: () -> Void
     let onEdit: (Shortcut) -> Void
 
@@ -36,8 +37,39 @@ struct ShortcutsCard: View {
     private var prompts: [Entry] { entries.filter { $0.shortcut.kind == .prompt } }
 
     var body: some View {
+        if let overview {
+            VStack(spacing: overview.titleGap) {
+                SheetTitle(name: "Shortcuts", count: entries.count) {
+                    InlineLink(title: "New shortcut", icon: "plus", action: onNew)
+                        .accessibilityLabel("New shortcut")
+                        .controlFocusRing()
+                }
+                .frame(height: ControlHeight.md)
+
+                VStack(spacing: 0) {
+                    if entries.isEmpty {
+                        PaneMessage(icon: "terminal", title: "No shortcuts yet",
+                                    detail: "Save a command you run often.")
+                            .frame(minHeight: overview.listHeight)
+                    } else {
+                        rows(commands)
+                        rows(prompts)
+                    }
+                }
+                .cardSurface()
+                .motion(Motion.flightAcross(), value: entries.map(\.id))
+                if shortcuts.hasOwnOrder(scope) {
+                    orderNote.transition(.fadeIn)
+                }
+            }
+        } else {
+            rail
+        }
+    }
+
+    private var rail: some View {
         let running = commands.count { shortcuts.state($0.run).isActive }
-        RailCard(title: "Shortcuts") {
+        return RailCard(title: "Shortcuts") {
             RailReading(text: running > 0 ? "\(running) running" : "\(entries.count)",
                         tint: running > 0 ? Theme.accent : .secondary)
                 .motion(Motion.pop, value: running)
@@ -75,10 +107,13 @@ struct ShortcutsCard: View {
         let ids = group.map(\.id)
         return ForEach(group) { entry in
             ShortcutsCardRow(entry: entry, scope: scope, onEdit: onEdit,
-                             ids: ids, reorder: $reorder) { id, position in
+                             overview: overview, total: entries.count, ids: ids, reorder: $reorder) { id, position in
                 move(id, to: position, among: ids)
             }
-            .transition(.fold)
+            .overlay(alignment: .top) {
+                if overview != nil, entry.id != (commands.first ?? prompts.first)?.id { Hairline() }
+            }
+            .transition(reduceMotion ? .opacity : .fold)
         }
     }
 
@@ -174,6 +209,8 @@ private struct ShortcutsCardRow: View {
     let entry: ShortcutsCard.Entry
     let scope: ShortcutScope
     let onEdit: (Shortcut) -> Void
+    let overview: WorkspaceMetrics?
+    let total: Int
     let ids: [Shortcut.ID]
     @Binding var reorder: LiveReorder
     let onDrop: (Shortcut.ID, Int) -> Void
@@ -188,12 +225,54 @@ private struct ShortcutsCardRow: View {
 
     var body: some View {
         HStack(spacing: Space.md) {
+            if overview != nil {
+                Button(action: open) { identity }
+                    .buttonStyle(.plain)
+                    .controlFocusRing()
+                    .accessibilityLabel(started ? "Show output for \(shortcut.name)" : "Edit \(shortcut.name)")
+                    .accessibilityHint(tooltip)
+            } else {
+                identity
+            }
+            verb
+        }
+        .padding(.horizontal, overview?.rowInset ?? Space.sm)
+        .padding(.vertical, overview == nil ? Space.sm : Space.xs)
+        .frame(minHeight: overview.map { max($0.shortcutRowMinimum, $0.listHeight / CGFloat(total)) })
+        .background(RoundedRectangle(cornerRadius: Radius.control)
+            .fill(showsOutput ? Theme.field : .clear))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
+        .onTapGesture { if overview == nil { open() } }
+        .hoverFill(cornerRadius: Radius.control, active: overview != nil || (!isPrompt && started))
+        .appContextMenu { menu }
+        .motion(Motion.control, value: showsOutput)
+        .appTooltip(tooltip)
+        .liveReorder(entry.id, in: ids, spacing: overview == nil ? ShortcutsCard.rowGap : 0,
+                     enabled: ids.count > 1,
+                     cornerRadius: Radius.control, state: $reorder, onDrop: onDrop)
+        .padding(.horizontal, overview == nil ? -Space.sm : 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(shortcut.name)
+        .accessibilityActions {
+            if overview != nil, let index = ids.firstIndex(of: entry.id) {
+                if index > 0 {
+                    Button("Move up") { onDrop(entry.id, index - 1) }.buttonStyle(.plain)
+                }
+                if index < ids.count - 1 {
+                    Button("Move down") { onDrop(entry.id, index + 1) }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var identity: some View {
+        HStack(spacing: Space.md) {
             KindTile(kind: shortcut.kind, icon: shortcut.icon ?? shortcut.kind.icon)
                 .overlay(alignment: .topTrailing) {
-                    if let tint = entry.tint { ProjectDot(tint: tint, size: 6).padding(Space.xxs) }
+                    if let tint = entry.tint { ProjectDot(tint: tint, size: Space.sm).padding(Space.xxs) }
                 }
                 .opacity(isPrompt ? 0.5 : 1)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(shortcut.name)
                     .font(Typography.body.weight(.semibold))
                     .foregroundStyle(isPrompt ? Color.secondary : Color.primary)
@@ -201,30 +280,22 @@ private struct ShortcutsCardRow: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            verb
         }
-        .padding(.horizontal, Space.sm)
-        .padding(.vertical, Space.sm)
-        .background(RoundedRectangle(cornerRadius: Radius.control)
-            .fill(showsOutput ? Theme.field : .clear))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-        .onTapGesture {
-            if !isPrompt && started && !reorder.isDragging { shortcuts.showOutput(entry.run, for: scope) }
+        .contentShape(Rectangle())
+    }
+
+    private func open() {
+        guard !reorder.isDragging else { return }
+        if !isPrompt && started {
+            shortcuts.showOutput(entry.run, for: scope)
+        } else if overview != nil && !shortcuts.isRunningAnywhere(shortcut.id) {
+            onEdit(shortcut)
         }
-        .hoverFill(cornerRadius: Radius.control, active: !isPrompt && started)
-        .appContextMenu { menu }
-        .motion(Motion.control, value: showsOutput)
-        .appTooltip(tooltip)
-        .liveReorder(entry.id, in: ids, spacing: ShortcutsCard.rowGap, enabled: ids.count > 1,
-                     cornerRadius: Radius.control, state: $reorder, onDrop: onDrop)
-        .padding(.horizontal, -Space.sm)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(shortcut.name)
     }
 
     @ViewBuilder private var detail: some View {
         if isPrompt {
-            Text("Needs a session")
+            Text(overview == nil ? "Needs a session" : "Open a session to use this prompt")
                 .font(Typography.detail)
                 .foregroundStyle(.tertiary)
         } else if started || state != .stopped {
@@ -233,22 +304,23 @@ private struct ShortcutsCardRow: View {
             HStack(spacing: Space.xs) {
                 if let glyph = summary.glyph {
                     Image(systemName: glyph)
-                        .font(.system(size: 8.5, weight: .bold))
+                        .font(Typography.micro)
                 }
                 RollingText(summary.text, font: Typography.detail)
             }
             .foregroundStyle(colour(of: summary.outcome))
         } else {
             Text(entry.place.map { "\($0) · \(shortcut.text)" } ?? shortcut.text)
-                .font(Typography.data)
+                .font(overview?.commandFont ?? Typography.data)
                 .foregroundStyle(.secondary)
                 .truncationMode(.middle)
         }
     }
 
     @ViewBuilder private var verb: some View {
+        let height = overview?.spacious == true ? ControlHeight.md : ControlHeight.sm
         if isPrompt {
-            ActionButton(title: "Ask", tone: .outlined, height: ControlHeight.sm,
+            ActionButton(title: "Ask", tone: .outlined, height: height,
                          size: Typography.Size.detail, icon: "bubble.left")
                 .fixedSize()
                 .disabled(true)
@@ -256,11 +328,12 @@ private struct ShortcutsCardRow: View {
         } else {
             let active = state.isActive
             ActionButton(title: active ? "Stop" : "Run",
-                         tone: active ? .dangerOutlined : .outlined, height: ControlHeight.sm,
+                         tone: active ? .dangerOutlined : .outlined, height: height,
                          size: Typography.Size.detail, icon: active ? "stop.fill" : "play.fill") {
                 toggle()
             }
             .fixedSize()
+            .controlFocusRing()
             .accessibilityLabel(active ? "Stop \(shortcut.name)" : "Run \(shortcut.name)")
         }
     }

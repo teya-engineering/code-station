@@ -146,7 +146,7 @@ package enum SessionActivity {
     package static func line(permission: PermissionRequest?, runningTool: ToolUse?,
                      root: String, lastTool: String?, finished: Bool, busy: Bool = false,
                      failed: Bool = false, replied: Bool = false,
-                     backgroundTasks: [BackgroundTask] = []) -> String {
+                     backgroundTasks: [BackgroundTask] = [], compact: Bool = false) -> String {
         if let permission {
             return permission.isQuestion
                 ? "waiting on an answer · \(permission.title)"
@@ -158,13 +158,18 @@ package enum SessionActivity {
             return "waiting for \(BackgroundTaskPhrase.of(backgroundTasks))"
         }
         if let runningTool {
-            return ToolPresentationCache.presentation(for: runningTool, projectPath: root).label
+            let tool = ToolPresentationCache.presentation(for: runningTool, projectPath: root)
+            return compact && tool.command != nil ? tool.argument : tool.label
         }
         guard let lastTool else {
             // A turn that is only writing text has no call to name, but it has started.
             if busy { return "working" }
             if failed { return "failed" }
             return finished || replied ? "finished" : notStarted
+        }
+        if compact {
+            let prefix = "Bash · "
+            return lastTool.hasPrefix(prefix) ? String(lastTool.dropFirst(prefix.count)) : lastTool
         }
         return (finished ? "ended after " : "last: ") + lastTool
     }
@@ -173,7 +178,7 @@ package enum SessionActivity {
     // screen's own idea of the session's folder.
     @MainActor
     package static func line(for session: ChatSession, store: ProjectStore,
-                     runner: SessionRunner) -> String {
+                     runner: SessionRunner, compact: Bool = false) -> String {
         let live = LiveConversation.of(session.id, store: store, runner: runner) ?? session
         let busy = runner.state(live.id).isBusy
         if let activity = runner.completionActivity(live.id) { return activity.label }
@@ -185,7 +190,7 @@ package enum SessionActivity {
                     busy: busy,
                     failed: runner.state(live.id).isFailed,
                     replied: live.summary.hasReply,
-                    backgroundTasks: runner.backgroundTasks(live.id))
+                    backgroundTasks: runner.backgroundTasks(live.id), compact: compact)
     }
 }
 

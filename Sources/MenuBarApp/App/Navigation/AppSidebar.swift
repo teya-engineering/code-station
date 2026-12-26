@@ -10,6 +10,9 @@ struct AppSidebar: View {
     var onReviewCleanup: (CleanupHighlight) -> Void = { _ in }
     // Set while a file open in the detail pane has taken Command-F for its own find.
     let paneOwnsFindShortcut: Bool
+    var hideSidebar: (() -> Void)?
+    var showSidebar: (() -> Void)?
+    var isDrawer = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(ProjectStore.self) private var store
@@ -77,11 +80,18 @@ struct AppSidebar: View {
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
                 }
         }
-        .frame(width: 318)
+        .frame(width: WorkspaceMetrics.sidebarWidth)
         .background(Theme.sidebar)
+        .background {
+            if isDrawer {
+                Color.clear.focusBoundary(active: !commandPalette.isPresented && dialogs.current == nil && sheet == nil)
+            }
+        }
+        .disabled(showSidebar != nil)
         .background(keyboardShortcuts)
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: showSidebar == nil ? .contain : .ignore)
         .accessibilityLabel("Projects and sessions")
+        .accessibilityAddTraits(isDrawer ? .isModal : [])
         .onChange(of: store.sidebarDestination, initial: true) { old, destination in
             if destination?.sessionID == nil { store.navigation.sessionToReveal = nil }
             guard let destination else { return }
@@ -187,9 +197,18 @@ struct AppSidebar: View {
         let notices = sessionNotices
         let waiting = notices.filter { $0.notice != .running }
         return VStack(alignment: .leading, spacing: 0) {
-            SidebarBrandBar(runningCount: notices.count { $0.notice == .running },
-                            isHome: store.selection == .home,
-                            selectHome: store.selectHome)
+            HStack(spacing: 0) {
+                SidebarBrandBar(runningCount: notices.count { $0.notice == .running },
+                                isHome: store.selection == .home,
+                                selectHome: store.selectHome)
+                if let hideSidebar {
+                    GlyphButton(icon: "sidebar.left", action: hideSidebar)
+                        .accessibilityLabel("Hide sidebar")
+                        .appTooltip("Hide sidebar")
+                        .padding(.trailing, Space.md)
+                        .transition(.fadeIn)
+                }
+            }
             if appSettings.remoteMacEnabled {
                 SidebarRemoteMacRow(isSelected: store.selection == .remote, select: store.selectRemote)
                     .padding(.horizontal, Space.md)
@@ -522,6 +541,7 @@ struct AppSidebar: View {
     }
 
     private func openWorkspace(_ workspace: ProjectWorkspace) {
+        if isDrawer { hideSidebar?() }
         store.selectWorkspace(workspace.id, revealingInSidebar: false)
         setExpanded(true, for: workspace.id)
         filterBox.reveal(workspace.id)
@@ -1632,6 +1652,7 @@ struct AppSidebar: View {
                 .appShortcut(.newSession)
             Button("") {
                 commandPalette.close()
+                showSidebar?()
                 filterBox.openField()
                 Task {
                     await Task.yield()

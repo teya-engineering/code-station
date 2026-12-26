@@ -1083,11 +1083,12 @@ package final class ProjectStore {
 
     @discardableResult
     private func insertProject(_ projectID: UUID, intoWorkspace id: UUID,
-                               usesWorktree: Bool) -> Bool {
+                               usesWorktree: Bool, at position: Int? = nil) -> Bool {
         guard let project = project(projectID), project.kind.joinsWorkspaces,
               let i = workspaces.firstIndex(where: { $0.id == id }),
               !workspaces[i].projectIDs.contains(projectID) else { return false }
-        workspaces[i].projectIDs.append(projectID)
+        let end = workspaces[i].projectIDs.count
+        workspaces[i].projectIDs.insert(projectID, at: min(position ?? end, end))
         if workspaces[i].leadProjectID == nil, !workspaces[i].worksInOwnFolder {
             workspaces[i].leadProjectID = projectID
         }
@@ -1118,6 +1119,19 @@ package final class ProjectStore {
               workspaces[i].projectIDs.contains(projectID) else { return }
         dropMember(projectID, fromWorkspaceAt: i)
         forgetUnusedFolders()
+        saveIndex()
+    }
+
+    package func undoRemoveProject(_ member: Project, fromWorkspace before: ProjectWorkspace) {
+        guard let i = workspaces.firstIndex(where: { $0.id == before.id }),
+              let position = before.projectIDs.firstIndex(of: member.id) else { return }
+        // A plain folder can lose its last reference when it leaves the workspace.
+        guard let restored = project(member.id) ?? (member.kind == .folder ? addFolder(at: member.url) : nil),
+              insertProject(restored.id, intoWorkspace: before.id,
+                            usesWorktree: before.worktreeProjectIDs.contains(member.id), at: position) else { return }
+        if before.leadProjectID == member.id, !workspaces[i].worksInOwnFolder {
+            workspaces[i].leadProjectID = restored.id
+        }
         saveIndex()
     }
 

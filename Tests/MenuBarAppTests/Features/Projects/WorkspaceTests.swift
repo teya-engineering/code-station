@@ -96,6 +96,22 @@ struct WorkspaceTests {
         #expect(!updated.worktreeProjectIDs.contains(first.id))
     }
 
+    @Test func undoRemovalRestoresTheLeadAndKeepsOtherCheckoutEdits() throws {
+        let api = try TestStore.project(in: store, named: "api")
+        let web = try TestStore.project(in: store, named: "web")
+        let id = try #require(store.addWorkspace(name: "Checkout", projectIDs: [api.id, web.id],
+                                                 leadProjectID: api.id)).id
+        store.setUsesWorktree(true, for: api.id, inWorkspace: id)
+        let before = try #require(store.workspace(id))
+        store.removeProject(api.id, fromWorkspace: id)
+        store.setUsesWorktree(true, for: web.id, inWorkspace: id)
+        store.undoRemoveProject(api, fromWorkspace: before)
+        let restored = try #require(store.workspace(id))
+        #expect(restored.projectIDs == before.projectIDs)
+        #expect(restored.leadProjectID == api.id)
+        #expect(Set(restored.worktreeProjectIDs) == [api.id, web.id])
+    }
+
     @Test func deletingAWorkspaceDropsItsSessionsAndKeepsTheProjects() throws {
         let first = try TestStore.project(in: store, named: "api")
         let second = try TestStore.project(in: store, named: "web")
@@ -393,6 +409,11 @@ struct WorkspaceTests {
 
         #expect(store.plainFolders.isEmpty)
         #expect(FileManager.default.fileExists(atPath: url.path))
+
+        store.undoRemoveProject(folder, fromWorkspace: workspace)
+        let restored = try #require(store.workspace(workspace.id))
+        #expect(store.lead(of: restored)?.path == folder.path)
+        #expect(store.projects.isEmpty)
     }
 
     // A plain folder opens its page from its workspace, but it has no sidebar row to

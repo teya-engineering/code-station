@@ -23,10 +23,12 @@ struct ShortcutEditorView: View {
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(ShortcutStore.self) private var store
     @State private var draft: ShortcutDraft
+    private let workspace: ProjectWorkspace?
     private let onSave: (Shortcut) -> Bool
 
-    init(request: ShortcutEditorRequest, onSave: @escaping (Shortcut) -> Bool) {
+    init(request: ShortcutEditorRequest, workspace: ProjectWorkspace? = nil, onSave: @escaping (Shortcut) -> Bool) {
         _draft = State(initialValue: ShortcutDraft(request: request))
+        self.workspace = workspace
         self.onSave = onSave
     }
 
@@ -36,7 +38,8 @@ struct ShortcutEditorView: View {
                 WarningStrip(error, icon: "externaldrive.badge.exclamationmark")
             }
             ScrollView {
-                ShortcutEditorForm(draft: draft, locked: store.isRunningAnywhere(draft.value.id))
+                ShortcutEditorForm(draft: draft, locked: store.isRunningAnywhere(draft.value.id),
+                                   remove: removalAction)
                     .padding(Space.xxxl)
             }
             SheetFooter(primary: SheetAction(title: draft.isNew ? "Add shortcut" : "Save shortcut",
@@ -55,9 +58,33 @@ struct ShortcutEditorView: View {
         if onSave(draft.shortcut) { dismiss() }
     }
 
+    private var removalAction: (() -> Void)? {
+        guard let workspace, !draft.isNew, let shortcut = store.shortcut(draft.value.id) else { return nil }
+        let subject = Dialog.Impact.Subject(name: workspace.name, kind: .workspace, empty: workspace.projectIDs.isEmpty)
+        return {
+            dialogs.show(shortcutRemovalDialog(shortcut, store: store, subject: subject) { dismiss() })
+        }
+    }
+
     private func cancel() {
         guard draft.isDirty else { dismiss(); return }
         dialogs.show(shortcutUnsavedDialog(draft: draft, save: save, discard: { dismiss() }))
+    }
+}
+
+@MainActor
+func shortcutRemovalDialog(_ shortcut: Shortcut, store: ShortcutStore, subject: Dialog.Impact.Subject? = nil,
+                           onRemove: @escaping () -> Void) -> Dialog {
+    var rows = [Dialog.Impact.Row(title: "Saved \(shortcut.kind.rawValue)",
+                                  detail: shortcut.projectID == nil ? "Removed from all projects." : "Removed from its project.")]
+    if store.isRunningAnywhere(shortcut.id) {
+        rows.append(.init(title: "Running commands", detail: "Stopped right away."))
+    }
+    rows.append(.init(title: "Projects and conversations", detail: "Kept unchanged.", kept: true))
+    return .impact("Remove \(shortcut.name)?", subject: subject, rows: rows,
+                   warning: "This shortcut cannot be restored after removal.", action: "Remove shortcut") {
+        store.remove(shortcut.id)
+        onRemove()
     }
 }
 
@@ -214,9 +241,10 @@ struct ShortcutEditorForm<CommandContent: View>: View {
 }
 
 extension ShortcutEditorForm where CommandContent == EmptyView {
-    init(draft: ShortcutDraft, locked: Bool = false) {
+    init(draft: ShortcutDraft, locked: Bool = false, remove: (() -> Void)? = nil) {
         self.draft = draft
         self.locked = locked
+        self.remove = remove
         commandContent = EmptyView()
     }
 }

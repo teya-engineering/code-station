@@ -15,6 +15,7 @@ struct SheetTitle<Trailing: View>: View {
     // The readable twin of the tint, for the glyph and the count's figures.
     var ink: Color? = nil
     var count: Int? = nil
+    var showsZero = false
     var font: Font = Typography.title
     @ViewBuilder let trailing: Trailing
 
@@ -30,7 +31,7 @@ struct SheetTitle<Trailing: View>: View {
                 .truncationMode(.tail)
                 .accessibilityAddTraits(.isHeader)
             if let count {
-                CountBadge(count: count, tint: tint, ink: ink)
+                CountBadge(count: count, tint: tint, ink: ink, showsZero: showsZero)
             }
             Spacer(minLength: Space.md)
             trailing
@@ -64,11 +65,12 @@ struct TitleMark: View {
 }
 
 // The count that sits beside a name instead of inside it. It lands on each change, and
-// fades away at zero rather than reading "0".
+// can stay visible at zero for filtered lists.
 struct CountBadge: View {
     let count: Int
     var tint: Color? = nil
     var ink: Color? = nil
+    var showsZero = false
 
     var body: some View {
         Text(verbatim: "\(count)")
@@ -80,7 +82,7 @@ struct CountBadge: View {
             .padding(.vertical, Space.xxs)
             .background(tint?.opacity(0.18) ?? Theme.field, in: Capsule())
             .fixedSize()
-            .opacity(count == 0 ? 0 : 1)
+            .opacity(count == 0 && !showsZero ? 0 : 1)
             .motion(Motion.pop, value: count)
             .accessibilityLabel(counted(count, "item"))
     }
