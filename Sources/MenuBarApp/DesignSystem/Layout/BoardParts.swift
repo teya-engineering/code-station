@@ -14,6 +14,24 @@ enum BoardMetrics {
 
     static let peekWidth: CGFloat = 340
     static let expiryMeter: CGFloat = 132
+    // The thin bar along the bottom of a message plate, and how close to its end a
+    // message is when the bar turns amber.
+    static let expiryBar: CGFloat = 2
+    static let lastStretch: TimeInterval = 60
+
+    // A board's row on the Message boards page: the tile, the column that names the
+    // board, the column that draws its last hour, and the seal of a quiet board.
+    static let listTile: CGFloat = 30
+    static let listName: CGFloat = 228
+    static let listDay: CGFloat = 216
+    // As wide as the switch, the menu and the chevron, so the columns of every row line up.
+    static let listEnd: CGFloat = 100
+    static let listSeal: CGFloat = ControlHeight.md
+    // Under these widths the row drops its last hour, and then sets the message under
+    // the name.
+    static let listDropsDay: CGFloat = 860
+    static let listStacks: CGFloat = 620
+    static let stepMark: CGFloat = 26
 
     static let laneLabel: CGFloat = 188
     static let laneHeight: CGFloat = 22
@@ -78,6 +96,8 @@ struct BoardCountChip: View {
 struct ExpiryReading: View {
     let message: MessageBoard.Message
     var font: Font = Typography.data
+    // Set in the message's last minute, which turns the clock amber.
+    var warns = false
 
     var body: some View {
         if let expiresAt = message.expiresAt {
@@ -85,12 +105,45 @@ struct ExpiryReading: View {
                 Text("expires in")
                 TickingReading(since: expiresAt, reading: { MessageBoardWords.span($0.timeIntervalSince($1)) }) {
                     Text($0).font(font).monospacedDigit()
+                        .foregroundStyle(warns ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(.primary))
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(MessageBoardWords.expiry(of: message, now: .now))
         } else {
             Text("no expiry")
+        }
+    }
+}
+
+// How much of a message's time is left, as a thin bar along the bottom of its plate. It
+// draws up to what is left when it first shows, moves each time `now` is read again, and
+// turns amber in the last minute. A message with no expiry draws nothing.
+struct ExpiryBar: View {
+    let message: MessageBoard.Message
+    let now: Date
+    var tint: Theme.ProjectTint = Theme.boardTint
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = false
+
+    var body: some View {
+        if let share = message.shareLeft(now: now) {
+            let low = (message.timeLeft(now: now) ?? 0) < BoardMetrics.lastStretch
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(tint.colour.opacity(0.12))
+                    Rectangle()
+                        .fill(low ? Theme.attention : tint.colour.opacity(0.62))
+                        .frame(width: drawn || reduceMotion ? proxy.size.width * share : 0)
+                }
+            }
+            .frame(height: BoardMetrics.expiryBar)
+            .motion(Motion.draw, value: drawn)
+            .motion(Motion.draw, value: now)
+            .motion(Motion.control, value: low)
+            .onAppear { drawn = true }
+            .accessibilityHidden(true)
         }
     }
 }

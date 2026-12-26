@@ -43,6 +43,13 @@ struct BoardPage: View {
                 }
             }
             .onChange(of: board.messages) { now = Date() }
+            .onAppear {
+                switch boards.takePageStart(for: boardID) {
+                case .posting: posting = true
+                case .renaming: renames += 1
+                case nil: break
+                }
+            }
         } else {
             PaneMessage(icon: BoardMetrics.glyph, title: "This board is gone",
                         detail: "Open another one from Home.") {
@@ -108,22 +115,8 @@ struct BoardPage: View {
     }
 
     private func menu(_ board: MessageBoard) -> [MenuEntry] {
-        [
-            .item("Copy the prompt", icon: "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(board.prompt, forType: .string)
-                note.show("Prompt copied.", icon: "doc.on.doc")
-            },
-            .item("Rename", icon: "pencil") { renames += 1 },
-            .item("Clear earlier messages", icon: "trash", disabled: board.gone.isEmpty) {
-                boards.clearRecord(of: board.id)
-                note.show("Cleared. The messages that are up are still there.", icon: "trash")
-            },
-            .separator,
-            .item("Delete board…", kind: .destructive, icon: "trash") {
-                BoardRail.askDelete(board, boards: boards, store: store, dialogs: dialogs)
-            }
-        ]
+        BoardActions.menu(for: board, boards: boards, store: store, dialogs: dialogs, note: note,
+                          post: { posting = true }, rename: { renames += 1 })
     }
 
     private func show(_ card: String) {
@@ -157,9 +150,13 @@ struct BoardPage: View {
 
             Spacer(minLength: Space.lg)
 
-            Label("New sessions know about this board", systemImage: "megaphone")
+            Label(board.isOff ? "Off. New sessions won't hear about this board"
+                              : "New sessions know about this board",
+                  systemImage: board.isOff ? "power" : "megaphone")
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
+                .contentTransition(.opacity)
+                .motion(Motion.control, value: board.isOff)
         }
         .font(Typography.detail)
         .lineLimit(1)

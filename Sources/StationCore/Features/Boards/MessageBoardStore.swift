@@ -47,6 +47,7 @@ package final class MessageBoardStore {
     private struct Saved: Codable {
         var boards: [MessageBoard]
         var knowledge: [String: Knowledge]
+        // Always true. Kept so a build that expects it can still read the file.
         var seeded: Bool
     }
 
@@ -61,7 +62,10 @@ package final class MessageBoardStore {
     @ObservationIgnored package var now: @MainActor () -> Date
     @ObservationIgnored private let url: URL?
     @ObservationIgnored private var server: SwarmBoardServer?
-    @ObservationIgnored private var seeded = false
+    // What a board's page should start with when it was opened to do one thing, such as
+    // post a message. The page takes it once.
+    package enum PageStart: Equatable, Sendable { case posting, renaming }
+    @ObservationIgnored private var pageStart: (board: UUID, start: PageStart)?
     // What each session's agent is told at the start of its next turn: the boards it has
     // just been told about.
     @ObservationIgnored private var owedNotes: [UUID: [String]] = [:]
@@ -73,22 +77,60 @@ package final class MessageBoardStore {
         self.url = url
         self.now = now
         load()
-        if !seeded, loadError == nil {
-            // Every Mac has one thing its sessions share from the start: itself.
-            boards.append(MessageBoard(name: Self.firstBoardName, places: [], createdAt: now()))
-            seeded = true
-            save()
-        }
+        if loadError == nil, keepMainBoard() { save() }
         scheduleSweep()
+    }
+
+    // Every Mac has one thing its sessions share from the start: itself. That board is
+    // always there and keeps first place. A list saved without one gets its shared board
+    // of that name marked, or a new one. True when anything changed.
+    private func keepMainBoard() -> Bool {
+        if let index = boards.firstIndex(where: \.isMain) {
+            guard index != 0 else { return false }
+            boards.insert(boards.remove(at: index), at: 0)
+            return true
+        }
+        var main = boards.firstIndex { $0.isShared && $0.name == Self.firstBoardName }.map { boards.remove(at: $0) }
+            ?? MessageBoard(name: Self.firstBoardName, places: [], createdAt: now())
+        main.isMain = true
+        boards.insert(main, at: 0)
+        return true
     }
 
     // MARK: - Reading
 
     package func board(_ id: UUID) -> MessageBoard? { boards.first { $0.id == id } }
 
-    // The boards new sessions of a project or workspace are told about, its own first.
+    package var mainBoard: MessageBoard? { boards.first(where: \.isMain) }
+
+    package func open(_ boardID: UUID, starting start: PageStart) {
+        pageStart = (boardID, start)
+        store.selectBoard(boardID)
+    }
+
+    package func takePageStart(for boardID: UUID) -> PageStart? {
+        guard let start = pageStart, start.board == boardID else { return nil }
+        pageStart = nil
+        return start.start
+    }
+
+    // The boards a project or workspace is on, its own first.
     package func boards(on placeID: UUID) -> [MessageBoard] {
         boards.filter { $0.places.contains(placeID) }.sorted { ($0.owner == placeID ? 0 : 1) < ($1.owner == placeID ? 0 : 1) }
+    }
+
+    // The boards a new session of a project or workspace is told about: the ones it is
+    // on, without any that is turned off.
+    package func boardsTold(in placeID: UUID) -> [MessageBoard] {
+        boards(on: placeID).filter { !$0.isOff }
+    }
+
+    // How many messages ran out of time today, over every board, and the first board
+    // it happened on.
+    package func expiredToday() -> (count: Int, board: UUID?) {
+        let date = now()
+        let counts = boards.map { ($0.id, $0.expiredToday(now: date)) }
+        return (counts.reduce(0) { $0 + $1.1 }, counts.first { $0.1 > 0 }?.0)
     }
 
     package func ownBoard(of placeID: UUID) -> MessageBoard? { boards.first { $0.owner == placeID } }
@@ -109,7 +151,7 @@ package final class MessageBoardStore {
             let told = Set(record.told.map(\.board))
             return boards.filter { told.contains($0.id) }
         }
-        return Self.hasRun(session) ? [] : boards(on: session.containerID)
+        return Self.hasRun(session) ? [] : boardsTold(in: session.containerID)
     }
 
     // When the session heard about its boards: the first of them.
@@ -119,7 +161,7 @@ package final class MessageBoardStore {
 
     // Sessions of a place that started before one of its boards was turned on.
     package func untold(in placeID: UUID) -> [ChatSession] {
-        let here = boards(on: placeID)
+        let here = boardsTold(in: placeID)
         guard !here.isEmpty else { return [] }
         return store.userSessions.filter { session in
             guard session.containerID == placeID, hands.host(session.id) == nil else { return false }
@@ -225,13 +267,22 @@ package final class MessageBoardStore {
         save()
     }
 
+    // The main board is turned off instead of deleted, so this leaves it alone.
     package func delete(_ boardID: UUID) {
-        guard board(boardID) != nil else { return }
+        guard let board = board(boardID), !board.isMain else { return }
         boards.removeAll { $0.id == boardID }
         for sessionID in knowledge.keys {
             knowledge[sessionID]?.told.removeAll { $0.board == boardID }
             knowledge[sessionID]?.skipped.removeAll { $0 == boardID }
         }
+        save()
+    }
+
+    // Stops telling new sessions about the main board, or starts again. Nothing comes
+    // down, and what an agent was told cannot be taken back.
+    package func setOff(_ off: Bool, for boardID: UUID) {
+        guard board(boardID)?.isMain == true else { return }
+        update(boardID) { $0.isOff = off }
         save()
     }
 
@@ -316,7 +367,7 @@ package final class MessageBoardStore {
             guard let session = store.session(sessionID) else { continue }
             var record = knowledge[sessionID] ?? Knowledge(token: Self.token())
             let settled = Set(record.told.map(\.board))
-            let fresh = boards(on: session.containerID).filter { !settled.contains($0.id) }
+            let fresh = boardsTold(in: session.containerID).filter { !settled.contains($0.id) }
             guard !fresh.isEmpty else { continue }
             record.told += fresh.map { Knowledge.Told(board: $0.id, date: date) }
             record.skipped.removeAll { id in fresh.contains { $0.id == id } }
@@ -333,7 +384,7 @@ package final class MessageBoardStore {
         let owner = hands.host(sessionID)
         if owner == nil, knowledge[sessionID] == nil, let session = store.session(sessionID), !Self.hasRun(session) {
             let date = now()
-            knowledge[sessionID] = Knowledge(token: Self.token(), told: boards(on: session.containerID).map {
+            knowledge[sessionID] = Knowledge(token: Self.token(), told: boardsTold(in: session.containerID).map {
                 Knowledge.Told(board: $0.id, date: date)
             })
             save()
@@ -542,7 +593,6 @@ package final class MessageBoardStore {
             knowledge = Dictionary(uniqueKeysWithValues: saved.knowledge.compactMap { key, value in
                 UUID(uuidString: key).map { ($0, value) }
             })
-            seeded = saved.seeded
             let date = now()
             for index in boards.indices {
                 // Messages that ran out of time while the app was closed come down now.
@@ -567,7 +617,7 @@ package final class MessageBoardStore {
         do {
             let saved = Saved(boards: boards,
                               knowledge: Dictionary(uniqueKeysWithValues: knowledge.map { ($0.key.uuidString, $0.value) }),
-                              seeded: seeded)
+                              seeded: true)
             try PersistentFile.saveJSON(saved, to: url)
             saveError = nil
         } catch {

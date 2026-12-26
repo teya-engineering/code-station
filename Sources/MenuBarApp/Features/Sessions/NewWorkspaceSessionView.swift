@@ -221,7 +221,7 @@ struct NewWorkspaceSessionView: View {
     }
 
     // The boards a session made here would be told about.
-    private var placeBoards: [MessageBoard] { boards?.boards(on: workspace.id) ?? [] }
+    private var placeBoards: [MessageBoard] { boards?.boardsTold(in: workspace.id) ?? [] }
 
     // The workspace's lead, or the first project attached here when it has none. Nobody
     // leads in a workspace that works in its own folder.

@@ -198,6 +198,7 @@ struct BoardsRailCard: View {
     }
 
     private func summary(of row: Row) -> String {
+        if row.on, row.board?.isOff == true { return MessageBoardWords.offReading }
         guard row.on, let board = row.board else {
             if row.own { return "A board just for this \(kind)" }
             let others = row.board?.places.count ?? 0
@@ -213,7 +214,7 @@ struct BoardsRailCard: View {
 
     private func untoldStrip(_ sessions: [ChatSession]) -> some View {
         let one = sessions.count == 1
-        let on = boards.boards(on: placeID)
+        let on = boards.boardsTold(in: placeID)
         return HStack(spacing: Space.md) {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text("\(counted(sessions.count, "session")) \(one ? "doesn't" : "don't") know about \(on.count == 1 ? on[0].name : "the boards").")
@@ -279,7 +280,7 @@ struct BoardsRailCard: View {
     // An agent's tools are fixed when its process starts, so the prompt reaches a session
     // with its next message, and the note says so.
     private func tell(_ sessions: [ChatSession]) {
-        let on = boards.boards(on: placeID)
+        let on = boards.boardsTold(in: placeID)
         let what = on.count == 1 ? on[0].name : "the boards"
         boards.tellNow(sessions.map(\.id))
         note.show("\(counted(sessions.count, "session")) will hear about \(what) with \(sessions.count == 1 ? "its" : "their") next message.",

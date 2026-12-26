@@ -40,6 +40,14 @@ struct ActorTile: View {
     }
 }
 
+extension MessageBoard {
+    // When a quiet board last had a message, as its card and its row say it.
+    var lastUsed: String {
+        guard let last = gone.max(by: { $0.endedAt < $1.endedAt }) else { return "Nothing has been posted yet" }
+        return "Last one came down at \(last.endedAt.formatted(date: .omitted, time: .shortened))"
+    }
+}
+
 extension MessageBoardStore {
     // The tile a board wears: its own colour when shared, its project's when it belongs
     // to one.
@@ -77,6 +85,8 @@ struct BoardMessageLine: View {
     // Set where the row is shown from the session that posted it.
     var mine = false
     var lines = 2
+    // The time the row was last read at, where the row marks a message's last minute.
+    var now: Date?
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.md) {
@@ -94,7 +104,8 @@ struct BoardMessageLine: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text("·")
-                    ExpiryReading(message: message, font: Typography.caption)
+                    ExpiryReading(message: message, font: Typography.caption,
+                                  warns: now.flatMap { message.timeLeft(now: $0) }.map { $0 < BoardMetrics.lastStretch } ?? false)
                         .fixedSize()
                 }
                 .font(Typography.caption)
@@ -103,6 +114,32 @@ struct BoardMessageLine: View {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+// A message on a plate of its author's colour, the way a board's card and its row show
+// the newest one. With `now` set, a thin bar along the bottom says how much of its time
+// is left.
+struct BoardMessagePlate: View {
+    @Environment(MessageBoardStore.self) private var boards
+    @Environment(ProjectStore.self) private var store
+
+    let message: MessageBoard.Message
+    var now: Date?
+
+    var body: some View {
+        let tint = boards.tint(of: message.by, in: store)
+        let shape = RoundedRectangle(cornerRadius: Radius.card)
+        BoardMessageLine(message: message, now: now)
+            .padding(.horizontal, Space.lg)
+            .padding(.vertical, Space.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(tint.colour.opacity(0.07)))
+            .overlay(alignment: .bottom) {
+                if let now { ExpiryBar(message: message, now: now, tint: tint) }
+            }
+            .clipShape(shape)
+            .overlay(shape.stroke(tint.colour.opacity(0.2)))
     }
 }
 

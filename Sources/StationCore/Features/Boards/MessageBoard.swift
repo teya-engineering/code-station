@@ -97,6 +97,11 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     package var places: [UUID]
     package var prompt: String
     package var includesSwarms: Bool
+    // The board the app starts with. It is always there, so it cannot be deleted.
+    package var isMain: Bool
+    // New sessions are not told about a board that is off. Its messages stay up until
+    // they come down, and sessions that already know it keep it.
+    package var isOff: Bool
     // What is on the board now, oldest first.
     package var messages: [Message]
     package var nextNumber: Int
@@ -111,6 +116,8 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
         self.places = places
         self.prompt = prompt ?? MessageBoardWords.defaultPrompt(for: name)
         includesSwarms = true
+        isMain = false
+        isOff = false
         messages = []
         nextNumber = 1
         gone = []
@@ -118,7 +125,7 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, owner, places, prompt, includesSwarms, messages, nextNumber, gone, createdAt
+        case id, name, owner, places, prompt, includesSwarms, isMain, isOff, messages, nextNumber, gone, createdAt
     }
 
     package init(from decoder: Decoder) throws {
@@ -128,6 +135,8 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
         owner = try values.decodeIfPresent(UUID.self, forKey: .owner)
         places = try values.decode([UUID].self, forKey: .places)
         includesSwarms = try values.decodeIfPresent(Bool.self, forKey: .includesSwarms) ?? true
+        isMain = try values.decodeIfPresent(Bool.self, forKey: .isMain) ?? false
+        isOff = try values.decodeIfPresent(Bool.self, forKey: .isOff) ?? false
         createdAt = try values.decode(Date.self, forKey: .createdAt)
         nextNumber = try values.decodeIfPresent(Int.self, forKey: .nextNumber) ?? 1
         gone = try values.decodeIfPresent([Gone].self, forKey: .gone) ?? []
@@ -148,6 +157,8 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     package var isQuiet: Bool { messages.isEmpty }
     // Nothing has ever been posted on it, as far as it remembers.
     package var isUntouched: Bool { messages.isEmpty && gone.isEmpty }
+    // A message has been posted on it at some time, however long ago.
+    package var hasHadMessages: Bool { nextNumber > 1 }
 
     package var newest: Message? { messages.max { $0.postedAt < $1.postedAt } }
 
@@ -360,6 +371,38 @@ package enum MessageBoardWords {
 
     package static func messages(_ count: Int) -> String {
         count == 0 ? "No messages" : counted(count, "message")
+    }
+
+    // Every board in one line, for the Tools library: the messages that are up, or the
+    // boards when all of them are quiet.
+    package static func summary(of boards: [MessageBoard]) -> String {
+        guard !boards.isEmpty else { return "No boards" }
+        let up = boards.reduce(0) { $0 + $1.messages.count }
+        return up > 0 ? "\(counted(up, "message")) up" : counted(boards.count, "board")
+    }
+
+    // How many messages ran out of time, as a reading says it.
+    package static func expiredOnOwn(_ count: Int) -> String {
+        "\(count) expired on \(count == 1 ? "its" : "their") own"
+    }
+
+    package static let offReading = "Turned off. New sessions won't hear about it."
+    package static let mainCannotBeDeleted = "is always here, so it can't be deleted. Turn it off when you don't want it."
+
+    // What turning the main board off or on did, for the note that follows the switch.
+    package static func turned(_ board: MessageBoard) -> String {
+        guard board.isOff else { return "\(board.name) is on. New sessions will hear about it." }
+        let up = board.messages.count
+        let stays = up == 0 ? "" : up == 1
+            ? " The 1 message on it stays until it comes down."
+            : " The \(up) messages on it stay until they come down."
+        return "\(board.name) is off. New sessions won't hear about it.\(stays)"
+    }
+
+    // Said under the messages of a board that is off, so nobody thinks off took them down.
+    package static func staysWhileOff(_ count: Int) -> String {
+        "Off for new sessions. " + (count == 1 ? "This message stays until it comes down."
+                                               : "These messages stay until they come down.")
     }
 
     package static func reach(_ board: MessageBoard, ownerName: String?) -> String {

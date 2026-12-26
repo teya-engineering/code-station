@@ -15,6 +15,7 @@ struct ToolsView: View {
     @Environment(AppUpdateChecker.self) private var appUpdates
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var settings
+    @Environment(MessageBoardStore.self) private var boards
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,7 +29,7 @@ struct ToolsView: View {
                     ForEach(Array(cards.enumerated()), id: \.element.scene) { index, card in
                         ToolSceneCard(scene: card.scene, title: card.title, icon: card.icon,
                                       detail: card.detail, detailColour: card.colour,
-                                      showsUpdate: card.showsUpdate, action: card.action)
+                                      showsUpdate: card.showsUpdate, flies: card.flies, action: card.action)
                             .arrivesInTurn(index)
                     }
                 }
@@ -49,12 +50,14 @@ struct ToolsView: View {
         let detail: String
         var colour: Color? = nil
         var showsUpdate = false
+        var flies = false
         let action: () -> Void
     }
 
     private var cards: [Card] {
         let dockerReading = ToolReadings.docker(docker)
         let shortcutsReading = ToolReadings.shortcuts(shortcuts)
+        let boardsReading = ToolReadings.boards(boards)
         let servers = configs.servers.count
         let hasUpdate = PendingUpdates.any(appUpdates, runner, settings)
         return [
@@ -73,6 +76,9 @@ struct ToolsView: View {
             Card(scene: .shortcuts, title: "Shortcuts", icon: "bolt.fill",
                  detail: shortcutsReading.text, colour: shortcutsReading.colour,
                  action: actions.openShortcuts),
+            Card(scene: .boards, title: "Message boards", icon: BoardMetrics.glyph,
+                 detail: boardsReading.text, colour: boardsReading.colour, flies: true,
+                 action: actions.openBoards),
             Card(scene: .settings, title: "Settings", icon: "gearshape",
                  detail: hasUpdate ? "Update available" : "Preferences",
                  colour: hasUpdate ? Theme.attentionText : nil,

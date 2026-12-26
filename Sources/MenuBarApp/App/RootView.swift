@@ -34,6 +34,8 @@ struct RootView: View {
     // Raised by the file being read in the detail pane while it holds Command-F.
     @State private var paneOwnsFindShortcut = false
     @State private var note = TransientNote()
+    // Carries a tool's painting from its card in the library to the banner of its page.
+    @State private var sceneTakeoff = ToolSceneTakeoff()
 
     var body: some View {
         window
@@ -324,6 +326,7 @@ struct RootView: View {
                      openDocker: { store.selectTool(.docker) },
                      openDispatch: { store.selectTool(.dispatch) },
                      openShortcuts: { store.selectTool(.shortcuts) },
+                     openBoards: { store.selectTool(.boards) },
                      openSettings: {
                          settingsOpensOnUpdates = true
                          sheet = .settings
@@ -435,6 +438,8 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay { ToolSceneFlightLayer() }
+        .environment(sceneTakeoff)
     }
 
     @ViewBuilder private func toolPage(_ page: ToolPage) -> some View {
@@ -444,6 +449,7 @@ struct RootView: View {
         case .skills: SkillsView(manager: skills, presentation: .page)
         case .dispatch: DispatchView(presentation: .page)
         case .shortcuts: ShortcutsView(presentation: .page)
+        case .boards: BoardsView()
         }
     }
 

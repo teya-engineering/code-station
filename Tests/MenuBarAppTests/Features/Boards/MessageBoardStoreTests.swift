@@ -315,12 +315,132 @@ final class BoardFixture {
         #expect(again.boards(knownTo: session.id).map(\.id) == [board.id])
     }
 
-    @Test func aDeletedFirstBoardDoesNotComeBack() throws {
+    @Test func theFirstBoardCannotBeDeletedAndKeepsFirstPlace() throws {
         let scratch = ScratchDirectory(prefix: "boards")
         let url = scratch.path("boards.json")
         let fixture = BoardFixture(url: url)
-        fixture.boards.delete(fixture.boards.boards[0].id)
-        #expect(fixture.make(url: url).boards.isEmpty)
+        let app = try fixture.project("app")
+        let main = try #require(fixture.boards.mainBoard)
+        let other = fixture.boards.createShared(name: "Port 8080", places: [app.id])
+
+        fixture.boards.delete(main.id)
+        #expect(fixture.boards.boards.map(\.id) == [main.id, other.id])
+
+        fixture.boards.rename(main.id, to: "My Mac")
+        let again = fixture.make(url: url)
+        #expect(again.boards.map(\.name) == ["My Mac", "Port 8080"])
+        #expect(again.mainBoard?.id == main.id)
+
+        again.delete(other.id)
+        #expect(again.boards.map(\.id) == [main.id])
+    }
+
+    @Test func aNewSessionIsNotToldAboutTheFirstBoardWhileItIsOff() throws {
+        let fixture = BoardFixture()
+        let app = try fixture.project("app")
+        let board = try fixture.mac(for: app)
+        let before = try fixture.session(in: app, title: "Started while on")
+        _ = fixture.boards.launch(for: before.id)
+        _ = fixture.call(.post, ["text": "swift test", "minutes": 10], from: before)
+
+        fixture.boards.setOff(true, for: board.id)
+        // Turning it off takes nothing down, and a session that knows it keeps it.
+        #expect(fixture.boards.board(board.id)?.messages.count == 1)
+        #expect(fixture.boards.boards(knownTo: before.id).map(\.id) == [board.id])
+        #expect(fixture.call(.post, ["text": "Port 8080 is taken", "minutes": 5], from: before).hasPrefix("Posted"))
+
+        let during = try fixture.session(in: app, title: "Started while off")
+        #expect(fixture.boards.boardsTold(in: app.id).isEmpty)
+        #expect(fixture.boards.launch(for: during.id) == nil)
+        #expect(fixture.boards.untold(in: app.id).isEmpty)
+
+        fixture.boards.setOff(false, for: board.id)
+        let after = try fixture.session(in: app, title: "Started once on again")
+        #expect(fixture.boards.launch(for: after.id) != nil)
+        #expect(fixture.boards.boards(knownTo: after.id).map(\.id) == [board.id])
+    }
+
+    @Test func onlyTheFirstBoardCanBeTurnedOff() throws {
+        let fixture = BoardFixture()
+        let app = try fixture.project("app")
+        let other = fixture.boards.createShared(name: "Port 8080", places: [app.id])
+        fixture.boards.setOff(true, for: other.id)
+        #expect(fixture.boards.board(other.id)?.isOff == false)
+    }
+
+    // A file written before the first board was marked: the shared board of that name
+    // takes the mark, and a list that had lost it gets a new one in first place.
+    @Test func aSavedListWithoutAMarkedFirstBoardGetsOne() throws {
+        let scratch = ScratchDirectory(prefix: "boards")
+        let fixture = BoardFixture()
+        func saved(_ boards: String) throws -> MessageBoardStore {
+            let url = scratch.path("\(UUID().uuidString).json")
+            try Data("{\"boards\":[\(boards)],\"knowledge\":{},\"seeded\":true}".utf8).write(to: url)
+            return fixture.make(url: url)
+        }
+        func board(_ id: UUID, _ name: String) -> String {
+            """
+            {"id":"\(id.uuidString)","name":"\(name)","places":[],"prompt":"p","includesSwarms":true,
+             "messages":[],"nextNumber":1,"gone":[],"createdAt":"2026-12-26T09:47:04Z"}
+            """
+        }
+        let (port, mac) = (UUID(), UUID())
+
+        let kept = try saved(board(port, "Port 8080") + "," + board(mac, "This Mac"))
+        #expect(kept.loadError == nil)
+        #expect(kept.boards.map(\.id) == [mac, port])
+        #expect(kept.mainBoard?.id == mac)
+
+        let lost = try saved(board(port, "Port 8080"))
+        #expect(lost.boards.map(\.name) == ["This Mac", "Port 8080"])
+        #expect(lost.mainBoard?.isOff == false)
+    }
+
+    @Test func theToolsCardCountsMessagesOrBoards() throws {
+        let fixture = BoardFixture()
+        let app = try fixture.project("app")
+        let board = try fixture.mac(for: app)
+        #expect(ToolReadings.boards(fixture.boards).text == "1 board")
+        #expect(ToolReadings.boards(fixture.boards).colour == nil)
+
+        fixture.boards.createShared(name: "Port 8080", places: [app.id])
+        #expect(ToolReadings.boards(fixture.boards).text == "2 boards")
+
+        fixture.boards.post("Keep two cores free.", minutes: nil, on: board.id)
+        fixture.boards.post("Schema freeze.", minutes: 30, on: board.id)
+        #expect(ToolReadings.boards(fixture.boards).text == "2 messages up")
+        #expect(ToolReadings.boards(fixture.boards).colour != nil)
+
+        // The card reads the same while the first board is off.
+        fixture.boards.setOff(true, for: board.id)
+        #expect(ToolReadings.boards(fixture.boards).text == "2 messages up")
+        #expect(MessageBoardWords.summary(of: []) == "No boards")
+    }
+
+    @Test func aBoardsPageCanBeOpenedReadyToPostOrRename() throws {
+        let fixture = BoardFixture()
+        let board = try #require(fixture.boards.mainBoard)
+        fixture.store.boardExists = { [boards = fixture.boards!] in boards.board($0) != nil }
+
+        fixture.boards.open(board.id, starting: .posting)
+        #expect(fixture.store.selection == .board(board.id))
+        #expect(fixture.boards.takePageStart(for: UUID()) == nil)
+        #expect(fixture.boards.takePageStart(for: board.id) == .posting)
+        #expect(fixture.boards.takePageStart(for: board.id) == nil)
+    }
+
+    @Test func theNoteSaysWhatTurningTheFirstBoardOffLeavesUp() throws {
+        let fixture = BoardFixture()
+        var board = try #require(fixture.boards.mainBoard)
+        #expect(MessageBoardWords.turned(board) == "This Mac is on. New sessions will hear about it.")
+        board.isOff = true
+        #expect(MessageBoardWords.turned(board) == "This Mac is off. New sessions won't hear about it.")
+        _ = board.post("Schema freeze.", by: .person, minutes: nil, now: fixture.clock)
+        #expect(MessageBoardWords.turned(board)
+            == "This Mac is off. New sessions won't hear about it. The 1 message on it stays until it comes down.")
+        #expect(MessageBoardWords.staysWhileOff(2) == "Off for new sessions. These messages stay until they come down.")
+        #expect(MessageBoardWords.expiredOnOwn(1) == "1 expired on its own")
+        #expect(MessageBoardWords.expiredOnOwn(3) == "3 expired on their own")
     }
 
     @Test func aBoardsFileWithoutMessagesStillLoadsAndGetsTheDefaultPrompt() throws {

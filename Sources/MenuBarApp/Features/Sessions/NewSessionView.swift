@@ -73,7 +73,7 @@ struct NewSessionView: View {
     private var branchReady: Bool { !showsBranchField || branchAccepted }
 
     // The boards a session made here would be told about.
-    private var placeBoards: [MessageBoard] { boards?.boards(on: project.id) ?? [] }
+    private var placeBoards: [MessageBoard] { boards?.boardsTold(in: project.id) ?? [] }
 
     var body: some View {
         VStack(spacing: 0) {

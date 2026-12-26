@@ -68,7 +68,7 @@ private struct BoardHomeCard: View {
             VStack(alignment: .leading, spacing: Space.lg) {
                 head(now)
                 if let message = board.newest {
-                    plate(message)
+                    BoardMessagePlate(message: message)
                 } else {
                     quiet
                 }
@@ -110,18 +110,6 @@ private struct BoardHomeCard: View {
         }
     }
 
-    // The newest message: whose it is, what it says and when it comes down.
-    private func plate(_ message: MessageBoard.Message) -> some View {
-        let tint = boards.tint(of: message.by, in: store)
-        let shape = RoundedRectangle(cornerRadius: Radius.card)
-        return BoardMessageLine(message: message)
-            .padding(.horizontal, Space.lg)
-            .padding(.vertical, Space.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(tint.colour.opacity(0.07)))
-            .overlay(shape.stroke(tint.colour.opacity(0.2)))
-    }
-
     private var quiet: some View {
         let tone = Theme.dotOnText
         return HStack(spacing: Space.lg) {
@@ -134,17 +122,12 @@ private struct BoardHomeCard: View {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text("No messages")
                     .font(Typography.title)
-                Text(lastUsed)
+                Text(board.lastUsed)
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         }
-    }
-
-    private var lastUsed: String {
-        guard let last = board.gone.max(by: { $0.endedAt < $1.endedAt }) else { return "Nothing has been posted yet" }
-        return "Last one came down at \(last.endedAt.formatted(date: .omitted, time: .shortened))"
     }
 
     // The last hour is left out when nothing was posted in it, since an empty track says nothing.

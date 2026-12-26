@@ -35,6 +35,36 @@ struct BoardRail: View {
             .arrivesInTurn(2)
         swarmsCard
             .arrivesInTurn(3)
+        if board.isMain {
+            switchCard
+                .arrivesInTurn(4)
+        } else {
+            deleteCard
+                .arrivesInTurn(4)
+        }
+    }
+
+    // The main board is always there, so its way out is a switch and not a deletion.
+    private var switchCard: some View {
+        RailCard(title: "New sessions") {
+            RailReading(text: board.isOff ? "Off" : "On")
+        } content: {
+            Toggle(isOn: Binding(get: { !board.isOff },
+                                 set: { BoardActions.turn(board, on: $0, boards: boards, note: note) })) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text("Tell new sessions about \(board.name)").font(Typography.label)
+                    Text("\(board.name) \(MessageBoardWords.mainCannotBeDeleted)")
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.appSwitch)
+        }
+    }
+
+    private var deleteCard: some View {
         RailCard(title: "Delete board", tone: .danger) {
             HStack(alignment: .center, spacing: Space.lg) {
                 Text("New sessions won't hear about it. Its messages are deleted too.")
@@ -49,7 +79,6 @@ struct BoardRail: View {
                 .accessibilityLabel("Delete \(board.name)")
             }
         }
-        .arrivesInTurn(4)
     }
 
     // MARK: - Who uses this board
@@ -161,8 +190,10 @@ struct BoardRail: View {
         })
     }
 
+    // `deleted` runs once the board is gone, for a list that stays on screen and says so.
     static func askDelete(_ board: MessageBoard, boards: MessageBoardStore, store: ProjectStore,
-                          dialogs: DialogPresenter) {
+                          dialogs: DialogPresenter, deleted: @escaping () -> Void = {}) {
+        guard !board.isMain else { return }
         let places = MessageBoardWords.list(board.places.compactMap(boards.name(of:)))
         var rows = [
             Dialog.Impact.Row(title: board.messages.isEmpty
@@ -182,6 +213,7 @@ struct BoardRail: View {
                              action: "Delete board") {
             if store.selection == .board(board.id) { store.selectHome() }
             boards.delete(board.id)
+            deleted()
         })
     }
 
@@ -194,7 +226,7 @@ struct BoardRail: View {
 
     private var promptCard: some View {
         RailCard(title: "Prompt for new sessions") {
-            RailReading(text: board.places.isEmpty ? "Off" : "On")
+            RailReading(text: board.places.isEmpty || board.isOff ? "Off" : "On")
         } content: {
             VStack(alignment: .leading, spacing: Space.md) {
                 if editingPrompt {

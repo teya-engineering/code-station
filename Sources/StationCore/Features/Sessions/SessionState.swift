@@ -53,7 +53,7 @@ package enum SessionNotice: Int, Equatable {
 
 // A tool that opens as a page of its own in the detail pane.
 package enum ToolPage: Hashable, CaseIterable {
-    case docker, mcp, skills, dispatch, shortcuts
+    case docker, mcp, skills, dispatch, shortcuts, boards
 }
 
 // What the left sidebar can have selected.

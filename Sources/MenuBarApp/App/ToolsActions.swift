@@ -8,6 +8,7 @@ struct ToolsActions {
     let openDocker: () -> Void
     let openDispatch: () -> Void
     let openShortcuts: () -> Void
+    let openBoards: () -> Void
     let openSettings: () -> Void
 }
 
@@ -33,5 +34,11 @@ enum ToolReadings {
         let failed = shortcuts.failureCount(of: mac)
         if failed > 0 { return ("\(failed) failed", Theme.deletion) }
         return ("\(mac.count) saved", nil)
+    }
+
+    // The messages that are up, lit, or the boards when all of them are quiet.
+    @MainActor
+    static func boards(_ boards: MessageBoardStore) -> (text: String, colour: Color?) {
+        (MessageBoardWords.summary(of: boards.boards), boards.busyBoards.isEmpty ? nil : Theme.dotOnText)
     }
 }

@@ -8,11 +8,13 @@ enum NewBoardDialog {
     static let width: CGFloat = 580
 
     // With a note to write on, the page that asked stays where it is and says what was
-    // made. Without one, the new board's page opens.
-    static func show(preselecting placeID: UUID?, dialogs: DialogPresenter, boards: MessageBoardStore,
-                     store: ProjectStore, note: TransientNote?,
+    // made. Without one, the new board's page opens. A `preset` opens the dialog with
+    // that kind of board already picked.
+    static func show(preselecting placeID: UUID?, preset: MessageBoardPreset? = nil, dialogs: DialogPresenter,
+                     boards: MessageBoardStore, store: ProjectStore, note: TransientNote?,
                      created: @escaping (MessageBoard) -> Void = { _ in }) {
-        let form = NewBoardForm(preselected: placeID, boards: boards, store: store, dialogs: dialogs) { board in
+        let form = NewBoardForm(preselected: placeID, preset: preset, boards: boards, store: store,
+                                dialogs: dialogs) { board in
             created(board)
             guard let note else { return store.selectBoard(board.id) }
             let names = board.places.compactMap { boards.name(of: $0) }
@@ -48,15 +50,15 @@ private struct NewBoardForm: View {
     @State private var done = false
     @FocusState private var nameFocused: Bool
 
-    init(preselected: UUID?, boards: MessageBoardStore, store: ProjectStore, dialogs: DialogPresenter,
-         created: @escaping (MessageBoard) -> Void) {
+    init(preselected: UUID?, preset: MessageBoardPreset?, boards: MessageBoardStore, store: ProjectStore,
+         dialogs: DialogPresenter, created: @escaping (MessageBoard) -> Void) {
         self.boards = boards
         self.store = store
         self.dialogs = dialogs
         self.created = created
         // Starts on the first thing that has no board yet, so the name it offers is free.
         let taken = Set(boards.boards.map(\.name))
-        let first = MessageBoardPreset.all.first { !taken.contains($0.name) } ?? MessageBoardPreset.all[0]
+        let first = preset ?? MessageBoardPreset.all.first { !taken.contains($0.name) } ?? MessageBoardPreset.all[0]
         _preset = State(initialValue: first)
         _name = State(initialValue: first.name)
         _picked = State(initialValue: preselected.map { [$0] } ?? [])
