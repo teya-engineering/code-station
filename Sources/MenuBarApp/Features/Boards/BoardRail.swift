@@ -2,7 +2,7 @@ import SwiftUI
 import StationCore
 
 // What can be changed about a board, beside its messages: who uses it, the prompt new
-// sessions get, whether swarms use it too, and deleting it.
+// sessions get on a board the person made, whether swarms use it too, and deleting it.
 struct BoardRail: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
@@ -28,11 +28,13 @@ struct BoardRail: View {
             .washes(on: flashes, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating, outset: 0,
                     active: flashed == "members")
             .arrivesInTurn(1)
-        promptCard
-            .id("prompt")
-            .washes(on: flashes + saves, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating,
-                    outset: 0, active: flashed == "prompt" || saves > 0)
-            .arrivesInTurn(2)
+        // The main board keeps the prompt the app gives it, so there is nothing to show or edit.
+        if !board.isMain {
+            promptCard
+                .washes(on: saves, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating,
+                        outset: 0, active: saves > 0)
+                .arrivesInTurn(2)
+        }
         swarmsCard
             .arrivesInTurn(3)
         if board.isMain {

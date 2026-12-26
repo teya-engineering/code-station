@@ -306,12 +306,12 @@ package enum MessageBoardWords {
     private static let properNames = ["Docker", "Xcode", "Postgres", "Kafka", "Redis", "iOS", "GPU", "CI"]
     private static let articles = ["the ", "a ", "an ", "this ", "my "]
 
-    // A board's name as it reads in the middle of a sentence: "this Mac", "the staging
+    // A board's name as it reads in the middle of a sentence: "the main board", "the staging
     // database", "the Docker stack".
     package static func inSentence(_ name: String) -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = name.first else { return "it" }
-        if name == "This Mac" { return "this Mac" }
+        if name == MessageBoardStore.firstBoardName { return "the main board" }
         let lowered = first.lowercased() + name.dropFirst()
         if articles.contains(where: { name.lowercased().hasPrefix($0) }) { return lowered }
         let proper = properNames.contains { name == $0 || name.hasPrefix($0 + " ") }
@@ -324,6 +324,11 @@ package enum MessageBoardWords {
             + "wait until its message is gone. Then post what you are doing and how long it should take, and "
             + "remove the message as soon as you finish."
     }
+
+    // The main board covers the whole Mac, so its prompt talks about the Mac and not the board.
+    package static let mainPrompt = "Other sessions also use this Mac. Before you run the full tests or a big build, "
+        + "read this board. If another session is using it, wait until its message is gone. Then post what you are "
+        + "doing and how long it should take, and remove the message as soon as you finish."
 
     package static func ownPrompt(for placeName: String) -> String {
         "Other sessions are working in \(placeName) too. Before you run the full tests or a big build, read this "
@@ -387,7 +392,7 @@ package enum MessageBoardWords {
     }
 
     package static let offReading = "Turned off. New sessions won't hear about it."
-    package static let mainCannotBeDeleted = "is always here, so it can't be deleted. Turn it off when you don't want it."
+    package static let mainCannotBeDeleted = "is always here, so it can't be deleted or renamed. Turn it off when you don't want it."
 
     // What turning the main board off or on did, for the note that follows the switch.
     package static func turned(_ board: MessageBoard) -> String {

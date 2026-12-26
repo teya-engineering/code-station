@@ -63,8 +63,17 @@ struct BoardPage: View {
     private func header(_ board: MessageBoard) -> some View {
         HStack(spacing: Space.lg) {
             BoardTile(side: BoardMetrics.headerTile, tint: boards.tint(of: board, in: store))
-            RenameableTitle(name: board.name, tooltip: "Rename \(board.name)", editRequest: renames) {
-                boards.rename(board.id, to: $0)
+            Group {
+                if board.isMain {
+                    Text(board.name)
+                        .font(Typography.title)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                } else {
+                    RenameableTitle(name: board.name, tooltip: "Rename \(board.name)", editRequest: renames) {
+                        boards.rename(board.id, to: $0)
+                    }
+                }
             }
             .layoutPriority(1)
             reachPill(board)
@@ -216,10 +225,7 @@ struct BoardPage: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.md) {
-                ActionButton(title: "Post a message", tone: .green, icon: "square.and.pencil") { posting = true }
-                ActionButton(title: "See the prompt", tone: .outlined) { show("prompt") }
-            }
+            ActionButton(title: "Post a message", tone: .green, icon: "square.and.pencil") { posting = true }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.xxxl * 2)

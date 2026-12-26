@@ -59,7 +59,7 @@ final class BoardFixture {
 @Suite struct MessageBoardStoreTests {
     @Test func everyMacStartsWithOneSharedBoardThatNoProjectUsesYet() {
         let fixture = BoardFixture()
-        #expect(fixture.boards.boards.map(\.name) == ["This Mac"])
+        #expect(fixture.boards.boards.map(\.name) == ["Main Board"])
         #expect(fixture.boards.boards[0].places.isEmpty)
         #expect(fixture.boards.boards[0].isShared)
     }
@@ -118,20 +118,20 @@ final class BoardFixture {
         let first = try fixture.session(in: app, title: "Fix the parser")
         let second = try fixture.session(in: api, title: "Add retries")
 
-        #expect(fixture.call(.read, from: first) == "This Mac\nNo messages.")
+        #expect(fixture.call(.read, from: first) == "Main Board\nNo messages.")
         let posted = fixture.call(.post, ["text": "Running swift test", "minutes": 7], from: first)
-        #expect(posted.contains("Posted message #1 on This Mac"))
+        #expect(posted.contains("Posted message #1 on Main Board"))
         #expect(posted.contains("comes down by itself in 7 min"))
-        #expect(posted.contains("Nothing else is on This Mac."))
+        #expect(posted.contains("Nothing else is on Main Board."))
 
         // The same board is read from both projects.
         fixture.advance(minutes: 2)
         #expect(fixture.call(.read, from: second)
-            == "This Mac\n#1 \"Fix the parser\", posted 2 min ago, expires in 5 min: Running swift test")
+            == "Main Board\n#1 \"Fix the parser\", posted 2 min ago, expires in 5 min: Running swift test")
         #expect(fixture.boards.messages(of: first.id).map(\.board.id) == [board.id])
 
-        #expect(fixture.call(.remove, from: first) == "Removed message #1 from This Mac.")
-        #expect(fixture.call(.read, from: second) == "This Mac\nNo messages.")
+        #expect(fixture.call(.remove, from: first) == "Removed message #1 from Main Board.")
+        #expect(fixture.call(.read, from: second) == "Main Board\nNo messages.")
         let gone = try #require(fixture.boards.board(board.id)?.gone.first)
         #expect(gone.end == .removed)
         #expect(gone.stood == 120)
@@ -151,7 +151,7 @@ final class BoardFixture {
 
         // Nobody has to sweep: the next call sees the board as it is now.
         fixture.advance(minutes: 2)
-        #expect(fixture.call(.read, from: second) == "This Mac\nNo messages.")
+        #expect(fixture.call(.read, from: second) == "Main Board\nNo messages.")
         let gone = try #require(fixture.boards.board(board.id)?.gone.first)
         #expect(gone.end == .expired)
         #expect(gone.stood == 300)
@@ -168,7 +168,7 @@ final class BoardFixture {
 
         _ = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: first)
         let answer = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: second)
-        #expect(answer.contains("Also on This Mac:\n#1 \"First\", posted just now, expires in 5 min: Running swift test"))
+        #expect(answer.contains("Also on Main Board:\n#1 \"First\", posted just now, expires in 5 min: Running swift test"))
         #expect(answer.contains("it was there first"))
     }
 
@@ -299,8 +299,8 @@ final class BoardFixture {
         #expect(own.name == "app")
         #expect(!own.isShared)
         #expect(fixture.call(.post, ["text": "swift test", "minutes": 5], from: session).contains("Say which board"))
-        #expect(fixture.call(.post, ["text": "swift test", "minutes": 5, "board": "this mac"], from: session)
-            .contains("Posted message #1 on This Mac"))
+        #expect(fixture.call(.post, ["text": "swift test", "minutes": 5, "board": "main board"], from: session)
+            .contains("Posted message #1 on Main Board"))
         #expect(fixture.call(.read, from: session).contains("app\nNo messages."))
     }
 
@@ -371,13 +371,13 @@ final class BoardFixture {
 
         fixture.advance(minutes: 30)
         let again = fixture.make(url: url)
-        #expect(again.boards.map(\.name) == ["This Mac"])
+        #expect(again.boards.map(\.name) == ["Main Board"])
         #expect(again.board(board.id)?.messages.map(\.text) == ["Port 8080 is taken", "Keep two cores free."])
         #expect(again.board(board.id)?.gone.map(\.end) == [.expired])
         #expect(again.boards(knownTo: session.id).map(\.id) == [board.id])
     }
 
-    @Test func theFirstBoardCannotBeDeletedAndKeepsFirstPlace() throws {
+    @Test func theFirstBoardCannotBeDeletedRenamedOrGivenANewPrompt() throws {
         let scratch = ScratchDirectory(prefix: "boards")
         let url = scratch.path("boards.json")
         let fixture = BoardFixture(url: url)
@@ -389,9 +389,12 @@ final class BoardFixture {
         #expect(fixture.boards.boards.map(\.id) == [main.id, other.id])
 
         fixture.boards.rename(main.id, to: "My Mac")
+        fixture.boards.setPrompt("Join the queue.", for: main.id)
+        fixture.boards.rename(other.id, to: "Port 9090")
         let again = fixture.make(url: url)
-        #expect(again.boards.map(\.name) == ["My Mac", "Port 8080"])
+        #expect(again.boards.map(\.name) == ["Main Board", "Port 9090"])
         #expect(again.mainBoard?.id == main.id)
+        #expect(again.mainBoard?.prompt == MessageBoardWords.mainPrompt)
 
         again.delete(other.id)
         #expect(again.boards.map(\.id) == [main.id])
@@ -448,13 +451,13 @@ final class BoardFixture {
         }
         let (port, mac) = (UUID(), UUID())
 
-        let kept = try saved(board(port, "Port 8080") + "," + board(mac, "This Mac"))
+        let kept = try saved(board(port, "Port 8080") + "," + board(mac, "Main Board"))
         #expect(kept.loadError == nil)
         #expect(kept.boards.map(\.id) == [mac, port])
         #expect(kept.mainBoard?.id == mac)
 
         let lost = try saved(board(port, "Port 8080"))
-        #expect(lost.boards.map(\.name) == ["This Mac", "Port 8080"])
+        #expect(lost.boards.map(\.name) == ["Main Board", "Port 8080"])
         #expect(lost.mainBoard?.isOff == false)
     }
 
@@ -494,12 +497,12 @@ final class BoardFixture {
     @Test func theNoteSaysWhatTurningTheFirstBoardOffLeavesUp() throws {
         let fixture = BoardFixture()
         var board = try #require(fixture.boards.mainBoard)
-        #expect(MessageBoardWords.turned(board) == "This Mac is on. New sessions will hear about it.")
+        #expect(MessageBoardWords.turned(board) == "Main Board is on. New sessions will hear about it.")
         board.isOff = true
-        #expect(MessageBoardWords.turned(board) == "This Mac is off. New sessions won't hear about it.")
+        #expect(MessageBoardWords.turned(board) == "Main Board is off. New sessions won't hear about it.")
         _ = board.post("Schema freeze.", by: .person, minutes: nil, now: fixture.clock)
         #expect(MessageBoardWords.turned(board)
-            == "This Mac is off. New sessions won't hear about it. The 1 message on it stays until it comes down.")
+            == "Main Board is off. New sessions won't hear about it. The 1 message on it stays until it comes down.")
         #expect(MessageBoardWords.staysWhileOff(2) == "Off for new sessions. These messages stay until they come down.")
         #expect(MessageBoardWords.expiredOnOwn(1) == "1 expired on its own")
         #expect(MessageBoardWords.expiredOnOwn(3) == "3 expired on their own")
@@ -519,7 +522,8 @@ final class BoardFixture {
         let fixture = BoardFixture(url: url)
         #expect(fixture.boards.loadError == nil)
         let board = try #require(fixture.boards.board(id))
-        #expect(board.prompt == MessageBoardWords.defaultPrompt(for: "This Mac"))
+        #expect(board.name == MessageBoardStore.firstBoardName)
+        #expect(board.prompt == MessageBoardWords.mainPrompt)
         #expect(board.includesSwarms == false)
         #expect(board.messages.isEmpty)
     }
@@ -549,7 +553,7 @@ final class BoardFixture {
     }
 
     @Test func aMessageKnowsHowMuchOfItsTimeIsLeft() throws {
-        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
+        var board = MessageBoard(name: "Main Board", places: [], createdAt: start)
         let message = try board.post("swift test", by: actor("First"), minutes: 10, now: start).get()
         #expect(message.shareLeft(now: start) == 1)
         #expect(message.shareLeft(now: start.addingTimeInterval(450)) == 0.25)
@@ -559,7 +563,7 @@ final class BoardFixture {
     }
 
     @Test func aMessageNoticedLateStillCameDownWhenItsTimeRanOut() throws {
-        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
+        var board = MessageBoard(name: "Main Board", places: [], createdAt: start)
         _ = board.post("swift test", by: actor("First"), minutes: 10, now: start)
         let cameDown = board.sweep(now: start.addingTimeInterval(3_600))
         #expect(cameDown)
@@ -569,7 +573,7 @@ final class BoardFixture {
     }
 
     @Test func messagesThatCameDownAreKeptForADay() {
-        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
+        var board = MessageBoard(name: "Main Board", places: [], createdAt: start)
         let session = actor("First")
         _ = board.post("swift test", by: session, minutes: 10, now: start)
         _ = board.remove(1, by: session, now: start.addingTimeInterval(60))
@@ -580,7 +584,7 @@ final class BoardFixture {
     }
 
     @Test func theWordsStayPlain() {
-        #expect(MessageBoardWords.inSentence("This Mac") == "this Mac")
+        #expect(MessageBoardWords.inSentence("Main Board") == "the main board")
         #expect(MessageBoardWords.inSentence("Staging database") == "the staging database")
         #expect(MessageBoardWords.inSentence("Docker stack") == "the Docker stack")
         #expect(MessageBoardWords.inSentence("The iOS simulator") == "the iOS simulator")
@@ -593,22 +597,22 @@ final class BoardFixture {
         #expect(MessageBoardWords.messages(0) == "No messages")
         #expect(MessageBoardWords.messages(2) == "2 messages")
         #expect(MessageBoardWords.list(["a", "b", "c"]) == "a, b and c")
-        #expect(MessageBoardWords.willKnow(["This Mac"], placeHasBoards: true) == "It will know about This Mac.")
+        #expect(MessageBoardWords.willKnow(["Main Board"], placeHasBoards: true) == "It will know about Main Board.")
     }
 
     @Test func aCallRowSaysWhatTheAgentDidOnTheBoard() throws {
         let read = try #require(MessageBoardToolCall(tool: ToolUse(
-            id: "1", name: "mcp__codestation-boards__board_read", input: #"{"board":"This Mac"}"#)))
-        #expect(read.argument == "Read This Mac")
-        #expect(read.outcome(of: "This Mac\nNo messages.") == "no messages")
-        #expect(read.outcome(of: "This Mac\n#1 You, posted just now, expires in 5 min: swift test") == "1 message")
-        #expect(read.outcome(of: "This Mac\nNo messages.\n\napp\nNo messages.") == nil)
+            id: "1", name: "mcp__codestation-boards__board_read", input: #"{"board":"Main Board"}"#)))
+        #expect(read.argument == "Read Main Board")
+        #expect(read.outcome(of: "Main Board\nNo messages.") == "no messages")
+        #expect(read.outcome(of: "Main Board\n#1 You, posted just now, expires in 5 min: swift test") == "1 message")
+        #expect(read.outcome(of: "Main Board\nNo messages.\n\napp\nNo messages.") == nil)
 
         let post = try #require(MessageBoardToolCall(tool: ToolUse(
             id: "2", name: "codestation-boards_board_post", input: #"{"text":"./mvnw verify","minutes":7}"#)))
         #expect(post.argument == "Post, ./mvnw verify, 7 min")
-        #expect(post.outcome(of: "Posted message #2 on This Mac.\n\nNothing else is on This Mac.") == nil)
-        #expect(post.outcome(of: "Posted message #2 on This Mac.\n\nAlso on This Mac:\n#1 \"First\", posted just now, expires in 5 min: swift test\n\nIf one of these") == "1 other message")
+        #expect(post.outcome(of: "Posted message #2 on Main Board.\n\nNothing else is on Main Board.") == nil)
+        #expect(post.outcome(of: "Posted message #2 on Main Board.\n\nAlso on Main Board:\n#1 \"First\", posted just now, expires in 5 min: swift test\n\nIf one of these") == "1 other message")
 
         let codex = try #require(MessageBoardToolCall(tool: ToolUse(
             id: "3", name: "MCP", input: "codestation-boards.board_remove")))

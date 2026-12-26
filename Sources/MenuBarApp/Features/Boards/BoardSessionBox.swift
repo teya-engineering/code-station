@@ -31,8 +31,7 @@ extension MessageBoardStore {
 }
 
 // The boards a new session will know about, in the New session sheet: a tick for each
-// board of the project or workspace, one switch to leave them all out, and the words the
-// session is sent.
+// board of the project or workspace, and one switch to leave them all out.
 struct BoardSessionBox: View {
     let boards: [MessageBoard]
     // What a board made just for this place is called here, such as "This project".
@@ -41,9 +40,6 @@ struct BoardSessionBox: View {
 
     @Environment(MessageBoardStore.self) private var store: MessageBoardStore?
     @Environment(ProjectStore.self) private var projects: ProjectStore?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var showsPrompt = false
 
     private static let switchedOff: Double = 0.4
 
@@ -74,22 +70,11 @@ struct BoardSessionBox: View {
             .opacity(pick.tells ? 1 : Self.switchedOff)
             .disabled(!pick.tells)
             .motion(Motion.control, value: pick.tells)
-
-            InlineLink(title: showsPrompt ? "Hide the prompt" : "Show the prompt",
-                       icon: showsPrompt ? "eye.slash" : "eye") {
-                // The rest of the sheet has to move with the box as it opens.
-                withAnimation(reduceMotion ? nil : Motion.reveal) { showsPrompt.toggle() }
-            }
-            if showsPrompt {
-                prompt
-                    .transition(.unfold(reduceMotion: reduceMotion))
-            }
         }
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface(cornerRadius: Radius.floating)
-        .motion(Motion.reveal, value: showsPrompt)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Message boards")
     }
@@ -127,30 +112,6 @@ struct BoardSessionBox: View {
             .font(Typography.data)
             .foregroundStyle(.secondary)
             .lineLimit(1)
-    }
-
-    private var prompt: some View {
-        let known = pick.known(of: boards)
-        return VStack(alignment: .leading, spacing: Space.sm) {
-            Text(known.isEmpty
-                 ? "Nothing is sent. The session won't know about any boards."
-                 : "The session gets this when it starts, along with the tools to read a board, post a message and remove it.")
-                .font(Typography.detail)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if !known.isEmpty {
-                Text(MessageBoardInstructions.systemPrompt(for: known, inSwarm: false))
-                    .font(Typography.code)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Space.lg)
-                    .padding(.vertical, Space.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: Radius.control))
-                    .accessibilityLabel("The prompt the session gets")
-            }
-        }
     }
 
     private func ticked(_ id: UUID) -> Binding<Bool> {

@@ -51,7 +51,9 @@ package final class MessageBoardStore {
         var seeded: Bool
     }
 
-    package static let firstBoardName = "This Mac"
+    nonisolated package static let firstBoardName = "Main Board"
+    // What the main board was called before, so a list saved without the main mark still finds it.
+    private static let formerFirstBoardName = "This Mac"
 
     package private(set) var boards: [MessageBoard] = []
     package private(set) var knowledge: [UUID: Knowledge] = [:]
@@ -85,19 +87,30 @@ package final class MessageBoardStore {
     }
 
     // Every Mac has one thing its sessions share from the start: itself. That board is
-    // always there and keeps first place. A list saved without one gets its shared board
+    // always there, keeps first place, and keeps the name and prompt the app gives it,
+    // since the person can change neither. A list saved without one gets its shared board
     // of that name marked, or a new one. True when anything changed.
     private func keepMainBoard() -> Bool {
+        var changed = false
         if let index = boards.firstIndex(where: \.isMain) {
-            guard index != 0 else { return false }
-            boards.insert(boards.remove(at: index), at: 0)
-            return true
+            if index != 0 {
+                boards.insert(boards.remove(at: index), at: 0)
+                changed = true
+            }
+        } else {
+            let names = [Self.firstBoardName, Self.formerFirstBoardName]
+            var main = boards.firstIndex { $0.isShared && names.contains($0.name) }.map { boards.remove(at: $0) }
+                ?? MessageBoard(name: Self.firstBoardName, places: [], createdAt: now())
+            main.isMain = true
+            boards.insert(main, at: 0)
+            changed = true
         }
-        var main = boards.firstIndex { $0.isShared && $0.name == Self.firstBoardName }.map { boards.remove(at: $0) }
-            ?? MessageBoard(name: Self.firstBoardName, places: [], createdAt: now())
-        main.isMain = true
-        boards.insert(main, at: 0)
-        return true
+        if boards[0].name != Self.firstBoardName || boards[0].prompt != MessageBoardWords.mainPrompt {
+            boards[0].name = Self.firstBoardName
+            boards[0].prompt = MessageBoardWords.mainPrompt
+            changed = true
+        }
+        return changed
     }
 
     // A place uses one board at most, so its sessions never have to pick between two.
@@ -300,14 +313,16 @@ package final class MessageBoardStore {
         save()
     }
 
+    // The main board keeps the name the app gives it.
     package func rename(_ boardID: UUID, to name: String) {
-        guard !name.isBlank else { return }
+        guard !name.isBlank, board(boardID)?.isMain == false else { return }
         update(boardID) { $0.name = String(name.trimmed.prefix(MessageBoard.nameLimit)) }
         save()
     }
 
+    // The main board keeps the prompt the app gives it.
     package func setPrompt(_ prompt: String, for boardID: UUID) {
-        guard !prompt.isBlank else { return }
+        guard !prompt.isBlank, board(boardID)?.isMain == false else { return }
         update(boardID) { $0.prompt = String(prompt.trimmed.prefix(MessageBoard.promptLimit)) }
         save()
     }
