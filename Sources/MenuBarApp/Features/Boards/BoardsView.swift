@@ -362,7 +362,8 @@ private struct BoardListRow: View {
     // MARK: Who it is for
 
     private var identity: some View {
-        let names = MessageBoardWords.list(board.places.compactMap(boards.name(of:)))
+        let places = board.places
+        let names = MessageBoardWords.list(places.compactMap(boards.name(of:)))
         return HStack(spacing: Space.lg) {
             BoardTile(side: BoardMetrics.listTile, tint: boards.tint(of: board, in: store))
                 .saturation(board.isOff ? 0 : 1)
@@ -379,7 +380,7 @@ private struct BoardListRow: View {
                 }
                 HStack(spacing: Space.sm) {
                     HStack(spacing: -Space.xs) {
-                        ForEach(board.places.prefix(4), id: \.self) { placeID in
+                        ForEach(places.prefix(4), id: \.self) { placeID in
                             PlaceTile(placeID: placeID, side: BoardMetrics.rowTile)
                         }
                     }

@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.shortcuts.discard(ShortcutScope(owner))
             self?.messageBoards.removed(owner)
         }
+        projects.onAdded = { [weak self] placeID in self?.messageBoards.added(placeID) }
         connectStats()
         connectSwarms()
         connectMessageBoards()

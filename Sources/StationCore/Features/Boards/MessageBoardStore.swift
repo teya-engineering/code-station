@@ -77,7 +77,10 @@ package final class MessageBoardStore {
         self.url = url
         self.now = now
         load()
-        if loadError == nil, keepMainBoard() { save() }
+        if loadError == nil {
+            let kept = keepMainBoard()
+            if keepOneBoardPerPlace() || kept { save() }
+        }
         scheduleSweep()
     }
 
@@ -97,6 +100,27 @@ package final class MessageBoardStore {
         return true
     }
 
+    // A place uses one board at most, so its sessions never have to pick between two.
+    // Boards saved before that rule keep the place on its own board first, then on the
+    // oldest shared one, and the main board last. True when anything changed.
+    private func keepOneBoardPerPlace() -> Bool {
+        let order = boards.indices.sorted { Self.rank(boards[$0]) < Self.rank(boards[$1]) }
+        var placed = Set<UUID>()
+        var changed = false
+        for index in order {
+            let kept = boards[index].places.filter { placed.insert($0).inserted }
+            if kept != boards[index].places {
+                boards[index].places = kept
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    private static func rank(_ board: MessageBoard) -> Int {
+        board.isMain ? 2 : board.isShared ? 1 : 0
+    }
+
     // MARK: - Reading
 
     package func board(_ id: UUID) -> MessageBoard? { boards.first { $0.id == id } }
@@ -114,13 +138,36 @@ package final class MessageBoardStore {
         return start.start
     }
 
-    // The boards a project or workspace is on, its own first.
-    package func boards(on placeID: UUID) -> [MessageBoard] {
-        boards.filter { $0.places.contains(placeID) }.sorted { ($0.owner == placeID ? 0 : 1) < ($1.owner == placeID ? 0 : 1) }
+    // The one board a project or workspace uses.
+    package func board(of placeID: UUID) -> MessageBoard? {
+        boards.filter { $0.places.contains(placeID) }.min { Self.rank($0) < Self.rank($1) }
     }
 
-    // The boards a new session of a project or workspace is told about: the ones it is
-    // on, without any that is turned off.
+    package func uses(_ placeID: UUID, _ board: MessageBoard) -> Bool {
+        self.board(of: placeID)?.id == board.id
+    }
+
+    // The boards a project or workspace is on. There is never more than one.
+    package func boards(on placeID: UUID) -> [MessageBoard] {
+        board(of: placeID).map { [$0] } ?? []
+    }
+
+    // The board a place was added to by name, which is what an undo puts it back on.
+    package func placement(of placeID: UUID) -> UUID? {
+        boards.first { $0.places.contains(placeID) }?.id
+    }
+
+    package func restorePlacement(of placeID: UUID, to boardID: UUID?) {
+        if let boardID, board(boardID) != nil {
+            setPlace(placeID, on: true, for: boardID)
+            return
+        }
+        for index in boards.indices { boards[index].places.removeAll { $0 == placeID } }
+        save()
+    }
+
+    // The boards a new session of a project or workspace is told about: the one it is
+    // on, unless that is turned off.
     package func boardsTold(in placeID: UUID) -> [MessageBoard] {
         boards(on: placeID).filter { !$0.isOff }
     }
@@ -206,7 +253,9 @@ package final class MessageBoardStore {
 
     @discardableResult
     package func createShared(name: String, places: [UUID], prompt: String? = nil) -> MessageBoard {
-        let board = MessageBoard(name: String(name.trimmed.prefix(MessageBoard.nameLimit)), places: places.uniqued(),
+        let places = places.uniqued()
+        for index in boards.indices { boards[index].places.removeAll(where: places.contains) }
+        let board = MessageBoard(name: String(name.trimmed.prefix(MessageBoard.nameLimit)), places: places,
                                  prompt: prompt, createdAt: now())
         boards.append(board)
         save()
@@ -217,11 +266,11 @@ package final class MessageBoardStore {
     @discardableResult
     package func turnOnOwnBoard(for placeID: UUID) -> MessageBoard? {
         guard let placeName = name(of: placeID) else { return nil }
-        if let index = boards.firstIndex(where: { $0.owner == placeID }) {
-            if !boards[index].places.contains(placeID) { boards[index].places.append(placeID) }
-            save()
-            return boards[index]
+        if let own = ownBoard(of: placeID) {
+            setPlace(placeID, on: true, for: own.id)
+            return board(own.id)
         }
+        for index in boards.indices { boards[index].places.removeAll { $0 == placeID } }
         let board = MessageBoard(name: placeName, owner: placeID, places: [placeID],
                                  prompt: MessageBoardWords.ownPrompt(for: placeName), createdAt: now())
         boards.append(board)
@@ -229,9 +278,16 @@ package final class MessageBoardStore {
         return board
     }
 
-    // Tells new sessions of a place about a board, or stops telling them. Sessions that
-    // already know keep knowing: what an agent was told cannot be taken back.
+    // Tells new sessions of a place about a board, or stops telling them. A place uses one
+    // board, so joining one takes it off the board it was on. Sessions that already know
+    // keep knowing: what an agent was told cannot be taken back.
     package func setPlace(_ placeID: UUID, on: Bool, for boardID: UUID) {
+        guard board(boardID) != nil else { return }
+        if on {
+            for index in boards.indices where boards[index].id != boardID {
+                boards[index].places.removeAll { $0 == placeID }
+            }
+        }
         update(boardID) { board in
             if on {
                 if !board.places.contains(placeID) { board.places.append(placeID) }
@@ -286,9 +342,17 @@ package final class MessageBoardStore {
         save()
     }
 
+    // A new project, task or workspace starts on the main board, so its sessions share
+    // the Mac with the others from the first one. The person can move it or take it off.
+    package func added(_ placeID: UUID) {
+        guard let main = mainBoard, board(of: placeID) == nil else { return }
+        setPlace(placeID, on: true, for: main.id)
+    }
+
     // Puts back a board the person has just deleted.
     package func restore(_ board: MessageBoard) {
         guard self.board(board.id) == nil else { return }
+        for index in boards.indices { boards[index].places.removeAll(where: board.places.contains) }
         boards.append(board)
         save()
         scheduleSweep()

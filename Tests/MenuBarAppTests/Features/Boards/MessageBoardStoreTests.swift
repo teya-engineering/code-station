@@ -227,12 +227,74 @@ final class BoardFixture {
         #expect(fixture.boards.board(board.id)?.gone.map(\.id) == [2])
     }
 
+    @Test func aNewProjectOrWorkspaceStartsOnTheFirstBoard() throws {
+        let fixture = BoardFixture()
+        fixture.store.onAdded = { [boards = fixture.boards!] in boards.added($0) }
+        let main = try #require(fixture.boards.mainBoard)
+        let app = try fixture.project("app")
+        #expect(fixture.boards.boardsTold(in: app.id).map(\.id) == [main.id])
+
+        let workspace = try #require(fixture.store.addWorkspace(name: "Both", projectIDs: [app.id], leadProjectID: app.id))
+        #expect(fixture.boards.boardsTold(in: workspace.id).map(\.id) == [main.id])
+
+        // A project put on another board uses only that one.
+        let port = fixture.boards.createShared(name: "Port 8080", places: [app.id])
+        #expect(fixture.boards.boardsTold(in: app.id).map(\.id) == [port.id])
+        #expect(fixture.boards.board(main.id)?.places == [workspace.id])
+
+        // A place that is already on a board stays where it is.
+        fixture.boards.added(app.id)
+        #expect(fixture.boards.boardsTold(in: app.id).map(\.id) == [port.id])
+    }
+
+    @Test func aProjectJoiningABoardLeavesTheOneItWasOnAndAnUndoPutsItBack() throws {
+        let fixture = BoardFixture()
+        let app = try fixture.project("app")
+        let mac = try fixture.mac(for: app)
+        let before = fixture.boards.placement(of: app.id)
+
+        let own = try #require(fixture.boards.turnOnOwnBoard(for: app.id))
+        #expect(fixture.boards.board(mac.id)?.places.isEmpty == true)
+        #expect(fixture.boards.boards(on: app.id).map(\.id) == [own.id])
+
+        let port = fixture.boards.createShared(name: "Port 8080", places: [app.id])
+        #expect(fixture.boards.board(own.id)?.places.isEmpty == true)
+        #expect(fixture.boards.boards(on: app.id).map(\.id) == [port.id])
+
+        fixture.boards.restorePlacement(of: app.id, to: before)
+        #expect(fixture.boards.boards(on: app.id).map(\.id) == [mac.id])
+        #expect(fixture.boards.board(port.id)?.places.isEmpty == true)
+    }
+
+    @Test func aSavedProjectOnTwoBoardsKeepsTheMoreSpecificOne() throws {
+        let scratch = ScratchDirectory(prefix: "boards")
+        let fixture = BoardFixture()
+        let (mac, port, app) = (UUID(), UUID(), UUID())
+        func board(_ id: UUID, _ name: String, main: Bool) -> String {
+            """
+            {"id":"\(id.uuidString)","name":"\(name)","places":["\(app.uuidString)"],"prompt":"p","includesSwarms":true,
+             "isMain":\(main),"messages":[],"nextNumber":1,"gone":[],"createdAt":"2026-12-26T09:47:04Z"}
+            """
+        }
+        let url = scratch.path("boards.json")
+        let json = "{\"boards\":[\(board(mac, "This Mac", main: true)),\(board(port, "Port 8080", main: false))],"
+            + "\"knowledge\":{},\"seeded\":true}"
+        try Data(json.utf8).write(to: url)
+
+        let boards = fixture.make(url: url)
+        #expect(boards.board(mac)?.places.isEmpty == true)
+        #expect(boards.board(port)?.places == [app])
+    }
+
     @Test func aSessionWithTwoBoardsHasToSayWhichOneItMeans() throws {
         let fixture = BoardFixture()
         let app = try fixture.project("app")
         _ = try fixture.mac(for: app)
-        let own = try #require(fixture.boards.turnOnOwnBoard(for: app.id))
         let session = try fixture.session(in: app, title: "First")
+        _ = fixture.boards.launch(for: session.id)
+        // A session that already knew one board keeps it when told about the next.
+        let own = try #require(fixture.boards.turnOnOwnBoard(for: app.id))
+        fixture.boards.tellNow([session.id])
 
         #expect(own.name == "app")
         #expect(!own.isShared)

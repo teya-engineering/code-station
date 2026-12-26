@@ -145,8 +145,9 @@ struct BoardRail: View {
         [.heading("Add to \(board.name)")]
             + candidates.map { place in
                 let sessions = store.userSessions.count { $0.containerID == place.id }
-                return .item(place.name, projectTint: place.tint,
-                             detail: sessions == 1 ? "1 session" : "\(sessions) sessions") {
+                let leaves = boards.board(of: place.id).map { "leaves \($0.name)" }
+                let detail = [sessions == 1 ? "1 session" : "\(sessions) sessions", leaves].compactMap { $0 }
+                return .item(place.name, projectTint: place.tint, detail: detail.joined(separator: ", ")) {
                     add(place.id, name: place.name)
                 }
             }
@@ -154,11 +155,11 @@ struct BoardRail: View {
     }
 
     private func add(_ placeID: UUID, name: String) {
-        let before = board
+        let before = boards.placement(of: placeID)
         boards.setPlace(placeID, on: true, for: board.id)
         note.show("New sessions in \(name) will know about \(board.name).", icon: "plus",
                   action: HeaderNote.Action(title: "Undo") { [boards, note] in
-                      boards.setPlace(placeID, on: false, for: before.id)
+                      boards.restorePlacement(of: placeID, to: before)
                       note.dismiss()
                   },
                   staysFor: .seconds(5))

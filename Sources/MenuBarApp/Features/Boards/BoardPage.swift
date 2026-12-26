@@ -91,10 +91,11 @@ struct BoardPage: View {
 
     // Who the board reaches, as a button that leads to the card where that is changed.
     private func reachPill(_ board: MessageBoard) -> some View {
-        Button { show("members") } label: {
+        let places = board.places
+        return Button { show("members") } label: {
             HStack(spacing: Space.sm) {
                 HStack(spacing: -Space.xs) {
-                    ForEach(board.places.prefix(4), id: \.self) { placeID in
+                    ForEach(places.prefix(4), id: \.self) { placeID in
                         PlaceTile(placeID: placeID, side: BoardMetrics.rowTile)
                     }
                 }
@@ -106,11 +107,11 @@ struct BoardPage: View {
             .frame(height: ControlHeight.md)
             .cardSurface(cornerRadius: Radius.control)
             .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-            .motion(Motion.control, value: board.places)
+            .motion(Motion.control, value: places)
         }
         .buttonStyle(.plain)
         .hoverLift(amount: Motion.smallLift)
-        .appTooltip(MessageBoardWords.list(board.places.compactMap(boards.name(of:))))
+        .appTooltip(MessageBoardWords.list(places.compactMap(boards.name(of:))))
         .accessibilityLabel("\(MessageBoardWords.reach(board, ownerName: boards.ownerName(of: board))). Show who uses this board")
     }
 

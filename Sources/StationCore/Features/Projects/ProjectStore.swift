@@ -118,6 +118,9 @@ package final class ProjectStore {
     // is keyed to it can go at the same time. A running terminal is the reason this
     // exists: the store owns none of that and should not have to know it is there.
     @ObservationIgnored package var onRemoved: ((RemovedOwner) -> Void)?
+    // Told when a project, task or workspace joins the app, so whatever starts out with
+    // every place, such as the main message board, can take it in.
+    @ObservationIgnored package var onAdded: ((UUID) -> Void)?
     // Told about a session once its removal is certain but before its transcript is
     // deleted, so Stats can keep what it counted when the person asked it to.
     @ObservationIgnored package var onSessionLeaving: ((ChatSession) -> Void)?
@@ -729,6 +732,7 @@ package final class ProjectStore {
         projects.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         selectedProjectID = project.id
         saveIndex()
+        onAdded?(project.id)
         return project
     }
 
@@ -801,12 +805,14 @@ package final class ProjectStore {
         projects.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         selectedProjectID = project.id
         markIndexDirty()
-        return saveOrRollBack(project, failure: "The task could not be saved.") {
+        let saved = saveOrRollBack(project, failure: "The task could not be saved.") {
             projects.removeAll { $0.id == project.id }
             selectedProjectID = previousProjectID
             navigation.savedProjectID = previousProjectID
             try? FileManager.default.removeItem(at: directory)
         }
+        if case .success = saved { onAdded?(project.id) }
+        return saved
     }
 
     // The prompt can be reworked between runs; the folder and sessions stay.
@@ -951,6 +957,7 @@ package final class ProjectStore {
                                          emptySince: now)
         workspaces.append(workspace)
         workspaces.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        onAdded?(workspace.id)
 
         return workspace
     }

@@ -189,16 +189,27 @@ private struct NewBoardForm: View {
 
     private func placeRow(_ place: Place) -> some View {
         let isOn = picked.contains(place.id)
+        // A place uses one board, so ticking it takes it off the one it uses now.
+        let leaves = isOn ? boards.board(of: place.id)?.name : nil
         return Button {
             if isOn { picked.remove(place.id) } else { picked.insert(place.id) }
             placeMissing = false
         } label: {
             HStack(spacing: Space.md) {
                 PlaceTile(placeID: place.id, side: BoardMetrics.rowTile)
-                Text(place.name)
-                    .font(Typography.detail.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(place.name)
+                        .font(Typography.detail.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let leaves {
+                        Text("Leaves \(leaves)")
+                            .font(Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .transition(.fadeIn)
+                    }
+                }
                 Spacer(minLength: Space.sm)
                 CheckboxMark(isOn: isOn)
             }
@@ -213,7 +224,7 @@ private struct NewBoardForm: View {
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.control)
-        .accessibilityLabel(place.name)
+        .accessibilityLabel(leaves.map { "\(place.name), leaves \($0)" } ?? place.name)
         .accessibilityValue(isOn ? "Ticked" : "Not ticked")
     }
 

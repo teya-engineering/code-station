@@ -32,9 +32,9 @@ struct BoardsRailCard: View {
     private var rows: [Row] {
         let own = boards.ownBoard(of: placeID)
         let first = Row(id: "own", board: own, name: own?.name ?? placeName, own: true,
-                        on: own?.places.contains(placeID) == true)
+                        on: own.map { boards.uses(placeID, $0) } == true)
         return [first] + boards.sharedBoards.map {
-            Row(id: $0.id.uuidString, board: $0, name: $0.name, own: false, on: $0.places.contains(placeID))
+            Row(id: $0.id.uuidString, board: $0, name: $0.name, own: false, on: boards.uses(placeID, $0))
         }
     }
 
@@ -110,7 +110,7 @@ struct BoardsRailCard: View {
     private var list: some View {
         let untold = boards.untold(in: placeID)
         return VStack(alignment: .leading, spacing: Space.lg) {
-            Text("New sessions in this \(kind) will know about these boards.")
+            Text("New sessions in this \(kind) will know about the board that's on. A \(kind) uses one board at a time.")
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -238,40 +238,43 @@ struct BoardsRailCard: View {
     // MARK: - Actions
 
     private func set(_ on: Bool, for row: Row) {
+        let before = boards.board(of: placeID)
         if row.own, on {
             boards.turnOnOwnBoard(for: placeID)
         } else if let board = row.board {
             boards.setPlace(placeID, on: on, for: board.id)
         }
-        note.show(on ? "New sessions in \(placeName) will know about \(row.name)."
-                     : "New sessions in \(placeName) won't hear about \(row.name). Sessions that are already open still know about it.",
+        let after = boards.board(of: placeID)
+        let instead = on ? before.map { " instead of \($0.name)" } ?? ""
+                         : after.map { " They'll know about \($0.name) instead." } ?? ""
+        note.show(on ? "New sessions in \(placeName) will know about \(row.name)\(instead)."
+                     : "New sessions in \(placeName) won't hear about \(row.name).\(instead) Sessions that are already open still know about it.",
                   icon: on ? "checkmark" : "minus", staysFor: .seconds(4))
     }
 
     private func turnOnOwn() {
         let existed = boards.ownBoard(of: placeID) != nil
+        let before = boards.placement(of: placeID)
         guard let board = boards.turnOnOwnBoard(for: placeID) else { return }
         washes += 1
         note.show(existed ? "New sessions in \(placeName) will know about \(board.name)."
                           : "Board created. New sessions in \(placeName) will know about it.",
                   icon: "checkmark",
                   action: HeaderNote.Action(title: "Undo") { [boards, note, placeID] in
-                      if existed {
-                          boards.setPlace(placeID, on: false, for: board.id)
-                      } else {
-                          boards.delete(board.id)
-                      }
+                      boards.restorePlacement(of: placeID, to: before)
+                      if !existed { boards.delete(board.id) }
                       note.dismiss()
                   },
                   staysFor: .seconds(5))
     }
 
     private func join(_ board: MessageBoard) {
+        let before = boards.placement(of: placeID)
         boards.setPlace(placeID, on: true, for: board.id)
         washes += 1
         note.show("Added \(placeName) to \(board.name). New sessions here will know about it.", icon: "checkmark",
                   action: HeaderNote.Action(title: "Undo") { [boards, note, placeID] in
-                      boards.setPlace(placeID, on: false, for: board.id)
+                      boards.restorePlacement(of: placeID, to: before)
                       note.dismiss()
                   },
                   staysFor: .seconds(5))

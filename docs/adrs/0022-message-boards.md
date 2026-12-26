@@ -8,6 +8,10 @@ Every session runs on the same Mac. Two full test suites or two big builds at th
 
 **A message board is a list of messages, and every message an agent posts expires.** A session about to start a heavy job reads the board. If another session says it is using what the board covers, it waits. Otherwise it posts what it is about to run and how long that should take, with a minute or two to spare, and removes the message when the job ends. A message whose time runs out comes down by itself. A session that forgets, or whose process dies, holds the others up for no longer than the time it asked for. A board can be shared by several projects and workspaces, or belong to one. The app starts with one shared board, This Mac.
 
+**A project or workspace uses one board at a time.** Its sessions are told about that board and no other, so an agent never has to guess which board covers a job. Adding a project to a board takes it off the board it was on. A board saved before this rule keeps the project on its own board first, then on the oldest shared one, and This Mac last.
+
+**A new project, task or workspace starts on This Mac.** Every session on the Mac shares the Mac, so a new place is put on the main board as soon as it is made, and its sessions can use the board from the first one. The person can move it to another board or take it off. Projects that were there before this keep the boards they had.
+
 **This Mac is always there. It can be turned off, not deleted.** Every Mac has heavy jobs, so there is always one board for them, and the person never has to make it again. Turning it off means new sessions are not told about it. Nothing comes down: the messages on it stay until they expire or are removed, and a session that already knows the board keeps it and can still post, since what an agent has been told cannot be taken back. Turning it on again tells the sessions that start from then on.
 
 **There is no queue.** A session that finds the board in use waits inside its own turn: it does other work or sleeps, then reads the board again. The message tells it when the wait will be over at the latest. Nobody is given a place in line, so whoever reads the board first after a message comes down goes next. That is fair enough for a handful of sessions on one Mac, and it keeps the app out of the business of starting and ordering turns.
@@ -41,5 +45,7 @@ Every session runs on the same Mac. Two full test suites or two big builds at th
 - A job that outlives its message runs unannounced until its session gives the message more time.
 - The app does not measure CPU or memory. "In use" means a session said so.
 - Telling an open session about a board waits for its next turn.
+- Two boards can no longer cover different things for one project. A project that needs that has to use one board for both.
+- A session that was open before its project moved to another board still knows the old one, and can be told about the new one as well.
 - While This Mac is off, the sessions that knew it before still use it, so it can keep getting messages.
 - Message boards take the one colour of the project wheel that projects no longer use, so a board is never mistaken for a project.
