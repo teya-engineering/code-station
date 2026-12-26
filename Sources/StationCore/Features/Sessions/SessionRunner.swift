@@ -149,6 +149,10 @@ package final class SessionRunner {
     // How long a CLI that reported a failed turn gets to exit on its own before its
     // process group is ended for it.
     @ObservationIgnored private let failedExitGrace: Duration
+    // How long a Claude Code turn keeps its input open after a result that a steer should
+    // follow. The CLI opens that next turn within milliseconds, so this only needs to
+    // cover a busy machine.
+    @ObservationIgnored private let followOnGrace: Duration
     // Nothing on screen shows the timer, so it is kept out of the record and unobserved,
     // the same as the Codex context refreshes.
     @ObservationIgnored private var waitWatchdogs: [UUID: Task<Void, Never>] = [:]
@@ -194,6 +198,7 @@ package final class SessionRunner {
          taskRefreshInterval: Duration = .seconds(5),
          waitingStaleAfter: TimeInterval = 10 * 60,
          failedExitGrace: Duration = .seconds(5),
+         followOnGrace: Duration = .seconds(5),
          memoryLimit: (() -> UInt64)? = nil,
          automaticRecapsEnabled: (() -> Bool)? = nil,
          automaticTitlesEnabled: (() -> Bool)? = nil,
@@ -215,6 +220,7 @@ package final class SessionRunner {
         self.taskRefreshInterval = taskRefreshInterval
         self.waitingStaleAfter = waitingStaleAfter
         self.failedExitGrace = failedExitGrace
+        self.followOnGrace = followOnGrace
         self.memoryLimit = memoryLimit ?? { Preferences.sessionMemoryLimit.read(in: preferences).bytes() }
         self.midTurnPromptDelivery = midTurnPromptDelivery
             ?? { Preferences.midTurnPromptDelivery.read(in: preferences) }
@@ -1079,6 +1085,7 @@ package final class SessionRunner {
             requestID = id
         } else {
             guard Self.userMessageLine(text).map(turn.write) ?? false else { return false }
+            turn.steeredSinceToolResult = true
             // Claude Code sends no reply to a steer, so the prompt is tracked under a
             // number of the turn's own until the agent is seen to move again.
             requestID = turn.nextLocalSteerID
@@ -2182,6 +2189,13 @@ package final class SessionRunner {
             }
             switch event {
             case .initialized(let claudeSessionID):
+                // The turn a steer was waiting for has begun, so it runs like any other:
+                // it can stall, and it owes a result of its own.
+                if let wait = turn.followOnWait {
+                    wait.cancel()
+                    turn.followOnWait = nil
+                    turn.receivedCompletion = false
+                }
                 // Saved right away, before the turn can fail: this id is what resuming
                 // needs, so losing it would strand the conversation. A stop already on its
                 // way is the exception. The process is about to be killed, so the
@@ -2333,6 +2347,7 @@ package final class SessionRunner {
                 }
 
             case .toolResult(let id, let output, let isError, let exitCode):
+                turn.steeredSinceToolResult = false
                 records[sessionID]?.runningTools.removeAll { $0.id == id }
                 var command = ""
                 var toolName = ""
@@ -2588,6 +2603,17 @@ package final class SessionRunner {
                     injectQueued(sessionID)
                     continue
                 }
+                // A steer sent while the model was only writing, with no tool result since,
+                // missed this turn. Claude Code runs it as a turn of its own straight after
+                // this result, and closing the input now would leave that turn unable to
+                // take another steer or to be held open for its background tasks.
+                if turn.agent == .claudeCode, turn.connection == nil, !isError,
+                   turn.summary == nil, turn.steeredSinceToolResult, !turn.endingWait {
+                    turn.steeredSinceToolResult = false
+                    SessionLog.note("holding input open for the turn a steer starts", session: sessionID)
+                    awaitFollowOn(turn, sessionID: sessionID)
+                    continue
+                }
                 // Nothing more is coming, and the CLI keeps its input stream open waiting
                 // for another message, so this is where the turn is let go.
                 records[sessionID]?.hasFinishedResponse = !isError
@@ -2600,6 +2626,23 @@ package final class SessionRunner {
         if turn.stopRequested {
             records[sessionID]?.asked = []
             setState(.stopping, for: sessionID)
+        }
+    }
+
+    // When no turn follows in time, the steer was taken into the one that just ended after
+    // all, and the turn is let go the way any other ends.
+    private func awaitFollowOn(_ turn: Turn, sessionID: UUID) {
+        let token = turn.token
+        let grace = followOnGrace
+        turn.followOnWait = Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled, let self, let turn = self.turn(sessionID, token),
+                  turn.followOnWait != nil, !turn.stopRequested else { return }
+            turn.followOnWait = nil
+            SessionLog.note("no turn followed the steer", session: sessionID)
+            self.records[sessionID]?.hasFinishedResponse = true
+            self.endHold(turn, sessionID: sessionID)
+            turn.closeInput()
         }
     }
 
@@ -3212,6 +3255,8 @@ package final class SessionRunner {
         endHold(turn, sessionID: sessionID)
 
         turn.memoryGuard?.stop()
+        turn.followOnWait?.cancel()
+        turn.followOnWait = nil
         turn.taskRefresh?.cancel()
         turn.taskRefresh = nil
         turn.stallWatchdog?.cancel()
@@ -3333,6 +3378,11 @@ package final class SessionRunner {
         // are numbered below zero here and judged by whether the agent moved afterwards.
         package var steersInFlight: [Int: SteerInFlight] = [:]
         package var nextLocalSteerID = -1
+        // Whether a prompt was steered in after the CLI last handed a tool result to the
+        // model. Claude Code only takes a steer into the running turn at that point.
+        package var steeredSinceToolResult = false
+        // Runs from a result that a steer's own turn should follow until that turn opens.
+        package var followOnWait: Task<Void, Never>?
         package var endingWait = false
         // Whether this turn replaced the conversation with a summary, which is what makes
         // the last reading of the window no longer describe anything.

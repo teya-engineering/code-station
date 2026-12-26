@@ -183,6 +183,76 @@ struct SteerTests {
         #expect(await waitUntil { !runner.state(id).isBusy })
     }
 
+    // A steer that lands while Claude is only writing misses the turn: Claude Code ends it
+    // with a result, then runs the steer as a turn of its own on the same process.
+    @Test func theTurnASteerStartsCanBeSteeredToo() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: """
+        printf '%s\\n' '{"type":"system","subtype":"init","session_id":"follow-on"}'
+        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Working on it"}]}}'
+        exec 3<&0
+        cat <&3 > "$folder/stdin.txt" &
+        until grep -q "Move it" "$folder/stdin.txt" 2>/dev/null; do sleep 0.05; done
+        printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"First answer","num_turns":1}'
+        printf '%s\\n' '{"type":"system","subtype":"init","session_id":"follow-on"}'
+        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Moving it"}]}}'
+        wait_for "$folder/finish"
+        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Docs too"}]}}'
+        printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Moved","num_turns":1}'
+        wait
+        """, followOnGrace: .milliseconds(300))
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        let runner = harness.runner
+        let store = harness.store
+
+        runner.send("Start the work", sessionID: id)
+        #expect(await waitUntil {
+            store.transcript(of: id).contains { $0.role == .assistant && $0.text.contains("Working") }
+        })
+        runner.send("Move it", sessionID: id)
+        try #require(await waitUntil {
+            store.transcript(of: id).contains { $0.role == .assistant && $0.text.contains("Moving") }
+        })
+
+        #expect(runner.state(id).isBusy)
+        #expect(runner.canSteer(id))
+        runner.send("And the docs", sessionID: id)
+        let stdin = harness.scratch.path("stdin.txt")
+        #expect(await waitUntil {
+            (try? String(contentsOf: stdin, encoding: .utf8))?.contains("And the docs") == true
+        })
+
+        // No turn follows the last steer, so the input closes once the grace runs out.
+        try Data().write(to: harness.scratch.path("finish"))
+        #expect(await waitUntil { !runner.state(id).isBusy })
+        #expect(runner.queued(id).isEmpty)
+    }
+
+    // A steer taken in at a tool result is part of the turn, so its result ends the turn.
+    @Test func aSteerFoldedInAtAToolResultEndsWithTheTurn() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: """
+        printf '%s\\n' '{"type":"system","subtype":"init","session_id":"folded"}'
+        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sleep 1"}}]}}'
+        exec 3<&0
+        cat <&3 > "$folder/stdin.txt" &
+        until grep -q "Move it" "$folder/stdin.txt" 2>/dev/null; do sleep 0.05; done
+        printf '%s\\n' '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}'
+        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Done both"}]}}'
+        printf '%s\\n' '{"type":"result","subtype":"success","is_error":false,"result":"Done both","num_turns":1}'
+        wait
+        """, followOnGrace: .seconds(30))
+        defer { harness.tearDown() }
+        let id = harness.session.id
+        let runner = harness.runner
+
+        runner.send("Start the work", sessionID: id)
+        try #require(await waitUntil { runner.canSteer(id) })
+        runner.send("Move it", sessionID: id)
+
+        // Well inside the grace, which only a held-open input would wait out.
+        #expect(await waitUntil(timeout: .seconds(10)) { !runner.state(id).isBusy })
+    }
+
     @Test func copilotKeepsTheQueue() throws {
         #expect(AgentKind.copilot.canSteer == false)
         #expect(AgentKind.claudeCode.canSteer)
