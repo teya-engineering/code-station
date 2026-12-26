@@ -5,6 +5,9 @@ import StationCore
 // from here, in the folder the page is about. Prompts are listed too, so the page shows
 // everything the sessions here will offer, but they stay greyed out: a prompt is text put
 // into a session's message box, and a page with no session open has no box to put it in.
+//
+// Dragging a row sorts the shortcuts for this page's project, workspace or task, and every
+// session there follows that order until it is sorted on its own.
 struct ShortcutsCard: View {
     struct Entry: Identifiable {
         let shortcut: Shortcut
@@ -18,10 +21,16 @@ struct ShortcutsCard: View {
 
     let entries: [Entry]
     let scope: ShortcutScope
+    // The project, workspace or task the page is about, as the order note names it.
+    let ownerName: String
     let onNew: () -> Void
     let onEdit: (Shortcut) -> Void
 
     @Environment(ShortcutStore.self) private var shortcuts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var reorder = LiveReorder()
+
+    static let rowGap = Space.xxs
 
     private var commands: [Entry] { entries.filter { $0.shortcut.kind == .command } }
     private var prompts: [Entry] { entries.filter { $0.shortcut.kind == .prompt } }
@@ -42,27 +51,85 @@ struct ShortcutsCard: View {
                         .transition(.fadeIn)
                 }
                 if !commands.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        ForEach(commands) { entry in
-                            ShortcutsCardRow(entry: entry, scope: scope, onEdit: onEdit)
-                                .transition(.fold)
-                        }
+                    VStack(alignment: .leading, spacing: Self.rowGap) {
+                        rows(commands)
                     }
                 }
                 if !prompts.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        ForEach(prompts) { entry in
-                            ShortcutsCardRow(entry: entry, scope: scope, onEdit: onEdit)
-                                .transition(.fold)
-                        }
+                    VStack(alignment: .leading, spacing: Self.rowGap) {
+                        rows(prompts)
                         promptNote
                     }
                     .transition(.fadeIn)
+                }
+                if entries.count > 1 {
+                    orderNote
                 }
                 newRow
             }
             .motion(Motion.reveal, value: entries.map(\.id))
         }
+    }
+
+    private func rows(_ group: [Entry]) -> some View {
+        let ids = group.map(\.id)
+        return ForEach(group) { entry in
+            ShortcutsCardRow(entry: entry, scope: scope, onEdit: onEdit,
+                             ids: ids, reorder: $reorder) { id, position in
+                move(id, to: position, among: ids)
+            }
+            .transition(.fold)
+        }
+    }
+
+    // A row is dragged within its own group, commands or prompts, but the order is one
+    // list over both, so the drop is turned into a place in the whole list.
+    private func move(_ id: Shortcut.ID, to position: Int, among group: [Shortcut.ID]) {
+        let all = entries.map(\.id)
+        let others = group.filter { $0 != id }
+        let rest = all.filter { $0 != id }
+        let target: Int
+        if position < others.count, let index = rest.firstIndex(of: others[position]) {
+            target = index
+        } else if let last = others.last, let index = rest.firstIndex(of: last) {
+            target = index + 1
+        } else {
+            return
+        }
+        shortcuts.move(id, to: target, in: all, for: scope)
+    }
+
+    // Says whose order the list is in, and how to go back to the one in Settings.
+    private var orderNote: some View {
+        let own = shortcuts.hasOwnOrder(scope)
+        return HStack(spacing: Space.sm) {
+            if own {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Theme.dotOnText)
+                    .accessibilityHidden(true)
+                Text("Sorted for \(ownerName)")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: Space.sm)
+                InlineLink(title: "Reset", size: Typography.Size.caption) {
+                    withAnimation(reduceMotion ? nil : Motion.control) {
+                        _ = shortcuts.resetOrder(for: scope)
+                    }
+                }
+                .appTooltip("Go back to the order in Settings")
+            } else {
+                Image(systemName: "arrow.up.arrow.down")
+                    .accessibilityHidden(true)
+                Text("In the order set in Settings. Drag to sort them for \(ownerName).")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+        }
+        .font(Typography.caption)
+        .foregroundStyle(.secondary)
+        .id(own)
+        .transition(.fadeIn)
+        .motion(Motion.reveal, value: own)
     }
 
     private var promptNote: some View {
@@ -107,6 +174,9 @@ private struct ShortcutsCardRow: View {
     let entry: ShortcutsCard.Entry
     let scope: ShortcutScope
     let onEdit: (Shortcut) -> Void
+    let ids: [Shortcut.ID]
+    @Binding var reorder: LiveReorder
+    let onDrop: (Shortcut.ID, Int) -> Void
 
     @Environment(ShortcutStore.self) private var shortcuts
 
@@ -138,11 +208,15 @@ private struct ShortcutsCardRow: View {
         .background(RoundedRectangle(cornerRadius: Radius.control)
             .fill(showsOutput ? Theme.field : .clear))
         .contentShape(RoundedRectangle(cornerRadius: Radius.control))
-        .onTapGesture { if !isPrompt && started { shortcuts.showOutput(entry.run, for: scope) } }
+        .onTapGesture {
+            if !isPrompt && started && !reorder.isDragging { shortcuts.showOutput(entry.run, for: scope) }
+        }
         .hoverFill(cornerRadius: Radius.control, active: !isPrompt && started)
         .appContextMenu { menu }
         .motion(Motion.control, value: showsOutput)
         .appTooltip(tooltip)
+        .liveReorder(entry.id, in: ids, spacing: ShortcutsCard.rowGap, enabled: ids.count > 1,
+                     cornerRadius: Radius.control, state: $reorder, onDrop: onDrop)
         .padding(.horizontal, -Space.sm)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(shortcut.name)

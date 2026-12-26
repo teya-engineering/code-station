@@ -329,24 +329,37 @@ struct SessionRunButton: View {
 
     private enum OrderSource: Equatable {
         case standard
-        case project
+        case container
         case session
+    }
+
+    // The project or workspace the session belongs to, whose order it follows until it
+    // is given one of its own.
+    private var container: ShortcutScope {
+        session.workspaceID.map(ShortcutScope.workspace) ?? .project(session.projectID)
+    }
+
+    private var containerName: String {
+        if let workspaceID = session.workspaceID {
+            return store.workspace(workspaceID)?.name ?? "the workspace"
+        }
+        return store.project(session.projectID)?.name ?? "the project"
     }
 
     private var orderSource: OrderSource {
         if shortcuts.hasOwnOrder(scope) { return .session }
-        if shortcuts.hasOwnOrder(.project(session.projectID)) { return .project }
+        if shortcuts.hasOwnOrder(container) { return .container }
         return .standard
     }
 
     private var isFiltered: Bool { !query.isBlank || kind != nil }
 
     // The line under the list says whose order this is and how to leave it. A drag sorts
-    // this session only, and the way out is to hand the order to the project or go back
-    // to the one above.
+    // this session only, and the way out is to hand the order to the project or workspace,
+    // or go back to the one above.
     @ViewBuilder private func orderNote(_ entries: [Entry]) -> some View {
         let source = orderSource
-        let projectName = store.project(session.projectID)?.name ?? "the project"
+        let projectName = containerName
         HStack(spacing: Space.sm) {
             if isFiltered {
                 Image(systemName: "arrow.up.arrow.down").accessibilityHidden(true)
@@ -368,12 +381,12 @@ struct SessionRunButton: View {
                     Spacer(minLength: Space.sm)
                     InlineLink(title: "Use for \(projectName)", size: Typography.Size.caption) {
                         sort("Every session in \(projectName) now uses this order.") {
-                            shortcuts.keepSessionOrder(session.id, for: session.projectID)
+                            shortcuts.keepSessionOrder(session.id, for: container)
                         }
                     }
                     .appTooltip("Sort every session in \(projectName) this way")
                     resetLink(source, projectName: projectName)
-                case .project:
+                case .container:
                     Image(systemName: "checkmark")
                         .foregroundStyle(Theme.dotOnText)
                         .accessibilityHidden(true)
@@ -394,10 +407,10 @@ struct SessionRunButton: View {
 
     private func resetLink(_ source: OrderSource, projectName: String) -> some View {
         InlineLink(title: "Reset", size: Typography.Size.caption) {
-            sort(nil) { shortcuts.resetOrder(for: source == .session ? scope : .project(session.projectID)) }
+            sort(nil) { shortcuts.resetOrder(for: source == .session ? scope : container) }
             if let top = entries.first { announce("Order reset. \(top.shortcut.name) is on the button.") }
         }
-        .appTooltip(source == .session && shortcuts.hasOwnOrder(.project(session.projectID))
+        .appTooltip(source == .session && shortcuts.hasOwnOrder(container)
                     ? "Go back to the order of \(projectName)" : "Go back to the order in Settings")
     }
 
@@ -682,7 +695,8 @@ struct SessionRunButton: View {
     private var entries: [Entry] {
         let checkouts = store.checkoutProjects(for: session)
         let tinted = checkouts.count > 1
-        return shortcuts.shortcuts(for: checkouts.map(\.projectID), session: session.id).compactMap { placement in
+        return shortcuts.shortcuts(for: checkouts.map(\.projectID), workspace: session.workspaceID,
+                                   session: session.id).compactMap { placement in
             guard let checkout = checkouts.first(where: { $0.projectID == placement.projectID })
             else { return nil }
             let project = store.project(checkout.projectID)

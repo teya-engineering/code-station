@@ -256,6 +256,7 @@ struct TaskDetailView: View {
                                                      in: shortcut.directory(projectPath: task.path)))
             },
             scope: shortcutScope,
+            ownerName: task.name,
             onNew: {
                 shortcutEditor = ShortcutEditorRequest(projectID: task.id, projectName: task.name)
             },

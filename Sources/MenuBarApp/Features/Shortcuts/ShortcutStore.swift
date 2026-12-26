@@ -28,6 +28,7 @@ final class ShortcutStore {
     private struct Persisted: Codable {
         var shortcuts: [Shortcut]
         var projectOrders: [String: [UUID]]?
+        var workspaceOrders: [String: [UUID]]?
         var sessionOrders: [String: [UUID]]?
         // Files written before order decided the button could star shortcuts to keep them
         // on top. Stars are read once, turned into order, and never written again.
@@ -39,12 +40,14 @@ final class ShortcutStore {
         }
 
         enum CodingKeys: String, CodingKey {
-            case shortcuts, projectOrders, sessionOrders
+            case shortcuts, projectOrders, workspaceOrders, sessionOrders
         }
 
-        init(shortcuts: [Shortcut], projectOrders: [UUID: [UUID]], sessionOrders: [UUID: [UUID]]) {
+        init(shortcuts: [Shortcut], projectOrders: [UUID: [UUID]], workspaceOrders: [UUID: [UUID]],
+             sessionOrders: [UUID: [UUID]]) {
             self.shortcuts = shortcuts
             self.projectOrders = projectOrders.isEmpty ? nil : Self.encode(projectOrders)
+            self.workspaceOrders = workspaceOrders.isEmpty ? nil : Self.encode(workspaceOrders)
             self.sessionOrders = sessionOrders.isEmpty ? nil : Self.encode(sessionOrders)
         }
 
@@ -54,6 +57,7 @@ final class ShortcutStore {
             starred = Set(try container.decode([Star].self, forKey: .shortcuts)
                 .filter { $0.favorite == true }.map(\.id))
             projectOrders = try container.decodeIfPresent([String: [UUID]].self, forKey: .projectOrders)
+            workspaceOrders = try container.decodeIfPresent([String: [UUID]].self, forKey: .workspaceOrders)
             sessionOrders = try container.decodeIfPresent([String: [UUID]].self, forKey: .sessionOrders)
         }
 
@@ -86,9 +90,11 @@ final class ShortcutStore {
     // view because a pane is thrown away and built again every time the sidebar moves,
     // and a command started before switching away is the one most worth coming back to.
     private var openOutput: [ShortcutScope: ShortcutRun] = [:]
-    // A project or a session can keep its own order of the shortcuts it shows. Without
-    // one, it follows the order of the saved list, which is the order set in Settings.
+    // A project, workspace or session can keep its own order of the shortcuts it shows.
+    // A session without one follows its project or workspace, and those without one
+    // follow the order of the saved list, which is the order set in Settings.
     private(set) var projectOrders: [UUID: [Shortcut.ID]] = [:]
+    private(set) var workspaceOrders: [UUID: [Shortcut.ID]] = [:]
     private(set) var sessionOrders: [UUID: [Shortcut.ID]] = [:]
     private(set) var loadError: String?
     private(set) var saveError: String?
@@ -147,7 +153,8 @@ final class ShortcutStore {
     // A shared shortcut is available through every project, but a workspace should only
     // show one chip for it. The first project is the workspace lead, so it also supplies
     // the checkout where that single chip runs.
-    func shortcuts(for projectIDs: [UUID], session sessionID: UUID? = nil) -> [ShortcutPlacement] {
+    func shortcuts(for projectIDs: [UUID], workspace workspaceID: UUID? = nil,
+                   session sessionID: UUID? = nil) -> [ShortcutPlacement] {
         var seen: Set<Shortcut.ID> = []
         let placements = projectIDs.flatMap { projectID in
             shortcuts(for: projectID).compactMap { shortcut -> ShortcutPlacement? in
@@ -155,7 +162,8 @@ final class ShortcutStore {
                 return ShortcutPlacement(shortcut: shortcut, projectID: projectID)
             }
         }
-        return Self.ordering(placements, by: sessionID.flatMap { sessionOrders[$0] })
+        let inWorkspace = Self.ordering(placements, by: workspaceID.flatMap { workspaceOrders[$0] })
+        return Self.ordering(inWorkspace, by: sessionID.flatMap { sessionOrders[$0] })
     }
 
     // MARK: - Order
@@ -183,13 +191,12 @@ final class ShortcutStore {
     func hasOwnOrder(_ scope: ShortcutScope) -> Bool {
         switch scope {
         case .project(let id): projectOrders[id] != nil
+        case .workspace(let id): workspaceOrders[id] != nil
         case .session(let id): sessionOrders[id] != nil
-        // A workspace shows its projects' shortcuts in their own orders.
-        case .workspace: false
         }
     }
 
-    // Reorders the saved list itself, which is the default every project and session
+    // Reorders the saved list itself, which is the default every project, workspace and session
     // follows until it is given an order of its own. The position counts over the
     // shortcuts Settings shows. Project shortcuts keep their places in the saved list,
     // so only the slots the shared ones hold are shuffled.
@@ -212,7 +219,7 @@ final class ShortcutStore {
         return true
     }
 
-    // Gives a project or session its own order. The caller passes every id the screen
+    // Gives a project, workspace or session its own order. The caller passes every id the screen
     // shows in the order it shows them, so the move is made on what the reader sees.
     @discardableResult
     func move(_ id: Shortcut.ID, to position: Int,
@@ -222,32 +229,37 @@ final class ShortcutStore {
         return setOrder(ids, for: scope)
     }
 
-    // A session's order becomes its project's, so every session of the project that has
-    // no order of its own follows it.
+    // A session's order becomes its project's or workspace's, so every session there that
+    // has no order of its own follows it.
     @discardableResult
-    func keepSessionOrder(_ sessionID: UUID, for projectID: UUID) -> Bool {
+    func keepSessionOrder(_ sessionID: UUID, for container: ShortcutScope) -> Bool {
         guard let order = sessionOrders[sessionID] else { return false }
-        let previous = (projectOrders, sessionOrders)
-        projectOrders[projectID] = order
+        let previous = (projectOrders, workspaceOrders, sessionOrders)
+        switch container {
+        case .project(let id): projectOrders[id] = order
+        case .workspace(let id): workspaceOrders[id] = order
+        case .session: return false
+        }
         sessionOrders[sessionID] = nil
         guard save() else {
-            (projectOrders, sessionOrders) = previous
+            (projectOrders, workspaceOrders, sessionOrders) = previous
             return false
         }
         return true
     }
 
-    var hasOwnOrders: Bool { !projectOrders.isEmpty || !sessionOrders.isEmpty }
+    var hasOwnOrders: Bool { !projectOrders.isEmpty || !workspaceOrders.isEmpty || !sessionOrders.isEmpty }
 
-    // Every project and session goes back to the saved order, which Settings shows.
+    // Every project, workspace and session goes back to the saved order, which Settings shows.
     @discardableResult
     func clearOwnOrders() -> Bool {
         guard hasOwnOrders else { return true }
-        let previous = (projectOrders, sessionOrders)
+        let previous = (projectOrders, workspaceOrders, sessionOrders)
         projectOrders = [:]
+        workspaceOrders = [:]
         sessionOrders = [:]
         guard save() else {
-            (projectOrders, sessionOrders) = previous
+            (projectOrders, workspaceOrders, sessionOrders) = previous
             return false
         }
         return true
@@ -261,14 +273,14 @@ final class ShortcutStore {
 
     @discardableResult
     private func setOrder(_ ids: [Shortcut.ID]?, for scope: ShortcutScope) -> Bool {
-        let previous = (projectOrders, sessionOrders)
+        let previous = (projectOrders, workspaceOrders, sessionOrders)
         switch scope {
         case .project(let id): projectOrders[id] = ids
+        case .workspace(let id): workspaceOrders[id] = ids
         case .session(let id): sessionOrders[id] = ids
-        case .workspace: return false
         }
         guard save() else {
-            (projectOrders, sessionOrders) = previous
+            (projectOrders, workspaceOrders, sessionOrders) = previous
             return false
         }
         return true
@@ -302,7 +314,7 @@ final class ShortcutStore {
         openOutput[scope] = run
     }
 
-    // A deleted project or session leaves nothing that can reach its drawer again.
+    // A deleted project, workspace or session leaves nothing that can reach its drawer again.
     func discard(_ scope: ShortcutScope) {
         openOutput[scope] = nil
         if hasOwnOrder(scope) { setOrder(nil, for: scope) }
@@ -343,6 +355,7 @@ final class ShortcutStore {
         guard let data else {
             shortcuts = []
             projectOrders = [:]
+            workspaceOrders = [:]
             sessionOrders = [:]
             loadError = nil
             saveError = nil
@@ -361,6 +374,7 @@ final class ShortcutStore {
             shortcuts = persisted.shortcuts.filter { starred.contains($0.id) }
                 + persisted.shortcuts.filter { !starred.contains($0.id) }
             projectOrders = Persisted.decode(persisted.projectOrders)
+            workspaceOrders = Persisted.decode(persisted.workspaceOrders)
             sessionOrders = Persisted.decode(persisted.sessionOrders)
             loadError = nil
             saveError = nil
@@ -380,7 +394,7 @@ final class ShortcutStore {
         do {
             try PersistentFile.saveJSON(
                 Persisted(shortcuts: shortcuts, projectOrders: projectOrders,
-                          sessionOrders: sessionOrders),
+                          workspaceOrders: workspaceOrders, sessionOrders: sessionOrders),
                 to: storageURL)
             saveError = nil
             return true

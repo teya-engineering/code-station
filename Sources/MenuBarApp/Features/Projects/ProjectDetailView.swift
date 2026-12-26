@@ -603,6 +603,7 @@ struct ProjectDetailView: View {
                                                      in: shortcut.directory(projectPath: project.path)))
             },
             scope: shortcutScope,
+            ownerName: project.name,
             onNew: {
                 shortcutEditor = ShortcutEditorRequest(projectID: project.id, projectName: project.name)
             },

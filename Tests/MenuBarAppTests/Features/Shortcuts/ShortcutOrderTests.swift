@@ -76,9 +76,60 @@ struct ShortcutOrderTests {
         let test = try #require(store.add(name: "Test", text: "make test"))
 
         #expect(store.move(test, to: 0, in: [build, test], for: .session(session)))
-        #expect(store.keepSessionOrder(session, for: project))
+        #expect(store.keepSessionOrder(session, for: .project(project)))
         #expect(!store.hasOwnOrder(.session(session)))
         #expect(store.shortcuts(for: project).map(\.id) == [test, build])
+    }
+
+    @Test func sessionOrderOverridesWorkspaceOrderWhichOverridesTheDefault() throws {
+        let url = scratch.path("shortcuts.json")
+        let store = store(url)
+        let lead = UUID()
+        let attached = UUID()
+        let workspace = UUID()
+        let session = UUID()
+        let otherSession = UUID()
+        let build = try #require(store.add(name: "Build", text: "make"))
+        let test = try #require(store.add(name: "Test", text: "make test"))
+        let deploy = try #require(store.add(name: "Deploy", text: "make deploy", projectID: attached))
+
+        func order(_ session: UUID) -> [UUID] {
+            store.shortcuts(for: [lead, attached], workspace: workspace, session: session).map(\.shortcut.id)
+        }
+
+        #expect(order(session) == [build, test, deploy])
+
+        #expect(store.move(deploy, to: 0, in: order(session), for: .workspace(workspace)))
+        #expect(store.hasOwnOrder(.workspace(workspace)))
+        #expect(order(session) == [deploy, build, test])
+        #expect(store.shortcuts(for: [lead, attached]).map(\.shortcut.id) == [build, test, deploy])
+
+        #expect(store.move(test, to: 0, in: order(session), for: .session(session)))
+        #expect(order(session) == [test, deploy, build])
+        #expect(order(otherSession) == [deploy, build, test])
+
+        let reloaded = self.store(url)
+        #expect(reloaded.shortcuts(for: [lead, attached], workspace: workspace).map(\.shortcut.id)
+                == [deploy, build, test])
+
+        #expect(store.keepSessionOrder(session, for: .workspace(workspace)))
+        #expect(order(otherSession) == [test, deploy, build])
+
+        #expect(store.resetOrder(for: .workspace(workspace)))
+        #expect(order(session) == [build, test, deploy])
+    }
+
+    @Test func discardingAWorkspaceForgetsItsOrder() throws {
+        let store = store(scratch.path("shortcuts.json"))
+        let workspace = UUID()
+        let build = try #require(store.add(name: "Build", text: "make"))
+        let test = try #require(store.add(name: "Test", text: "make test"))
+        #expect(store.move(test, to: 0, in: [build, test], for: .workspace(workspace)))
+        #expect(store.hasOwnOrders)
+
+        store.discard(.workspace(workspace))
+        #expect(!store.hasOwnOrder(.workspace(workspace)))
+        #expect(!store.hasOwnOrders)
     }
 
     @Test func aShortcutAddedLaterFollowsTheSavedOrder() throws {

@@ -432,7 +432,7 @@ struct WorkspaceDetailView: View {
         let home = lead ?? workspace.homeProjectID.flatMap(store.project)
         let members = [home?.id].compactMap { $0 } + workspace.projectIDs.filter { $0 != home?.id }
         let names = workspace.projectIDs.count > 1
-        let entries = shortcuts.shortcuts(for: members).compactMap { placement -> ShortcutsCard.Entry? in
+        let entries = shortcuts.shortcuts(for: members, workspace: workspace.id).compactMap { placement -> ShortcutsCard.Entry? in
             guard let project = store.project(placement.projectID) else { return nil }
             let shortcut = placement.shortcut
             let owned = names && shortcut.projectID != nil
@@ -445,6 +445,7 @@ struct WorkspaceDetailView: View {
         return ShortcutsCard(
             entries: entries,
             scope: shortcutScope,
+            ownerName: workspace.name,
             onNew: {
                 shortcutEditor = ShortcutEditorRequest(projectID: lead?.id, projectName: lead?.name)
             },
