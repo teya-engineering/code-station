@@ -112,7 +112,6 @@ struct OverviewDetailLayoutTests {
 
         await waitForLayout(host.view)
         #expect(button("New session") == nil)
-        #expect(button("Project cleanup") == nil)
         try #require(button("Add notes to projects")?.accessibilityPerformPress?() == true)
         try #require(await layoutSettles(host.view) { button("New session")?.isAccessibilityEnabled?() == true })
         #expect(store.project(folder.id)?.kind == .project)
@@ -246,7 +245,6 @@ struct OverviewDetailLayoutTests {
         if standalone {
             try #require(await layoutSettles(host.view) { button("Open Changes") != nil })
             #expect(button("Open Only in workspace") == nil)
-            #expect(button("Project cleanup") != nil)
             #expect(button("Convert to workspace") != nil)
             #expect(button("Open Mobile, where mobile leads") != nil)
         }

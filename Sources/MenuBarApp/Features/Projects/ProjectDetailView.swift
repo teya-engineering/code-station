@@ -17,7 +17,6 @@ struct ProjectDetailView: View {
     @Environment(OrphanedWorktreeMonitor.self) private var orphanedWorktreeMonitor
     @Environment(TerminalStore.self) private var terminals
     @Environment(GitStatsCache.self) private var gitStats
-    @Environment(AppSettings.self) private var settings
     @Environment(MessageBoardStore.self) private var messageBoards: MessageBoardStore?
 
     private enum Tab: Hashable { case sessions, changes, explorer }
@@ -158,15 +157,9 @@ struct ProjectDetailView: View {
             .appTooltip("Change icon")
 
             VStack(alignment: .leading, spacing: Space.xs) {
-                HStack(spacing: Space.sm) {
-                    RenameableTitle(name: project.name, font: metrics.narrow ? Typography.title : Typography.display,
-                                    tooltip: "Rename \(project.name)", editRequest: renameRequests) {
-                        rename(project, to: $0)
-                    }
-                    if !isFolder(project) {
-                        cleanupPolicy(project, compact: metrics.narrow)
-                            .layoutPriority(1)
-                    }
+                RenameableTitle(name: project.name, font: metrics.narrow ? Typography.title : Typography.display,
+                                tooltip: "Rename \(project.name)", editRequest: renameRequests) {
+                    rename(project, to: $0)
                 }
                 HStack(spacing: Space.md) {
                     if !metrics.stacked {
@@ -192,28 +185,6 @@ struct ProjectDetailView: View {
             .disabled(missing)
             .opacity(missing ? 0.4 : 1)
         }
-    }
-
-    private func cleanupPolicy(_ project: Project, compact: Bool) -> some View {
-        let snoozed = project.snoozedUntil.flatMap { ProjectSnooze.isActive($0) ? $0 : nil }
-        let days = counted(settings.oldSessionDays, "day")
-        let label = snoozed.map { "Snoozed until \(ProjectSnooze.wakeDay($0))" } ?? "Cleanup after \(days)"
-        let detail = snoozed == nil ? "Clean up idle sessions after \(days)" : label
-        let action = snoozed == nil ? "Snooze cleanup 1 day" : "Snooze cleanup 1 more day"
-        return OverviewPolicyLabel(icon: "clock", text: label, iconOnly: compact,
-                                   ink: snoozed == nil ? .secondary : Theme.accent,
-                                   fill: snoozed == nil ? Theme.field : Theme.accent.opacity(0.1))
-            .hoverLift()
-            .appMenu(showsFocusRing: true) {
-                [.item(action, icon: "clock", subtitle: detail) {
-                    store.snoozeCleanup(forProject: project.id)
-                    note.show(snoozed == nil ? "Cleanup snoozed for a day" : "Cleanup snoozed one more day",
-                              icon: "clock")
-                }]
-            }
-            .accessibilityLabel("Project cleanup")
-            .accessibilityValue(detail)
-            .appTooltip(detail)
     }
 
     private func projectMenu(_ project: Project) -> [MenuEntry] {

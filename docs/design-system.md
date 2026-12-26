@@ -313,7 +313,7 @@ From top to bottom:
 
 The message board page keeps its settings beside the work. `SettingsRail` (`Layout/SettingsRail.swift`) holds the main column on the left and a 348 point column of `RailCard`s on the right. Each column scrolls on its own. In a pane too narrow for both, the rail folds under the main column. The rail owns the scrolling and the padding, so pass the main column as plain content.
 
-Project and workspace overviews share `OverviewHeader` and `OverviewLayout` (`Layout/OverviewLayout.swift`). The header combines the name, repository health and actions. `OverviewPolicyLabel` shows the project's cleanup rule or the workspace's lifetime beside its name. Projects keep their view tabs and Git controls below the header. `SessionOverviewMetrics` sets the header and row heights, column widths and breakpoints.
+Project and workspace overviews share `OverviewHeader` and `OverviewLayout` (`Layout/OverviewLayout.swift`). The header combines the name, repository health and actions. `OverviewPolicyLabel` shows the workspace's lifetime beside its name. Projects keep their view tabs and Git controls below the header. `SessionOverviewMetrics` sets the header and row heights, column widths and breakpoints.
 
 `OverviewSessionTable` shows five sessions per page. The checkout column shows the branch and folder for a project session or the projects captured by a workspace session. Search, filters and sorting apply before paging. The related workspaces or projects sit beside Shortcuts below the table, followed by the message board summary. Each card grows with its rows. Reserve `emptyListHeight` for empty states. The cards scroll together and stack at 720 points. The sidebar opens as a drawer in windows up to 1000 points wide.
 
