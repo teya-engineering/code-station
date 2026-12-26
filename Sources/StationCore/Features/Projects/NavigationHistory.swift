@@ -11,6 +11,7 @@ package enum NavigationPlace: Hashable {
     case project(UUID)
     case session(UUID)
     case workspace(UUID)
+    case board(UUID)
 }
 
 // The trail of places visited, walked with Cmd+[ and Cmd+]. It works the way Back and

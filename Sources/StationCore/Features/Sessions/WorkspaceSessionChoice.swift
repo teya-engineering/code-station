@@ -12,8 +12,11 @@ package struct WorkspaceSessionChoice: Equatable {
     // the workspace's own lead has changed since.
     package var copyingLayout = false
     package var opens = true
+    // Nil when nobody was asked, and the session then knows every board of its workspace.
+    package var boards: SessionBoardChoice? = nil
 
-    package init(sessionID: UUID, projects: [WorkspaceProjectChoice], agent: AgentKind, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, branch: String? = nil, copyingLayout: Bool = false, opens: Bool = true) {
+    package init(sessionID: UUID, projects: [WorkspaceProjectChoice], agent: AgentKind, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, branch: String? = nil, copyingLayout: Bool = false, opens: Bool = true, boards: SessionBoardChoice? = nil) {
+        self.boards = boards
         self.sessionID = sessionID
         self.projects = projects
         self.agent = agent
@@ -23,6 +26,17 @@ package struct WorkspaceSessionChoice: Equatable {
         self.branch = branch
         self.copyingLayout = copyingLayout
         self.opens = opens
+    }
+}
+
+// The message boards the person ticked for a new session, and the ones they left out.
+package struct SessionBoardChoice: Equatable, Sendable {
+    package var known: [UUID]
+    package var skipped: [UUID]
+
+    package init(known: [UUID], skipped: [UUID]) {
+        self.known = known
+        self.skipped = skipped
     }
 }
 

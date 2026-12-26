@@ -28,8 +28,18 @@ package enum ProjectWheel {
     // but it lands names built from the same letters on the same tint, which is most of a
     // project list.
     package static func index(for name: String) -> Int {
-        Int(StableHash.fnv1a(name) % UInt64(tints.count))
+        let hash = StableHash.fnv1a(name)
+        let index = Int(hash % UInt64(tints.count))
+        guard index == boardIndex else { return index }
+        // Only the names that would land on the board's colour move, so every other
+        // project keeps the colour it has always had.
+        let step = 1 + Int((hash / UInt64(tints.count)) % UInt64(tints.count - 1))
+        return (index + step) % tints.count
     }
+
+    // The brown belongs to message boards. It stays in the list so the other colours
+    // keep their places, but no project is given it.
+    package static let boardIndex = 8
 
     // As a light appearance draws it, which is what a client with its own theme starts from.
     package static func hex(for name: String, ink: Bool = false) -> String {

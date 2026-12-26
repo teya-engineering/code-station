@@ -27,6 +27,9 @@ package struct AgentLaunchConfiguration: Sendable {
     // Where a swarm member's board tools answer. Every agent is handed it as one more MCP
     // server for this launch alone, and its tools run without asking.
     package let swarmBoardURL: String?
+    // Where the message board tools answer, for a session that knows about any board. It
+    // is handed over the same way, and its tools run without asking too.
+    package let messageBoardURL: String?
 
     package init(agent: AgentKind = .claudeCode,
          settings: SessionSettings, defaults: SessionSettings,
@@ -35,7 +38,7 @@ package struct AgentLaunchConfiguration: Sendable {
          additionalSystemPrompt: String? = nil,
          suggestsPrompts: Bool = false, discovered: [ModelChoice.Option]? = nil,
          acpMCPServers: [ACPMCPServer] = [], costBaseline: Double = 0,
-         swarmBoardURL: String? = nil, withoutAdvisor: Bool = false) {
+         swarmBoardURL: String? = nil, messageBoardURL: String? = nil, withoutAdvisor: Bool = false) {
         self.agent = agent
         self.settings = settings
         // A session keeps its model until the user changes it, even if the app default changes.
@@ -67,6 +70,7 @@ package struct AgentLaunchConfiguration: Sendable {
         self.acpMCPServers = acpMCPServers
         self.costBaseline = costBaseline
         self.swarmBoardURL = swarmBoardURL
+        self.messageBoardURL = messageBoardURL
     }
 
     // What the launch changes in the environment it inherits from the app, as variables to
@@ -101,15 +105,17 @@ package struct AgentLaunchConfiguration: Sendable {
             if let effort { arguments += ["--effort", effort] }
             if let advisor = advisor.model { arguments += ["--advisor", advisor] }
             if suggestsPrompts { arguments += ["--prompt-suggestions", "true"] }
-            // The board joins whichever servers the session already has, and stays when
-            // the person has switched the others off, since a member cannot work without it.
-            let board = swarmBoardJSON(type: "http")
+            // The app's boards join whichever servers the session already has, and stay when
+            // the person has switched the others off, since a member cannot work without one.
+            let board = appServersJSON(type: "http")
             if settings.mcpServersEnabled == false {
                 arguments += ["--strict-mcp-config", "--mcp-config", board ?? #"{"mcpServers":{}}"#]
             } else if let board {
                 arguments += ["--mcp-config", board]
             }
-            if board != nil { arguments += ["--allowedTools", "mcp__\(SwarmBoardServer.serverName)"] }
+            if board != nil {
+                arguments += ["--allowedTools", appServers.map { "mcp__\($0.name)" }.joined(separator: ",")]
+            }
             // Claude has no flag to switch off one server, but a denied server prefix
             // takes every tool of that server away, and keeps its sign-in as it is.
             if settings.mcpServersEnabled != false, let denied = Self.claudeDeniedServers(settings.disabledMCPServers ?? []) {
@@ -181,8 +187,8 @@ package struct AgentLaunchConfiguration: Sendable {
         }
         // A dotted key sets this one server and leaves the rest of the table alone, so it
         // goes after the override above rather than into it.
-        if let swarmBoardURL {
-            arguments += ["-c", "mcp_servers.\(SwarmBoardServer.serverName).url=\(Self.tomlQuoted(swarmBoardURL))"]
+        for server in appServers {
+            arguments += ["-c", "mcp_servers.\(server.name).url=\(Self.tomlQuoted(server.url))"]
         }
         return arguments
     }
@@ -199,17 +205,28 @@ package struct AgentLaunchConfiguration: Sendable {
         return arguments
     }
 
-    // Copilot takes extra servers for one launch as JSON. Its tools are already allowed
-    // without asking, and the board's are listed in full.
-    package var copilotSwarmArguments: [String] {
-        swarmBoardJSON(type: "http", allTools: true).map { ["--additional-mcp-config", $0] } ?? []
+    // The MCP servers the app itself runs for this session: its swarm's board and the
+    // message boards it knows about.
+    package var appServers: [(name: String, url: String)] {
+        [swarmBoardURL.map { (SwarmBoardServer.serverName, $0) },
+         messageBoardURL.map { (MessageBoardTools.serverName, $0) }].compactMap { $0 }
     }
 
-    private func swarmBoardJSON(type: String, allTools: Bool = false) -> String? {
-        guard let swarmBoardURL else { return nil }
-        var server: [String: Any] = ["type": type, "url": swarmBoardURL]
-        if allTools { server["tools"] = ["*"] }
-        let config = ["mcpServers": [SwarmBoardServer.serverName: server]]
+    // Copilot takes extra servers for one launch as JSON. Its tools are already allowed
+    // without asking, and the boards' are listed in full.
+    package var copilotSwarmArguments: [String] {
+        appServersJSON(type: "http", allTools: true).map { ["--additional-mcp-config", $0] } ?? []
+    }
+
+    private func appServersJSON(type: String, allTools: Bool = false) -> String? {
+        guard !appServers.isEmpty else { return nil }
+        var servers: [String: Any] = [:]
+        for entry in appServers {
+            var server: [String: Any] = ["type": type, "url": entry.url]
+            if allTools { server["tools"] = ["*"] }
+            servers[entry.name] = server
+        }
+        let config = ["mcpServers": servers]
         return (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes]))
             .flatMap { String(data: $0, encoding: .utf8) }
     }

@@ -17,6 +17,7 @@ struct ProjectDetailView: View {
     @Environment(TerminalStore.self) private var terminals
     @Environment(GitStatsCache.self) private var gitStats
     @Environment(AppSettings.self) private var settings
+    @Environment(MessageBoardStore.self) private var messageBoards: MessageBoardStore?
 
     private enum Tab: Hashable { case sessions, changes, explorer }
 
@@ -482,6 +483,10 @@ struct ProjectDetailView: View {
             sessionList(project, sessions: available)
                 .arrivesInTurn(0)
         } rail: {
+            if messageBoards != nil {
+                BoardsRailCard(placeID: project.id, note: note)
+                    .arrivesInTurn(1)
+            }
             workspacesCard(project)
                 .arrivesInTurn(1)
             shortcutsCard(project)
@@ -949,17 +954,17 @@ struct ProjectDetailView: View {
     private func startSession(_ choice: NewSessionChoice, in project: Project) {
         switch choice {
         case .worktree(let sessionID, let base, let branch, let carryChanges, let agent,
-                       let model, let agentAvatarName, let mode):
+                       let model, let agentAvatarName, let mode, let boardChoice):
             createWorktreeSession(in: project, id: sessionID, base: base, branch: branch,
                                   carryChanges: carryChanges, agent: agent, model: model,
-                                  agentAvatarName: agentAvatarName, mode: mode)
-        case .folder(let sessionID, let agent, let model, let agentAvatarName, let mode):
+                                  agentAvatarName: agentAvatarName, mode: mode, boards: boardChoice)
+        case .folder(let sessionID, let agent, let model, let agentAvatarName, let mode, let boardChoice):
             switch store.insertSession(
                 in: project.id,
                 seed: .init(id: sessionID, agent: agent, model: model,
                             agentAvatarName: agentAvatarName, mode: mode)) {
-            case .success:
-                break
+            case .success(let session):
+                messageBoards?.sessionCreated(session.id, with: boardChoice)
             case .failure(let failure):
                 dialogs.show(.notice("Could not create the session", message: failure.message))
             }
@@ -969,7 +974,7 @@ struct ProjectDetailView: View {
     private func createWorktreeSession(in project: Project, id sessionID: UUID, base: String?,
                                        branch: String?, carryChanges: Bool, agent: AgentKind,
                                        model: String?, agentAvatarName: String?,
-                                       mode: SessionMode) {
+                                       mode: SessionMode, boards boardChoice: SessionBoardChoice?) {
         Task {
             switch await SessionLifecycle.createWorktreeSession(
                 in: project, id: sessionID, base: base, branch: branch,
@@ -977,7 +982,7 @@ struct ProjectDetailView: View {
                 agentAvatarName: agentAvatarName, mode: mode, carryChanges: carryChanges,
                 store: store, composer: runner.composer) {
             case .success:
-                break
+                messageBoards?.sessionCreated(sessionID, with: boardChoice)
             case .failure(let failure):
                 dialogs.show(.notice(failure.title, message: failure.message))
             }

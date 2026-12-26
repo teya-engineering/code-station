@@ -23,6 +23,8 @@ package struct AgentServerLaunch: Sendable {
     package let costBaseline: Double
     // Whether the session is a swarm member, whose board tools run without asking.
     package let hasSwarmBoard: Bool
+    // Whether the session knows about a message board, whose tools run without asking.
+    package let hasMessageBoard: Bool
 
     package init(configuration: AgentLaunchConfiguration, directory: String) throws {
         agent = configuration.agent
@@ -33,6 +35,7 @@ package struct AgentServerLaunch: Sendable {
         model = configuration.model
         costBaseline = configuration.costBaseline
         hasSwarmBoard = configuration.swarmBoardURL != nil
+        hasMessageBoard = configuration.messageBoardURL != nil
         var environment: [String: String] = [:]
         var parameters: [String: Any] = [:]
         if let model = configuration.model { parameters["model"] = model }

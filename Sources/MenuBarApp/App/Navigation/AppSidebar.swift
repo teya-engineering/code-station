@@ -25,6 +25,7 @@ struct AppSidebar: View {
     @Environment(GlobalCommandPaletteController.self) private var commandPalette
     // Optional so a sidebar built without the app around it, as tests make, still draws.
     @Environment(SwarmStore.self) private var swarms: SwarmStore?
+    @Environment(MessageBoardStore.self) private var boards: MessageBoardStore?
 
     // Explicit expansion choices persist. Session navigation opens its parent again;
     // changes to the conversation itself leave those choices alone.
@@ -175,6 +176,9 @@ struct AppSidebar: View {
         .taskRunSheet($askingTask) { task, values, note in
             startRun(task, values: values, note: note)
         }
+        // A board's panel is wider than the sidebar, so the sidebar is drawn over the
+        // pane beside it rather than under it.
+        .zIndex(1)
     }
 
     // MARK: - Heading
@@ -826,6 +830,7 @@ struct AppSidebar: View {
                 ?? session
             let state = runner.state(live.id)
             let busy = state.isBusy || runner.isWorkingBeside(session.id)
+            let standing = boards?.standing(of: session.id)
             SidebarRailRow(colour: tint.colour, selectedColour: Theme.accent,
                            selected: selected, pinned: session.isPinned,
                            thread: ThreadPhase(busy: busy,
@@ -847,8 +852,10 @@ struct AppSidebar: View {
                             completionActivity: runner.rowActivity(session.id, live: live.id),
                             snoozed: snooze,
                             deleteDeadline: cleanup.status.deadline(session.id)?.at,
+                            queued: standing?.isWaiting == true,
                             activity: { [runner, store] in
-                                Self.activity(live, of: session.id, runner: runner, store: store)
+                                standing?.line
+                                    ?? Self.activity(live, of: session.id, runner: runner, store: store)
                             },
                             branch: branch(session),
                             uncommitted: uncommitted(session),
@@ -954,7 +961,8 @@ struct AppSidebar: View {
                            needsInput: runner.question(live.id) != nil,
                            finished: store.isUnread(session.id) && !store.isSnoozed(session.id),
                            waiting: state == .waiting,
-                           waitIsStale: runner.waitIsStale(live.id))
+                           waitIsStale: runner.waitIsStale(live.id),
+                           queued: boards?.standing(of: session.id)?.isWaiting == true)
     }
 
     private func sidebarRailTint(for avatar: SidebarAvatar, name: String,
@@ -1253,16 +1261,17 @@ struct AppSidebar: View {
         setExpanded(true, for: project.id)
         switch choice {
         case .worktree(let sessionID, let base, let branch, let carryChanges, let agent,
-                       let model, let agentAvatarName, let mode):
+                       let model, let agentAvatarName, let mode, let boardChoice):
             createWorktreeSession(in: project, id: sessionID, base: base, branch: branch,
                                   carryChanges: carryChanges, agent: agent, model: model,
-                                  agentAvatarName: agentAvatarName, mode: mode)
-        case .folder(let sessionID, let agent, let model, let agentAvatarName, let mode):
+                                  agentAvatarName: agentAvatarName, mode: mode, boards: boardChoice)
+        case .folder(let sessionID, let agent, let model, let agentAvatarName, let mode, let boardChoice):
             switch store.insertSession(
                 in: project.id,
                 seed: .init(id: sessionID, agent: agent, model: model,
                             agentAvatarName: agentAvatarName, mode: mode)) {
             case .success(let session):
+                boards?.sessionCreated(session.id, with: boardChoice)
                 store.navigation.sessionToReveal = session.id
             case .failure(let failure):
                 dialogs.show(.notice("Could not create the session", message: failure.message))
@@ -1279,6 +1288,7 @@ struct AppSidebar: View {
             switch await SessionLifecycle.createWorkspaceSession(
                 choice, in: workspace, store: store, composer: runner.composer) {
             case .success:
+                boards?.sessionCreated(choice.sessionID, with: choice.boards)
                 store.navigation.sessionToReveal = choice.sessionID
             case .failure(let failure):
                 dialogs.show(.notice(failure.title, message: failure.message))
@@ -1373,7 +1383,7 @@ struct AppSidebar: View {
     private func createWorktreeSession(in project: Project, id sessionID: UUID, base: String?,
                                        branch: String?, carryChanges: Bool, agent: AgentKind,
                                        model: String?, agentAvatarName: String?,
-                                       mode: SessionMode) {
+                                       mode: SessionMode, boards boardChoice: SessionBoardChoice?) {
         Task {
             switch await SessionLifecycle.createWorktreeSession(
                 in: project, id: sessionID, base: base, branch: branch,
@@ -1381,6 +1391,7 @@ struct AppSidebar: View {
                 agentAvatarName: agentAvatarName, mode: mode, carryChanges: carryChanges,
                 store: store, composer: runner.composer) {
             case .success:
+                boards?.sessionCreated(sessionID, with: boardChoice)
                 store.navigation.sessionToReveal = sessionID
             case .failure(let failure):
                 dialogs.show(.notice(failure.title, message: failure.message))
@@ -1495,6 +1506,8 @@ struct AppSidebar: View {
                 .transition(.fold)
             }
             if showsOrphanedWorktreesStrip { OrphanedWorktreesStrip() }
+
+            if boards != nil { BoardSidebarStrip() }
 
             footerActions
 
@@ -1669,7 +1682,7 @@ struct AppSidebar: View {
                 return .workspace(workspace)
             }
             return store.project(session.projectID).map(Container.project)
-        case .home, .remote, .tools, .tool:
+        case .home, .remote, .tools, .tool, .board:
             return nil
         case nil:
             return store.selectedProject.map(Container.project)

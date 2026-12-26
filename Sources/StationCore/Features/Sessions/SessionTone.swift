@@ -11,9 +11,15 @@ import Foundation
 package enum SessionTone {
     case running, waiting, needsYou, idle
 
+    // `queued` is a session waiting for its turn on a message board. It has no turn running,
+    // but it will start one by itself, so it reads as waiting and not as finished.
     package init(busy: Bool, needsInput: Bool = false, finished: Bool = false,
-         waiting: Bool = false, waitIsStale: Bool = false) {
-        if needsInput || finished || (waiting && waitIsStale) {
+         waiting: Bool = false, waitIsStale: Bool = false, queued: Bool = false) {
+        if needsInput {
+            self = .needsYou
+        } else if queued, !busy {
+            self = .waiting
+        } else if finished || (waiting && waitIsStale) {
             self = .needsYou
         } else if waiting {
             self = .waiting

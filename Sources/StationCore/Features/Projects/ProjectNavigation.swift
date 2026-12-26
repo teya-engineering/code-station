@@ -52,6 +52,7 @@ package final class ProjectNavigation {
         case .tool(let page): .tool(page)
         case .session(let id): .session(id)
         case .workspace(let id): .workspace(id)
+        case .board(let id): .board(id)
         case nil: selectedProjectID.map(NavigationPlace.project)
         }
     }

@@ -62,6 +62,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | `brand`, `listen...` | The app itself. Lime on screen means the microphone is open. |
 | `showcase`, `snooze...` | A Design session going all out, and a snoozed item. |
 | `projectTint(for:)` | A project's own colour. The same one wherever the project shows up. |
+| `board`, `boardInk`, `boardTint` | A message board: its tile, its glyph and its bars on a chart. It is the brown of the project wheel, which no project is given, so a board is never taken for a project. A board that belongs to one project wears that project's colour instead. |
 | `agentClaudeCode`, `agentCodex`, `agentCopilot`, `agentKiro`, `agentOpenCode` | An agent's own colour, as the tile behind its symbol wherever it speaks (`ReviewAvatar`, `LineupTiles`). The rest of a lineup sits on the second opinion's plum. On the header rail the lineup stays grey until pointed at. |
 | `crown`, `crownEdge`, `figureInk`, `figurePaper` | The parts of a bobblehead that are not its agent's colour: the coordinator's crown, the dark of a cap's peak, and the paper edge round the picture. They are the same in light and dark, since they are a drawing of a thing and not a state. |
 | `RailTint.coordinator`, `RailTint.workers`, `RailTint.verifier` | Identify a member by role and join order throughout the plan, Timeline and Activity. Agent choice keeps its provider colour. |
@@ -248,7 +249,7 @@ Timings come from `Motion` (`Motion/Motion.swift`). Never write your own duratio
 | `Motion.waitNoticed`, `Motion.waitSlow` | How long a read may take before the screen says it is reading, and before it says the read is slow. A read that lands sooner than `waitNoticed` shows no placeholder at all. |
 | `Motion.ghostStep` | How far each `GhostBar`'s breath trails the one above it. |
 | `Motion.ring` | A ring spreading out from a mark that has just landed. |
-| `Motion.shake` | A refusal, such as a form sent empty: the thing shakes once and settles. Drive `TurnMotion.shake` with it through a counter, and skip it under Reduce Motion, since the words that say what is wrong carry the meaning. |
+| `Motion.shake` | A refusal, such as a form sent empty: the thing shakes once and settles. Put `.shakes(_:)` on the thing and move its counter on inside `withAnimation(Motion.shake)`. It stays still under Reduce Motion, since the words that say what is wrong carry the meaning. |
 | `Motion.wireRun`, `Motion.wireRunDuration`, `Motion.wireStep` | A dot running the length of a wire between two tiles, and the step between wires that each carry one. |
 | `Motion.postFlight(over:)`, `Motion.postFlightDuration(over:)` | A post thrown from one head to another. The flight takes longer the further it goes, within limits, so a short hop is not slow and a long one is not a blur. |
 | `Motion.figureHopDuration`, `Motion.figureDropDuration`, `Motion.shakeDuration` | What a bobblehead's head does once when something happens to its member: the hop for a post, the drop when it joins, the shake for a problem. |
@@ -518,6 +519,21 @@ Use these before drawing anything by hand. All paths are under `Sources/MenuBarA
 | Keep keyboard focus inside a floating surface | `.focusBoundary(active:)`: contains Tab and Shift-Tab in the surface and restores focus on dismissal. Pause it while a child menu or dialog is open. |
 
 The system file chooser (`NSOpenPanel`, `NSSavePanel`) is the only native surface allowed. Never use `NSAlert`, `.alert`, `.confirmationDialog`, `.contextMenu`, `Menu`, `Picker`, the built-in button and toggle styles, or `.textFieldStyle(.roundedBorder)`.
+
+**Message boards** (`Layout/BoardParts.swift`, `Layout/HourChart.swift`)
+
+Sizes come from `BoardMetrics`.
+
+| Need | Use |
+| --- | --- |
+| A board wherever it is named | `BoardTile`: the board glyph on a tile of the board colour. Pass `tint:` the project's colour for a board that belongs to one project. `Dialog.Impact.Subject` takes `kind: .board` to draw it at the top of a dialog. |
+| The person, in a row that says who did something | `PersonTile` (`Layout/AgentPair.swift`) with a small `side` |
+| A place in a queue | `QueueMark`: the number in a ring. The first place is filled, since it goes next. It is plain grey on purpose: waiting is not a problem. |
+| A board's state in one chip | `BoardStateChip`: FREE, PAUSED, IN USE or STUCK, with the running time. Amber is for stuck only. |
+| The last hour of a queue, a lane for each session | `HourLanes`: a solid bar while a job ran, a thin pale one while it waited, red for one that failed, and a NOW line. Pointing at a bar dims the others and hands back its key through `lit`, so a list beside the chart can light the matching rows. Bars draw out from their start the first time they show. |
+| The same hour in one thin line | `HourTrack`, for a place too small for lanes, such as the sidebar |
+
+Both charts take `HourSpan`s and an `HourWindow`. Read the time for the window a few times a minute. Do not drive it from a clock that ticks every second.
 
 ## Keys
 

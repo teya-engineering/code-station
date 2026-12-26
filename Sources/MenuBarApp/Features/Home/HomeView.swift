@@ -13,6 +13,8 @@ struct HomeView: View {
     @Environment(AppSettings.self) private var appSettings
     @Environment(WorkingTreeWatch.self) private var workingTrees
     @Environment(SessionTimeWatch.self) private var sessionTimes
+    @Environment(MessageBoardStore.self) private var boards
+    @Environment(DialogPresenter.self) private var dialogs
 
     // The map builds itself up when Home opens, and then only follows the work.
     @State private var mapOpened = false
@@ -104,6 +106,10 @@ struct HomeView: View {
                             // shows has had its chance, so an orbit that only appears later,
                             // when work starts in the background, arrives already built.
                             .onAppear { mapOpened = true }
+                        BoardHomeSection(onNewBoard: {
+                            NewBoardDialog.show(preselecting: nil, dialogs: dialogs, boards: boards,
+                                                store: store, note: nil)
+                        })
                         glance(standing)
                         resume(standing)
                     }
@@ -114,13 +120,17 @@ struct HomeView: View {
     }
 
     private func introduction(_ map: HomeWorkMap) -> some View {
-        VStack(alignment: .leading, spacing: Space.md) {
+        let ending = map.waiting.isEmpty ? "You're all caught up." : "\(map.waiting.count) need your attention."
+        return VStack(alignment: .leading, spacing: Space.md) {
             Text("Your work, in motion.").font(.serif(36, .medium))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("\(map.progressSummary). "
-                 + (map.waiting.isEmpty ? "You're all caught up." : "\(map.waiting.count) need your attention."))
-                .font(Typography.body).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if map.active.contains(where: { $0.board != nil }) {
+                BoardBannerLine(map: map, ending: ending)
+            } else {
+                Text("\(map.progressSummary). " + ending)
+                    .font(Typography.body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -346,6 +356,8 @@ struct HomeView: View {
                           finished: Bool) -> HomeLive {
         let waiting = runner.state(live.id) == .waiting
         let checkouts = store.checkoutProjects(for: session)
+        let board = boards.standing(of: session.id)
+        let queued = board?.isWaiting == true
         return HomeLive(
             session: session,
             liveID: live.id,
@@ -354,8 +366,9 @@ struct HomeView: View {
             avatar: identity.avatar,
             emptyWorkspace: identity.emptyWorkspace,
             tone: SessionTone(busy: busy, needsInput: permission != nil, finished: finished,
-                              waiting: waiting, waitIsStale: runner.waitIsStale(live.id)),
-            activity: SessionActivity.line(
+                              waiting: waiting, waitIsStale: runner.waitIsStale(live.id), queued: queued),
+            // A session in a queue has no turn running, so its place is what it is doing.
+            activity: queued && !busy ? board?.line ?? "" : SessionActivity.line(
                 permission: permission,
                 runningTool: busy ? runner.runningTool(live.id) : nil,
                 root: store.workingDirectory(for: session) ?? "",
@@ -368,7 +381,8 @@ struct HomeView: View {
             location: location(session, checkouts: checkouts),
             destination: live.id == session.id ? .conversation : .design,
             permission: permission,
-            finished: finished)
+            finished: finished,
+            board: board)
     }
 
     private func location(_ session: ChatSession, checkouts: [SessionProject]) -> String {

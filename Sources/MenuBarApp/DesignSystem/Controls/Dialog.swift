@@ -25,7 +25,7 @@ struct Dialog: Identifiable {
     // it is buried in a paragraph the reader skims past.
     struct Impact {
         struct Subject {
-            enum Kind { case project, task, workspace }
+            enum Kind { case project, task, workspace, board }
 
             let name: String
             var kind: Kind = .project
@@ -45,7 +45,7 @@ struct Dialog: Identifiable {
             var icon: String? = nil
         }
 
-        // The project, task or workspace the deletion happens in, drawn as its tile.
+        // The project, task, workspace or board the deletion happens in, drawn as its tile.
         var subject: Subject?
         let rows: [Row]
         var warning: String?
@@ -354,15 +354,21 @@ private struct ImpactDialogCard: View {
                     if let impact = dialog.impact {
                         if let subject = impact.subject {
                             HStack(spacing: compact ? 8 : 10) {
-                                ProjectTileView(name: subject.name,
-                                                tint: subject.kind == .workspace
-                                                    ? Theme.workspaceTint
-                                                    : Theme.projectTint(for: subject.name),
-                                                side: compact ? 22 : 29,
-                                                dashed: subject.kind == .task,
-                                                stacked: subject.kind == .workspace,
-                                                ghostBack: subject.empty)
-                                    .accessibilityHidden(true)
+                                Group {
+                                    if subject.kind == .board {
+                                        BoardTile(side: compact ? 22 : 29)
+                                    } else {
+                                        ProjectTileView(name: subject.name,
+                                                        tint: subject.kind == .workspace
+                                                            ? Theme.workspaceTint
+                                                            : Theme.projectTint(for: subject.name),
+                                                        side: compact ? 22 : 29,
+                                                        dashed: subject.kind == .task,
+                                                        stacked: subject.kind == .workspace,
+                                                        ghostBack: subject.empty)
+                                    }
+                                }
+                                .accessibilityHidden(true)
                                 Text(subject.name)
                                     .font(Typography.detail)
                                     .foregroundStyle(.secondary)

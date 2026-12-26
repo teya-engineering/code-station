@@ -17,6 +17,7 @@ struct WorkspaceDetailView: View {
     @Environment(AppSettings.self) private var settings
     // Only the final hour is read from here, so the page still draws without one.
     @Environment(CleanupCoordinator.self) private var cleanup: CleanupCoordinator?
+    @Environment(MessageBoardStore.self) private var messageBoards: MessageBoardStore?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var creatingSession: ProjectWorkspace?
@@ -404,6 +405,10 @@ struct WorkspaceDetailView: View {
                     .arrivesInTurn(0)
             }
         } rail: {
+            if messageBoards != nil {
+                BoardsRailCard(placeID: workspace.id, note: note)
+                    .arrivesInTurn(1)
+            }
             lifetime(workspace)
                 .id(Self.lifetimeSection)
                 .arrivesInTurn(1)
@@ -1117,7 +1122,7 @@ struct WorkspaceDetailView: View {
             switch await SessionLifecycle.createWorkspaceSession(
                 choice, in: workspace, store: store, composer: runner.composer) {
             case .success:
-                break
+                messageBoards?.sessionCreated(choice.sessionID, with: choice.boards)
             case .failure(let failure):
                 dialogs.show(.notice(failure.title, message: failure.message))
             }

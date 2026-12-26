@@ -369,6 +369,17 @@ enum Theme {
     // olive the rest of the app uses for a group.
     static let workspaceTint = tint((0.494, 0.541, 0.243), (0.353, 0.392, 0.145))
 
+    // A message board is not a project, so it wears the one colour of the wheel that no
+    // project is given. The ink is the wheel's ink on paper and a lifted one on charcoal,
+    // so the glyph carries on its tile in both appearances.
+    static let boardTint = ProjectTint(
+        colour: adaptive(light: NSColor(srgbRed: 0.643, green: 0.412, blue: 0.216, alpha: 1),
+                         dark: NSColor(srgbRed: 0.745, green: 0.502, blue: 0.314, alpha: 1)),
+        ink: adaptive(light: NSColor(srgbRed: 0.443, green: 0.325, blue: 0.204, alpha: 1),
+                      dark: NSColor(srgbRed: 0.937, green: 0.733, blue: 0.510, alpha: 1)))
+    static let board = boardTint.colour
+    static let boardInk = boardTint.ink
+
     static func projectTint(for name: String) -> ProjectTint {
         projectTints[ProjectWheel.index(for: name)]
     }

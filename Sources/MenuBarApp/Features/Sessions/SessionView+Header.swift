@@ -266,6 +266,7 @@ extension SessionView {
             switch tab {
             case .conversation:
                 swarmSeat(showsWord: showsWords)
+                BoardDockSeat(sessionID: sessionID, model: boardSeat, showsWord: showsWords)
                 previewSeat(session, showsWord: showsWords)
                     .transition(.opacity)
                 terminalSeat(session: session, project: project, showsWord: showsWords)

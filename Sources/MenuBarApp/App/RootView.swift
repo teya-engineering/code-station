@@ -412,6 +412,10 @@ struct RootView: View {
                 WorkspaceDetailView(workspaceID: id)
                     .id(id)
                     .transition(.headerPage(reduceMotion: reduceMotion))
+            case .board(let id):
+                BoardPage(boardID: id)
+                    .id(id)
+                    .transition(.headerPage(reduceMotion: reduceMotion))
             case nil:
                 if let project = store.selectedProject {
                     // A task's folder is an implementation detail; what it needs on screen

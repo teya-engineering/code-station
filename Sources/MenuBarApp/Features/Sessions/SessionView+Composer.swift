@@ -17,6 +17,7 @@ extension SessionView {
 
     func composer(session: ChatSession, project: Project, blocked: Bool) -> some View {
         let state = runner.state(sessionID)
+        let waitsForBoard = runner.messageBoardStanding(sessionID)?.isWaiting == true
         return Composer(sessionID: sessionID,
                         agent: session.agent,
                         blocked: blocked,
@@ -35,6 +36,7 @@ extension SessionView {
                         fileDragOver: fileDragOver,
                         above: {
                             snoozeStrip(session)
+                            BoardWaitingRibbon(sessionID: sessionID, note: railNote)
                             runChoices(session, project: project)
                             contextNudge(session)
                             aside(directory: session.worktreePath ?? project.path)
@@ -53,6 +55,7 @@ extension SessionView {
                         })
                         .motion(store.isSnoozed(sessionID) ? Motion.reveal : Motion.leave,
                                 value: store.isSnoozed(sessionID))
+                        .motion(waitsForBoard ? Motion.reveal : Motion.leave, value: waitsForBoard)
                         .motion(Motion.reveal, value: runner.queued(sessionID).isEmpty)
                         .motion(Motion.reveal, value: runner.asides.aside(sessionID)?.id)
                         .motion(Motion.leave, value: runner.isNudgeDismissed(sessionID))

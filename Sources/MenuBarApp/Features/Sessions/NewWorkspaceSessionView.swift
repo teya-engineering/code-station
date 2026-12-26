@@ -17,6 +17,7 @@ struct NewWorkspaceSessionView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var appSettings
+    @Environment(MessageBoardStore.self) private var boards: MessageBoardStore?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var sessionID = UUID()
@@ -54,6 +55,7 @@ struct NewWorkspaceSessionView: View {
     @State private var showsWhy = false
     @State private var branchName = ""
     @State private var branchAccepted = true
+    @State private var boardPick = BoardSessionPick()
 
     init(workspace: ProjectWorkspace, onCreate: @escaping (WorkspaceSessionChoice) -> Void) {
         self.workspace = workspace
@@ -123,6 +125,9 @@ struct NewWorkspaceSessionView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if !placeBoards.isEmpty {
+                        BoardSessionBox(boards: placeBoards, ownLabel: "This workspace", pick: $boardPick)
+                    }
                 }
                 .padding(Space.pane)
                 .smoothlyResizes(when: worktreeProjects.isEmpty)
@@ -146,6 +151,7 @@ struct NewWorkspaceSessionView: View {
                              ready: canCreate,
                              warning: checks.footerWarning,
                              showWarning: { checks.failed.first.map { show($0.id) } },
+                             boardsLine: placeBoards.isEmpty ? nil : boardPick.footerLine(of: placeBoards),
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,
@@ -213,6 +219,9 @@ struct NewWorkspaceSessionView: View {
     private var canCreate: Bool {
         worktreeProjects.isEmpty || branchAccepted
     }
+
+    // The boards a session made here would be told about.
+    private var placeBoards: [MessageBoard] { boards?.boards(on: workspace.id) ?? [] }
 
     // The workspace's lead, or the first project attached here when it has none. Nobody
     // leads in a workspace that works in its own folder.
@@ -510,7 +519,8 @@ struct NewWorkspaceSessionView: View {
                                         model: runner.catalog.defaults(for: agent).model,
                                         agentAvatarName: selectedAvatarName,
                                         mode: .chat,
-                                        branch: worktreeProjects.isEmpty ? nil : chosenBranch))
+                                        branch: worktreeProjects.isEmpty ? nil : chosenBranch,
+                                        boards: boards == nil ? nil : boardPick.choice(of: placeBoards)))
         dismiss()
     }
 }

@@ -66,4 +66,7 @@ package enum SidebarSelection: Hashable {
     case tool(ToolPage)
     case session(UUID)
     case workspace(UUID)
+    // A message board's own page. Boards have no row in the sidebar, so this is reached
+    // from the places a board shows up.
+    case board(UUID)
 }

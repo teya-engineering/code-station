@@ -234,7 +234,9 @@ package final class ACPSessionDriver: AgentSessionDriver {
                                  title: toolCall["name"] as? String ?? toolCall["title"] as? String,
                                  input: input) : nil)
         // A swarm member's board is how it does its job at all, so its tools never ask.
-        if launch.hasSwarmBoard, Self.isSwarmBoardCall(call, toolCall: toolCall),
+        // A message board only works when asking first costs nothing, so neither do its.
+        if (launch.hasSwarmBoard && Self.isSwarmBoardCall(call, toolCall: toolCall))
+            || (launch.hasMessageBoard && Self.isMessageBoardCall(call, toolCall: toolCall)),
            let allow = options.first(where: { $0["kind"] as? String == "allow_once" })?["optionId"] {
             wire.reply(to: id, ["outcome": ["outcome": "selected", "optionId": allow]])
             return []
@@ -295,8 +297,17 @@ package final class ACPSessionDriver: AgentSessionDriver {
     // its title, prefixed with the server. The agent writes the title, so only an exact
     // board tool name counts: a shell call titled after the server must still ask.
     package static func isSwarmBoardCall(_ call: ACPStream.Call?, toolCall: [String: Any]) -> Bool {
-        let server = SwarmBoardServer.serverName
-        let tools = SwarmToolCall.Action.allCases.map(\.rawValue)
+        isCall(call, toolCall: toolCall, to: SwarmBoardServer.serverName,
+               tools: SwarmToolCall.Action.allCases.map(\.rawValue))
+    }
+
+    package static func isMessageBoardCall(_ call: ACPStream.Call?, toolCall: [String: Any]) -> Bool {
+        isCall(call, toolCall: toolCall, to: MessageBoardTools.serverName,
+               tools: MessageBoardToolCall.Action.allCases.map(\.rawValue))
+    }
+
+    private static func isCall(_ call: ACPStream.Call?, toolCall: [String: Any], to server: String,
+                               tools: [String]) -> Bool {
         if let call, call.name == "MCP" {
             return tools.contains { call.input == "\(server).\($0)" }
         }

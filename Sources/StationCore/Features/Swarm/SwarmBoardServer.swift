@@ -28,15 +28,18 @@ package final class SwarmBoardServer: Sendable {
 
     private let state = Mutex(State())
     private let handler: Handler
+    // The start of every caller's address. Each kind of board the app serves has its own.
+    private let pathPrefix: String
 
-    package init(handler: @escaping Handler) {
+    package init(pathPrefix: String = SwarmBoardServer.pathPrefix, handler: @escaping Handler) {
+        self.pathPrefix = pathPrefix
         self.handler = handler
     }
 
     package var port: Int? { state.withLock { $0.port } }
 
     package func url(for token: String) -> String? {
-        port.map { "http://127.0.0.1:\($0)\(Self.pathPrefix)\(token)" }
+        port.map { "http://127.0.0.1:\($0)\(pathPrefix)\(token)" }
     }
 
     // Listens on a port the system picks, once. Later calls return the same port. Binding
@@ -46,12 +49,13 @@ package final class SwarmBoardServer: Sendable {
     package func start() throws -> Int {
         if let port { return port }
         let handler = self.handler
+        let pathPrefix = self.pathPrefix
         let channel = try ServerBootstrap(group: LocalHTTP.eventLoops)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     try channel.pipeline.syncOperations.configureHTTPServerPipeline()
-                    try channel.pipeline.syncOperations.addHandler(RequestHandler(handler: handler))
+                    try channel.pipeline.syncOperations.addHandler(RequestHandler(pathPrefix: pathPrefix, handler: handler))
                 }
             }
             .bind(host: "127.0.0.1", port: 0).wait()
@@ -80,10 +84,12 @@ package final class SwarmBoardServer: Sendable {
         package typealias InboundIn = HTTPServerRequestPart
 
         private let handler: Handler
+        private let pathPrefix: String
         private var head: HTTPRequestHead?
         private var body = ByteBuffer()
 
-        package init(handler: @escaping Handler) {
+        package init(pathPrefix: String, handler: @escaping Handler) {
+            self.pathPrefix = pathPrefix
             self.handler = handler
         }
 
@@ -99,7 +105,7 @@ package final class SwarmBoardServer: Sendable {
                 self.head = nil
                 let channel = context.channel
                 let path = LocalHTTP.path(in: head.uri)
-                guard path.hasPrefix(SwarmBoardServer.pathPrefix) else {
+                guard path.hasPrefix(pathPrefix) else {
                     LocalHTTP.reply(on: channel, status: .notFound)
                     return
                 }
@@ -109,7 +115,7 @@ package final class SwarmBoardServer: Sendable {
                     LocalHTTP.reply(on: channel, status: .methodNotAllowed, headers: [("Allow", "POST")])
                     return
                 }
-                let token = String(path.dropFirst(SwarmBoardServer.pathPrefix.count))
+                let token = String(path.dropFirst(pathPrefix.count))
                 let data = Data(body.readableBytesView)
                 guard let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                     let reply = SwarmBoardServer.error(id: NSNull(), code: -32700, message: "The request is not JSON.")

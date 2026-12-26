@@ -12,6 +12,7 @@ struct NewSessionView: View {
     @Environment(DialogPresenter.self) private var dialogs
     @Environment(SessionRunner.self) private var runner
     @Environment(AppSettings.self) private var appSettings
+    @Environment(MessageBoardStore.self) private var boards: MessageBoardStore?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Picked up front so the branch and folder shown here are the ones the session is
@@ -48,6 +49,7 @@ struct NewSessionView: View {
     @State private var branchName = ""
     @State private var branchAccepted = true
     @State private var jump: SessionProjectJump?
+    @State private var boardPick = BoardSessionPick()
 
     init(project: Project, onCreate: @escaping (NewSessionChoice) -> Void) {
         self.project = project
@@ -69,6 +71,9 @@ struct NewSessionView: View {
     }
 
     private var branchReady: Bool { !showsBranchField || branchAccepted }
+
+    // The boards a session made here would be told about.
+    private var placeBoards: [MessageBoard] { boards?.boards(on: project.id) ?? [] }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -106,6 +111,9 @@ struct NewSessionView: View {
                                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .fadeIn, removal: .fold))
                         }
                     }
+                    if !placeBoards.isEmpty {
+                        BoardSessionBox(boards: placeBoards, ownLabel: "This project", pick: $boardPick)
+                    }
                     Text(footerNote)
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
@@ -124,6 +132,7 @@ struct NewSessionView: View {
                              ready: branchReady,
                              warning: checks.footerWarning,
                              showWarning: { jump = .to(project.id, after: jump) },
+                             boardsLine: boards == nil ? nil : boardPick.footerLine(of: placeBoards),
                              selectedAgent: $selectedAgent,
                              selectedAvatarName: $selectedAvatarName,
                              create: create,
@@ -259,13 +268,14 @@ struct NewSessionView: View {
         guard let agent = chosenAgent else { return }
         let base = startPoint == .remote ? freshness?.remoteRef : nil
         let model = runner.catalog.defaults(for: agent).model
+        let boardChoice = boards == nil ? nil : boardPick.choice(of: placeBoards)
         onCreate(useWorktree
                  ? .worktree(sessionID, base: base, branch: chosenBranch,
                              carryChanges: carryChanges && freshness?.dirty == true,
                              agent: agent, model: model,
-                             agentAvatarName: selectedAvatarName, mode: .chat)
+                             agentAvatarName: selectedAvatarName, mode: .chat, boards: boardChoice)
                  : .folder(sessionID, agent: agent, model: model,
-                           agentAvatarName: selectedAvatarName, mode: .chat))
+                           agentAvatarName: selectedAvatarName, mode: .chat, boards: boardChoice))
         dismiss()
     }
 }
@@ -287,12 +297,14 @@ enum SessionStartPoint: Equatable {
 }
 
 // The worktree case carries the id the sheet named the folder and default branch after.
-// Any requested pull has already run by then.
+// Any requested pull has already run by then. The boards are nil when nobody was asked,
+// and the session then knows every board of its project.
 enum NewSessionChoice: Equatable {
     case worktree(UUID, base: String?, branch: String?, carryChanges: Bool, agent: AgentKind,
-                  model: String?, agentAvatarName: String?, mode: SessionMode)
+                  model: String?, agentAvatarName: String?, mode: SessionMode,
+                  boards: SessionBoardChoice? = nil)
     case folder(UUID, agent: AgentKind, model: String?, agentAvatarName: String?,
-                mode: SessionMode)
+                mode: SessionMode, boards: SessionBoardChoice? = nil)
 }
 
 // Says when the checkout a session would fork from is not the default branch at its

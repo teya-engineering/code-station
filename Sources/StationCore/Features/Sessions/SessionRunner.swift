@@ -169,6 +169,11 @@ package final class SessionRunner {
     // What a swarm member's launch adds: its board's address and the swarm instructions.
     // Nil for every session outside a swarm, which then launches exactly as before.
     @ObservationIgnored package var swarmLaunch: (UUID) -> SwarmLaunch? = { _ in nil }
+    // What a session that knows about a message board is handed: the address of the
+    // board tools and how boards work. Nil for a session that knows none.
+    @ObservationIgnored package var messageBoardLaunch: (UUID) -> MessageBoardLaunch? = { _ in nil }
+    // Where a session stands on a message board, if it is using one or waiting for one.
+    @ObservationIgnored package var messageBoardStanding: (UUID) -> MessageBoardStanding? = { _ in nil }
     // Turns the session into a swarm's coordinator, returning the prompt its first turn
     // runs with. Nil when the app has no swarms to start.
     @ObservationIgnored package var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
@@ -1538,6 +1543,7 @@ package final class SessionRunner {
         let designDirectories = designArtifact.map { [$0.deletingLastPathComponent().path] } ?? []
         let referenceDirectories = implementationReference.map { [$0.path] } ?? []
         let swarm = swarmLaunch(session.id)
+        let boards = messageBoardLaunch(session.id)
         let additionalDirectories = (
             projectDirectories + attachmentDirectories + designDirectories
                 + referenceDirectories + (swarm?.readableDirectories ?? [])
@@ -1552,12 +1558,15 @@ package final class SessionRunner {
         if agent.speaksACP, let swarm {
             acpServers.append(ACPMCPServer(name: SwarmBoardServer.serverName, url: swarm.url, transport: "http"))
         }
+        if agent.speaksACP, let boards {
+            acpServers.append(ACPMCPServer(name: MessageBoardTools.serverName, url: boards.url, transport: "http"))
+        }
         let roleSystemPrompt = designArtifact.map {
             AgentInstructions.designSystemPrompt(artifactURL: $0,
                                     canvasWidth: canvasWidths[session.id],
                                     ambition: (session.settings?.designAmbition ?? catalog.designAmbition))
         } ?? implementationReference.map(AgentInstructions.implementationSystemPrompt)
-        let systemPrompt = [roleSystemPrompt, swarm?.systemPrompt].compactMap { $0 }
+        let systemPrompt = [roleSystemPrompt, swarm?.systemPrompt, boards?.systemPrompt].compactMap { $0 }
         let configuration = AgentLaunchConfiguration(
             agent: agent,
             settings: session.settings ?? SessionSettings(),
@@ -1575,6 +1584,7 @@ package final class SessionRunner {
             acpMCPServers: acpServers,
             costBaseline: resume.flatMap { session.usage?.reportedCostTotals?[$0] } ?? 0,
             swarmBoardURL: swarm?.url,
+            messageBoardURL: boards?.url,
             withoutAdvisor: withoutAdvisor)
         // Kiro and OpenCode have no one-shot streaming mode, so they always run as a
         // session server.
@@ -3004,6 +3014,9 @@ package final class SessionRunner {
         // A title already announced the end, and a new prompt is still work in progress.
         if completedNormally, titleQueued || record.state.isBusy { return }
         if swarmTurnEndsQuietly(sessionID, failed: reportedFailure != nil) { return }
+        // A session that ended its turn to wait for a message board has not finished. Its
+        // next turn starts by itself, so there is nothing yet for the person to come back to.
+        if reportedFailure == nil, messageBoardStanding(sessionID)?.isWaiting == true { return }
         let unseen = store.noteTurnEnded(for: sessionID)
         if completedNormally || reportedFailure != nil, let session = store.session(sessionID) {
             notifier.turnEnded(sessionID: store.userFacingSessionID(for: sessionID),

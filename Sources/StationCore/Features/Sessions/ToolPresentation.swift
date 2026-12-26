@@ -98,9 +98,11 @@ package struct ToolPresentation: Sendable {
         let grafana = GrafanaToolCall(tool: tool)
         let trace = grafana == nil ? TraceToolCall(tool: tool) : nil
         let swarm = grafana == nil && trace == nil ? SwarmToolCall(tool: tool) : nil
+        let board = grafana == nil && trace == nil && swarm == nil ? MessageBoardToolCall(tool: tool) : nil
         let browser = BrowserToolCall(tool: tool)
+        let boardVerb = swarm != nil ? SwarmToolCall.verb : (board != nil ? MessageBoardToolCall.verb : nil)
         verb = browser == nil
-            ? grafana?.title ?? (trace == nil ? (swarm == nil ? tool.name : SwarmToolCall.verb) : TraceToolCall.title)
+            ? grafana?.title ?? (trace == nil ? (boardVerb ?? tool.name) : TraceToolCall.title)
             : "Browser"
         icon = browser == nil ? nil : "globe"
         let input = Self.object(from: tool.input)
@@ -182,6 +184,8 @@ package struct ToolPresentation: Sendable {
                 argument = trace.argument
             } else if let swarm {
                 argument = swarm.argument
+            } else if let board {
+                argument = board.argument
             } else if argument.isEmpty {
                 argument = Self.singleLine(tool.input)
             }

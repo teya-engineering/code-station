@@ -88,6 +88,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                      removeSession: { _ in .success(()) }, availableAgents: { [] },
                      defaults: { _ in SessionSettings() }),
         url: AppPaths.supportFile("swarms.json"))
+    // Built like the swarms, with no way to act until connectMessageBoards gives it one.
+    private lazy var messageBoards = MessageBoardStore(
+        store: projects,
+        hands: .init(isBusy: { _ in false }, deliver: { _, _ in false }),
+        url: AppPaths.supportFile("boards.json"))
     private let gitStats = GitStatsCache()
     private let terminals = TerminalStore()
     private let explorerMemory = ExplorerMemory()
@@ -130,9 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         projects.onRemoved = { [weak self] owner in
             self?.terminals.discard(TerminalScope(owner))
             self?.shortcuts.discard(ShortcutScope(owner))
+            self?.messageBoards.removed(owner)
         }
         connectStats()
         connectSwarms()
+        connectMessageBoards()
         Attachments.pruneOldPastes()
         AppNotifier.shared.activate()
         AppNotifier.shared.openSession = { [weak self] sessionID in
@@ -224,6 +231,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         runner.onTurnEnded = { [swarms] sessionID in
             afterTurn(sessionID)
             swarms.turnEnded(sessionID)
+        }
+    }
+
+    // Message boards reach sessions through the runner, and name swarm members through
+    // the swarms, so they are connected once both exist.
+    private func connectMessageBoards() {
+        messageBoards.hands = MessageBoardStore.Hands(
+            isBusy: { [runner] id in runner.state(id).isBusy || !runner.queued(id).isEmpty },
+            deliver: { [runner] id, prompt in runner.sendAppCommand(prompt, sessionID: id) },
+            host: { [swarms] id in swarms.owner(of: id) },
+            memberName: { [swarms] id in
+                swarms.membership(of: id).map { "\($0.swarm.label), \($0.member.name)" }
+            })
+        projects.boardExists = { [messageBoards] id in messageBoards.board(id) != nil }
+        runner.messageBoardLaunch = { [messageBoards] id in messageBoards.launch(for: id) }
+        runner.messageBoardStanding = { [messageBoards] id in messageBoards.standing(of: id) }
+        let swarmNote = runner.takeSwarmNote
+        runner.takeSwarmNote = { [messageBoards] id in
+            let notes = [swarmNote(id), messageBoards.takeNote(for: id)].compactMap { $0 }
+            return notes.isEmpty ? nil : notes.joined(separator: "\n\n")
+        }
+        let afterTurn = runner.onTurnEnded
+        runner.onTurnEnded = { [messageBoards] sessionID in
+            afterTurn(sessionID)
+            messageBoards.turnEnded(sessionID)
         }
     }
 
@@ -342,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     .environment(engineServer)
                     .environment(remoteMac)
                     .environment(swarms)
+                    .environment(messageBoards)
                     .environment(scheduledTasks)
                     .environment(dictation)
                     .environment(workingTrees)

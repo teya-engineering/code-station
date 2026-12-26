@@ -133,7 +133,9 @@ struct ActivitySpine: View {
     nonisolated static func summary(_ calls: [ToolNode]) -> String {
         var verbs: [String] = []
         for call in calls {
-            let verb = (BrowserToolCall(tool: call.tool) == nil ? call.tool.name : "Browser").uppercased()
+            let verb = (BrowserToolCall(tool: call.tool) != nil ? "Browser"
+                : MessageBoardToolCall(tool: call.tool) != nil ? MessageBoardToolCall.verb
+                : call.tool.name).uppercased()
             if !verbs.contains(verb) { verbs.append(verb) }
         }
         let count = "\(calls.count) \(calls.count == 1 ? "CALL" : "CALLS")"
@@ -152,6 +154,7 @@ struct ActivitySpine: View {
         if tool.isError { return tool.exitCode.map { "exit \($0)" } ?? "failed" }
         if node.callCount > 0 { return counted(node.callCount, "call") }
         if presentation.resultUnavailable { return "results unavailable" }
+        if let board = MessageBoardToolCall(tool: tool) { return board.outcome(of: tool.result) }
         guard presentation.notesResultLineCount, let result = tool.result else { return nil }
         return counted(CallReceipt.lineCount(result), "line")
     }
@@ -329,7 +332,7 @@ private struct CallReceipt: View, Equatable {
             }
             // An MCP verb can be longer than the row, so the name gives way like the
             // subject does. Held at its natural width it would draw over the subject.
-            Text((presentation.icon == nil ? tool.name : presentation.verb).uppercased())
+            Text(verb.uppercased())
                 .kerning(Typography.capsKerning)
                 .scaledMono(Typography.Size.micro, .semibold)
                 .foregroundStyle(verbColour)
@@ -381,8 +384,18 @@ private struct CallReceipt: View, Equatable {
         case .running: AnyShapeStyle(Theme.accent)
         case .failed: AnyShapeStyle(Theme.deletion)
         case .interrupted: AnyShapeStyle(Theme.secret)
-        case .done: AnyShapeStyle(.primary)
+        case .done: isBoardCall ? AnyShapeStyle(Theme.boardInk) : AnyShapeStyle(.primary)
         }
+    }
+
+    // A call to a message board, which the row names by what it is rather than by the
+    // long name its tool goes by.
+    private var isBoardCall: Bool {
+        presentation.verb == MessageBoardToolCall.verb && tool.name != MessageBoardToolCall.verb
+    }
+
+    private var verb: String {
+        presentation.icon != nil || isBoardCall ? presentation.verb : tool.name
     }
 
     private var subject: String {
@@ -472,7 +485,7 @@ private struct CallReceipt: View, Equatable {
     }
 
     private var accessibilityLabel: String {
-        var parts = [state.word.lowercased(), presentation.icon == nil ? tool.name : presentation.verb]
+        var parts = [state.word.lowercased(), verb]
         if !subject.isEmpty { parts.append(subject) }
         if let outcomeNote { parts.append(outcomeNote) }
         if let duration = tool.duration { parts.append(ElapsedTime.duration(duration)) }

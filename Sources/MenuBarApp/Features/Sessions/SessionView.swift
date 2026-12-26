@@ -73,6 +73,7 @@ struct SessionView: View {
     // Where the Swarm seat sits, so the band under the tabs can put its wash under it.
     @State var swarmSeatFrame = CGRect.zero
     @State var swarmBand = SwarmBandModel()
+    @State var boardSeat = BoardSeatModel()
     // What the open swarm room has hanging from its team row. A room has its own, so a
     // card open in one never shows in the next.
     @State var roomBand = SwarmBandModel()
@@ -320,6 +321,9 @@ struct SessionView: View {
             }
             .background(Theme.background)
             .overlay(alignment: .topLeading) { opinionLayer(session) }
+            .overlay(alignment: .topLeading) {
+                BoardSeatLayer(sessionID: sessionID, model: boardSeat, note: railNote)
+            }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })
             .environment(\.showInExplorer, ShowInExplorerAction(roots: explorerRoots(for: session),
@@ -329,6 +333,7 @@ struct SessionView: View {
             .onChange(of: tab) {
                 if tab != .explorer { fileReferenceReturn = false }
                 secondOpinion.close()
+                boardSeat.isOpen = false
                 // The New swarm dialog lives on the conversation. The draft is kept.
                 swarms?.closeSetup(for: sessionID)
                 // Choosing a tab asks to see it, so a maximized terminal gives the room back.
@@ -409,6 +414,7 @@ struct SessionView: View {
             .background(recapShortcut)
             .background(stopShortcut)
             .background(swarmShortcut)
+            .background(BoardSeatEscape(model: boardSeat))
             .background(swarmRoomKeys)
             // A swarm opened from the sidebar card or a marker is shown on the conversation.
             .onChange(of: swarms?.openRoom(of: sessionID)?.id) { old, room in
@@ -725,7 +731,7 @@ struct SessionView: View {
         dialogs.current == nil && !menus.isOpen && !terminalFocused && !previewFocused
             && !findFocused && !previewAddressFocused
             && swarms?.openDraft(for: sessionID) == nil && !swarmBand.hasSurface && !roomBand.hasSurface
-            && swarms?.openRoom(of: sessionID) == nil
+            && swarms?.openRoom(of: sessionID) == nil && !boardSeat.isOpen
     }
 
     // The Swarm seat's key works wherever the seat is on the rail.

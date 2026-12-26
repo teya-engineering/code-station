@@ -25,6 +25,8 @@ struct SessionCard: View {
     // Set while the session waits for a yes with a force delete deadline, so the card
     // can say how long is left.
     var deleteDeadline: Date? = nil
+    // Waiting for its turn on a message board.
+    var queued = false
     // Worked out inside the card rather than handed in, because it reads the tool the
     // session is running. A tool starts and ends many times a turn, and only this card
     // has to be redrawn for it, not the whole rail.
@@ -52,7 +54,7 @@ struct SessionCard: View {
 
     private var tone: SessionTone {
         SessionTone(busy: busy, needsInput: needsInput, finished: finished,
-                    waiting: waiting, waitIsStale: waitIsStale)
+                    waiting: waiting, waitIsStale: waitIsStale, queued: queued)
     }
 
     var body: some View {

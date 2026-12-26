@@ -395,6 +395,10 @@ extension SessionView {
         let briefFolds = SwarmStore.briefFolds(in: messages)
         let lastBriefRequest = messages.last { $0.swarmBrief == true }?.id
         return VStack(alignment: .leading, spacing: Space.xl) {
+            if messages.startIndex == 0 {
+                BoardKnowsPill(sessionID: sessionID)
+            }
+
             // Only for a session that has nothing to say yet, never for one whose
             // conversation is still being read in.
             if store.messages(of: session.id).isEmpty, !store.isTranscriptLoading(sessionID) {

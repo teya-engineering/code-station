@@ -72,7 +72,7 @@ struct MessageColourTests {
     // the bar alone.
     @Test func everyProjectColourGivesItsOwnEdge() throws {
         let wheel = projectWheel()
-        #expect(wheel.count == 12)
+        #expect(wheel.count == ProjectWheel.tints.count - 1)
         for appearance in try appearances() {
             let edges = try wheel.map { try edgeSwatch($0, in: appearance) }
             for (i, a) in edges.enumerated() {

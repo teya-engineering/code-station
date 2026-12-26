@@ -2,17 +2,20 @@ import SwiftUI
 import StationCore
 
 // The person, as a tile in the fill their own messages wear. It stands beside an agent's
-// `MemberTile` wherever the two are shown as a pair.
+// `MemberTile` wherever the two are shown as a pair, and in a row that says the person
+// did something. A small one keeps its glyph and corners in step with its side.
 struct PersonTile: View {
     var side: CGFloat = ControlHeight.xl
 
+    private var radius: CGFloat { min(Radius.control, side * 0.25) }
+
     var body: some View {
         Image(systemName: "person.fill")
-            .font(Typography.body.weight(.semibold))
+            .font(.system(size: min(Typography.Size.body, side * 0.5), weight: .semibold))
             .foregroundStyle(Theme.workspaceTint.ink)
             .frame(width: side, height: side)
-            .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.userMessage))
-            .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Theme.userMessageRing))
+            .background(RoundedRectangle(cornerRadius: radius).fill(Theme.userMessage))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.userMessageRing))
             .accessibilityHidden(true)
     }
 }
