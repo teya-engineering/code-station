@@ -1,18 +1,18 @@
 import SwiftUI
 import StationCore
 
-// One stretch of time on an hour chart: a job that ran, one that failed, or a wait.
+// One stretch of time on an hour chart: how long a message was up. One that ran out of
+// time is drawn paler than one its author removed, so forgotten messages stand out.
 struct HourSpan: Identifiable {
-    enum Kind { case ran, failed, waited }
+    enum Kind { case stood, expired }
 
     let id: String
-    // What the span belongs to, shared by a wait and the run that followed it, so
-    // pointing at one can light the rows that tell the same story.
-    var key: UUID?
+    // What the span stands for, so pointing at it can light the matching row in a list.
+    var key: Int?
     let from: Date
-    // Nil while it is still going, which draws it up to now.
+    // Nil while it is still up, which draws it to now.
     var to: Date?
-    var kind: Kind = .ran
+    var kind: Kind = .stood
     var tint: Theme.ProjectTint = Theme.boardTint
     var tip: String = ""
 }
@@ -44,13 +44,13 @@ struct HourLane: Identifiable {
     let spans: [HourSpan]
 }
 
-// The last hour of a queue, one lane for each session that used it: a solid bar while
-// its job ran, a pale one while it waited. Pointing at a bar dims the others and hands
-// its key back, so a list beside the chart can light the matching rows.
+// The last hour of a board, one lane for each author: a bar for as long as each of its
+// messages was up. Pointing at a bar dims the others and hands its key back, so a list
+// beside the chart can light the matching row.
 struct HourLanes<Label: View>: View {
     let lanes: [HourLane]
     let window: HourWindow
-    @Binding var lit: UUID?
+    @Binding var lit: Int?
     let onOpen: (UUID) -> Void
     @ViewBuilder let label: (HourLane) -> Label
 
@@ -102,12 +102,11 @@ struct HourLanes<Label: View>: View {
             // The bar draws itself out from where it started, the first time it shows. Its
             // width grows rather than its scale, since the tooltip on it is drawn by AppKit.
             .frame(width: drawn || reduceMotion ? max(to - from, Space.xxs) : Space.xxs,
-                   height: span.kind == .waited ? BoardMetrics.track : BoardMetrics.rib)
+                   height: BoardMetrics.rib)
             .offset(x: from)
             .opacity(dimmed ? 0.3 : 1)
             .contentShape(Rectangle().inset(by: -Space.xs))
             .onPointerHover { inside in
-                guard span.kind != .waited else { return }
                 lit = inside ? span.key : (lit == span.key ? nil : lit)
             }
             .appTooltip(span.tip.isEmpty ? nil : span.tip)
@@ -120,9 +119,8 @@ struct HourLanes<Label: View>: View {
 
     private func fill(_ span: HourSpan) -> Color {
         switch span.kind {
-        case .ran: span.tint.colour
-        case .failed: Theme.deletion
-        case .waited: span.tint.colour.opacity(0.3)
+        case .stood: span.tint.colour
+        case .expired: span.tint.colour.opacity(0.4)
         }
     }
 
@@ -181,7 +179,7 @@ struct HourLanes<Label: View>: View {
     }
 }
 
-// The same hour as one thin track: every job end to end, for a place too small for
+// The same hour as one thin track: every message end to end, for a place too small for
 // lanes, such as the sidebar.
 struct HourTrack: View {
     let spans: [HourSpan]
@@ -192,11 +190,11 @@ struct HourTrack: View {
             let width = proxy.size.width
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.chartGrid)
-                ForEach(spans.filter { $0.kind != .waited }) { span in
+                ForEach(spans) { span in
                     let from = window.share(span.from) * width
                     let to = window.share(span.to ?? window.now) * width
                     Capsule()
-                        .fill(span.kind == .failed ? Theme.deletion : span.tint.colour)
+                        .fill(span.tint.colour.opacity(span.kind == .expired ? 0.4 : 1))
                         .frame(width: max(to - from, Space.xxs))
                         .offset(x: from)
                 }

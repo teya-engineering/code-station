@@ -1,8 +1,9 @@
 import SwiftUI
 import StationCore
 
-// The boards with a job running or waiting, above the sidebar's footer, so the state of a
-// board can be read from anywhere in the app. A row opens its board in a small panel.
+// The boards with a message up, above the sidebar's footer, so what the sessions are
+// telling each other can be read from anywhere in the app. A row opens its board in a
+// small panel.
 struct BoardSidebarStrip: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
@@ -39,12 +40,11 @@ struct BoardSidebarStrip: View {
 
     private func row(_ board: MessageBoard, quiet: Bool) -> some View {
         let isOpen = open == board.id
-        let lead = quiet ? nil : board.lead
+        let newest = quiet ? nil : board.newest
         return BoardStripRow(board: board,
                              tint: boards.tint(of: board, in: store),
                              boardCount: quiet ? boards.boards.count : nil,
-                             leadName: lead.map { boards.name(of: $0.by, in: store) },
-                             leadPlace: lead.flatMap { boards.placeName(of: $0.by) },
+                             author: newest.map { boards.name(of: $0.by, in: store) },
                              selected: !quiet && store.selection == .board(board.id),
                              open: isOpen) {
             open = isOpen ? nil : board.id
@@ -76,45 +76,33 @@ struct BoardSidebarStrip: View {
     }
 }
 
-// One board in the strip: who is using it and for how long, and how many are waiting.
-// With `boardCount` set it stands for every board instead, and says they are all free.
+// One board in the strip: its newest message and when the next one comes down. With
+// `boardCount` set it stands for every board instead, and says they are all quiet.
 private struct BoardStripRow: View {
     let board: MessageBoard
     let tint: Theme.ProjectTint
     var boardCount: Int?
-    var leadName: String?
-    var leadPlace: String?
+    // Who posted the newest message.
+    var author: String?
     let selected: Bool
     let open: Bool
     let action: () -> Void
 
-    private var lead: MessageBoard.Job? { boardCount == nil ? board.lead : nil }
-    private var stuck: Bool { lead.map { board.isStuck($0, now: .now) } ?? false }
-    private var waiting: Int { board.waiting.count }
+    private var newest: MessageBoard.Message? { boardCount == nil ? board.newest : nil }
+    private var count: Int { board.messages.count }
 
     private var name: String { boardCount == nil ? board.name : "Message boards" }
 
     private var line: String {
         if let boardCount {
-            return boardCount == 1 ? "1 board, free" : "\(boardCount) boards, all free"
+            return boardCount == 1 ? "1 board, no messages" : "\(boardCount) boards, no messages"
         }
-        if lead != nil {
-            return ([leadPlace, leadName] as [String?]).compactMap { $0 }.joined(separator: ", ")
-        }
-        return "\(board.paused ? "Paused" : "Free"), \(waiting) waiting"
+        guard let newest else { return "No messages" }
+        return ([author, newest.text] as [String?]).compactMap { $0 }.joined(separator: ": ")
     }
 
     private var spoken: String {
-        if boardCount != nil { return "\(name), \(line)" }
-        var parts = [name]
-        if let lead {
-            let time = MessageBoardWords.span(Date.now.timeIntervalSince(lead.startedAt))
-            parts.append(stuck ? "stuck for \(time)" : "in use for \(time)")
-        } else {
-            parts.append(board.paused ? "paused" : "free")
-        }
-        if waiting > 0 { parts.append("\(waiting) waiting") }
-        return parts.joined(separator: ", ")
+        boardCount != nil ? "\(name), \(line)" : "\(name), \(MessageBoardWords.messages(count)), \(line)"
     }
 
     private var fill: Color {
@@ -131,18 +119,12 @@ private struct BoardStripRow: View {
                         .font(Typography.label)
                         .lineLimit(1)
                     HStack(spacing: Space.xs) {
-                        if lead != nil {
-                            if stuck {
-                                Circle().fill(Theme.attention).frame(width: Space.sm, height: Space.sm)
-                            } else {
-                                RunningDot()
-                            }
-                        }
+                        if newest != nil { RunningDot() }
                         Text(line)
                             .font(Font.mono(Typography.Size.micro))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.tail)
                             .contentTransition(.opacity)
                     }
                 }
@@ -160,7 +142,7 @@ private struct BoardStripRow: View {
             .motion(Motion.control, value: open)
             .motion(Motion.control, value: selected)
             .motion(Motion.control, value: line)
-            .motion(Motion.pop, value: waiting)
+            .motion(Motion.pop, value: count)
         }
         .buttonStyle(.plain)
         .hoverFill(cornerRadius: Radius.inset, active: !selected && !open)
@@ -171,22 +153,22 @@ private struct BoardStripRow: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
+    // The soonest any message comes down, and how many are up when there is more than one.
     @ViewBuilder private var end: some View {
         if boardCount != nil {
-            BoardStateChip(standing: .free)
+            BoardCountChip(count: 0)
         } else {
             HStack(spacing: Space.sm) {
-                if let lead {
-                    TickingReading(since: lead.startedAt,
-                                   reading: { MessageBoardWords.span($1.timeIntervalSince($0)) }) {
+                if let next = board.nextExpiry {
+                    TickingReading(since: next, reading: { MessageBoardWords.span($0.timeIntervalSince($1)) }) {
                         Text($0)
                             .font(Typography.data.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(stuck ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(.primary))
                     }
+                    .appTooltip("Until the next message expires")
                 }
-                if waiting > 0 {
-                    Text(verbatim: "+\(waiting)")
+                if count > 1 {
+                    Text(verbatim: "\(count)")
                         .font(Typography.micro)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -194,7 +176,7 @@ private struct BoardStripRow: View {
                         .padding(.horizontal, Space.xs)
                         .frame(minWidth: Space.xl, minHeight: Space.xl)
                         .background(Capsule().fill(Theme.field))
-                        .appTooltip("\(waiting) waiting")
+                        .appTooltip("\(count) messages")
                         .transition(.fadeIn)
                 }
             }

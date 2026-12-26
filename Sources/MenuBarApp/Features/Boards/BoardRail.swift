@@ -1,8 +1,8 @@
 import SwiftUI
 import StationCore
 
-// What can be changed about a board, beside its queue: who uses it, the prompt new
-// sessions get, the queue's own rules, and deleting it.
+// What can be changed about a board, beside its messages: who uses it, the prompt new
+// sessions get, whether swarms use it too, and deleting it.
 struct BoardRail: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
@@ -33,11 +33,11 @@ struct BoardRail: View {
             .washes(on: flashes + saves, colour: Theme.board, strength: 0.25, cornerRadius: Radius.floating,
                     outset: 0, active: flashed == "prompt" || saves > 0)
             .arrivesInTurn(2)
-        queueCard
+        swarmsCard
             .arrivesInTurn(3)
         RailCard(title: "Delete board", tone: .danger) {
             HStack(alignment: .center, spacing: Space.lg) {
-                Text("New sessions won't hear about it. Its notes and history are deleted too.")
+                Text("New sessions won't hear about it. Its messages are deleted too.")
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -81,9 +81,8 @@ struct BoardRail: View {
     private func memberRow(_ placeID: UUID) -> some View {
         let name = boards.name(of: placeID) ?? "Removed"
         let counts = boards.counts(of: placeID, on: board)
-        let words = [counts.sessions == 1 ? "1 session" : "\(counts.sessions) sessions",
-                     counts.running > 0 ? "\(counts.running) running" : nil,
-                     counts.waiting > 0 ? "\(counts.waiting) waiting" : nil].compactMap { $0 }
+        let words = [counted(counts.sessions, "session"),
+                     counts.messages > 0 ? "\(counted(counts.messages, "message")) up" : nil].compactMap { $0 }
         return HStack(spacing: Space.md) {
             PlaceTile(placeID: placeID, side: BoardMetrics.tile)
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -144,7 +143,7 @@ struct BoardRail: View {
                                                             kind: store.workspace(placeID) != nil ? .workspace : .project),
                              rows: [
                                  Dialog.Impact.Row(title: "\(name) is removed from the board", detail: ""),
-                                 Dialog.Impact.Row(title: "The board, its notes and its history stay", detail: "",
+                                 Dialog.Impact.Row(title: "The board and its messages stay", detail: "",
                                                    kept: true)
                              ],
                              warning: open == 0 ? nil
@@ -165,16 +164,18 @@ struct BoardRail: View {
     static func askDelete(_ board: MessageBoard, boards: MessageBoardStore, store: ProjectStore,
                           dialogs: DialogPresenter) {
         let places = MessageBoardWords.list(board.places.compactMap(boards.name(of:)))
-        let notes = board.notes.count == 1 ? "1 pinned note" : "\(board.notes.count) pinned notes"
         var rows = [
-            Dialog.Impact.Row(title: "The board and its \(notes)", detail: ""),
-            Dialog.Impact.Row(title: "Its history", detail: "")
+            Dialog.Impact.Row(title: board.messages.isEmpty
+                                  ? "The board"
+                                  : "The board and its \(counted(board.messages.count, "message"))",
+                              detail: ""),
+            Dialog.Impact.Row(title: "Its record of earlier messages", detail: "")
         ]
         if !places.isEmpty {
             rows.append(Dialog.Impact.Row(title: "\(places) and their sessions", detail: "", kept: true))
         }
         dialogs.show(.impact("Delete \(board.name)?",
-                             message: "New sessions won't hear about it, and anything in the queue stops waiting.",
+                             message: "New sessions won't hear about it. Sessions that already know about it can no longer read it or post on it.",
                              subject: Dialog.Impact.Subject(name: board.name, kind: .board),
                              rows: rows,
                              warning: "You can't undo this.",
@@ -258,45 +259,23 @@ struct BoardRail: View {
         note.show("Saved. New sessions will get this prompt.", icon: "checkmark")
     }
 
-    // MARK: - Queue rules
+    // MARK: - Swarms
 
-    private var queueCard: some View {
-        RailCard(title: "Queue") {
+    private var swarmsCard: some View {
+        RailCard(title: "Swarms") {
+            RailReading(text: board.includesSwarms ? "Included" : "Left out")
+        } content: {
             VStack(alignment: .leading, spacing: Space.lg) {
-                rule("Jobs at a time", "How many sessions can use it at once.") {
-                    CountStepper(value: board.jobsAtOnce, range: MessageBoard.jobsRange, label: "Jobs at a time") {
-                        let count = board.jobsAtOnce + $0
-                        guard MessageBoard.jobsRange.contains(count) else { return }
-                        boards.setJobsAtOnce(count, for: board.id)
-                        note.show(count == 1 ? "Back to one job at a time."
-                                             : "Up to \(count) jobs can now run at the same time.",
-                                  icon: "square.stack")
-                    }
-                }
-                Hairline()
-                Toggle(isOn: Binding(get: { board.freesWhenAgentStops },
-                                     set: { boards.setFreesWhenAgentStops($0, for: board.id) })) {
-                    ruleWords("Free it when the agent stops", "In case a session forgets to say it's done.")
-                }
-                .toggleStyle(.appSwitch)
-                Hairline()
-                rule("Warn me after", "Flags a job that runs this long. It doesn't stop it.") {
-                    HStack(spacing: Space.sm) {
-                        CountStepper(value: board.warnAfterMinutes, range: MessageBoard.warnRange,
-                                     label: "Minutes before a warning") {
-                            boards.setWarnAfter(minutes: board.warnAfterMinutes + $0 * MessageBoard.warnStep,
-                                                for: board.id)
-                        }
-                        Text("min")
-                            .font(Typography.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Hairline()
                 Toggle(isOn: Binding(get: { board.includesSwarms },
                                      set: { boards.setIncludesSwarms($0, for: board.id) })) {
-                    ruleWords("Include swarms",
-                              "Swarm agents wait in this queue too. They still talk on their own board.")
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text("Include swarms").font(Typography.label)
+                        Text("Swarm agents read and post here too. They still talk on their own board.")
+                            .font(Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.appSwitch)
                 if board.includesSwarms {
@@ -308,25 +287,6 @@ struct BoardRail: View {
             }
             .motion(Motion.reveal, value: board.includesSwarms)
         }
-    }
-
-    private func rule<Control: View>(_ title: String, _ detail: String,
-                                     @ViewBuilder control: () -> Control) -> some View {
-        HStack(alignment: .center, spacing: Space.lg) {
-            ruleWords(title, detail)
-            control()
-        }
-    }
-
-    private func ruleWords(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            Text(title).font(Typography.label)
-            Text(detail)
-                .font(Typography.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // The swarms started from a session in one of the board's places.

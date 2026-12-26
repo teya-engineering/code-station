@@ -66,7 +66,7 @@ struct BoardsRailCard: View {
     private var off: some View {
         VStack(alignment: .leading, spacing: Space.lg) {
             picture
-            Text("Sessions in this \(kind) don't know about each other. With a board, they can take turns running tests and leave each other notes.")
+            Text("Sessions in this \(kind) don't know about each other. With a board, they can say when they're running tests, so they don't all run them at once.")
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -148,8 +148,8 @@ struct BoardsRailCard: View {
                                     .font(Typography.label)
                                     .foregroundStyle(row.on ? Color.primary : Color.secondary)
                                     .lineLimit(1)
-                                if row.on, let board = row.board, let lead = board.lead {
-                                    BoardStateChip(standing: board.standing(now: .now), since: lead.startedAt)
+                                if row.on, let board = row.board, !board.isQuiet {
+                                    BoardCountChip(count: board.messages.count)
                                 }
                             }
                             state(of: row)
@@ -170,7 +170,7 @@ struct BoardsRailCard: View {
                     .toggleStyle(.appSwitch)
                     .accessibilityLabel("Tell new sessions about \(row.name)")
             }
-            if row.on, let board = row.board, board.lead != nil {
+            if row.on, let board = row.board, !board.isQuiet {
                 let hour = BoardHour(board, now: .now, boards: boards, store: store)
                 HourTrack(spans: hour.spans, window: hour.window)
                     .padding(.leading, BoardMetrics.headerTile + Space.md + Space.xs)
@@ -182,16 +182,12 @@ struct BoardsRailCard: View {
 
     private func state(of row: Row) -> some View {
         HStack(spacing: Space.xs) {
-            if row.on, !row.own, let board = row.board, let lead = board.lead {
+            if row.on, let board = row.board, let newest = board.newest {
                 Circle()
-                    .fill(board.isStuck(lead, now: .now) ? Theme.attention : Theme.dotOn)
+                    .fill(Theme.dotOn)
                     .frame(width: Space.sm, height: Space.sm)
-                Text(boards.name(of: lead.by, in: store))
+                Text("\(boards.name(of: newest.by, in: store)): \(newest.text)")
                     .lineLimit(1)
-                if !board.waiting.isEmpty {
-                    Text(verbatim: "+\(board.waiting.count)")
-                        .fixedSize()
-                }
             } else {
                 Text(summary(of: row))
                     .lineLimit(1)
@@ -207,10 +203,7 @@ struct BoardsRailCard: View {
             let others = row.board?.places.count ?? 0
             return others == 0 ? "Not used yet" : "Used by \(counted(others, "other"))"
         }
-        if row.own {
-            return "Just this \(kind), " + (board.notes.isEmpty ? "no notes yet" : counted(board.notes.count, "note"))
-        }
-        return "\(board.paused ? "Paused" : "Free"), shared by \(board.places.count)"
+        return row.own ? "Just this \(kind), no messages" : "No messages, shared by \(board.places.count)"
     }
 
     private func tint(of row: Row) -> Theme.ProjectTint {

@@ -10,16 +10,10 @@ enum BoardMetrics {
     static let emptyTile: CGFloat = 52
     static let rowTile: CGFloat = 20
 
-    static let mark: CGFloat = 20
     static let markStroke: CGFloat = 1.4
 
     static let peekWidth: CGFloat = 340
-    static let plateHeight: CGFloat = 156
-    static let figure: CGFloat = Typography.Size.figure
-    static let meterWidth: CGFloat = 132
-    // Where the usual time sits along the meter, so a job that runs over still has room
-    // to show by how much.
-    static let usualShare = 0.8
+    static let expiryMeter: CGFloat = 132
 
     static let laneLabel: CGFloat = 188
     static let laneHeight: CGFloat = 22
@@ -31,9 +25,6 @@ enum BoardMetrics {
     // Room after "now", so the newest end of the chart is not pressed against the edge.
     static let lead: TimeInterval = 120
     static let tick: TimeInterval = 600
-
-    static let promptHeight: CGFloat = 120
-    static let stepperUnit: CGFloat = 28
 }
 
 // A message board wherever it is named: its glyph on a tile of the board's own colour.
@@ -59,70 +50,47 @@ struct BoardTile: View {
     }
 }
 
-// A place in a queue: the number in a ring. The first place is filled, because it is the
-// one that goes next. Waiting is plain grey on purpose: it is not something wrong.
-struct QueueMark: View {
-    let place: Int
+// How much is on a board, as one small chip. A board with messages up is lit, and a
+// quiet one is plain grey.
+struct BoardCountChip: View {
+    let count: Int
 
-    private var first: Bool { place == 1 }
+    private var tone: Color { count == 0 ? Theme.secondaryText : Theme.dotOnText }
 
     var body: some View {
-        Text(verbatim: "\(place)")
-            .font(Typography.micro)
+        Text(MessageBoardWords.messages(count).uppercased())
+            .font(Typography.caps)
+            .kerning(Typography.capsKerning / 2)
             .monospacedDigit()
-            .foregroundStyle(first ? AnyShapeStyle(Theme.card) : AnyShapeStyle(.secondary))
-            .contentTransition(.numericText(countsDown: true))
-            .frame(width: BoardMetrics.mark, height: BoardMetrics.mark)
-            .background(Circle().fill(first ? Color.primary : .clear))
-            .overlay(Circle().strokeBorder(Color.primary.opacity(first ? 0 : 0.22),
-                                           lineWidth: BoardMetrics.markStroke))
-            .motion(Motion.control, value: place)
-            .accessibilityLabel("\(MessageBoardWords.ordinal(place)) in queue")
+            .contentTransition(.numericText())
+            .foregroundStyle(tone)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, Space.sm)
+            .frame(height: ControlHeight.xs)
+            .background(RoundedRectangle(cornerRadius: Radius.tag).fill(tone.opacity(0.12)))
+            .motion(Motion.control, value: count)
     }
 }
 
-// A board's state as one small chip: free, paused, in use or stuck, with the time a job
-// has been running. Amber is kept for stuck, the one state that wants a look.
-struct BoardStateChip: View {
-    let standing: MessageBoard.Standing
-    // When the job that has run longest started.
-    var since: Date?
-
-    private var word: String {
-        switch standing {
-        case .free: "FREE"
-        case .paused: "PAUSED"
-        case .inUse: "IN USE"
-        case .stuck: "STUCK"
-        }
-    }
-
-    private var tone: Color {
-        switch standing {
-        case .free, .paused: Theme.secondaryText
-        case .inUse: Theme.dotOnText
-        case .stuck: Theme.attentionText
-        }
-    }
+// How long a message has left before it comes down by itself, counting down. A message
+// with no time set says so instead.
+struct ExpiryReading: View {
+    let message: MessageBoard.Message
+    var font: Font = Typography.data
 
     var body: some View {
-        HStack(spacing: Space.xs) {
-            Text(word)
-            if let since, standing == .inUse || standing == .stuck {
-                TickingReading(since: since, reading: { MessageBoardWords.span($1.timeIntervalSince($0)) }) {
-                    Text($0).monospacedDigit()
+        if let expiresAt = message.expiresAt {
+            HStack(spacing: Space.xs) {
+                Text("expires in")
+                TickingReading(since: expiresAt, reading: { MessageBoardWords.span($0.timeIntervalSince($1)) }) {
+                    Text($0).font(font).monospacedDigit()
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(MessageBoardWords.expiry(of: message, now: .now))
+        } else {
+            Text("no expiry")
         }
-        .font(Typography.caps)
-        .kerning(Typography.capsKerning / 2)
-        .foregroundStyle(tone)
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, Space.sm)
-        .frame(height: ControlHeight.xs)
-        .background(RoundedRectangle(cornerRadius: Radius.tag).fill(tone.opacity(0.12)))
-        .motion(Motion.control, value: standing)
-        .accessibilityElement(children: .combine)
     }
 }

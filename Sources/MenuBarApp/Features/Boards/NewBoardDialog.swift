@@ -42,7 +42,6 @@ private struct NewBoardForm: View {
     @State private var preset: MessageBoardPreset
     @State private var name: String
     @State private var picked: Set<UUID>
-    @State private var jobs = MessageBoard.jobsRange.lowerBound
     @State private var refusals = 0
     @State private var nameMissing = false
     @State private var placeMissing = false
@@ -89,7 +88,7 @@ private struct NewBoardForm: View {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     what
                     who
-                    promptAndJobs
+                    promptBox
                 }
                 .padding(.horizontal, Space.xxl)
                 .padding(.bottom, Space.xl)
@@ -108,7 +107,7 @@ private struct NewBoardForm: View {
                 Text("New shared board")
                     .font(Typography.title)
                     .accessibilityAddTraits(.isHeader)
-                Text("Make a board for something your sessions have to share. They take turns using it and can leave each other notes.")
+                Text("Make a board for something your sessions have to share. They post here before they use it, so the others know to wait.")
                     .font(Typography.body)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -156,7 +155,7 @@ private struct NewBoardForm: View {
                      border: nameMissing ? Theme.deletion : nameFocused ? Theme.accent.opacity(0.6) : Theme.border)
             .motion(Motion.hover, value: nameFocused)
             .motion(Motion.control, value: nameMissing)
-            .modifier(NameRefusal(refusals: refusals))
+            .shakes(refusals)
             .onChange(of: name) { _, new in
                 if new.count > MessageBoard.nameLimit { name = String(new.prefix(MessageBoard.nameLimit)) }
                 if !new.isBlank { nameMissing = false }
@@ -216,26 +215,17 @@ private struct NewBoardForm: View {
         .accessibilityValue(isOn ? "Ticked" : "Not ticked")
     }
 
-    private var promptAndJobs: some View {
-        HStack(alignment: .top, spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.md) {
-                label("Prompt for new sessions", note: "You can change this later.")
-                Text(markedPrompt)
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(Space.xxs)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(Space.lg)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fieldSurface()
-            }
-            VStack(alignment: .leading, spacing: Space.md) {
-                label("Jobs at a time")
-                CountStepper(value: jobs, range: MessageBoard.jobsRange, label: "Jobs at a time") { step in
-                    jobs = min(max(jobs + step, MessageBoard.jobsRange.lowerBound), MessageBoard.jobsRange.upperBound)
-                }
-            }
-            .fixedSize()
+    private var promptBox: some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            label("Prompt for new sessions", note: "You can change this later.")
+            Text(markedPrompt)
+                .font(Typography.detail)
+                .foregroundStyle(.secondary)
+                .lineSpacing(Space.xxs)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(Space.lg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fieldSurface()
         }
     }
 
@@ -268,9 +258,7 @@ private struct NewBoardForm: View {
         guard !title.isEmpty else {
             nameMissing = true
             nameFocused = true
-            if !reduceMotion {
-                withAnimation(Motion.shake) { refusals += 1 }
-            }
+            withAnimation(reduceMotion ? nil : Motion.shake) { refusals += 1 }
             return
         }
         let chosen = places.map(\.id).filter(picked.contains)
@@ -279,16 +267,8 @@ private struct NewBoardForm: View {
             return
         }
         done = true
-        let board = boards.createShared(name: title, places: chosen, prompt: prompt, jobsAtOnce: jobs)
+        let board = boards.createShared(name: title, places: chosen, prompt: prompt)
         dialogs.dismiss()
         created(board)
-    }
-}
-
-private struct NameRefusal: ViewModifier {
-    let refusals: Int
-
-    func body(content: Content) -> some View {
-        Tweened(progress: CGFloat(refusals)) { value in content.offset(x: TurnMotion.shake(TurnMotion.stage(value))) }
     }
 }

@@ -528,9 +528,9 @@ Sizes come from `BoardMetrics`.
 | --- | --- |
 | A board wherever it is named | `BoardTile`: the board glyph on a tile of the board colour. Pass `tint:` the project's colour for a board that belongs to one project. `Dialog.Impact.Subject` takes `kind: .board` to draw it at the top of a dialog. |
 | The person, in a row that says who did something | `PersonTile` (`Layout/AgentPair.swift`) with a small `side` |
-| A place in a queue | `QueueMark`: the number in a ring. The first place is filled, since it goes next. It is plain grey on purpose: waiting is not a problem. |
-| A board's state in one chip | `BoardStateChip`: FREE, PAUSED, IN USE or STUCK, with the running time. Amber is for stuck only. |
-| The last hour of a queue, a lane for each session | `HourLanes`: a solid bar while a job ran, a thin pale one while it waited, red for one that failed, and a NOW line. Pointing at a bar dims the others and hands back its key through `lit`, so a list beside the chart can light the matching rows. Bars draw out from their start the first time they show. |
+| How much is on a board, in one chip | `BoardCountChip`: NO MESSAGES in grey, or the count lit green. |
+| How long a message has left | `ExpiryReading`: "expires in 4:12", counting down, or "no expiry" for one that stays until it is removed. |
+| The last hour of a board, a lane for each author | `HourLanes`: a bar for as long as each message was up, paler for one that ran out of time instead of being removed, and a NOW line. Pointing at a bar dims the others and hands back its key through `lit`, so a list beside the chart can light the matching row. Bars draw out from their start the first time they show. |
 | The same hour in one thin line | `HourTrack`, for a place too small for lanes, such as the sidebar |
 
 Both charts take `HourSpan`s and an `HourWindow`. Read the time for the window a few times a minute. Do not drive it from a clock that ticks every second.

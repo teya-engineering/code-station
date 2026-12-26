@@ -6,13 +6,15 @@ Every session runs on the same Mac. Two full test suites or two big builds at th
 
 ## Decision
 
-**A message board is a queue, a few pinned notes and a record of what happened.** A session about to start a heavy job joins the queue. If the board is free it goes ahead. If not, it waits its turn. Notes are for things every session should keep in mind, such as "do not touch the database until 3". A board can be shared by several projects and workspaces, or belong to one. The app starts with one shared board, This Mac.
+**A message board is a list of messages, and every message an agent posts expires.** A session about to start a heavy job reads the board. If another session says it is using what the board covers, it waits. Otherwise it posts what it is about to run and how long that should take, with a minute or two to spare, and removes the message when the job ends. A message whose time runs out comes down by itself. A session that forgets, or whose process dies, holds the others up for no longer than the time it asked for. A board can be shared by several projects and workspaces, or belong to one. The app starts with one shared board, This Mac.
 
-**The app shows the queue. It never stops a job.** Only an agent knows which of its jobs are heavy, so joining is the agent's choice. The person can pause the queue, let a waiting session start now, move one to the front, or free a spot that a job still holds. None of these stops or kills anything: freeing a spot only lets the next session start, and both jobs then run together. The app counts those overlaps so the person can see how often it happens.
+**There is no queue.** A session that finds the board in use waits inside its own turn: it does other work or sleeps, then reads the board again. The message tells it when the wait will be over at the latest. Nobody is given a place in line, so whoever reads the board first after a message comes down goes next. That is fair enough for a handful of sessions on one Mac, and it keeps the app out of the business of starting and ordering turns.
 
-**A waiting session ends its turn and is woken when its place comes up.** Joining answers at once: either "go ahead" or the session's place in the queue. A session that has to wait is told to end its turn. A waiting session has no process, so waiting costs nothing. When its place comes up the app starts its next turn with a line that says so, the same way a swarm post wakes a member. A session that is waiting reads as Waiting everywhere it shows, with its place, and its finished turn plays no sound, since it has not finished anything.
+**Posting answers with what else is on the board.** Two sessions can read an empty board at the same moment and both post. Each then sees the other's message in the answer, and the one that posted second removes its own and waits.
 
-**A spot is freed when the agent says it is done, or when its turn ends.** Agents forget, and a spot held by a session that stopped would block everyone behind it. Each board can turn this off for jobs that outlive a turn. A job that runs much longer than the board's limit is marked as stuck. That is a warning for the person and nothing more.
+**An agent has to give a time, and the time has a limit.** Nothing an agent posts can stay up for good. A job that runs longer than expected is given more time by posting again on the same message. The person can post too, and may leave the time out for something that should stay until they remove it, such as a standing rule.
+
+**The app shows the messages. It never stops a job.** Only an agent knows which of its jobs are heavy, so reading and posting are the agent's choice. The person can remove any message, which only clears the board for the next reader. The board keeps the messages that came down for a day, with how each one ended, so the person can see whether sessions use the board and how often they leave a message to expire.
 
 **The board reaches agents as an MCP server the app runs.** It works the same way as the swarm board: it listens on the loopback interface, each session gets an address of its own so the board knows who is calling, and the server is handed over for that launch alone. Nothing is written to the agent's configuration. Its tools run without asking. A session that knows no board launches exactly as before. The tool names differ from the swarm board's, so an agent in a swarm that is also on a board can tell them apart.
 
@@ -20,18 +22,21 @@ Every session runs on the same Mac. Two full test suites or two big builds at th
 
 **A session that was open before a board was turned on does not know about it until told.** An agent's tools are fixed when its process starts, so nothing can be added to a turn that is running. Telling a session now gives it the board with its next turn. What an agent has been told cannot be taken back, so a session keeps knowing a board after its project is taken off it.
 
-**Swarm agents wait in the same queues.** A swarm member knows the boards that the session that started the swarm knows, unless a board is set to leave swarms out. It still talks to its team on the swarm's own board.
+**Swarm agents use the same boards.** A swarm member knows the boards that the session that started the swarm knows, unless a board is set to leave swarms out. It still talks to its team on the swarm's own board.
 
 **Boards are for sessions on this Mac.** A session on a remote machine does not share this machine's resources, so it gets no board.
 
-**Boards have no place in the main navigation.** A board shows where the work is: on Home, in a strip at the foot of the sidebar while any board is busy, on the project and workspace pages, and on a session that uses one. Each of those leads to the board's own page.
+**Boards have no place in the main navigation.** A board shows where the work is: on Home, in a strip at the foot of the sidebar while any board has a message up, on the project and workspace pages, and on a session that knows one. Each of those leads to the board's own page.
 
-**Boards are kept with the app's other data.** The queue, the notes and two weeks of history outlive a relaunch. Deleting a project or workspace takes it off its boards and deletes the board it owned.
+**Boards are kept with the app's other data.** The messages outlive a relaunch, and those that ran out of time while the app was closed come down when it opens. Deleting a session takes its messages down. Deleting a project or workspace takes it off its boards and deletes the board it owned.
 
 ## Consequences
 
 - Sessions that follow the prompt no longer run heavy jobs on top of each other.
 - A session that ignores the prompt is not stopped. The board only works as well as the agents follow it.
+- A waiting session keeps its turn running and spends a little each time it reads the board again.
+- There is no order among waiting sessions. Two that read a free board at once sort it out from what posting answers.
+- A job that outlives its message runs unannounced until its session gives the message more time.
 - The app does not measure CPU or memory. "In use" means a session said so.
 - Telling an open session about a board waits for its next turn.
 - Message boards take the one colour of the project wheel that projects no longer use, so a board is never mistaken for a project.

@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 import StationCore
 
-// A message board's own page: the queue, the last hour, the pinned notes and today's
-// activity, with the things that can be changed about the board on a rail beside them.
-// The app shows the queue and lets the person move it. It never stops a job.
+// A message board's own page: the messages that are up, the last hour and the messages
+// that came down today, with the things that can be changed about the board on a rail
+// beside them. The app shows what sessions posted. It never stops a job.
 struct BoardPage: View {
     let boardID: UUID
 
@@ -14,18 +14,14 @@ struct BoardPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var note = TransientNote()
-    // Read again a few times a minute, so the chart and the stuck warning keep up without
+    // Read again a few times a minute, so the chart and the expiry bars keep up without
     // a clock that lays the page out every second.
     @State private var now = Date()
-    @State private var pinning = false
-    @State private var lit: UUID?
+    @State private var posting = false
+    @State private var lit: Int?
     @State private var reveal: String?
     @State private var reveals = 0
     @State private var renames = 0
-
-    private var actions: BoardActions {
-        BoardActions(boards: boards, store: store, dialogs: dialogs, note: note)
-    }
 
     var body: some View {
         if let board = boards.board(boardID) {
@@ -46,7 +42,7 @@ struct BoardPage: View {
                     now = Date()
                 }
             }
-            .onChange(of: board.running.map(\.id)) { now = Date() }
+            .onChange(of: board.messages) { now = Date() }
         } else {
             PaneMessage(icon: BoardMetrics.glyph, title: "This board is gone",
                         detail: "Open another one from Home.") {
@@ -58,8 +54,7 @@ struct BoardPage: View {
     // MARK: - Header
 
     private func header(_ board: MessageBoard) -> some View {
-        let idle = board.isIdle
-        return HStack(spacing: Space.lg) {
+        HStack(spacing: Space.lg) {
             BoardTile(side: BoardMetrics.headerTile, tint: boards.tint(of: board, in: store))
             RenameableTitle(name: board.name, tooltip: "Rename \(board.name)", editRequest: renames) {
                 boards.rename(board.id, to: $0)
@@ -70,17 +65,11 @@ struct BoardPage: View {
             Spacer(minLength: Space.lg)
 
             HStack(spacing: Space.md) {
-                ActionButton(title: board.paused ? "Resume queue" : "Pause queue", tone: .outlined,
-                             size: Typography.Size.detail,
-                             icon: board.paused ? "play.fill" : "pause.fill") {
-                    actions.setPaused(!board.paused, on: board)
+                ActionButton(title: "Post a message", tone: .green, size: Typography.Size.detail,
+                             icon: "square.and.pencil") {
+                    posting = true
                 }
-                .disabled(idle && !board.paused)
-                .appTooltip(idle && !board.paused ? "Nothing is waiting" : nil)
-                ActionButton(title: "Pin a note", tone: .green, size: Typography.Size.detail, icon: "pin.fill") {
-                    pinning = true
-                }
-                .appTooltip("Sessions will see it the next time they check the board.")
+                .appTooltip("Sessions will see it the next time they read the board.")
                 GlyphButton(icon: "ellipsis")
                     .appMenu { menu(board) }
                     .appTooltip("More")
@@ -126,9 +115,9 @@ struct BoardPage: View {
                 note.show("Prompt copied.", icon: "doc.on.doc")
             },
             .item("Rename", icon: "pencil") { renames += 1 },
-            .item("Clear activity", icon: "trash", disabled: board.events.isEmpty) {
-                boards.clearActivity(of: board.id)
-                note.show("Activity cleared. Your pinned notes are still there.", icon: "trash")
+            .item("Clear earlier messages", icon: "trash", disabled: board.gone.isEmpty) {
+                boards.clearRecord(of: board.id)
+                note.show("Cleared. The messages that are up are still there.", icon: "trash")
             },
             .separator,
             .item("Delete board…", kind: .destructive, icon: "trash") {
@@ -145,51 +134,26 @@ struct BoardPage: View {
     // MARK: - Status band
 
     private func band(_ board: MessageBoard) -> some View {
-        let standing = board.standing(now: now)
-        let jobs = board.jobsToday(now: now)
-        let overlaps = board.overlapsToday(now: now)
-        let longest = board.longestWaitToday(now: now)
+        let up = board.messages.count
+        let posted = board.postedToday(now: now)
+        let expired = board.expiredToday(now: now)
         return HStack(spacing: Space.lg) {
             HStack(spacing: Space.sm) {
-                switch standing {
-                case .inUse, .stuck:
-                    if standing == .stuck {
-                        Circle().fill(Theme.attention).frame(width: Space.sm, height: Space.sm)
-                    } else {
-                        RunningDot()
-                    }
-                    Text("In use for")
-                    if let lead = board.lead {
-                        TickingReading(since: lead.startedAt,
-                                       reading: { MessageBoardWords.span($1.timeIntervalSince($0)) }) {
-                            Text($0).font(Typography.data.weight(.semibold))
-                        }
-                    }
-                    if standing == .stuck { Text("much longer than usual") }
-                case .free, .paused:
+                if up > 0 {
+                    RunningDot()
+                } else {
                     Circle().fill(Theme.dotOff).frame(width: Space.sm, height: Space.sm)
-                    Text(standing == .paused ? "Paused" : "Free").fontWeight(.semibold)
                 }
+                Text(MessageBoardWords.messages(up))
+                    .fontWeight(.semibold)
+                    .contentTransition(.numericText())
             }
-            .foregroundStyle(standing == .stuck ? AnyShapeStyle(Theme.attentionText) : AnyShapeStyle(.primary))
             .accessibilityElement(children: .combine)
             StatusRule()
-            count(board.waiting.count, "waiting", "waiting")
+            count(posted, "posted today", "posted today")
             StatusRule()
-            count(jobs, "job today", "jobs today")
-            StatusRule()
-            count(overlaps, "overlap", "overlaps")
-                .appTooltip("How many times two jobs ran at the same time today")
-            StatusRule()
-            if longest >= 1 {
-                HStack(spacing: Space.xs) {
-                    Text("Longest wait").foregroundStyle(.secondary)
-                    Text(MessageBoardWords.span(longest)).font(Typography.data.weight(.semibold))
-                        .contentTransition(.numericText())
-                }
-            } else {
-                Text("No waits today").foregroundStyle(.secondary)
-            }
+            count(expired, "expired on its own", "expired on their own")
+                .appTooltip("Messages that ran out of time today before anyone removed them")
 
             Spacer(minLength: Space.lg)
 
@@ -199,9 +163,9 @@ struct BoardPage: View {
         }
         .font(Typography.detail)
         .lineLimit(1)
-        .motion(Motion.control, value: standing)
-        .motion(Motion.control, value: board.waiting.count)
-        .motion(Motion.control, value: jobs)
+        .motion(Motion.control, value: up)
+        .motion(Motion.control, value: posted)
+        .motion(Motion.control, value: expired)
         .statusBand(padding: Space.xxxl)
     }
 
@@ -222,9 +186,9 @@ struct BoardPage: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             if board.isUntouched {
                 empty(board)
-                BoardNotes(board: board, note: note, pinning: $pinning, showsEmptyHint: false)
+                BoardMessages(board: board, now: now, note: note, lit: lit, posting: $posting, showsRule: false)
             } else {
-                BoardQueueCard(board: board, now: now, note: note)
+                BoardMessages(board: board, now: now, note: note, lit: lit, posting: $posting, showsRule: true)
                     .arrivesInTurn(0)
 
                 SectionRule(title: "LAST HOUR") { chartKey }
@@ -232,11 +196,8 @@ struct BoardPage: View {
                 lanes(board)
                     .arrivesInTurn(2)
 
-                BoardNotes(board: board, note: note, pinning: $pinning, showsEmptyHint: true)
+                BoardRecord(board: board, now: now, lit: lit)
                     .arrivesInTurn(3)
-
-                BoardActivity(board: board, now: now, lit: lit)
-                    .arrivesInTurn(4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,13 +213,13 @@ struct BoardPage: View {
                 .accessibilityAddTraits(.isHeader)
             Text(places.isEmpty
                  ? "No project uses this board yet. Add one, and its new sessions will hear about the board when they start."
-                 : "New sessions in \(places) will hear about this board when they start. The first one to ask goes ahead, and the others wait.")
+                 : "New sessions in \(places) will hear about this board when they start. They post here before they run something heavy, so the others know to wait.")
                 .font(Typography.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.md) {
-                ActionButton(title: "Pin a note", tone: .green, icon: "pin.fill") { pinning = true }
+                ActionButton(title: "Post a message", tone: .green, icon: "square.and.pencil") { posting = true }
                 ActionButton(title: "See the prompt", tone: .outlined) { show("prompt") }
             }
         }
@@ -269,18 +230,17 @@ struct BoardPage: View {
 
     private var chartKey: some View {
         HStack(spacing: Space.lg) {
-            keyMark("Running", Theme.board, height: BoardMetrics.rib)
-            keyMark("Waiting", Theme.board.opacity(0.3), height: BoardMetrics.track)
-            keyMark("Failed", Theme.deletion, height: BoardMetrics.rib)
+            keyMark("Removed when done", Theme.board)
+            keyMark("Expired on its own", Theme.board.opacity(0.4))
         }
         .accessibilityHidden(true)
     }
 
-    private func keyMark(_ word: String, _ colour: Color, height: CGFloat) -> some View {
+    private func keyMark(_ word: String, _ colour: Color) -> some View {
         HStack(spacing: Space.xs) {
             RoundedRectangle(cornerRadius: Radius.tag / 2)
                 .fill(colour)
-                .frame(width: Space.lg, height: height)
+                .frame(width: Space.lg, height: BoardMetrics.rib)
             Text(word).font(Typography.caption).foregroundStyle(.secondary)
         }
     }
@@ -289,7 +249,7 @@ struct BoardPage: View {
     private func lanes(_ board: MessageBoard) -> some View {
         let hour = BoardHour(board, now: now, boards: boards, store: store)
         if hour.lanes.isEmpty {
-            Text("Nothing ran in the last hour.")
+            Text("No messages in the last hour.")
                 .font(Typography.detail)
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, minHeight: ControlHeight.xl)
@@ -314,103 +274,144 @@ struct BoardPage: View {
     }
 }
 
-// MARK: - Notes
+// MARK: - Messages
 
-// The pinned notes, newest first, with the box that pins a new one.
-struct BoardNotes: View {
+// How long a message the person posts stays up.
+private enum PostLife: Hashable, CaseIterable {
+    case quarter, hour, afternoon, untilRemoved
+
+    var title: String {
+        switch self {
+        case .quarter: "15 min"
+        case .hour: "1 hour"
+        case .afternoon: "4 hours"
+        case .untilRemoved: "Until I remove it"
+        }
+    }
+
+    var minutes: Int? {
+        switch self {
+        case .quarter: 15
+        case .hour: 60
+        case .afternoon: 240
+        case .untilRemoved: nil
+        }
+    }
+}
+
+// The messages that are up, newest first, with the box that posts a new one.
+struct BoardMessages: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let board: MessageBoard
+    let now: Date
     let note: TransientNote
-    @Binding var pinning: Bool
+    // The message a bar on the chart is pointing at.
+    let lit: Int?
+    @Binding var posting: Bool
     // A board nobody has used yet says so once, above this list.
-    let showsEmptyHint: Bool
+    let showsRule: Bool
 
     @State private var draft = ""
+    @State private var life = PostLife.hour
     @State private var refusals = 0
     @FocusState private var focused: Bool
 
-    private var notes: [MessageBoard.Note] { board.notes.sorted { $0.date > $1.date } }
+    private var messages: [MessageBoard.Message] { board.messages.sorted { $0.postedAt > $1.postedAt } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.md) {
-            if showsEmptyHint || !notes.isEmpty {
-                SectionRule(title: "PINNED") {
-                    if !notes.isEmpty {
-                        Text(verbatim: "\(notes.count)")
+            if showsRule {
+                SectionRule(title: "ON THE BOARD") {
+                    if !messages.isEmpty {
+                        Text(verbatim: "\(messages.count)")
                             .font(Typography.data)
                             .foregroundStyle(.secondary)
                             .contentTransition(.numericText())
                     }
                 }
             }
-            if pinning {
-                pinBox
+            if posting {
+                postBox
                     .transition(.unfold(reduceMotion: reduceMotion))
             }
-            ForEach(notes) { pinned in
-                NoteRow(pinned: pinned, name: boards.name(of: pinned.by, in: store)) { unpin(pinned) }
+            ForEach(messages) { message in
+                MessageCard(message: message, now: now, lit: lit == message.number) { remove(message) }
                     .transition(.unfold(reduceMotion: reduceMotion))
             }
-            if notes.isEmpty, showsEmptyHint, !pinning {
-                Text("No notes yet. Pin one when every session should know something, like “don't touch the database until 3”.")
+            if messages.isEmpty, showsRule, !posting {
+                Label("No messages. Nobody has said they're using \(MessageBoardWords.inSentence(board.name)).",
+                      systemImage: "checkmark")
                     .font(Typography.detail)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: ControlHeight.xl, alignment: .leading)
                     .transition(.fadeIn)
             }
         }
-        .motion(pinning ? Motion.reveal : Motion.leave, value: pinning)
-        .motion(Motion.reveal, value: notes.map(\.number))
-        .onChange(of: pinning) { _, open in
+        .motion(posting ? Motion.reveal : Motion.leave, value: posting)
+        .motion(Motion.reveal, value: messages.map(\.number))
+        .onChange(of: posting) { _, open in
             if open { focused = true } else { draft = "" }
         }
     }
 
-    private var pinBox: some View {
-        HStack(spacing: Space.md) {
-            PersonTile(side: BoardMetrics.tile)
-            TextField("Write a note for every session on this board", text: $draft)
-                .textFieldStyle(.plain)
-                .font(Typography.body)
-                .focused($focused)
-                .onSubmit(pin)
-                .onExitCommand { pinning = false }
-                .onChange(of: draft) { _, text in
-                    if text.count > MessageBoard.noteLimit { draft = String(text.prefix(MessageBoard.noteLimit)) }
+    private var postBox: some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            HStack(spacing: Space.md) {
+                PersonTile(side: BoardMetrics.tile)
+                TextField("Write a message for every session on this board", text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(Typography.body)
+                    .focused($focused)
+                    .onSubmit(post)
+                    .onExitCommand { posting = false }
+                    .onChange(of: draft) { _, text in
+                        if text.count > MessageBoard.messageLimit { draft = String(text.prefix(MessageBoard.messageLimit)) }
+                    }
+                    .accessibilityLabel("Message")
+            }
+            FlowRow(spacing: Space.sm) {
+                Text("Keep it up for")
+                    .font(Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(height: ControlHeight.sm)
+                ForEach(PostLife.allCases, id: \.self) { choice in
+                    ChoicePill(title: choice.title, selected: life == choice, height: ControlHeight.sm) {
+                        life = choice
+                    }
                 }
-                .accessibilityLabel("Note")
-            ActionButton(title: "Cancel", tone: .outlined, height: ControlHeight.sm,
-                         size: Typography.Size.caption) { pinning = false }
-            ActionButton(title: "Pin it", tone: .green, height: ControlHeight.sm,
-                         size: Typography.Size.caption, action: pin)
+                Spacer(minLength: Space.md)
+                ActionButton(title: "Cancel", tone: .outlined, height: ControlHeight.sm,
+                             size: Typography.Size.caption) { posting = false }
+                ActionButton(title: "Post", tone: .green, height: ControlHeight.sm,
+                             size: Typography.Size.caption, action: post)
+            }
         }
-        .padding(.horizontal, Space.md)
-        .padding(.vertical, Space.sm)
+        .padding(Space.md)
         .fieldSurface()
         .shakes(refusals)
     }
 
-    private func pin() {
+    private func post() {
         guard !draft.isBlank else {
             withAnimation(reduceMotion ? nil : Motion.shake) { refusals += 1 }
             focused = true
             return
         }
-        switch boards.pin(draft, on: board.id) {
+        switch boards.post(draft, minutes: life.minutes, on: board.id) {
         case .success:
-            pinning = false
-            note.show("Pinned. Sessions will see it the next time they check \(board.name).", icon: "pin.fill")
+            posting = false
+            note.show("Posted. Sessions will see it the next time they read \(board.name).", icon: "checkmark")
         case .failure(let failure):
             note.show(failure.message, icon: "exclamationmark.triangle")
         }
     }
 
-    private func unpin(_ pinned: MessageBoard.Note) {
-        guard let gone = boards.unpin(pinned.number, on: board.id) else { return }
-        note.show("Note #\(gone.number) unpinned.", icon: "pin.slash",
+    private func remove(_ message: MessageBoard.Message) {
+        guard let gone = boards.remove(message.number, on: board.id) else { return }
+        note.show("Message removed.", icon: "xmark",
                   action: HeaderNote.Action(title: "Undo") { [boards, note] in
                       boards.restore(gone, on: board.id)
                       note.dismiss()
@@ -419,146 +420,157 @@ struct BoardNotes: View {
     }
 }
 
-private struct NoteRow: View {
-    let pinned: MessageBoard.Note
-    let name: String
-    let onUnpin: () -> Void
+// One message that is up: who posted it, what it says, and how much of its time is left.
+private struct MessageCard: View {
+    @Environment(MessageBoardStore.self) private var boards
+    @Environment(ProjectStore.self) private var store
+
+    let message: MessageBoard.Message
+    let now: Date
+    let lit: Bool
+    let onRemove: () -> Void
 
     @State private var hovering = false
 
+    private var session: ChatSession? { message.sessionID.flatMap(store.session) }
+    private var tint: Theme.ProjectTint { boards.tint(of: message.by, in: store) }
+
     var body: some View {
+        let name = boards.name(of: message.by, in: store)
         HStack(alignment: .top, spacing: Space.md) {
-            ActorTile(actor: pinned.by, side: BoardMetrics.rowTile)
-            VStack(alignment: .leading, spacing: Space.xs) {
+            ActorTile(actor: message.by, side: BoardMetrics.headerTile)
+            VStack(alignment: .leading, spacing: Space.sm) {
                 HStack(spacing: Space.md) {
                     Text(name)
                         .font(Typography.label)
                         .lineLimit(1)
-                    Text(pinned.date, format: .dateTime.hour().minute())
-                        .font(Typography.data)
-                        .foregroundStyle(.tertiary)
-                    Text(verbatim: "#\(pinned.number)")
+                    if let place = boards.placeName(of: message.by) {
+                        Text(place)
+                            .font(Typography.detail)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Text(message.postedAt, format: .dateTime.hour().minute())
                         .font(Typography.data)
                         .foregroundStyle(.tertiary)
                 }
-                Text(pinned.text)
+                Text(message.text)
                     .font(Typography.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                expiry
             }
             Spacer(minLength: Space.md)
-            GlyphButton(icon: "pin.slash", side: ControlHeight.sm, action: onUnpin)
-                .appTooltip("Unpin")
-                .accessibilityLabel("Unpin note \(pinned.number)")
-                .opacity(hovering ? 1 : 0.45)
+            HStack(spacing: Space.sm) {
+                if let session {
+                    InlineLink(title: "Open", size: Typography.Size.detail, icon: "chevron.right") {
+                        store.selectSession(session.id)
+                    }
+                    .accessibilityLabel("Open \(session.title)")
+                }
+                GlyphButton(icon: "xmark", side: ControlHeight.sm, action: onRemove)
+                    .appTooltip(message.by.isPerson ? "Remove" : "Remove it for \(name)")
+                    .accessibilityLabel("Remove the message from \(name)")
+                    .opacity(hovering ? 1 : 0.45)
+            }
         }
         .padding(Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
+        .background(RoundedRectangle(cornerRadius: Radius.card).fill(tint.colour.opacity(lit ? 0.16 : 0.07)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(tint.colour.opacity(0.26)))
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: hovering)
+        .motion(Motion.hover, value: lit)
+    }
+
+    // The bar drains as the message's time runs out, so how close it is to coming down
+    // can be read without the numbers.
+    @ViewBuilder private var expiry: some View {
+        HStack(spacing: Space.md) {
+            if let share = message.shareLeft(now: now) {
+                Meter(fraction: share, colour: tint.colour, height: BoardMetrics.track)
+                    .frame(width: BoardMetrics.expiryMeter)
+                    .motion(Motion.draw, value: now)
+                    .accessibilityHidden(true)
+                ExpiryReading(message: message)
+            } else {
+                Image(systemName: "pin.fill")
+                    .accessibilityHidden(true)
+                Text("Stays until you remove it")
+            }
+        }
+        .font(Typography.caption)
+        .foregroundStyle(.secondary)
     }
 }
 
-// MARK: - Activity
+// MARK: - Earlier today
 
-// What happened on the board today, newest first.
-struct BoardActivity: View {
-    enum Filter: String, CaseIterable {
-        case all = "All", jobs = "Jobs", notes = "Notes"
-    }
-
+// The messages that came down today, newest first, with how each one ended.
+struct BoardRecord: View {
     @Environment(MessageBoardStore.self) private var boards
     @Environment(ProjectStore.self) private var store
 
     let board: MessageBoard
     let now: Date
-    // The run a bar on the chart is pointing at, whose rows light up here.
-    let lit: UUID?
-
-    @State private var filter = Filter.all
-
-    private var events: [MessageBoard.Event] {
-        board.eventsToday(now: now)
-            .filter { event in
-                switch filter {
-                case .all: true
-                case .jobs: event.kind == .job
-                case .notes: event.kind == .note
-                }
-            }
-            .sorted { $0.date > $1.date }
-    }
+    // The message a bar on the chart is pointing at, whose row lights up here.
+    let lit: Int?
 
     var body: some View {
+        let rows = board.goneToday(now: now)
         VStack(alignment: .leading, spacing: Space.md) {
-            SectionRule(title: "ACTIVITY") {
-                Text("Today").font(Typography.caption).foregroundStyle(.tertiary)
-                HStack(spacing: Space.xs) {
-                    ForEach(Filter.allCases, id: \.self) { choice in
-                        ChoicePill(title: choice.rawValue, selected: filter == choice,
-                                   height: ControlHeight.sm) { filter = choice }
-                    }
+            SectionRule(title: "EARLIER TODAY") {
+                if !rows.isEmpty {
+                    Text(verbatim: "\(rows.count)")
+                        .font(Typography.data)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
                 }
             }
-            let rows = events
             if rows.isEmpty {
-                Text("Nothing here yet.")
+                Text("No message has come down today.")
                     .font(Typography.detail)
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, minHeight: ControlHeight.xl)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(rows) { event in
-                        row(event)
+                    ForEach(rows) { gone in
+                        row(gone)
                             .transition(.fadeIn)
                     }
                 }
-                // A new filter is a new list, so it lifts in as one.
-                .id(filter)
-                .transition(.fadeIn)
                 .motion(Motion.reveal, value: rows.map(\.id))
             }
         }
-        .motion(Motion.reveal, value: filter)
     }
 
-    private func row(_ event: MessageBoard.Event) -> some View {
-        let isLit = lit != nil && event.run == lit
+    private func row(_ gone: MessageBoard.Gone) -> some View {
+        let isLit = lit == gone.message.number
         return HStack(spacing: Space.md) {
-            Text(event.date, format: .dateTime.hour().minute())
+            Text(gone.message.postedAt, format: .dateTime.hour().minute())
                 .font(Typography.data)
                 .foregroundStyle(.tertiary)
                 .frame(width: ActivityMetrics.verbWidth, alignment: .leading)
-            ActorTile(actor: event.by, side: BoardMetrics.rowTile)
-            Text(boards.name(of: event.by, in: store))
+            ActorTile(actor: gone.message.by, side: BoardMetrics.rowTile)
+            Text(boards.name(of: gone.message.by, in: store))
                 .font(Typography.label)
                 .lineLimit(1)
                 .layoutPriority(1)
-            Text(event.verb)
+            Text(gone.message.text)
+                .font(Typography.detail)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: Space.md)
+            Text("\(MessageBoardWords.ending(of: gone)) after")
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .layoutPriority(1)
-            if let command = event.command, !command.isEmpty {
-                Text(command)
-                    .font(Typography.code)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: Space.md)
-            if let end = event.end, !end.isEmpty {
-                Text(end)
-                    .font(Typography.detail)
-                    .foregroundStyle(event.failed ? AnyShapeStyle(Theme.deletionText) : AnyShapeStyle(.secondary))
-                    .lineLimit(1)
-            }
-            if let duration = event.duration {
-                Text(MessageBoardWords.span(duration))
-                    .font(Typography.data)
-                    .foregroundStyle(.tertiary)
-            }
+            Text(MessageBoardWords.span(gone.stood))
+                .font(Typography.data)
+                .foregroundStyle(.tertiary)
+                .layoutPriority(1)
         }
         .padding(.horizontal, Space.sm)
         .frame(height: ControlHeight.lg)

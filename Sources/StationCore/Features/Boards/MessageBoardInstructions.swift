@@ -1,33 +1,36 @@
 import Foundation
 
 // What a session's agent is told about its boards, and what each board tool answers. The
-// system prompt goes with every launch, so a session woken many turns later still knows.
+// system prompt goes with every launch, so a session many turns in still knows.
 package enum MessageBoardInstructions {
     package static func systemPrompt(for boards: [MessageBoard], inSwarm: Bool = false) -> String {
         let list = boards.map { "- \($0.name): \($0.prompt)" }.joined(separator: "\n")
+        let longest = MessageBoard.minutesRange.upperBound
         let swarmRule = inSwarm ? "\n" + """
-        - For a job one of these boards covers, wait in its queue instead of claiming the machine with a \
-        notice on your swarm's board. The queue is shared with sessions outside your swarm.
+        - For a job one of these boards covers, post on that board instead of claiming the machine with a \
+        notice on your swarm's board. The board is shared with sessions outside your swarm.
         """ : ""
         return """
-        Other Code Station sessions run on this machine beside you. A message board is how sessions take turns \
-        on something there is only one of, and how they leave notes for each other. Its tools come from the \
-        MCP server "\(MessageBoardTools.serverName)". You know about \(counted(boards.count, "board")):
+        Other Code Station sessions run on this machine beside you. A message board is where sessions tell \
+        each other what they are doing, so two of them do not run something heavy at the same time. Its tools \
+        come from the MCP server "\(MessageBoardTools.serverName)". You know about \(counted(boards.count, "board")):
 
         \(list)
 
-        - board_check shows who is using a board, who is waiting and the pinned notes. Read the notes before \
-        you start work a board covers.
-        - Before a job a board covers, call board_join with the command you are about to run. If it says it is \
-        your turn, run the job, then call board_leave with a few words on how it went as soon as it ends, \
-        whether it passed or failed.
-        - If board_join says you are waiting, do not run the job and do not poll. Finish anything else you can \
-        do, then end your turn. You use nothing while you wait, and Code Station starts your next turn when \
-        it is your turn.
-        - board_note pins a note that every session on the board sees the next time it checks. Use it for a \
-        fact the others need, such as a port you took. It is not a chat. Unpin your own note with \
-        board_unpin once it stops being true.
-        - A board stops nothing. It only works when every session asks first and says when it is done.\(swarmRule)
+        - board_read shows the messages on a board. Read it before you start work a board covers.
+        - If a message says another session is using what you need, do not start. The message says when it \
+        expires. Do other work or wait, for example with sleep, then read the board again. The other session \
+        may finish and remove its message sooner.
+        - Before a job a board covers, call board_post with what you are about to run and how many minutes \
+        the message should stay up: your best guess of how long the job takes, plus a minute or two. The \
+        longest is \(longest) minutes. The answer lists the other messages on the board. If another session \
+        posted about the same thing just before you, remove your message and wait.
+        - Call board_remove as soon as the job ends, whether it passed or failed. If you forget, or your \
+        process dies, the message comes down by itself when its time is up.
+        - If the job takes longer than you said, call board_post again with the number of your message to \
+        give it more time.
+        - You can also post a fact the others need, such as a port you took. A board is not a chat.
+        - A board stops nothing. It only works when every session reads it first and posts before it starts.\(swarmRule)
         """
     }
 
@@ -36,92 +39,47 @@ package enum MessageBoardInstructions {
         "The person has turned on message boards for this session since it started.\n\n" + systemPrompt(for: boards)
     }
 
-    package static func takenOut(of board: String) -> String {
-        "The person took you out of the queue for \(board). You are no longer waiting for it. "
-            + "Call board_join again before you run that job."
-    }
-
-    package static func boardDeleted(_ board: String) -> String {
-        "The person deleted the message board \(board), so you are no longer waiting for it. "
-            + "Nothing takes turns on it any more."
-    }
-
-    // The line the transcript keeps where a session was woken for its turn.
-    package static func turnLine(_ board: String) -> String {
-        "Message board\n\nIt's this session's turn on \(board)."
-    }
-
-    package static func wake(_ job: MessageBoard.Job, on board: MessageBoard) -> String {
-        """
-        It is your turn on \(board.name). You joined the queue to run:
-
-        \(job.command)
-
-        Run it now. Call board_leave with a few words on how it went as soon as it ends.\(notes(of: board))
-        """
-    }
-
-    package static func joined(_ joined: MessageBoard.Joined, on board: MessageBoard, now: Date) -> String {
-        switch joined {
-        case .started:
-            return "\(board.name) is free, so it is your turn. Run the job now, and call board_leave with a few "
-                + "words on how it went as soon as it ends." + notes(of: board)
-        case .alreadyRunning(let job):
-            return "It is already your turn on \(board.name), for: \(job.command). Call board_leave as soon as it ends."
-        case .waiting(let place):
-            let ahead = board.paused && board.running.isEmpty
-                ? "The person has paused the queue of \(board.name)."
-                : board.running.map { running($0, on: board, now: now) }.joined(separator: " ")
-            return """
-            \(ahead)
-            You are \(MessageBoardWords.ordinal(place)) of \(board.waiting.count) in the queue. Do not run the job \
-            yet and do not poll. End your turn once you have nothing else to do. Code Station starts your next \
-            turn when it is your turn.\(notes(of: board))
-            """
-        }
-    }
-
-    package static func left(_ left: MessageBoard.Left, board: String) -> String {
-        switch left {
-        case .finished: "Thanks. \(board) is free for the next session."
-        case .stoppedWaiting: "You are no longer waiting for \(board)."
-        case .notOnBoard: "You were not using \(board) or waiting for it, so nothing changed."
-        }
-    }
-
-    // The whole state of one board, as board_check reads it out.
-    package static func report(of board: MessageBoard, for sessionID: UUID, now: Date) -> String {
-        var lines = ["\(board.name) (\(MessageBoardWords.rule(board.jobsAtOnce).lowercased()))"]
-        if board.running.isEmpty {
-            lines.append(board.paused ? "Nothing is running. The person has paused the queue." : "Free. Nothing is running.")
+    package static func posted(_ message: MessageBoard.Message, asked minutes: Int?, on board: MessageBoard,
+                               for sessionID: UUID, now: Date) -> String {
+        var lines = "Posted message #\(message.number) on \(board.name). \(comesDown(message, asked: minutes, now: now)) "
+            + "Remove it with board_remove as soon as it stops being true."
+        let others = board.messages.filter { $0.number != message.number }
+        if others.isEmpty {
+            lines += "\n\nNothing else is on \(board.name)."
         } else {
-            lines += board.running.map { job in
-                job.sessionID == sessionID
-                    ? "You are using it, for: \(job.command)"
-                    : running(job, on: board, now: now)
-            }
-            if board.paused { lines.append("The person has paused the queue, so nothing else starts.") }
+            lines += "\n\nAlso on \(board.name):\n"
+                + others.map { line($0, for: sessionID, now: now) }.joined(separator: "\n")
+                + "\n\nIf one of these is about the same thing as yours, it was there first: remove your message and wait."
         }
-        if !board.waiting.isEmpty {
-            lines.append("Waiting:")
-            lines += board.waiting.enumerated().map { index, waiter in
-                let who = waiter.sessionID == sessionID ? "You" : "\"\(waiter.by.name)\""
-                return "\(index + 1). \(who), for: \(waiter.command)"
-            }
-        }
-        return lines.joined(separator: "\n") + notes(of: board)
+        return lines
     }
 
-    private static func running(_ job: MessageBoard.Job, on board: MessageBoard, now: Date) -> String {
-        let elapsed = MessageBoardWords.span(now.timeIntervalSince(job.startedAt))
-        let usual = board.usualDuration(of: job.command).map { " and usually takes about \(MessageBoardWords.spanWords($0))" } ?? ""
-        return "\(board.name) is in use by \"\(job.by.name)\", running: \(job.command). It has been running for \(elapsed)\(usual)."
+    package static func updated(_ message: MessageBoard.Message, asked minutes: Int?, now: Date) -> String {
+        "Message #\(message.number) is updated. \(comesDown(message, asked: minutes, now: now))"
     }
 
-    private static func notes(of board: MessageBoard) -> String {
-        guard !board.notes.isEmpty else { return "" }
-        return "\n\nPinned notes on \(board.name):\n" + board.notes.map { "#\($0.number) \($0.by.name): \($0.text)" }
-            .joined(separator: "\n")
+    package static func removed(_ gone: MessageBoard.Gone, from board: String) -> String {
+        "Removed message #\(gone.message.number) from \(board)."
+    }
+
+    // Everything on one board, as board_read reads it out.
+    package static func report(of board: MessageBoard, for sessionID: UUID, now: Date) -> String {
+        guard !board.messages.isEmpty else { return "\(board.name)\nNo messages." }
+        return ([board.name] + board.messages.map { line($0, for: sessionID, now: now) }).joined(separator: "\n")
+    }
+
+    private static func comesDown(_ message: MessageBoard.Message, asked minutes: Int?, now: Date) -> String {
+        guard let left = message.timeLeft(now: now) else { return "It stays up until it is removed." }
+        let capped = minutes.map { $0 > MessageBoard.minutesRange.upperBound } == true
+        return "It comes down by itself in \(MessageBoardWords.spanWords(left))"
+            + (capped ? ", which is the longest a message can stay." : ".")
+    }
+
+    private static func line(_ message: MessageBoard.Message, for sessionID: UUID, now: Date) -> String {
+        let who = message.by.isPerson ? "The person" : message.sessionID == sessionID ? "You" : "\"\(message.by.name)\""
+        let posted = MessageBoardWords.ago(now.timeIntervalSince(message.postedAt))
+        let expiry = message.timeLeft(now: now).map { "expires in \(MessageBoardWords.spanWords($0))" } ?? "no expiry"
+        return "#\(message.number) \(who), posted \(posted), \(expiry): \(message.text)"
     }
 }
 
@@ -136,24 +94,22 @@ package enum MessageBoardTools {
             ["name": action.rawValue, "description": description,
              "inputSchema": ["type": "object", "properties": properties, "required": required]]
         }
-        let string: [String: Any] = ["type": "string"]
         let board: [String: Any] = ["type": "string",
                                     "description": "The board's name. Leave it out when you know only one board."]
+        let longest = MessageBoard.minutesRange.upperBound
         return [
-            tool(.check, "See who is using a message board, who is waiting and its pinned notes. With no board named it shows every board you know.",
+            tool(.read, "Read the messages on a message board: who posted each, what it says and when it expires. With no board named it shows every board you know.",
                  ["board": board]),
-            tool(.join, "Ask for your turn on a message board before a job it covers. It answers at once: either it is your turn, or you are waiting and Code Station starts your next turn when your place comes up.",
+            tool(.post, "Post a message on a message board, such as what you are about to run. It comes down by itself after the minutes you give. The answer lists the other messages on the board. Give the number of one of your own messages to change it or give it more time instead.",
                  ["board": board,
-                  "command": ["type": "string", "description": "The command you are about to run, as you would type it."]],
-                 required: ["command"]),
-            tool(.leave, "Say your job on a message board is over, so the next session can start. Also takes you out of the queue if you were still waiting.",
+                  "text": ["type": "string", "description": "What the other sessions should know, such as the command you are running."],
+                  "minutes": ["type": "integer",
+                              "description": "How long the message stays up, from now. Use how long the job should take plus a minute or two. At most \(longest)."],
+                  "number": ["type": "integer", "description": "The number of your own message to change, instead of posting a new one."]],
+                 required: ["minutes"]),
+            tool(.remove, "Remove one of your own messages from a message board, as soon as it stops being true.",
                  ["board": board,
-                  "result": ["type": "string", "description": "A few words on how it went, such as \"96 tests passed\"."],
-                  "failed": ["type": "boolean", "description": "Set when the job failed."]]),
-            tool(.note, "Pin a note on a message board. Every session on the board sees it the next time it checks. It interrupts nobody.",
-                 ["board": board, "text": string], required: ["text"]),
-            tool(.unpin, "Unpin one of your own notes by its number, once it stops being true.",
-                 ["board": board, "number": ["type": "integer"]], required: ["number"]),
+                  "number": ["type": "integer", "description": "The message's number. Leave it out when you have only one message on the board."]]),
         ]
     }
 }
@@ -164,11 +120,9 @@ package enum MessageBoardTools {
 // OpenCode names it "<server>_<tool>" and sends its input.
 package struct MessageBoardToolCall: Equatable, Sendable {
     package enum Action: String, CaseIterable, Sendable {
-        case check = "board_check"
-        case join = "board_join"
-        case leave = "board_leave"
-        case note = "board_note"
-        case unpin = "board_unpin"
+        case read = "board_read"
+        case post = "board_post"
+        case remove = "board_remove"
     }
 
     package static let verb = "Board"
@@ -195,28 +149,47 @@ package struct MessageBoardToolCall: Equatable, Sendable {
         guard let action = Action(rawValue: name) else { return nil }
         self.action = action
         board = (input["board"] as? String).flatMap { $0.isBlank ? nil : $0.trimmed }
-        func firstLine(_ key: String) -> String? {
-            (input[key] as? String)?.trimmed.split(separator: "\n").first.map(String.init)
-        }
+        let number = (input["number"] as? Int).map { "#\($0)" } ?? (input["number"] as? String).map { "#" + $0 }
         switch action {
-        case .check: subject = nil
-        case .join: subject = firstLine("command")
-        case .leave: subject = firstLine("result")
-        case .note: subject = firstLine("text")
-        case .unpin: subject = (input["number"] as? Int).map { "#\($0)" } ?? (input["number"] as? String).map { "#" + $0 }
+        case .read:
+            subject = nil
+        case .post:
+            let text = (input["text"] as? String)?.trimmed.split(separator: "\n").first.map(String.init)
+            let minutes = (input["minutes"] as? Int).map { "\($0) min" }
+            let parts = [number, text, minutes].compactMap { $0 }
+            subject = parts.isEmpty ? nil : parts.joined(separator: ", ")
+        case .remove:
+            subject = number
         }
     }
 
-    // What the call did, as the row beside the verb reads: "Check This Mac", "Join the
-    // queue, ./mvnw verify".
+    // What the call did, as the row beside the verb reads: "Read This Mac", "Post,
+    // ./mvnw verify, 7 min".
     package var argument: String {
         let lead = switch action {
-        case .check: "Check " + (board ?? "the boards")
-        case .join: "Join the queue"
-        case .leave: "Done"
-        case .note: "Pin a note"
-        case .unpin: "Unpin a note"
+        case .read: "Read " + (board ?? "the boards")
+        case .post: "Post"
+        case .remove: "Remove a message"
         }
         return [lead, subject].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    // The few words a finished board call's row ends on, read from what the board
+    // answered. Nil when the answer covers more than one board, or says nothing a row
+    // could shorten.
+    package func outcome(of result: String?) -> String? {
+        guard let result, !result.isEmpty else { return nil }
+        let numbered = { (text: Substring) in text.split(separator: "\n").count { $0.hasPrefix("#") } }
+        switch action {
+        case .read:
+            // Boards are read out with a blank line between them.
+            guard !result.contains("\n\n") else { return nil }
+            return MessageBoardWords.messages(numbered(result[...])).lowercased()
+        case .post:
+            guard let also = result.range(of: "\n\nAlso on ") else { return nil }
+            return counted(numbered(result[also.upperBound...]), "other message")
+        case .remove:
+            return nil
+        }
     }
 }

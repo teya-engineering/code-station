@@ -122,27 +122,11 @@ struct BoardSessionBox: View {
         .hoverFill()
     }
 
-    @ViewBuilder
     private func standing(of board: MessageBoard) -> some View {
-        if let lead = board.lead {
-            HStack(spacing: Space.xs) {
-                RunningDot()
-                TickingReading(since: lead.startedAt, reading: { since, now in
-                    let waiting = board.waiting.isEmpty ? "" : ", \(board.waiting.count) waiting"
-                    return "In use for \(MessageBoardWords.span(now.timeIntervalSince(since)))\(waiting)"
-                }) {
-                    Text($0)
-                        .font(Typography.data)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-        } else {
-            Text(board.notes.isEmpty ? "Free" : counted(board.notes.count, "note"))
-                .font(Typography.data)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+        Text(MessageBoardWords.messages(board.messages.count))
+            .font(Typography.data)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 
     private var prompt: some View {
@@ -150,7 +134,7 @@ struct BoardSessionBox: View {
         return VStack(alignment: .leading, spacing: Space.sm) {
             Text(known.isEmpty
                  ? "Nothing is sent. The session won't know about any boards."
-                 : "The session gets this when it starts, along with the tools to check a board, join its queue and pin a note.")
+                 : "The session gets this when it starts, along with the tools to read a board, post a message and remove it.")
                 .font(Typography.detail)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

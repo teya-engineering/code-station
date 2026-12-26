@@ -17,8 +17,6 @@ struct HomeLive: Identifiable {
     let destination: SessionDestination
     let permission: PermissionRequest?
     var finished = false
-    // Where the session stands on a message board, while it is using or waiting for one.
-    var board: MessageBoardStanding? = nil
 
     var id: UUID { session.id }
     var containerID: UUID { session.containerID }
@@ -27,7 +25,6 @@ struct HomeLive: Identifiable {
     var status: String {
         if let permission { return permission.isQuestion ? "Answer needed" : "Permission needed" }
         if finished { return "Ready to review" }
-        if tone == .waiting, let board, board.isWaiting { return board.line }
         switch tone {
         case .running: return destination == .design ? "Designing" : "Working"
         case .waiting: return "Waiting on a task"
@@ -427,13 +424,9 @@ private struct BoardSessionItem: View {
                     .font(Typography.detail.weight(live.needsAttention ? .semibold : .regular))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let board = live.board {
-                    BoardPillChip(standing: board)
-                } else {
-                    Text(RelativeTime.short(live.session.lastActivity))
-                        .font(Font.mono(Typography.Size.micro))
-                        .foregroundStyle(.tertiary)
-                }
+                Text(RelativeTime.short(live.session.lastActivity))
+                    .font(Font.mono(Typography.Size.micro))
+                    .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, Space.lg)
             .frame(height: 30)

@@ -453,8 +453,6 @@ private struct OrbitSessionPill: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if onPhone {
                         OnPhoneTag().transition(.opacity)
-                    } else if let board = live.board {
-                        BoardPillChip(standing: board)
                     } else {
                         Text(live.session.agent.title)
                             .font(Typography.data)
@@ -502,15 +500,9 @@ private struct OrbitSessionPill: View {
         }
         .motion(Motion.hover, value: onPhone)
         .accessibilityLabel("\(live.session.title), \(live.status), \(live.containerName)"
-                            + usingBoard + (onPhone ? ", open on phone" : ""))
+                            + (onPhone ? ", open on phone" : ""))
         .accessibilityHint("Shows this session's card")
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    // A waiting session already says so in its status, so only a board in use is added.
-    private var usingBoard: String {
-        guard let board = live.board, !board.isWaiting else { return "" }
-        return ", " + board.line
     }
 
     // A running session shows its work as moving bars, the rest a light in their colour.

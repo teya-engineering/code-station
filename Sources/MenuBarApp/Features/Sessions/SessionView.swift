@@ -322,7 +322,7 @@ struct SessionView: View {
             .background(Theme.background)
             .overlay(alignment: .topLeading) { opinionLayer(session) }
             .overlay(alignment: .topLeading) {
-                BoardSeatLayer(sessionID: sessionID, model: boardSeat, note: railNote)
+                BoardSeatLayer(sessionID: sessionID, model: boardSeat)
             }
             .coordinateSpace(.named(SecondOpinionAskCard.space))
             .environment(\.secondOpinionAnchor, SecondOpinionAnchorAction { secondOpinion.anchor = $0 })

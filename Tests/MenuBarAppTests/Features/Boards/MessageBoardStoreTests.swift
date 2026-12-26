@@ -3,13 +3,11 @@ import Testing
 @testable import MenuBarApp
 @testable import StationCore
 
-// Boards over a real project store. The turns a board starts are recorded, not run.
+// Boards over a real project store, with a clock the test moves by hand.
 @MainActor
 final class BoardFixture {
     let store: ProjectStore
     let scratch: ScratchDirectory
-    var delivered: [(sessionID: UUID, prompt: String)] = []
-    var busy: Set<UUID> = []
     var hosts: [UUID: UUID] = [:]
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     private(set) var boards: MessageBoardStore!
@@ -22,12 +20,7 @@ final class BoardFixture {
     func make(url: URL?) -> MessageBoardStore {
         MessageBoardStore(
             store: store,
-            hands: .init(isBusy: { [unowned self] in busy.contains($0) },
-                         deliver: { [unowned self] in
-                             delivered.append(($0, $1))
-                             return true
-                         },
-                         host: { [unowned self] in hosts[$0] },
+            hands: .init(host: { [unowned self] in hosts[$0] },
                          memberName: { [unowned self] in hosts[$0] == nil ? nil : "Swarm 1, fix-2" }),
             url: url,
             now: { [unowned self] in clock })
@@ -59,12 +52,7 @@ final class BoardFixture {
         }
     }
 
-    func advance(_ seconds: TimeInterval) { clock = clock.addingTimeInterval(seconds) }
-
-    // The store gives a spot back a beat after a turn ends.
-    func settle() async {
-        for _ in 0..<5 { await Task.yield() }
-    }
+    func advance(minutes: Double) { clock = clock.addingTimeInterval(minutes * 60) }
 }
 
 @MainActor
@@ -123,176 +111,120 @@ final class BoardFixture {
         #expect(fixture.boards.untold(in: app.id).isEmpty)
     }
 
-    @Test func theSecondSessionWaitsAndIsWokenWhenTheFirstSaysItIsDone() throws {
+    @Test func theSecondSessionReadsTheFirstOnesMessageUntilItIsRemoved() throws {
         let fixture = BoardFixture()
         let (app, api) = (try fixture.project("app"), try fixture.project("api"))
         let board = try fixture.mac(for: app, api)
         let first = try fixture.session(in: app, title: "Fix the parser")
         let second = try fixture.session(in: api, title: "Add retries")
-        _ = fixture.boards.launch(for: first.id)
-        _ = fixture.boards.launch(for: second.id)
 
-        #expect(fixture.call(.join, ["command": "swift test"], from: first).contains("it is your turn"))
-        fixture.advance(90)
-        let answer = fixture.call(.join, ["command": "./mvnw verify"], from: second)
-        #expect(answer.contains("in use by \"Fix the parser\""))
-        #expect(answer.contains("1st of 1 in the queue"))
-        #expect(answer.contains("End your turn"))
-        #expect(fixture.delivered.isEmpty)
+        #expect(fixture.call(.read, from: first) == "This Mac\nNo messages.")
+        let posted = fixture.call(.post, ["text": "Running swift test", "minutes": 7], from: first)
+        #expect(posted.contains("Posted message #1 on This Mac"))
+        #expect(posted.contains("comes down by itself in 7 min"))
+        #expect(posted.contains("Nothing else is on This Mac."))
 
-        // The same queue is seen from both projects.
-        #expect(fixture.boards.boards(on: app.id).first?.waiting.count == 1)
-        #expect(fixture.boards.boards(on: api.id).first?.waiting.count == 1)
-        #expect(fixture.boards.standing(of: second.id)?.line == "Waiting for This Mac, 1st in queue")
-        #expect(fixture.boards.standing(of: first.id)?.line == "Using This Mac")
+        // The same board is read from both projects.
+        fixture.advance(minutes: 2)
+        #expect(fixture.call(.read, from: second)
+            == "This Mac\n#1 \"Fix the parser\", posted 2 min ago, expires in 5 min: Running swift test")
+        #expect(fixture.boards.messages(of: first.id).map(\.board.id) == [board.id])
 
-        fixture.advance(60)
-        #expect(fixture.call(.leave, ["result": "96 tests passed"], from: first).contains("free for the next session"))
-        let now = try #require(fixture.boards.board(board.id))
-        #expect(now.running.map(\.sessionID) == [second.id])
-        #expect(now.running.first?.waited == 60)
-        #expect(now.waiting.isEmpty)
-        #expect(now.history.map(\.said) == ["96 tests passed"])
-        #expect(fixture.delivered.map(\.sessionID) == [second.id])
-        #expect(fixture.delivered.first?.prompt.contains("./mvnw verify") == true)
-        #expect(fixture.boards.moves[board.id]?.byPerson == false)
-        #expect(fixture.store.transcript(of: second.id).last?.text.contains("turn on This Mac") == true)
+        #expect(fixture.call(.remove, from: first) == "Removed message #1 from This Mac.")
+        #expect(fixture.call(.read, from: second) == "This Mac\nNo messages.")
+        let gone = try #require(fixture.boards.board(board.id)?.gone.first)
+        #expect(gone.end == .removed)
+        #expect(gone.stood == 120)
     }
 
-    @Test func aSpotLeftBehindIsFreedWhenTheAgentStopsButAWaitIsKept() async throws {
+    @Test func aForgottenMessageComesDownWhenItsTimeIsUp() throws {
         let fixture = BoardFixture()
         let app = try fixture.project("app")
         let board = try fixture.mac(for: app)
         let first = try fixture.session(in: app, title: "First")
         let second = try fixture.session(in: app, title: "Second")
-        _ = fixture.call(.join, ["command": "swift test"], from: first)
-        _ = fixture.call(.join, ["command": "swift test"], from: second)
+        _ = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: first)
 
-        // The waiting session ends its turn, which is how it waits.
-        fixture.boards.turnEnded(second.id)
-        await fixture.settle()
-        #expect(fixture.boards.board(board.id)?.waiting.map(\.sessionID) == [second.id])
+        fixture.advance(minutes: 4)
+        fixture.boards.sweep()
+        #expect(fixture.boards.board(board.id)?.messages.count == 1)
 
-        fixture.boards.turnEnded(first.id)
-        await fixture.settle()
-        let now = try #require(fixture.boards.board(board.id))
-        #expect(now.running.map(\.sessionID) == [second.id])
-        #expect(now.history.first?.cutShort == true)
-        #expect(fixture.delivered.map(\.sessionID) == [second.id])
+        // Nobody has to sweep: the next call sees the board as it is now.
+        fixture.advance(minutes: 2)
+        #expect(fixture.call(.read, from: second) == "This Mac\nNo messages.")
+        let gone = try #require(fixture.boards.board(board.id)?.gone.first)
+        #expect(gone.end == .expired)
+        #expect(gone.stood == 300)
+        #expect(fixture.boards.board(board.id)?.expiredToday(now: fixture.clock) == 1)
+        #expect(fixture.call(.remove, ["number": 1], from: first).contains("had already come down"))
     }
 
-    @Test func aSessionWokenWhileItsOldTurnIsStillEndingKeepsItsSpot() async throws {
+    @Test func twoSessionsThatPostAtOnceBothSeeIt() throws {
+        let fixture = BoardFixture()
+        let app = try fixture.project("app")
+        _ = try fixture.mac(for: app)
+        let first = try fixture.session(in: app, title: "First")
+        let second = try fixture.session(in: app, title: "Second")
+
+        _ = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: first)
+        let answer = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: second)
+        #expect(answer.contains("Also on This Mac:\n#1 \"First\", posted just now, expires in 5 min: Running swift test"))
+        #expect(answer.contains("it was there first"))
+    }
+
+    @Test func aSessionGivesItsOwnMessageMoreTimeAndNobodyElses() throws {
         let fixture = BoardFixture()
         let app = try fixture.project("app")
         let board = try fixture.mac(for: app)
         let first = try fixture.session(in: app, title: "First")
         let second = try fixture.session(in: app, title: "Second")
-        _ = fixture.call(.join, ["command": "swift test"], from: first)
-        _ = fixture.call(.join, ["command": "swift test"], from: second)
-        _ = fixture.call(.leave, [:], from: first)
+        _ = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: first)
 
-        // Its wake is queued behind the turn that is only now ending.
-        fixture.busy = [second.id]
-        fixture.boards.turnEnded(second.id)
-        await fixture.settle()
-        #expect(fixture.boards.board(board.id)?.running.map(\.sessionID) == [second.id])
+        fixture.advance(minutes: 4)
+        #expect(fixture.call(.post, ["number": 1, "minutes": 10], from: first).contains("comes down by itself in 10 min"))
+        fixture.advance(minutes: 6)
+        fixture.boards.sweep()
+        #expect(fixture.boards.board(board.id)?.messages.map(\.text) == ["Running swift test"])
+
+        #expect(fixture.call(.post, ["number": 1, "minutes": 10], from: second).hasPrefix("ERROR"))
+        #expect(fixture.call(.remove, ["number": 1], from: second).hasPrefix("ERROR"))
     }
 
-    @Test func theSwitchKeepsASpotUntilTheSessionSaysItIsDone() async throws {
-        let fixture = BoardFixture()
-        let app = try fixture.project("app")
-        let board = try fixture.mac(for: app)
-        fixture.boards.setFreesWhenAgentStops(false, for: board.id)
-        let first = try fixture.session(in: app, title: "First")
-        _ = fixture.call(.join, ["command": "migrate"], from: first)
-        fixture.boards.turnEnded(first.id)
-        await fixture.settle()
-        #expect(fixture.boards.board(board.id)?.running.count == 1)
-    }
-
-    @Test func freeingStartingAndPausingNeverTouchTheRunningJob() throws {
-        let fixture = BoardFixture()
-        let app = try fixture.project("app")
-        let board = try fixture.mac(for: app)
-        let sessions = try ["First", "Second", "Third"].map { try fixture.session(in: app, title: $0) }
-        for session in sessions { _ = fixture.call(.join, ["command": "swift test"], from: session) }
-
-        fixture.boards.setPaused(true, for: board.id)
-        _ = fixture.call(.leave, [:], from: sessions[0])
-        #expect(fixture.boards.board(board.id)?.running.isEmpty == true)
-        #expect(fixture.boards.board(board.id)?.standing(now: fixture.clock) == .paused)
-        #expect(fixture.delivered.isEmpty)
-
-        fixture.boards.moveToFront(sessions[2].id, on: board.id)
-        fixture.boards.setPaused(false, for: board.id)
-        #expect(fixture.boards.board(board.id)?.running.map(\.sessionID) == [sessions[2].id])
-        #expect(fixture.boards.moves[board.id]?.byPerson == true)
-
-        // Start now lets a waiting session run beside the one that has the spot.
-        fixture.boards.startNow(sessions[1].id, on: board.id)
-        var now = try #require(fixture.boards.board(board.id))
-        #expect(Set(now.running.compactMap(\.sessionID)) == [sessions[1].id, sessions[2].id])
-        #expect(now.overlapsToday(now: fixture.clock) == 1)
-        #expect(fixture.delivered.map(\.sessionID) == [sessions[2].id, sessions[1].id])
-
-        // Free it now takes the spot away and nothing else: no session is stopped or told.
-        let job = try #require(now.job(of: sessions[2].id))
-        fixture.boards.freeNow(job.id, on: board.id)
-        now = try #require(fixture.boards.board(board.id))
-        #expect(now.running.map(\.sessionID) == [sessions[1].id])
-        #expect(now.history.last?.said == "Freed by you")
-        #expect(fixture.delivered.count == 2)
-    }
-
-    @Test func freeingASpotWithSomeoneWaitingCountsTheOverlap() throws {
-        let fixture = BoardFixture()
-        let app = try fixture.project("app")
-        let board = try fixture.mac(for: app)
-        let first = try fixture.session(in: app, title: "First")
-        let second = try fixture.session(in: app, title: "Second")
-        _ = fixture.call(.join, ["command": "swift test"], from: first)
-        _ = fixture.call(.join, ["command": "swift test"], from: second)
-        let job = try #require(fixture.boards.board(board.id)?.lead)
-        fixture.boards.freeNow(job.id, on: board.id)
-        #expect(fixture.boards.board(board.id)?.overlapsToday(now: fixture.clock) == 1)
-        #expect(fixture.boards.board(board.id)?.running.map(\.sessionID) == [second.id])
-    }
-
-    @Test func aSessionTakenOutOfTheQueueHearsOfItAtItsNextTurn() throws {
-        let fixture = BoardFixture()
-        let app = try fixture.project("app")
-        let board = try fixture.mac(for: app)
-        let first = try fixture.session(in: app, title: "First")
-        let second = try fixture.session(in: app, title: "Second")
-        _ = fixture.call(.join, ["command": "swift test"], from: first)
-        _ = fixture.call(.join, ["command": "swift test"], from: second)
-
-        fixture.boards.stopWaiting(second.id, on: board.id)
-        #expect(fixture.boards.board(board.id)?.waiting.isEmpty == true)
-        #expect(fixture.boards.takeNote(for: second.id)?.contains("took you out of the queue") == true)
-    }
-
-    @Test func aPinnedNoteIsReadAtTheNextCheckAndInterruptsNobody() throws {
+    @Test func anAgentHasToSayHowLongAndNeverGetsLongerThanTheLimit() throws {
         let fixture = BoardFixture()
         let app = try fixture.project("app")
         let board = try fixture.mac(for: app)
         let session = try fixture.session(in: app, title: "First")
-        let other = try fixture.session(in: app, title: "Second")
 
-        fixture.boards.pin("Please build with --jobs 4.", on: board.id)
-        #expect(fixture.call(.note, ["text": "Port 8080 is taken."], from: session).contains("Pinned note #2"))
-        #expect(fixture.delivered.isEmpty)
-        let check = fixture.call(.check, from: other)
-        #expect(check.contains("#1 You: Please build with --jobs 4."))
-        #expect(check.contains("#2 First: Port 8080 is taken."))
+        #expect(fixture.call(.post, ["text": "Port 8080 is taken"], from: session).contains("Say in minutes"))
+        #expect(fixture.call(.post, ["minutes": 5], from: session).contains("Write the message first"))
+        let answer = fixture.call(.post, ["text": "Port 8080 is taken", "minutes": 600], from: session)
+        #expect(answer.contains("in 2 h, which is the longest a message can stay"))
+        #expect(fixture.boards.board(board.id)?.messages.first?.timeLeft(now: fixture.clock) == 7_200)
+    }
 
-        // A session unpins its own notes only. The person unpins any, and can take it back.
-        #expect(fixture.call(.unpin, ["number": 2], from: other).hasPrefix("ERROR"))
-        let note = try #require(fixture.boards.unpin(2, on: board.id))
-        #expect(fixture.boards.board(board.id)?.notes.map(\.number) == [1])
-        fixture.boards.restore(note, on: board.id)
-        #expect(fixture.boards.board(board.id)?.notes.map(\.number).sorted() == [1, 2])
-        #expect(fixture.boards.board(board.id)?.events.contains { $0.verb == "unpinned a note" } == false)
+    @Test func thePersonsMessageStaysUntilTheyRemoveItUnlessTheyGiveItATime() throws {
+        let fixture = BoardFixture()
+        let app = try fixture.project("app")
+        let board = try fixture.mac(for: app)
+        let session = try fixture.session(in: app, title: "First")
+
+        fixture.boards.post("Never run two builds at once.", minutes: nil, on: board.id)
+        fixture.boards.post("Don't touch the database.", minutes: 60, on: board.id)
+        #expect(fixture.call(.read, from: session).contains("#1 The person, posted just now, no expiry: Never run two builds at once."))
+
+        fixture.advance(minutes: 61)
+        fixture.boards.sweep()
+        #expect(fixture.boards.board(board.id)?.messages.map(\.number) == [1])
+
+        // A session removes its own messages only. The person removes any, and can take it back.
+        #expect(fixture.call(.remove, ["number": 1], from: session).hasPrefix("ERROR"))
+        _ = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: session)
+        let gone = try #require(fixture.boards.remove(3, on: board.id))
+        #expect(gone.end == .takenDown)
+        fixture.boards.restore(gone, on: board.id)
+        #expect(fixture.boards.board(board.id)?.messages.map(\.number) == [1, 3])
+        #expect(fixture.boards.board(board.id)?.gone.map(\.id) == [2])
     }
 
     @Test func aSessionWithTwoBoardsHasToSayWhichOneItMeans() throws {
@@ -304,12 +236,13 @@ final class BoardFixture {
 
         #expect(own.name == "app")
         #expect(!own.isShared)
-        #expect(fixture.call(.join, ["command": "swift test"], from: session).contains("Say which board"))
-        #expect(fixture.call(.join, ["command": "swift test", "board": "this mac"], from: session).contains("your turn"))
-        #expect(fixture.call(.check, from: session).contains("app (one job at a time)"))
+        #expect(fixture.call(.post, ["text": "swift test", "minutes": 5], from: session).contains("Say which board"))
+        #expect(fixture.call(.post, ["text": "swift test", "minutes": 5, "board": "this mac"], from: session)
+            .contains("Posted message #1 on This Mac"))
+        #expect(fixture.call(.read, from: session).contains("app\nNo messages."))
     }
 
-    @Test func aSwarmMemberWaitsInTheQueueOfItsOwnersBoardsUnlessTheBoardLeavesSwarmsOut() throws {
+    @Test func aSwarmMemberPostsOnItsOwnersBoardsUnlessTheBoardLeavesSwarmsOut() throws {
         let fixture = BoardFixture()
         let app = try fixture.project("app")
         let board = try fixture.mac(for: app)
@@ -320,8 +253,8 @@ final class BoardFixture {
 
         let launch = try #require(fixture.boards.launch(for: member.id))
         #expect(launch.systemPrompt.contains("instead of claiming the machine"))
-        _ = fixture.call(.join, ["command": "pnpm test"], from: member)
-        #expect(fixture.boards.board(board.id)?.running.first?.by.name == "Swarm 1, fix-2")
+        _ = fixture.call(.post, ["text": "pnpm test", "minutes": 5], from: member)
+        #expect(fixture.boards.board(board.id)?.messages.first?.by.name == "Swarm 1, fix-2")
         // A swarm's members are not sessions the person has to tell.
         #expect(fixture.boards.untold(in: app.id).isEmpty)
 
@@ -329,19 +262,17 @@ final class BoardFixture {
         #expect(fixture.boards.launch(for: member.id) == nil)
     }
 
-    @Test func aDeletedSessionGivesItsSpotToTheNextOne() throws {
+    @Test func aDeletedSessionTakesItsMessagesWithIt() throws {
         let fixture = BoardFixture()
         let app = try fixture.project("app")
         let board = try fixture.mac(for: app)
         let first = try fixture.session(in: app, title: "First")
-        let second = try fixture.session(in: app, title: "Second")
-        _ = fixture.call(.join, ["command": "swift test"], from: first)
-        _ = fixture.call(.join, ["command": "swift test"], from: second)
+        _ = fixture.call(.post, ["text": "swift test", "minutes": 60], from: first)
 
         try fixture.store.removeSession(first.id).get()
         fixture.boards.removed(.session(first.id))
-        #expect(fixture.boards.board(board.id)?.running.map(\.sessionID) == [second.id])
-        #expect(fixture.delivered.map(\.sessionID) == [second.id])
+        #expect(fixture.boards.board(board.id)?.messages.isEmpty == true)
+        #expect(fixture.boards.board(board.id)?.gone.first?.end == .sessionDeleted)
     }
 
     @Test func aRemovedProjectLeavesSharedBoardsAndTakesItsOwnWithIt() throws {
@@ -363,7 +294,7 @@ final class BoardFixture {
         #expect(fixture.boards.board(own.id)?.isShared == true)
     }
 
-    @Test func boardsAndWhatEachSessionKnowsOutliveARelaunch() throws {
+    @Test func boardsOutliveARelaunchAndMessagesThatRanOutMeanwhileComeDown() throws {
         let scratch = ScratchDirectory(prefix: "boards")
         let url = scratch.path("boards.json")
         let fixture = BoardFixture(url: url)
@@ -371,14 +302,16 @@ final class BoardFixture {
         let board = try fixture.mac(for: app)
         let session = try fixture.session(in: app, title: "First")
         _ = fixture.boards.launch(for: session.id)
-        _ = fixture.call(.join, ["command": "swift test"], from: session)
-        fixture.boards.pin("Keep two cores free.", on: board.id)
+        _ = fixture.call(.post, ["text": "swift test", "minutes": 5], from: session)
+        _ = fixture.call(.post, ["text": "Port 8080 is taken", "minutes": 90], from: session)
+        fixture.boards.post("Keep two cores free.", minutes: nil, on: board.id)
         fixture.boards.delete(try #require(fixture.boards.turnOnOwnBoard(for: app.id)).id)
 
+        fixture.advance(minutes: 30)
         let again = fixture.make(url: url)
         #expect(again.boards.map(\.name) == ["This Mac"])
-        #expect(again.board(board.id)?.running.map(\.sessionID) == [session.id])
-        #expect(again.board(board.id)?.notes.map(\.text) == ["Keep two cores free."])
+        #expect(again.board(board.id)?.messages.map(\.text) == ["Port 8080 is taken", "Keep two cores free."])
+        #expect(again.board(board.id)?.gone.map(\.end) == [.expired])
         #expect(again.boards(knownTo: session.id).map(\.id) == [board.id])
     }
 
@@ -388,6 +321,25 @@ final class BoardFixture {
         let fixture = BoardFixture(url: url)
         fixture.boards.delete(fixture.boards.boards[0].id)
         #expect(fixture.make(url: url).boards.isEmpty)
+    }
+
+    @Test func aBoardsFileWithoutMessagesStillLoadsAndGetsTheDefaultPrompt() throws {
+        let scratch = ScratchDirectory(prefix: "boards")
+        let url = scratch.path("boards.json")
+        let id = UUID()
+        let saved = """
+        {"boards":[{"id":"\(id.uuidString)","name":"This Mac","places":[],"prompt":"Join the queue.",
+        "createdAt":"2026-12-26T09:47:04Z","includesSwarms":false,"jobsAtOnce":1,"running":[],"notes":[]}],
+        "knowledge":{},"seeded":true}
+        """
+        try Data(saved.utf8).write(to: url)
+
+        let fixture = BoardFixture(url: url)
+        #expect(fixture.boards.loadError == nil)
+        let board = try #require(fixture.boards.board(id))
+        #expect(board.prompt == MessageBoardWords.defaultPrompt(for: "This Mac"))
+        #expect(board.includesSwarms == false)
+        #expect(board.messages.isEmpty)
     }
 
     @Test func theToolsAnswerOnlyTheSessionTheAddressBelongsTo() async throws {
@@ -400,8 +352,7 @@ final class BoardFixture {
 
         let listed = await fixture.boards.answer(token: token, request: SwarmJSON(["jsonrpc": "2.0", "id": 1, "method": "tools/list"]))
         let tools = (listed?.value["result"] as? [String: Any])?["tools"] as? [[String: Any]]
-        #expect(tools?.compactMap { $0["name"] as? String }
-            == ["board_check", "board_join", "board_leave", "board_note", "board_unpin"])
+        #expect(tools?.compactMap { $0["name"] as? String } == ["board_read", "board_post", "board_remove"])
 
         let refused = await fixture.boards.answer(token: "nobody", request: SwarmJSON(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))
         #expect(refused?.value["error"] != nil)
@@ -415,57 +366,35 @@ final class BoardFixture {
         MessageBoard.Actor(sessionID: UUID(), name: name, placeID: nil)
     }
 
-    @Test func theUsualTimeIsTheMiddleOfEarlierWholeRunsOfTheSameCommand() {
+    @Test func aMessageKnowsHowMuchOfItsTimeIsLeft() throws {
+        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
+        let message = try board.post("swift test", by: actor("First"), minutes: 10, now: start).get()
+        #expect(message.shareLeft(now: start) == 1)
+        #expect(message.shareLeft(now: start.addingTimeInterval(450)) == 0.25)
+        #expect(message.timeLeft(now: start.addingTimeInterval(900)) == 0)
+        #expect(!message.isExpired(now: start.addingTimeInterval(599)))
+        #expect(message.isExpired(now: start.addingTimeInterval(600)))
+    }
+
+    @Test func aMessageNoticedLateStillCameDownWhenItsTimeRanOut() throws {
+        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
+        _ = board.post("swift test", by: actor("First"), minutes: 10, now: start)
+        let cameDown = board.sweep(now: start.addingTimeInterval(3_600))
+        #expect(cameDown)
+        #expect(board.gone.first?.stood == 600)
+        let again = board.sweep(now: start.addingTimeInterval(3_600))
+        #expect(!again)
+    }
+
+    @Test func messagesThatCameDownAreKeptForADay() {
         var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
         let session = actor("First")
-        var clock = start
-        for seconds in [300.0, 360, 420] {
-            _ = board.join(session, command: "swift test", now: clock)
-            clock = clock.addingTimeInterval(seconds)
-            _ = board.leave(session.sessionID!, said: "passed", now: clock)
-        }
-        // A run the person cut short says nothing about how long the command takes.
-        _ = board.join(session, command: "swift test", now: clock)
-        let job = board.lead!
-        _ = board.free(job.id, now: clock.addingTimeInterval(5))
-
-        #expect(board.usualDuration(of: "swift test") == 360)
-        #expect(board.usualDuration(of: "swift build") == nil)
-    }
-
-    @Test func aJobPastTheWarningTimeReadsAsStuckAndNothingElseChanges() {
-        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
-        let session = actor("First")
-        _ = board.join(session, command: "swift test", now: start)
-        #expect(board.standing(now: start.addingTimeInterval(19 * 60)) == .inUse)
-        #expect(board.standing(now: start.addingTimeInterval(21 * 60)) == .stuck)
-        #expect(board.running.count == 1)
-        #expect(MessageBoardWords.eta(board, now: start.addingTimeInterval(21 * 60)) == "Nothing can start until this finishes")
-    }
-
-    @Test func moreJobsAtATimeLetTheHeadOfTheQueueStart() {
-        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
-        let sessions = ["First", "Second", "Third"].map(actor)
-        for session in sessions { _ = board.join(session, command: "swift test", now: start) }
-        #expect(board.running.count == 1)
-
-        board.jobsAtOnce = 2
-        let started = board.advance(now: start.addingTimeInterval(30))
-        #expect(started.map(\.by.name) == ["Second"])
-        #expect(board.waiting.map(\.by.name) == ["Third"])
-        #expect(board.overlaps.isEmpty)
-    }
-
-    @Test func joiningTwiceChangesNothing() {
-        var board = MessageBoard(name: "This Mac", places: [], createdAt: start)
-        let (first, second) = (actor("First"), actor("Second"))
-        _ = board.join(first, command: "swift test", now: start)
-        #expect(board.join(second, command: "swift test", now: start) == .waiting(place: 1))
-        #expect(board.join(second, command: "swift test", now: start) == .waiting(place: 1))
-        #expect(board.waiting.count == 1)
-        if case .alreadyRunning = board.join(first, command: "swift test", now: start) {} else {
-            Issue.record("A session that has the spot was not told so")
-        }
+        _ = board.post("swift test", by: session, minutes: 10, now: start)
+        _ = board.remove(1, by: session, now: start.addingTimeInterval(60))
+        board.prune(now: start.addingTimeInterval(23 * 3_600))
+        #expect(board.gone.count == 1)
+        board.prune(now: start.addingTimeInterval(25 * 3_600))
+        #expect(board.isUntouched)
     }
 
     @Test func theWordsStayPlain() {
@@ -473,27 +402,35 @@ final class BoardFixture {
         #expect(MessageBoardWords.inSentence("Staging database") == "the staging database")
         #expect(MessageBoardWords.inSentence("Docker stack") == "the Docker stack")
         #expect(MessageBoardWords.inSentence("The iOS simulator") == "the iOS simulator")
-        #expect(MessageBoardWords.ordinal(1) == "1st")
-        #expect(MessageBoardWords.ordinal(12) == "12th")
-        #expect(MessageBoardWords.ordinal(23) == "23rd")
         #expect(MessageBoardWords.span(231) == "3:51")
         #expect(MessageBoardWords.span(3850) == "1:04:10")
         #expect(MessageBoardWords.spanWords(30) == "under a minute")
         #expect(MessageBoardWords.spanWords(372) == "6 min")
+        #expect(MessageBoardWords.spanWords(7_500) == "2 h 5 min")
+        #expect(MessageBoardWords.ago(20) == "just now")
+        #expect(MessageBoardWords.messages(0) == "No messages")
+        #expect(MessageBoardWords.messages(2) == "2 messages")
         #expect(MessageBoardWords.list(["a", "b", "c"]) == "a, b and c")
         #expect(MessageBoardWords.willKnow(["This Mac"], placeHasBoards: true) == "It will know about This Mac.")
     }
 
     @Test func aCallRowSaysWhatTheAgentDidOnTheBoard() throws {
-        let check = try #require(MessageBoardToolCall(tool: ToolUse(
-            id: "1", name: "mcp__codestation-boards__board_check", input: #"{"board":"This Mac"}"#)))
-        #expect(check.argument == "Check This Mac")
-        let join = try #require(MessageBoardToolCall(tool: ToolUse(
-            id: "2", name: "codestation-boards_board_join", input: #"{"command":"./mvnw verify"}"#)))
-        #expect(join.argument == "Join the queue, ./mvnw verify")
+        let read = try #require(MessageBoardToolCall(tool: ToolUse(
+            id: "1", name: "mcp__codestation-boards__board_read", input: #"{"board":"This Mac"}"#)))
+        #expect(read.argument == "Read This Mac")
+        #expect(read.outcome(of: "This Mac\nNo messages.") == "no messages")
+        #expect(read.outcome(of: "This Mac\n#1 You, posted just now, expires in 5 min: swift test") == "1 message")
+        #expect(read.outcome(of: "This Mac\nNo messages.\n\napp\nNo messages.") == nil)
+
+        let post = try #require(MessageBoardToolCall(tool: ToolUse(
+            id: "2", name: "codestation-boards_board_post", input: #"{"text":"./mvnw verify","minutes":7}"#)))
+        #expect(post.argument == "Post, ./mvnw verify, 7 min")
+        #expect(post.outcome(of: "Posted message #2 on This Mac.\n\nNothing else is on This Mac.") == nil)
+        #expect(post.outcome(of: "Posted message #2 on This Mac.\n\nAlso on This Mac:\n#1 \"First\", posted just now, expires in 5 min: swift test\n\nIf one of these") == "1 other message")
+
         let codex = try #require(MessageBoardToolCall(tool: ToolUse(
-            id: "3", name: "MCP", input: "codestation-boards.board_leave")))
-        #expect(codex.argument == "Done")
+            id: "3", name: "MCP", input: "codestation-boards.board_remove")))
+        #expect(codex.argument == "Remove a message")
         #expect(MessageBoardToolCall(tool: ToolUse(id: "4", name: "mcp__codestation-swarm__board_read", input: "{}")) == nil)
     }
 }
@@ -517,13 +454,6 @@ final class BoardFixture {
         #expect(configuration(.copilot).copilotSwarmArguments.last?.contains("codestation-boards") == true)
         #expect(AgentLaunchConfiguration(agent: .claudeCode, settings: SessionSettings(), defaults: SessionSettings())
             .arguments.contains("--allowedTools") == false)
-    }
-
-    @Test func aSessionWaitingForABoardReadsAsWaitingAndNotAsFinished() {
-        #expect(SessionTone(busy: false, finished: true, queued: true) == .waiting)
-        #expect(SessionTone(busy: true, queued: true) == .running)
-        #expect(SessionTone(busy: false, needsInput: true, queued: true) == .needsYou)
-        #expect(SessionTone(busy: false, finished: true) == .needsYou)
     }
 }
 

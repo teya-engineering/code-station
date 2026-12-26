@@ -203,8 +203,7 @@ extension SessionTone {
                   needsInput: runner.question(live) != nil,
                   finished: store.isUnread(sessionID),
                   waiting: runner.state(live) == .waiting,
-                  waitIsStale: runner.waitIsStale(live),
-                  queued: runner.messageBoardStanding(sessionID)?.isWaiting == true)
+                  waitIsStale: runner.waitIsStale(live))
     }
 }
 

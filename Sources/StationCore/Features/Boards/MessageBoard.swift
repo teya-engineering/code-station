@@ -1,23 +1,23 @@
 import Foundation
 
 // A message board is made for one thing sessions have to share: this Mac, a staging
-// database, a simulator. It holds a queue (some jobs run, the others wait in order),
-// pinned notes, and what happened on it.
+// database, a simulator. It holds messages, and every message an agent posts has a time
+// after which it comes down by itself.
 //
-// The board shows the queue and wakes whoever is next. It never stops a job: only the
-// agents know which of their commands are heavy, so a spot is something a session asks
-// for and gives back.
+// A session about to run something heavy reads the board, posts what it is doing and for
+// how long, and removes the message when it is done. A session that forgets, or whose
+// process dies, holds nobody up for longer than the time it asked for. The board stops
+// nothing: only the agents know which of their commands are heavy.
 package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
-    package static let jobsRange = 1...4
-    package static let warnRange = 5...60
-    package static let warnStep = 5
+    // How long an agent's message may stay up, in minutes.
+    package static let minutesRange = 1...120
     package static let nameLimit = 40
-    package static let noteLimit = 180
+    package static let messageLimit = 280
     package static let promptLimit = 400
-    // Runs are kept this long, so the usual time of a command has something to go on.
-    package static let historyDays = 14
-    package static let historyLimit = 400
-    package static let eventLimit = 400
+    package static let goneLimit = 400
+    // Messages that came down are kept this long, so the last hour can still be drawn
+    // just after midnight.
+    package static let goneKept: TimeInterval = 24 * 3_600
 
     // Who did something on a board: the person, or a session. A session's name and place
     // are kept with it, so a line still reads after the session has been deleted.
@@ -37,108 +37,56 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    // A session using the board now.
-    package struct Job: Identifiable, Codable, Equatable, Sendable {
-        package var id: UUID
-        package var by: Actor
-        package var command: String
-        package var startedAt: Date
-        // How long it stood in the queue first.
-        package var waited: TimeInterval
-
-        package var sessionID: UUID? { by.sessionID }
-    }
-
-    // A session waiting for its turn.
-    package struct Waiter: Identifiable, Codable, Equatable, Sendable {
-        package var id: UUID
-        package var by: Actor
-        package var command: String
-        package var since: Date
-
-        package var sessionID: UUID? { by.sessionID }
-    }
-
-    // A job that is over.
-    package struct Run: Identifiable, Codable, Equatable, Sendable {
-        package var id: UUID
-        package var by: Actor
-        package var command: String
-        package var startedAt: Date
-        package var endedAt: Date
-        package var waited: TimeInterval
-        // What the session said about how it went, such as "96 tests passed".
-        package var said: String?
-        package var failed: Bool
-        // The person or a stopped turn ended it, so its length says nothing about how
-        // long the command takes.
-        package var cutShort: Bool
-
-        package var duration: TimeInterval { endedAt.timeIntervalSince(startedAt) }
-    }
-
-    package struct Note: Identifiable, Codable, Equatable, Sendable {
+    package struct Message: Identifiable, Codable, Equatable, Sendable {
         package var number: Int
         package var by: Actor
         package var text: String
-        package var date: Date
+        package var postedAt: Date
+        // Nil for a message the person wants up until they remove it.
+        package var expiresAt: Date?
 
         package var id: Int { number }
+        package var sessionID: UUID? { by.sessionID }
+
+        package func isExpired(now: Date) -> Bool { expiresAt.map { $0 <= now } ?? false }
+
+        package func timeLeft(now: Date) -> TimeInterval? {
+            expiresAt.map { max(0, $0.timeIntervalSince(now)) }
+        }
+
+        // How much of its time is left, from one down to nothing.
+        package func shareLeft(now: Date) -> Double? {
+            guard let expiresAt else { return nil }
+            let whole = expiresAt.timeIntervalSince(postedAt)
+            guard whole > 0 else { return 0 }
+            return min(1, max(0, expiresAt.timeIntervalSince(now) / whole))
+        }
     }
 
-    // One line of the board's activity.
-    package struct Event: Identifiable, Codable, Equatable, Sendable {
-        package enum Kind: String, Codable, Sendable { case job, note }
-
-        package var id: UUID
-        package var date: Date
-        package var by: Actor
-        package var kind: Kind
-        package var verb: String
-        package var command: String?
-        // The fact at the end of the line, such as "waited 2:20" or "96 tests passed".
-        package var end: String?
-        package var duration: TimeInterval?
-        package var failed: Bool
-        // The job the line belongs to, which ties it to that job's bar in the last hour.
-        package var run: UUID?
-
-        package init(date: Date, by: Actor, kind: Kind, verb: String, command: String? = nil,
-                     end: String? = nil, duration: TimeInterval? = nil, failed: Bool = false, run: UUID? = nil) {
-            id = UUID()
-            self.date = date
-            self.by = by
-            self.kind = kind
-            self.verb = verb
-            self.command = command
-            self.end = end
-            self.duration = duration
-            self.failed = failed
-            self.run = run
+    // A message that is no longer on the board, and how it came down.
+    package struct Gone: Identifiable, Codable, Equatable, Sendable {
+        package enum End: String, Codable, Sendable {
+            // Its author removed it.
+            case removed
+            // The person removed a session's message.
+            case takenDown
+            // Its time ran out with nobody having removed it.
+            case expired
+            // Its session was deleted.
+            case sessionDeleted
         }
+
+        package var message: Message
+        package var endedAt: Date
+        package var end: End
+
+        package var id: Int { message.number }
+        package var stood: TimeInterval { endedAt.timeIntervalSince(message.postedAt) }
     }
 
     package struct Failure: Error, Equatable, Sendable {
         package var message: String
         package init(_ message: String) { self.message = message }
-    }
-
-    // What joining came to.
-    package enum Joined: Equatable, Sendable {
-        case started(Job)
-        case waiting(place: Int)
-        case alreadyRunning(Job)
-    }
-
-    // What a spot given back came to.
-    package enum Left: Equatable, Sendable {
-        case finished(Run)
-        case stoppedWaiting
-        case notOnBoard
-    }
-
-    package enum Standing: Equatable, Sendable {
-        case free, paused, inUse, stuck
     }
 
     package var id: UUID
@@ -148,284 +96,197 @@ package struct MessageBoard: Identifiable, Codable, Equatable, Sendable {
     // The projects and workspaces whose new sessions are told about the board.
     package var places: [UUID]
     package var prompt: String
-    package var jobsAtOnce: Int
-    package var freesWhenAgentStops: Bool
-    package var warnAfterMinutes: Int
     package var includesSwarms: Bool
-    package var paused: Bool
-    package var running: [Job]
-    package var waiting: [Waiter]
-    package var notes: [Note]
-    package var nextNote: Int
-    package var history: [Run]
-    package var events: [Event]
-    // Each time a job started while another was still running.
-    package var overlaps: [Date]
+    // What is on the board now, oldest first.
+    package var messages: [Message]
+    package var nextNumber: Int
+    package var gone: [Gone]
     package var createdAt: Date
 
     package init(id: UUID = UUID(), name: String, owner: UUID? = nil, places: [UUID], prompt: String? = nil,
-                 jobsAtOnce: Int = 1, createdAt: Date = Date()) {
+                 createdAt: Date = Date()) {
         self.id = id
         self.name = name
         self.owner = owner
         self.places = places
         self.prompt = prompt ?? MessageBoardWords.defaultPrompt(for: name)
-        self.jobsAtOnce = jobsAtOnce.clamped(to: Self.jobsRange)
-        freesWhenAgentStops = true
-        warnAfterMinutes = 20
         includesSwarms = true
-        paused = false
-        running = []
-        waiting = []
-        notes = []
-        nextNote = 1
-        history = []
-        events = []
-        overlaps = []
+        messages = []
+        nextNumber = 1
+        gone = []
         self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, owner, places, prompt, includesSwarms, messages, nextNumber, gone, createdAt
+    }
+
+    package init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        owner = try values.decodeIfPresent(UUID.self, forKey: .owner)
+        places = try values.decode([UUID].self, forKey: .places)
+        includesSwarms = try values.decodeIfPresent(Bool.self, forKey: .includesSwarms) ?? true
+        createdAt = try values.decode(Date.self, forKey: .createdAt)
+        nextNumber = try values.decodeIfPresent(Int.self, forKey: .nextNumber) ?? 1
+        gone = try values.decodeIfPresent([Gone].self, forKey: .gone) ?? []
+        if let saved = try values.decodeIfPresent([Message].self, forKey: .messages) {
+            messages = saved
+            prompt = try values.decode(String.self, forKey: .prompt)
+        } else {
+            // A board saved without messages was not written by this model, and its
+            // prompt may name tools the board does not have. It starts from the default.
+            messages = []
+            prompt = owner == nil ? MessageBoardWords.defaultPrompt(for: name) : MessageBoardWords.ownPrompt(for: name)
+        }
     }
 
     // MARK: - Reading
 
     package var isShared: Bool { owner == nil }
-    package var isIdle: Bool { running.isEmpty && waiting.isEmpty }
-    // Nothing has ever happened on it.
-    package var isUntouched: Bool { isIdle && history.isEmpty && notes.isEmpty && events.isEmpty }
+    package var isQuiet: Bool { messages.isEmpty }
+    // Nothing has ever been posted on it, as far as it remembers.
+    package var isUntouched: Bool { messages.isEmpty && gone.isEmpty }
 
-    // The job that has run longest, which is the one the board's readings are about.
-    package var lead: Job? { running.min { $0.startedAt < $1.startedAt } }
+    package var newest: Message? { messages.max { $0.postedAt < $1.postedAt } }
 
-    package func isStuck(_ job: Job, now: Date) -> Bool {
-        now.timeIntervalSince(job.startedAt) > TimeInterval(warnAfterMinutes * 60)
+    // The next time a message comes down by itself.
+    package var nextExpiry: Date? { messages.compactMap(\.expiresAt).min() }
+
+    package func message(_ number: Int) -> Message? { messages.first { $0.number == number } }
+
+    package func messages(of sessionID: UUID) -> [Message] { messages.filter { $0.sessionID == sessionID } }
+
+    package func gone(since start: Date) -> [Gone] { gone.filter { $0.endedAt > start } }
+
+    package func goneToday(now: Date, calendar: Calendar = .current) -> [Gone] {
+        gone(since: calendar.startOfDay(for: now)).sorted { $0.endedAt > $1.endedAt }
     }
 
-    package func standing(now: Date) -> Standing {
-        guard !running.isEmpty else { return paused ? .paused : .free }
-        return running.contains { isStuck($0, now: now) } ? .stuck : .inUse
-    }
-
-    package func job(of sessionID: UUID) -> Job? { running.first { $0.sessionID == sessionID } }
-
-    // A waiting session's place, counted from one.
-    package func place(of sessionID: UUID) -> Int? {
-        waiting.firstIndex { $0.sessionID == sessionID }.map { $0 + 1 }
-    }
-
-    package func uses(_ sessionID: UUID) -> Bool {
-        job(of: sessionID) != nil || place(of: sessionID) != nil
-    }
-
-    // How long this command usually takes here: the middle of its earlier whole runs.
-    package func usualDuration(of command: String) -> TimeInterval? {
-        let key = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        let times = history.filter { $0.command == key && !$0.cutShort }.map(\.duration).sorted()
-        guard !times.isEmpty else { return nil }
-        return times[times.count / 2]
-    }
-
-    // Roughly when the first one waiting gets its turn. Nil when there is no telling.
-    package func timeUntilNext(now: Date) -> TimeInterval? {
-        guard !paused, let job = lead, !isStuck(job, now: now), let usual = usualDuration(of: job.command) else {
-            return nil
-        }
-        return usual - now.timeIntervalSince(job.startedAt)
-    }
-
-    package func runs(since start: Date) -> [Run] { history.filter { $0.endedAt > start } }
-
-    package func jobsToday(now: Date, calendar: Calendar = .current) -> Int {
+    package func postedToday(now: Date, calendar: Calendar = .current) -> Int {
         let day = calendar.startOfDay(for: now)
-        return history.count { $0.startedAt >= day } + running.count { $0.startedAt >= day }
+        return messages.count { $0.postedAt >= day } + gone.count { $0.message.postedAt >= day }
     }
 
-    package func overlapsToday(now: Date, calendar: Calendar = .current) -> Int {
+    // How many messages ran out of time today. A high count means sessions forget to
+    // remove what they post, or ask for too little time.
+    package func expiredToday(now: Date, calendar: Calendar = .current) -> Int {
         let day = calendar.startOfDay(for: now)
-        return overlaps.count { $0 >= day }
+        return gone.count { $0.end == .expired && $0.endedAt >= day }
     }
 
-    package func longestWaitToday(now: Date, calendar: Calendar = .current) -> TimeInterval {
-        let day = calendar.startOfDay(for: now)
-        let waits = history.filter { $0.startedAt >= day }.map(\.waited) + running.filter { $0.startedAt >= day }.map(\.waited)
-        return waits.max() ?? 0
-    }
+    // MARK: - Messages
 
-    package func eventsToday(now: Date, calendar: Calendar = .current) -> [Event] {
-        let day = calendar.startOfDay(for: now)
-        return events.filter { $0.date >= day }.sorted { $0.date > $1.date }
-    }
-
-    // MARK: - The queue
-
-    private var hasRoom: Bool { running.count < jobsAtOnce }
-
-    // A session asks for the board. It starts at once when there is room and nobody is
-    // ahead of it, and waits otherwise. Asking again changes nothing, so an agent that
-    // is unsure whether it joined can simply ask.
-    package mutating func join(_ actor: Actor, command: String, now: Date) -> Joined {
-        guard let sessionID = actor.sessionID else { return .waiting(place: 0) }
-        if let job = job(of: sessionID) { return .alreadyRunning(job) }
-        if let place = place(of: sessionID) { return .waiting(place: place) }
-        let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        if hasRoom, !paused, waiting.isEmpty {
-            let job = Job(id: UUID(), by: actor, command: command, startedAt: now, waited: 0)
-            begin(job, now: now, end: "no wait")
-            return .started(job)
+    // Puts a message up. An agent has to say how long it stays, and never gets longer
+    // than the limit. The person may leave the time out.
+    package mutating func post(_ text: String, by actor: Actor, minutes: Int?, now: Date) -> Result<Message, Failure> {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return .failure(Failure("Write the message first.")) }
+        switch Self.expiry(minutes, for: actor, now: now) {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let expiresAt):
+            let message = Message(number: nextNumber, by: actor, text: String(body.prefix(Self.messageLimit)),
+                                  postedAt: now, expiresAt: expiresAt)
+            nextNumber += 1
+            messages.append(message)
+            return .success(message)
         }
-        waiting.append(Waiter(id: UUID(), by: actor, command: command, since: now))
-        log(Event(date: now, by: actor, kind: .job, verb: "joined the queue", command: command,
-                  end: "\(MessageBoardWords.ordinal(waiting.count)) in queue"))
-        return .waiting(place: waiting.count)
     }
 
-    // A session gives its spot back, or stops waiting for one.
-    package mutating func leave(_ sessionID: UUID, said: String? = nil, failed: Bool = false, now: Date) -> Left {
-        if let job = job(of: sessionID) {
-            return .finished(finish(job, said: said, failed: failed, cutShort: false, by: job.by, verb: "finished", now: now))
+    // Changes a message that is still up: its words, how long it stays, or both. The new
+    // time counts from now. A session changes only its own messages.
+    package mutating func update(_ number: Int, by actor: Actor, text: String?, minutes: Int?,
+                                 now: Date) -> Result<Message, Failure> {
+        guard let index = messages.firstIndex(where: { $0.number == number }) else {
+            return .failure(Failure(gone.contains { $0.message.number == number }
+                ? "Message #\(number) is no longer on \(name). Post a new one."
+                : "There is no message #\(number) on \(name)."))
         }
-        if let index = waiting.firstIndex(where: { $0.sessionID == sessionID }) {
-            let waiter = waiting.remove(at: index)
-            log(Event(date: now, by: waiter.by, kind: .job, verb: "stopped waiting", command: waiter.command))
-            return .stoppedWaiting
+        guard actor.isPerson || messages[index].sessionID == actor.sessionID else {
+            return .failure(Failure("Message #\(number) is not yours, so you cannot change it."))
         }
-        return .notOnBoard
-    }
-
-    // The turn of the session ended with the job still on the board.
-    package mutating func turnEnded(for sessionID: UUID, now: Date) -> Run? {
-        guard freesWhenAgentStops, let job = job(of: sessionID) else { return nil }
-        return finish(job, said: nil, failed: false, cutShort: true, by: job.by, verb: "stopped, so its spot was freed", now: now)
-    }
-
-    // The person frees a spot. The job itself keeps running.
-    package mutating func free(_ jobID: UUID, now: Date) -> Run? {
-        guard let job = running.first(where: { $0.id == jobID }) else { return nil }
-        return finish(job, said: "Freed by you", failed: false, cutShort: true, by: .person, verb: "freed it early", now: now)
-    }
-
-    // Hands free spots to the sessions at the head of the queue. Returns the jobs that
-    // started, for the caller to wake.
-    package mutating func advance(now: Date) -> [Job] {
-        var started: [Job] = []
-        while hasRoom, !paused, !waiting.isEmpty {
-            started.append(start(waiting.removeFirst(), now: now))
+        if let body = text?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
+            messages[index].text = String(body.prefix(Self.messageLimit))
         }
-        return started
+        if let minutes {
+            switch Self.expiry(minutes, for: actor, now: now) {
+            case .failure(let failure): return .failure(failure)
+            case .success(let expiresAt): messages[index].expiresAt = expiresAt
+            }
+        }
+        return .success(messages[index])
     }
 
-    // The person lets a waiting session start without waiting for a spot.
-    package mutating func startNow(_ sessionID: UUID, now: Date) -> Job? {
-        guard let index = waiting.firstIndex(where: { $0.sessionID == sessionID }) else { return nil }
-        return start(waiting.remove(at: index), now: now)
+    // A session removes only its own messages. The person removes any.
+    package mutating func remove(_ number: Int, by actor: Actor, now: Date) -> Result<Gone, Failure> {
+        guard let index = messages.firstIndex(where: { $0.number == number }) else {
+            return .failure(Failure(gone.contains { $0.message.number == number }
+                ? "Message #\(number) had already come down, so nothing changed."
+                : "There is no message #\(number) on \(name)."))
+        }
+        let mine = messages[index].sessionID == actor.sessionID
+        guard actor.isPerson || mine else {
+            return .failure(Failure("Message #\(number) is not yours, so you cannot remove it."))
+        }
+        return .success(takeDown(at: index, end: mine ? .removed : .takenDown, now: now))
     }
 
-    package mutating func moveToFront(_ sessionID: UUID, now: Date) -> Bool {
-        guard let index = waiting.firstIndex(where: { $0.sessionID == sessionID }), index > 0 else { return false }
-        let waiter = waiting.remove(at: index)
-        waiting.insert(waiter, at: 0)
-        log(Event(date: now, by: .person, kind: .job, verb: "moved \(waiter.by.name) to the front"))
-        return true
+    // Puts back a message the person has just removed.
+    package mutating func restore(_ gone: Gone) {
+        guard message(gone.message.number) == nil else { return }
+        self.gone.removeAll { $0.id == gone.id }
+        messages.append(gone.message)
+        messages.sort { $0.postedAt < $1.postedAt }
     }
 
-    package mutating func setPaused(_ paused: Bool, now: Date) {
-        guard self.paused != paused else { return }
-        self.paused = paused
-        log(Event(date: now, by: .person, kind: .job, verb: paused ? "paused the queue" : "resumed the queue"))
-    }
-
-    // Takes a session that has left the app off the board. True when it held anything.
-    package mutating func forget(_ sessionID: UUID, now: Date) -> Bool {
+    // Takes down every message whose time has run out. True when any came down.
+    package mutating func sweep(now: Date) -> Bool {
         var changed = false
-        if let job = job(of: sessionID) {
-            _ = finish(job, said: nil, failed: false, cutShort: true, by: job.by, verb: "was deleted, so its spot was freed", now: now)
-            changed = true
-        }
-        if let index = waiting.firstIndex(where: { $0.sessionID == sessionID }) {
-            waiting.remove(at: index)
+        while let index = messages.firstIndex(where: { $0.isExpired(now: now) }) {
+            // It came down when its time ran out, however late that is noticed.
+            _ = takeDown(at: index, end: .expired, now: messages[index].expiresAt ?? now)
             changed = true
         }
         return changed
     }
 
-    private mutating func start(_ waiter: Waiter, now: Date) -> Job {
-        let waited = now.timeIntervalSince(waiter.since)
-        let job = Job(id: UUID(), by: waiter.by, command: waiter.command, startedAt: now, waited: waited)
-        begin(job, now: now, end: "waited \(MessageBoardWords.span(waited))")
-        return job
-    }
-
-    private mutating func begin(_ job: Job, now: Date, end: String) {
-        if !running.isEmpty, running.count >= jobsAtOnce { overlaps.append(now) }
-        running.append(job)
-        log(Event(date: now, by: job.by, kind: .job, verb: "started", command: job.command, end: end, run: job.id))
-    }
-
-    private mutating func finish(_ job: Job, said: String?, failed: Bool, cutShort: Bool, by actor: Actor,
-                                 verb: String, now: Date) -> Run {
-        running.removeAll { $0.id == job.id }
-        let said = said?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let run = Run(id: job.id, by: job.by, command: job.command, startedAt: job.startedAt, endedAt: now,
-                      waited: job.waited, said: said?.isEmpty == false ? said : nil, failed: failed, cutShort: cutShort)
-        history.append(run)
-        log(Event(date: now, by: actor, kind: .job, verb: verb, end: actor.isPerson ? nil : run.said,
-                  duration: run.duration, failed: failed, run: run.id))
-        return run
-    }
-
-    // MARK: - Notes
-
-    package mutating func pin(_ text: String, by actor: Actor, now: Date) -> Result<Note, Failure> {
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty else { return .failure(Failure("Write the note first.")) }
-        let note = Note(number: nextNote, by: actor, text: body, date: now)
-        nextNote += 1
-        notes.insert(note, at: 0)
-        log(Event(date: now, by: actor, kind: .note, verb: "pinned a note", end: "#\(note.number)"))
-        return .success(note)
-    }
-
-    // A session unpins only its own notes. The person unpins any.
-    package mutating func unpin(_ number: Int, by actor: Actor, now: Date) -> Result<Note, Failure> {
-        guard let index = notes.firstIndex(where: { $0.number == number }) else {
-            return .failure(Failure("There is no note #\(number) on \(name)."))
+    // Takes down the messages of a session that has left the app. True when it had any.
+    package mutating func forget(_ sessionID: UUID, now: Date) -> Bool {
+        var changed = false
+        while let index = messages.firstIndex(where: { $0.sessionID == sessionID }) {
+            _ = takeDown(at: index, end: .sessionDeleted, now: now)
+            changed = true
         }
-        guard actor.isPerson || notes[index].by.sessionID == actor.sessionID else {
-            return .failure(Failure("Note #\(number) is not yours, so you cannot unpin it."))
-        }
-        let note = notes.remove(at: index)
-        log(Event(date: now, by: actor, kind: .note, verb: "unpinned a note", end: "#\(note.number)"))
-        return .success(note)
+        return changed
     }
 
-    // Puts back a note the person has just unpinned, and takes the line about it away.
-    package mutating func restore(_ note: Note) {
-        guard !notes.contains(where: { $0.number == note.number }) else { return }
-        notes.append(note)
-        notes.sort { $0.date > $1.date }
-        if let index = events.lastIndex(where: { $0.kind == .note && $0.verb == "unpinned a note" && $0.end == "#\(note.number)" }) {
-            events.remove(at: index)
+    private mutating func takeDown(at index: Int, end: Gone.End, now: Date) -> Gone {
+        let gone = Gone(message: messages.remove(at: index), endedAt: now, end: end)
+        self.gone.append(gone)
+        return gone
+    }
+
+    private static func expiry(_ minutes: Int?, for actor: Actor, now: Date) -> Result<Date?, Failure> {
+        guard let minutes else {
+            return actor.isPerson
+                ? .success(nil)
+                : .failure(Failure("Say in minutes how long the message should stay up."))
         }
+        guard minutes >= 1 else { return .failure(Failure("A message has to stay up for at least a minute.")) }
+        let kept = actor.isPerson ? minutes : min(minutes, minutesRange.upperBound)
+        return .success(now.addingTimeInterval(TimeInterval(kept * 60)))
     }
 
     // MARK: - Keeping
 
-    private mutating func log(_ event: Event) {
-        events.append(event)
+    // Drops what is too old to be shown.
+    package mutating func prune(now: Date) {
+        let oldest = now.addingTimeInterval(-Self.goneKept)
+        gone.removeAll { $0.endedAt < oldest }
+        if gone.count > Self.goneLimit { gone.removeFirst(gone.count - Self.goneLimit) }
     }
-
-    // Drops what is too old to be shown or learnt from.
-    package mutating func prune(now: Date, calendar: Calendar = .current) {
-        let today = calendar.startOfDay(for: now)
-        let oldest = calendar.date(byAdding: .day, value: -Self.historyDays, to: today) ?? today
-        history.removeAll { $0.endedAt < oldest }
-        if history.count > Self.historyLimit { history.removeFirst(history.count - Self.historyLimit) }
-        events.removeAll { $0.date < today }
-        if events.count > Self.eventLimit { events.removeFirst(events.count - Self.eventLimit) }
-        overlaps.removeAll { $0 < today }
-    }
-}
-
-private extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
 }
 
 // The words boards are described in, kept in one place so the page, the sidebar, the
@@ -448,24 +309,15 @@ package enum MessageBoardWords {
 
     package static func defaultPrompt(for name: String,
                                       before job: String = "Before you run the full tests or a big build") -> String {
-        "Other sessions also use \(inSentence(name)). \(job), check this board. If another session is using it, "
-            + "join the queue and wait your turn. Say you're done as soon as you finish."
+        "Other sessions also use \(inSentence(name)). \(job), read this board. If another session is using it, "
+            + "wait until its message is gone. Then post what you are doing and how long it should take, and "
+            + "remove the message as soon as you finish."
     }
 
     package static func ownPrompt(for placeName: String) -> String {
-        "Other sessions are working in \(placeName) too. Before you run the full tests or a big build, check this "
-            + "board. If another session is already running them, join the queue and wait your turn."
-    }
-
-    package static func ordinal(_ number: Int) -> String {
-        let tens = number % 100
-        if (11...13).contains(tens) { return "\(number)th" }
-        switch number % 10 {
-        case 1: return "\(number)st"
-        case 2: return "\(number)nd"
-        case 3: return "\(number)rd"
-        default: return "\(number)th"
-        }
+        "Other sessions are working in \(placeName) too. Before you run the full tests or a big build, read this "
+            + "board. If another session is already running them, wait until its message is gone. Then post what "
+            + "you are doing and how long it should take, and remove the message as soon as you finish."
     }
 
     // A length of time as a clock reading: 3:51, or 1:04:10 past an hour.
@@ -477,36 +329,43 @@ package enum MessageBoardWords {
         return "\(hours):\(minutes < 10 ? "0" : "")\(minutes):\(tail)"
     }
 
-    // A length of time as it is said: "under a minute", "6 min".
+    // A length of time as it is said: "under a minute", "6 min", "2 h 5 min".
     package static func spanWords(_ seconds: TimeInterval) -> String {
         guard seconds >= 50 else { return "under a minute" }
-        return "\(max(1, Int((seconds / 60).rounded()))) min"
+        let minutes = max(1, Int((seconds / 60).rounded()))
+        guard minutes >= 60 else { return "\(minutes) min" }
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
     }
 
-    package static func rule(_ jobsAtOnce: Int) -> String {
-        jobsAtOnce == 1 ? "One job at a time" : "\(jobsAtOnce) jobs at a time"
+    // How long ago something happened: "just now", "6 min ago".
+    package static func ago(_ seconds: TimeInterval) -> String {
+        seconds < 50 ? "just now" : "\(spanWords(seconds)) ago"
+    }
+
+    // When a message comes down, as its row says it.
+    package static func expiry(of message: MessageBoard.Message, now: Date) -> String {
+        guard let left = message.timeLeft(now: now) else { return "Stays until you remove it" }
+        return "Expires in \(spanWords(left))"
+    }
+
+    // How a message came down, for the record of the day.
+    package static func ending(of gone: MessageBoard.Gone) -> String {
+        switch gone.end {
+        case .removed: "removed"
+        case .takenDown: "removed by you"
+        case .expired: "expired"
+        case .sessionDeleted: "session deleted"
+        }
+    }
+
+    package static func messages(_ count: Int) -> String {
+        count == 0 ? "No messages" : counted(count, "message")
     }
 
     package static func reach(_ board: MessageBoard, ownerName: String?) -> String {
         if let ownerName, !board.isShared { return "Only \(ownerName)" }
         return "Shared by \(board.places.count)"
     }
-
-    // When the first one waiting can expect its turn.
-    package static func eta(_ board: MessageBoard, now: Date) -> String {
-        if board.paused { return "Paused" }
-        guard let job = board.lead else { return "Starting now" }
-        if board.isStuck(job, now: now) { return "Nothing can start until this finishes" }
-        guard let left = board.timeUntilNext(now: now) else { return "Next one starts when this finishes" }
-        return left > 45 ? "Next one starts in about \(spanWords(left))" : "Next one starts any moment now"
-    }
-
-    // A session's line while it is on a board, for its card and its row.
-    package static func waitingLine(board: String, place: Int) -> String {
-        "Waiting for \(board), \(ordinal(place)) in queue"
-    }
-
-    package static func usingLine(board: String) -> String { "Using \(board)" }
 
     // What a new session will know, for the foot of the New session sheet.
     package static func willKnow(_ names: [String], placeHasBoards: Bool) -> String {

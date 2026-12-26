@@ -172,8 +172,6 @@ package final class SessionRunner {
     // What a session that knows about a message board is handed: the address of the
     // board tools and how boards work. Nil for a session that knows none.
     @ObservationIgnored package var messageBoardLaunch: (UUID) -> MessageBoardLaunch? = { _ in nil }
-    // Where a session stands on a message board, if it is using one or waiting for one.
-    @ObservationIgnored package var messageBoardStanding: (UUID) -> MessageBoardStanding? = { _ in nil }
     // Turns the session into a swarm's coordinator, returning the prompt its first turn
     // runs with. Nil when the app has no swarms to start.
     @ObservationIgnored package var beginSwarm: ((String, Swarm.TeamHints, UUID) -> Result<String, Swarm.Failure>)?
@@ -3014,9 +3012,6 @@ package final class SessionRunner {
         // A title already announced the end, and a new prompt is still work in progress.
         if completedNormally, titleQueued || record.state.isBusy { return }
         if swarmTurnEndsQuietly(sessionID, failed: reportedFailure != nil) { return }
-        // A session that ended its turn to wait for a message board has not finished. Its
-        // next turn starts by itself, so there is nothing yet for the person to come back to.
-        if reportedFailure == nil, messageBoardStanding(sessionID)?.isWaiting == true { return }
         let unseen = store.noteTurnEnded(for: sessionID)
         if completedNormally || reportedFailure != nil, let session = store.session(sessionID) {
             notifier.turnEnded(sessionID: store.userFacingSessionID(for: sessionID),

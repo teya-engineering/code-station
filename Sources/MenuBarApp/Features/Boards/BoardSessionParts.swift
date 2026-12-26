@@ -2,9 +2,8 @@ import SwiftUI
 import StationCore
 
 // What a session's own page shows of its message boards: the pill that says which boards
-// it knows, its seat in the dock with the panel under it, and the ribbon over the composer
-// while it waits. Each part reads the boards itself, so the session page is not drawn
-// again when a queue moves.
+// it knows, and its seat in the dock with the panel under it. Each part reads the boards
+// itself, so the session page is not drawn again when a message goes up or comes down.
 
 // MARK: - Knows about
 
@@ -127,7 +126,7 @@ final class BoardSeatModel {
 }
 
 // The Board seat in a session's dock, there only while the session knows a board. It
-// carries the session's place while it waits and a running dot while it uses the board.
+// counts the messages the session has up.
 struct BoardDockSeat: View {
     @Environment(MessageBoardStore.self) private var boards: MessageBoardStore?
 
@@ -139,29 +138,19 @@ struct BoardDockSeat: View {
         let known = boards?.boards(knownTo: sessionID) ?? []
         Group {
             if !known.isEmpty {
-                let standing = boards?.standing(of: sessionID)
-                let using = standing != nil && standing?.isWaiting == false
+                let mine = boards?.messages(of: sessionID) ?? []
+                let line = mine.first.map {
+                    mine.count == 1 ? "Has a message on \($0.board.name)" : "Has \(mine.count) messages up"
+                }
                 HeaderDockSeat(icon: BoardMetrics.glyph,
                                word: "Board",
                                isOpen: model.isOpen,
-                               count: place(of: standing),
+                               count: mine.isEmpty ? nil : mine.count,
                                showsWord: showsWord,
-                               detail: standing?.line
-                                   ?? "Knows about \(MessageBoardWords.list(known.map(\.name)))",
-                               isWorking: using,
-                               status: standing?.line) {
+                               detail: line ?? "Knows about \(MessageBoardWords.list(known.map(\.name)))",
+                               status: line) {
                     model.isOpen.toggle()
                 }
-                .overlay(alignment: .topTrailing) {
-                    if using {
-                        RunningDot()
-                            .padding(Space.xs)
-                            .transition(.opacity)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .motion(Motion.pop, value: using)
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .named(SecondOpinionAskCard.space))
                 } action: { model.frame = $0 }
@@ -175,11 +164,6 @@ struct BoardDockSeat: View {
             if none { model.isOpen = false }
         }
     }
-
-    private func place(of standing: MessageBoardStanding?) -> Int? {
-        guard case .waiting(_, let place, _) = standing else { return nil }
-        return place
-    }
 }
 
 // The panel the Board seat opens, hung under the seat over whatever the pane shows. It
@@ -190,19 +174,18 @@ struct BoardSeatLayer: View {
 
     let sessionID: UUID
     let model: BoardSeatModel
-    var note: TransientNote?
 
-    // The board the session is on, or the first one it knows.
+    // A board the session has a message on, or the first one it knows.
     private var boardID: UUID? {
         guard let boards else { return nil }
-        return boards.standing(of: sessionID)?.board.id ?? boards.boards(knownTo: sessionID).first?.id
+        return boards.messages(of: sessionID).first?.board.id ?? boards.boards(knownTo: sessionID).first?.id
     }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 if model.isOpen, let boardID {
-                    BoardPeek(boardID: boardID, me: sessionID, note: note) { model.isOpen = false }
+                    BoardPeek(boardID: boardID, me: sessionID) { model.isOpen = false }
                         .clickAway(model.zone) { model.isOpen = false }
                         .offset(SessionView.place(CGSize(width: BoardMetrics.peekWidth, height: 0),
                                                   under: model.frame, in: proxy.size, trailing: true))
@@ -227,115 +210,6 @@ struct BoardSeatEscape: View {
                 .keyboardShortcut(.escape, modifiers: [])
                 .opacity(0)
                 .accessibilityHidden(true)
-        }
-    }
-}
-
-// MARK: - Waiting ribbon
-
-// Sits over the composer while the session waits for its turn: where it stands, what it
-// is waiting behind, and the ways out. A waiting session has no turn running, so without
-// this the page would look as if the agent had simply stopped.
-struct BoardWaitingRibbon: View {
-    @Environment(MessageBoardStore.self) private var boards: MessageBoardStore?
-    @Environment(ProjectStore.self) private var store
-    @Environment(DialogPresenter.self) private var dialogs
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    let sessionID: UUID
-    var note: TransientNote?
-
-    var body: some View {
-        if let boards, case .waiting(let board, let place, let waiter) = boards.standing(of: sessionID) {
-            let tint = boards.tint(of: board, in: store)
-            let line = MessageBoardWords.waitingLine(board: board.name, place: place)
-            let ahead = behind(on: board, in: boards)
-            let actions = BoardActions(boards: boards, store: store, dialogs: dialogs, note: note)
-            HStack(spacing: Space.lg) {
-                BoardTile(side: BoardMetrics.headerTile, tint: tint)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    HStack(spacing: Space.md) {
-                        Text(line)
-                            .font(Typography.label)
-                            .lineLimit(1)
-                            .contentTransition(.opacity)
-                        QueueMark(place: place)
-                        TickingReading(since: waiter.since,
-                                       reading: { MessageBoardWords.span($1.timeIntervalSince($0)) }) {
-                            Text($0)
-                                .font(Typography.data)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    Text(ahead)
-                        .font(Typography.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .motion(Motion.control, value: place)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(line). \(ahead)")
-                Spacer(minLength: Space.md)
-                HStack(spacing: Space.md) {
-                    InlineLink(title: "Stop waiting", size: Typography.Size.caption) {
-                        actions.stopWaiting(sessionID, on: board)
-                    }
-                    ActionButton(title: "Start now", tone: .outlined, height: ControlHeight.sm,
-                                 size: Typography.Size.caption) {
-                        actions.askStartNow(waiter, on: board)
-                    }
-                    ActionButton(title: "Open the board", tone: .outlined, height: ControlHeight.sm,
-                                 size: Typography.Size.caption) {
-                        store.selectBoard(board.id)
-                    }
-                }
-            }
-            .padding(.leading, Space.lg)
-            .padding([.vertical, .trailing], Space.md)
-            .background(RoundedRectangle(cornerRadius: Radius.card).fill(tint.colour.opacity(0.1)))
-            .surface(Theme.card, cornerRadius: Radius.card, border: tint.ring)
-            .transition(.unfold(reduceMotion: reduceMotion))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Message board, \(board.name)")
-        }
-    }
-
-    // What the session is waiting behind, in a few words.
-    private func behind(on board: MessageBoard, in boards: MessageBoardStore) -> String {
-        guard let job = board.lead else { return MessageBoardWords.eta(board, now: .now) }
-        let usual = board.usualDuration(of: job.command)
-            .map { ", usually about \(MessageBoardWords.spanWords($0))" } ?? ""
-        return "\u{201C}\(boards.name(of: job.by, in: store))\u{201D} is running\(usual)"
-    }
-}
-
-// MARK: - Call rows
-
-extension MessageBoardToolCall {
-    // The few words a finished board call's row ends on, read from what the board
-    // answered. Nil when the answer covers more than one board, or says nothing a row
-    // could shorten.
-    func outcome(of result: String?) -> String? {
-        guard let result, !result.isEmpty else { return nil }
-        switch action {
-        case .join:
-            guard result.contains("in the queue"), let you = result.range(of: "You are ") else {
-                return result.contains("your turn") ? "your turn" : nil
-            }
-            return "waiting, \(result[you.upperBound...].prefix { !$0.isWhitespace }) in queue"
-        case .check:
-            let lines = result.split(separator: "\n")
-            guard lines.count(where: { $0.hasSuffix(" at a time)") }) == 1 else { return nil }
-            let waiting = lines.count { line in
-                let digits = line.prefix { $0.isNumber }
-                return !digits.isEmpty && line.dropFirst(digits.count).hasPrefix(". ")
-            }
-            let state = result.contains(" is in use by ") || result.contains("You are using it")
-                ? "in use" : result.contains("paused the queue") ? "paused" : "free"
-            return waiting > 0 ? "\(state), \(waiting) waiting" : state
-        case .leave, .note, .unpin:
-            return nil
         }
     }
 }

@@ -830,7 +830,6 @@ struct AppSidebar: View {
                 ?? session
             let state = runner.state(live.id)
             let busy = state.isBusy || runner.isWorkingBeside(session.id)
-            let standing = boards?.standing(of: session.id)
             SidebarRailRow(colour: tint.colour, selectedColour: Theme.accent,
                            selected: selected, pinned: session.isPinned,
                            thread: ThreadPhase(busy: busy,
@@ -852,10 +851,8 @@ struct AppSidebar: View {
                             completionActivity: runner.rowActivity(session.id, live: live.id),
                             snoozed: snooze,
                             deleteDeadline: cleanup.status.deadline(session.id)?.at,
-                            queued: standing?.isWaiting == true,
                             activity: { [runner, store] in
-                                standing?.line
-                                    ?? Self.activity(live, of: session.id, runner: runner, store: store)
+                                Self.activity(live, of: session.id, runner: runner, store: store)
                             },
                             branch: branch(session),
                             uncommitted: uncommitted(session),
@@ -961,8 +958,7 @@ struct AppSidebar: View {
                            needsInput: runner.question(live.id) != nil,
                            finished: store.isUnread(session.id) && !store.isSnoozed(session.id),
                            waiting: state == .waiting,
-                           waitIsStale: runner.waitIsStale(live.id),
-                           queued: boards?.standing(of: session.id)?.isWaiting == true)
+                           waitIsStale: runner.waitIsStale(live.id))
     }
 
     private func sidebarRailTint(for avatar: SidebarAvatar, name: String,
