@@ -153,7 +153,6 @@ struct ServerDetailView: View {
                         .font(Typography.detail)
                         .foregroundStyle(.secondary)
                         .fixedSize()
-                    environmentPill(server)
                     if !server.description.isBlank {
                         Text(server.description)
                             .font(Typography.detail)
@@ -526,7 +525,6 @@ struct ServerDetailView: View {
                             .font(Typography.body)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        environmentPill(server)
                     }
                 }
                 Spacer(minLength: 12)
@@ -563,29 +561,6 @@ struct ServerDetailView: View {
         .overlay(alignment: .bottom) {
             Hairline()
         }
-    }
-
-    // Which diagnoses offer this server. It sits by the name because it decides where the
-    // server turns up rather than how it connects, and it is one click from anywhere in
-    // the page since the header does not scroll away.
-    private func environmentPill(_ server: Server) -> some View {
-        let title = ServerEnvironmentChoice.title(for: server.environmentTag)
-        return HStack(spacing: Space.xs) {
-            Text(title).font(Typography.data)
-            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-        }
-        .foregroundStyle(.secondary)
-        .fixedSize()
-        .padding(.horizontal, Space.md)
-        .padding(.vertical, Space.xxs)
-        .background(Capsule().fill(Theme.field))
-        .contentShape(Capsule())
-        .appMenu {
-            ServerEnvironmentChoice.menu(selected: server.environmentTag) { tag in
-                store.setEnvironment(tag, for: serverID)
-            }
-        }
-        .appTooltip("The environment a diagnosis offers this server for")
     }
 
     // MARK: - Name

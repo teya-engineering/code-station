@@ -12,7 +12,6 @@ struct AddJSONServerView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
-    @State private var environment = ""
     @State private var error: String?
     // What the editor last told about its text: where the servers are, and whether it is
     // laid out or could be. Kept here rather than read again on every render: the editor
@@ -104,15 +103,6 @@ struct AddJSONServerView: View {
                 .zIndex(1)
 
             VStack(alignment: .leading, spacing: Space.xl) {
-                VStack(alignment: .leading, spacing: Space.md) {
-                    SectionLabel("ENVIRONMENT")
-                    ServerEnvironmentPills(tag: $environment)
-                    Text("Which diagnoses offer these servers. JSON that names its own \"environment\" keeps it.")
-                        .font(Typography.detail)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
                 HStack(alignment: .firstTextBaseline) {
                     SectionLabel("JSON")
                     Spacer(minLength: 0)
@@ -174,26 +164,7 @@ struct AddJSONServerView: View {
                     .transition(.fadeIn)
                 }
 
-                VStack(alignment: .leading, spacing: Space.md) {
-                    SectionLabel("ALSO ADD TO")
-                    HStack(spacing: Space.xl) {
-                        ForEach(registries.all, id: \.kind) { entry in
-                            Toggle(isOn: alsoAddBinding(entry.kind)) {
-                                HStack(spacing: Space.xs) {
-                                    Circle().fill(entry.kind.tint)
-                                        .frame(width: Space.md, height: Space.md)
-                                        .accessibilityHidden(true)
-                                    Text(entry.kind.title).font(Typography.body)
-                                }
-                            }
-                            .toggleStyle(.appCheckbox)
-                            .disabled(!entry.registry.available)
-                            .appTooltip(entry.registry.available
-                                        ? "Give \(entry.kind.title) its own copy of each new server"
-                                        : "\(entry.kind.title) CLI not found on PATH")
-                        }
-                    }
-                }
+                AlsoAddToPicker(registries: registries, selection: $alsoAddTo)
 
                 if let ignoredNote {
                     Label(ignoredNote, systemImage: "exclamationmark.triangle")
@@ -261,35 +232,20 @@ struct AddJSONServerView: View {
         .headerBand()
     }
 
-    // The new servers go to each chosen agent once they are saved. An agent that cannot
-    // hold one of them is skipped for that one, and its row on the page says why.
+    // The new servers go to each chosen agent once they are saved.
     private func add() {
         let names = preview?.addable.map(\.name) ?? []
         do {
-            try store.importJSON(text, environment: environment)
+            try store.importJSON(text)
         } catch {
             self.error = error.localizedDescription
             return
         }
         for name in names {
             guard let server = store.servers.first(where: { $0.name == name }) else { continue }
-            for (kind, registry) in registries.all where alsoAddTo.contains(kind) {
-                switch registry.copy(of: server) {
-                case .notAdded: registry.add(server)
-                case .outOfDate: registry.reregister(server)
-                case .upToDate, .unsupported, .unavailable: break
-                }
-            }
+            registries.giveCopies(of: server, to: alsoAddTo)
         }
         dismiss()
-    }
-
-    private func alsoAddBinding(_ kind: AgentKind) -> Binding<Bool> {
-        Binding {
-            alsoAddTo.contains(kind)
-        } set: { on in
-            if on { alsoAddTo.insert(kind) } else { alsoAddTo.remove(kind) }
-        }
     }
 }
 

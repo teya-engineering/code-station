@@ -58,7 +58,7 @@ struct PersistenceSafetyTests {
     }
 
     private let grafanaServer = """
-    { "grafana-platform-dev": { "command": "mcp-grafana", "environment": "dev",
+    { "grafana-platform-dev": { "command": "mcp-grafana",
       "env": { "GRAFANA_URL": "https://grafana.example", "GRAFANA_SERVICE_ACCOUNT_TOKEN": "token" } } }
     """
 

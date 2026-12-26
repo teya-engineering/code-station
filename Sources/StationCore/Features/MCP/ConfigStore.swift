@@ -71,17 +71,9 @@ package final class ConfigStore {
         if selected == nil { selectedID = servers.first?.id }
     }
 
-    // A file written before servers carried a tag says nothing about the environment, so
-    // one is read out of the Grafana naming convention instead. That guess is written
-    // back on the next save, and after that the file is the only thing that decides.
-    private func server(named name: String, from entry: ConfigFile.Entry,
-                        environment: String? = nil) -> Server {
+    private func server(named name: String, from entry: ConfigFile.Entry) -> Server {
         Server(
             name: name,
-            environmentTag: entry.environment
-                ?? environment
-                ?? Grafana.environment(from: name)
-                ?? "",
             command: entry.command,
             args: entry.args ?? [],
             url: entry.url,
@@ -138,8 +130,6 @@ package final class ConfigStore {
         }
     }
 
-    // The environment tag is this app's own bookkeeping. An empty value is written out so
-    // a deliberate "every environment" is not read back as a server nobody has tagged yet.
     package nonisolated static func mcpConfigurationData(from servers: [Server]) -> Data? {
         var map: [String: ConfigFile.Entry] = [:]
         for server in servers {
@@ -153,8 +143,7 @@ package final class ConfigStore {
                 env: env.isEmpty ? nil : env,
                 headers: headers.isEmpty ? nil : headers,
                 oauth: server.oauth,
-                disabled: server.disabled ? true : nil,
-                environment: server.environmentTag
+                disabled: server.disabled ? true : nil
             )
         }
 
@@ -169,18 +158,10 @@ package final class ConfigStore {
 
     // MARK: - Mutations
 
-    package func setEnvironment(_ tag: String, for id: Server.ID) {
-        guard let i = servers.firstIndex(where: { $0.id == id }),
-              servers[i].environmentTag != tag else { return }
-        servers[i].environmentTag = tag
-        save()
-    }
-
     // Import one or more servers pasted as JSON, either as a bare { "<name>": { ... } } map
-    // or nested the way another tool keeps it. The chosen environment covers every server
-    // in the paste that does not name one itself.
+    // or nested the way another tool keeps it.
     @discardableResult
-    package func importJSON(_ text: String, environment: String? = nil) throws -> Int {
+    package func importJSON(_ text: String) throws -> Int {
         guard !text.isBlank else { throw ImportError("Paste a server JSON first.") }
         // Read exactly as the box reads it, untrimmed, so the two agree on what parses.
         let reading = JSONPayload.read(text)
@@ -219,7 +200,7 @@ package final class ConfigStore {
         }
 
         for (name, entry) in entries {
-            let built = server(named: name, from: entry, environment: environment)
+            let built = server(named: name, from: entry)
             if let i = servers.firstIndex(where: { $0.name == name }) {
                 servers[i] = built
             } else {
@@ -230,6 +211,36 @@ package final class ConfigStore {
         selectedID = entries.keys.min()
         save()
         return entries.count
+    }
+
+    // A write that fails is rolled back and thrown, so the form stays open with what was
+    // typed rather than closing on a server the file never got.
+    @discardableResult
+    package func addGrafana(scope: String, environment: String, url: String, token: String) throws -> Server.ID {
+        let scope = scope.trimmed, environment = environment.trimmed, token = token.trimmed
+        if let problem = Grafana.problem(scope: scope, environment: environment) { throw ImportError(problem) }
+        guard let address = try? Self.remoteURL(from: url) else {
+            throw ImportError("Enter the Grafana address, like https://grafana.example.com.")
+        }
+        guard !token.isEmpty else { throw ImportError("Enter the service account token.") }
+        let server = Grafana.server(scope: scope, environment: environment, url: address, token: token)
+        guard !servers.contains(where: { $0.name == server.name }) else {
+            throw ImportError("You already have \(server.name).")
+        }
+        let before = (servers: servers, selectedID: selectedID)
+        let otherEditsUnsaved = hasUnsavedChanges
+        servers.append(server)
+        servers.sort { $0.name < $1.name }
+        selectedID = server.id
+        guard save() else {
+            let message = saveError ?? "The MCP config could not be saved."
+            servers = before.servers
+            selectedID = before.selectedID
+            hasUnsavedChanges = otherEditsUnsaved
+            if !otherEditsUnsaved { saveError = nil }
+            throw ImportError(message)
+        }
+        return server.id
     }
 
     // A file written by hand or by an older build can hold a name the agents refuse, so

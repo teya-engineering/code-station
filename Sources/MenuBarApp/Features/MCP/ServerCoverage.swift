@@ -37,6 +37,54 @@ struct AgentRegistries {
     func isBusy(_ server: Server) -> Bool {
         all.contains { $0.registry.isBusy(server.name) }
     }
+
+    // An agent that cannot hold the server is skipped, and its row on the page says why.
+    func giveCopies(of server: Server, to kinds: Set<AgentKind>) {
+        for (kind, registry) in all where kinds.contains(kind) {
+            switch registry.copy(of: server) {
+            case .notAdded: registry.add(server)
+            case .outOfDate: registry.reregister(server)
+            case .upToDate, .unsupported, .unavailable: break
+            }
+        }
+    }
+}
+
+// The agents that also get a copy of each new server, picked in an Add sheet.
+struct AlsoAddToPicker: View {
+    let registries: AgentRegistries
+    @Binding var selection: Set<AgentKind>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.md) {
+            SectionLabel("ALSO ADD TO")
+            HStack(spacing: Space.xl) {
+                ForEach(registries.all, id: \.kind) { entry in
+                    Toggle(isOn: binding(entry.kind)) {
+                        HStack(spacing: Space.xs) {
+                            Circle().fill(entry.kind.tint)
+                                .frame(width: Space.md, height: Space.md)
+                                .accessibilityHidden(true)
+                            Text(entry.kind.title).font(Typography.body)
+                        }
+                    }
+                    .toggleStyle(.appCheckbox)
+                    .disabled(!entry.registry.available)
+                    .appTooltip(entry.registry.available
+                                ? "Give \(entry.kind.title) its own copy of each new server"
+                                : "\(entry.kind.title) CLI not found on PATH")
+                }
+            }
+        }
+    }
+
+    private func binding(_ kind: AgentKind) -> Binding<Bool> {
+        Binding {
+            selection.contains(kind)
+        } set: { on in
+            if on { selection.insert(kind) } else { selection.remove(kind) }
+        }
+    }
 }
 
 // The run state of one of Code Station's own servers, in words and a colour. A remote

@@ -133,9 +133,6 @@ extension OAuthClient {
 package struct Server: Identifiable, Equatable {
     package var id: String { name }
     package var name: String
-    // Which deployment this server talks to, as one of the app's environment names.
-    // Empty means every one of them, which is where a server nobody has tagged belongs.
-    package var environmentTag: String = ""
     package var command: String?
     package var args: [String]
     package var url: String?
@@ -146,9 +143,8 @@ package struct Server: Identifiable, Equatable {
     package var oauth: OAuthClient?
     package var disabled: Bool
 
-    package init(name: String, environmentTag: String = "", command: String? = nil, args: [String], url: String? = nil, type: String? = nil, env: [EnvVar], headers: [EnvVar], oauth: OAuthClient? = nil, disabled: Bool) {
+    package init(name: String, command: String? = nil, args: [String], url: String? = nil, type: String? = nil, env: [EnvVar], headers: [EnvVar], oauth: OAuthClient? = nil, disabled: Bool) {
         self.name = name
-        self.environmentTag = environmentTag
         self.command = command
         self.args = args
         self.url = url
@@ -180,7 +176,8 @@ package struct Server: Identifiable, Equatable {
         command == Grafana.command || name.hasPrefix(Grafana.namePrefix)
     }
 
-    package var deployEnvironment: String? { environmentTag.isEmpty ? nil : environmentTag }
+    // Read from the "grafana-<scope>-<env>" name, so a server added by hand is labelled too.
+    package var grafanaEnvironment: String? { Grafana.environment(from: name) }
 
     package var description: String {
         isRemote ? "Remote \(transport) MCP server." : "MCP server."
@@ -261,11 +258,10 @@ package struct ConfigFile: Codable {
         package var headers: [String: String]?
         package var oauth: OAuthClient?
         package var disabled: Bool?
-        package var environment: String?
 
         // Every key the file reads. A paste may hold more, which the import leaves behind.
         package static let keys: Set<String> = ["command", "args", "url", "type", "env", "headers", "oauth",
-                                        "disabled", "environment"]
+                                        "disabled"]
     }
 }
 
@@ -282,6 +278,5 @@ extension ConfigFile.Entry {
         headers = try container.decodeIfPresent([String: String].self, forKey: .headers)
         oauth = (try? container.decodeIfPresent(OAuthClient.self, forKey: .oauth)) ?? nil
         disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
-        environment = try container.decodeIfPresent(String.self, forKey: .environment)
     }
 }

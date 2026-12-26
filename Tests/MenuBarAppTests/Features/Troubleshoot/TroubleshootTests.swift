@@ -318,8 +318,8 @@ struct TroubleshootTests {
         }
     }
 
-    private func server(_ name: String, tag: String = "") -> Server {
-        Server(name: name, environmentTag: tag, command: "mcp", args: [], url: nil,
+    private func server(_ name: String) -> Server {
+        Server(name: name, command: "mcp", args: [], url: nil,
                type: nil, env: [], headers: [], disabled: false)
     }
 

@@ -14,6 +14,7 @@ struct ConfigManagerView: View {
     @Environment(CopilotCodeManager.self) private var copilot
     @Environment(\.dismiss) private var dismiss
     @State private var showingAddJSON = false
+    @State private var showingAddGrafana = false
     @State private var grafanaExpanded = false
     @State private var otherExpanded = true
     @State private var expandedAgents: Set<AgentKind> = []
@@ -40,6 +41,7 @@ struct ConfigManagerView: View {
         .sheet(isPresented: $showingAddJSON, onDismiss: { pasteOnAdd = false }) {
             AddJSONServerView(pastesOnOpen: pasteOnAdd)
         }
+        .sheet(isPresented: $showingAddGrafana) { AddGrafanaServerView() }
         // The file is read again each time this view appears, as a sheet or as the
         // Servers tab, so a change made outside the app shows here and an edit made here
         // is not saved over it from a stale copy.
@@ -90,9 +92,8 @@ struct ConfigManagerView: View {
                     .appTooltip("Reload from disk")
                     .accessibilityLabel("Reload from disk")
                 ActionButton(title: "Add server", tone: .green, height: ControlHeight.md,
-                             size: Typography.Size.body, icon: "plus") {
-                    showingAddJSON = true
-                }
+                             size: Typography.Size.body, icon: "plus", disclosure: true)
+                    .appMenu { addServerEntries }
             }
             VStack(spacing: Space.xl) {
                 ToolBanner(scene: .mcp, title: "MCP servers",
@@ -111,6 +112,13 @@ struct ConfigManagerView: View {
             .padding(Space.xxxl)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var addServerEntries: [MenuEntry] {
+        [.item("Add from JSON", icon: "curlybraces",
+               subtitle: "Any stdio or remote server") { showingAddJSON = true },
+         .item("Add a Grafana server", icon: "chart.xyaxis.line",
+               subtitle: "Runs \(Grafana.command) against one instance") { showingAddGrafana = true }]
     }
 
     // MARK: - Banner
@@ -594,7 +602,9 @@ struct ConfigManagerView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Space.lg)
                     .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.black.opacity(0.88)))
-                    .addServerTrigger { showingAddJSON = true }
+                    .contentShape(Rectangle())
+                    .appMenu { addServerEntries }
+                    .hoverLift()
 
                 HStack(spacing: Space.sm) {
                     Text("Config file")
@@ -974,9 +984,9 @@ private struct PageServerRow: View {
                         .foregroundStyle(reading.ink)
                         .contentTransition(.opacity)
                         .motion(Motion.control, value: reading.word)
-                    if let environment = server.deployEnvironment {
+                    if let environment = server.grafanaEnvironment {
                         separator
-                        Text(ServerEnvironmentChoice.title(for: environment))
+                        Text(environment)
                     }
                 }
                 .font(Typography.caption)
@@ -1033,7 +1043,7 @@ private struct ServerRow: View {
                     .fixedSize()
                     .appTooltip("What Claude Code says about this server")
             }
-            if let environment = server.deployEnvironment {
+            if let environment = server.grafanaEnvironment {
                 Text(environment)
                     .font(Typography.data)
                     .foregroundStyle(.secondary)

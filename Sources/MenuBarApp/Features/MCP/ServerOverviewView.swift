@@ -137,7 +137,7 @@ struct ServerOverviewView: View {
                             .font(Typography.body.weight(.semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(server.deployEnvironment.map { "\(server.transport), \(ServerEnvironmentChoice.title(for: $0))" }
+                        Text(server.grafanaEnvironment.map { "\(server.transport), \($0)" }
                              ?? server.transport)
                             .font(Typography.caption)
                             .foregroundStyle(.secondary)
