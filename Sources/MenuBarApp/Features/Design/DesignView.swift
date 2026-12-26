@@ -285,10 +285,11 @@ struct DesignView: View {
                 // A design that lands wipes in from where the blank sheet stood.
                 .transition(reduceMotion ? .opacity : .opacity.animation(Motion.wash))
         } else if busy {
-            BlankSheet(working: true) {
-                PaneMessage(icon: "paintbrush.pointed",
-                            title: "Building the design",
-                            detail: "It appears here as soon as \(session.agent.title) writes it.")
+            BlankSheet {
+                PaneMessage(title: "Building the design",
+                            detail: "It appears here as soon as \(session.agent.title) writes it.") {
+                    PaintingBrush()
+                }
             }
         } else {
             BlankSheet {
@@ -526,11 +527,9 @@ struct DesignSnapshotRequest: Equatable {
     var implementationSettings: DesignImplementationSettings?
 }
 
-// The sheet that waits on the desk before a design exists. While the first design is
-// being built it tries out rough layouts, so the wait shows work rather than an empty
-// page. Whatever it holds, such as a caption, sits over the sheet.
+// The sheet that waits on the desk before a design exists: a rough page that holds
+// still. Whatever it holds, such as a caption, sits over the sheet.
 private struct BlankSheet<Caption: View>: View {
-    var working = false
     @ViewBuilder let caption: Caption
 
     var body: some View {
@@ -541,7 +540,7 @@ private struct BlankSheet<Caption: View>: View {
             let height = width / 1.6
             ZStack {
                 DeskDots(origin: .zero, scale: 1)
-                SketchLoop(active: working)
+                SketchBlocks()
                     .frame(width: width, height: height)
                     .background(Theme.card.opacity(0.7))
                     .dashedSlot(Theme.dotOff, cornerRadius: Radius.tag)
