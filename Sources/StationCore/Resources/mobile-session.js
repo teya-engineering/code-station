@@ -240,6 +240,8 @@
         stop.disabled = !live;
         back.disabled = !live;
         find('discuss-design').disabled = !live;
+        find('start-design').disabled = !live;
+        find('open-design').disabled = !live;
         renderBuild();
         document.querySelectorAll('.remote').forEach(node => { node.disabled = !live; });
       };
@@ -336,6 +338,9 @@
         copy.append(element('div', 'row-title', session.title));
         const meta = element('div', 'row-meta');
         meta.append(element('span', '', ago(session.lastActivity)));
+        if (session.kind === 'design' || session.kind === 'build') {
+          meta.append(element('span', 'kind-tag', session.kind === 'design' ? 'DESIGN' : 'BUILD'));
+        }
         meta.append(element('span', '', session.agent));
         if (session.workspace || session.branch) meta.append(element('span', '', session.workspace || session.branch));
         if (session.added || session.removed) {
@@ -471,11 +476,13 @@
       let newSheet;
       let newProject;
       let newWorktree = true;
+      let newMode = 'chat';
 
       const openNewSheet = project => {
         newProject = project;
         newDraft = '';
         newWorktree = project.isGit;
+        newMode = 'chat';
         creating = false;
         drawNewSheet();
       };
@@ -511,8 +518,30 @@
         field.value = newDraft;
         field.addEventListener('input', () => { newDraft = field.value; });
         field.maxLength = 100000;
-        field.placeholder = 'What should it do? (optional)';
+        field.placeholder = newMode === 'design' ? 'What should it design? (optional)' : 'What should it do? (optional)';
         field.setAttribute('aria-label', 'First prompt');
+
+        // A Design sketches screens first and builds them later, the same choice the
+        // Mac's new-session sheet offers.
+        const modes = element('div', 'options side-by-side');
+        for (const [mode, title, description] of [
+          ['chat', 'Chat', 'Work on the code.'],
+          ['design', 'Design', 'Sketch screens, then build them.'],
+        ]) {
+          const choice = button(`option${newMode === mode ? ' chosen' : ''}`, title, () => {
+            newMode = mode;
+            for (const node of modes.children) {
+              node.classList.toggle('chosen', node === choice);
+              node.setAttribute('aria-pressed', String(node === choice));
+            }
+            field.placeholder = mode === 'design' ? 'What should it design? (optional)' : 'What should it do? (optional)';
+            create.textContent = mode === 'design' ? 'Start design' : 'Create session';
+          });
+          choice.setAttribute('aria-pressed', String(newMode === mode));
+          choice.append(element('span', 'option-description', description));
+          modes.append(choice);
+        }
+        newSheet.append(modes);
         newSheet.append(field);
 
         // A plain folder has nothing to choose between, so the choice only appears where
@@ -545,9 +574,9 @@
 
         const buttons = element('div', 'buttons');
         buttons.append(button('quiet', 'Cancel', () => { if (!creating) closeNewSheet(); }));
-        const create = remoteButton('allow', creating ? 'Starting…' : 'Create session', () => {
+        const create = remoteButton('allow', creating ? 'Starting…' : newMode === 'design' ? 'Start design' : 'Create session', () => {
           if (creating) return;
-          if (send({ type: 'createSession', projectID: newProject.id,
+          if (send({ type: 'createSession', projectID: newProject.id, mode: newMode,
                      worktree: newWorktree, prompt: field.value.trim() })) {
             creating = true;
             create.textContent = 'Starting…';
@@ -1046,7 +1075,7 @@
         files = draftFiles.get(`${activeSessionID}:${conversation}`) || [];
         renderFiles();
         prompt.style.height = '';
-        find('conversation-tab').textContent = conversation === 'design' ? 'Conversation (back to main)' : 'Conversation';
+        renderTabs();
         find('conversation-target').hidden = conversation !== 'design';
         find('conversation-target').textContent = 'Design conversation · Messages go to the companion Design session';
         prompt.setAttribute('aria-label', conversation === 'design' ? 'Message the Design conversation' : 'Message this session');
@@ -1449,15 +1478,48 @@
         if (visible && ask) collapse(true);
       };
 
-      // The Mac sends nothing to build while the Design agent is still working, so the
-      // button arrives when a design finishes.
+      // The Mac's tab names: a chat, a Design, or the build of one.
+      const renderTabs = () => {
+        const main = design?.kind === 'build' ? 'Build' : design?.kind === 'design' ? 'Conversation' : 'Chat';
+        find('conversation-tab').textContent = conversation === 'design' ? `Back to ${main.toLowerCase()}` : main;
+        find('design-back').textContent = `Back to ${main.toLowerCase()}`;
+        const tab = find('design-tab');
+        tab.replaceChildren('Design');
+        if (design?.designState) {
+          const dot = element('span', `tab-dot${design.designState === 'needsYou' ? ' wait' : ''}`);
+          dot.setAttribute('aria-hidden', 'true');
+          tab.append(dot);
+          tab.setAttribute('aria-label', design.designState === 'needsYou' ? 'Design, needs your answer' : 'Design, working');
+        } else tab.removeAttribute('aria-label');
+      };
+
+      // Building waits while the Design agent works, since its canvas is not finished.
       const renderBuild = () => {
         const build = design?.build;
         const action = find('build-design');
         action.hidden = build !== 'implement' && build !== 'update';
         action.textContent = handingOver ? 'Starting…' : build === 'update' ? 'Update build' : 'Implement';
-        action.disabled = handingOver || !authenticated;
+        action.disabled = handingOver || !authenticated || !!design?.designState;
         find('build-current').hidden = build !== 'current';
+      };
+
+      const implementWithNotes = () => {
+        showInfo('Implement this design?', ['The build starts from the design as it is now. Add anything the agent should know.']);
+        const notes = element('textarea');
+        notes.id = 'handoff-notes';
+        notes.maxLength = 100000;
+        notes.placeholder = 'Notes for the build (optional)';
+        notes.setAttribute('aria-label', 'Notes for the build');
+        const start = remoteButton('allow', 'Implement', () => {
+          if (handingOver || !send({ type: 'implementDesign', prompt: notes.value.trim() })) return;
+          handingOver = true;
+          renderBuild();
+          closeInfo();
+        });
+        const buttons = element('div', 'buttons');
+        buttons.append(button('quiet', 'Cancel', closeInfo), start);
+        infoSheet.append(notes, buttons);
+        notes.focus();
       };
 
       const renderDesign = () => {
@@ -1465,10 +1527,24 @@
         const selected = screens.find(screen => screen.id === selectedDesignScreen) || screens[0];
         selectedDesignScreen = selected?.id;
         find('design-title').textContent = selected?.title || 'Design preview';
-        find('design-empty').hidden = !!selected;
+        const canStart = !selected && !!design?.canStartDesign && !design?.designState;
+        find('design-empty').hidden = !!selected || canStart;
+        find('design-empty').textContent = design?.designState === 'working' ? 'Making the design. It appears here when the agent is done.'
+          : design?.designState === 'needsYou' ? 'The design agent is waiting for your answer in its conversation.'
+          : design?.kind === 'design' ? 'Your design appears here. Describe what to design in the conversation.'
+          : 'No design has been made for this session yet.';
+        find('design-status').textContent = design?.designState === 'working' ? 'Updating the design…'
+          : design?.designState === 'needsYou' ? 'The design is waiting for your answer.'
+          : design?.handedOff ? `Building from ${design.handedOff}.`
+          : selected ? 'Design ready. Try it directly.' : '';
+        find('discuss-design').textContent = design?.kind === 'build' ? 'Edit design' : 'Discuss design';
+        find('open-design').hidden = !design?.designSessionID;
+        find('design-start').hidden = !canStart;
+        find('start-design').disabled = !authenticated;
         find('design-frame').hidden = !selected;
         find('discuss-design').hidden = !design?.hasConversation;
         renderBuild();
+        renderTabs();
         find('design-screens').replaceChildren(...screens.map(screen => {
           const choice = button(`pill${screen.id === selected?.id ? ' active' : ''}`, screen.title, () => {
             selectedDesignScreen = screen.id; renderDesign();
@@ -1498,10 +1574,19 @@
         showDesign(false);
         if (conversation !== 'main') send({ type: 'openConversation', conversation: 'main' });
       });
+      // The new Design's conversation opens, since describing it is the next step.
+      find('start-design').addEventListener('click', () => {
+        if (send({ type: 'startDesign' })) showDesign(false);
+      });
       find('build-design').addEventListener('click', () => {
-        if (handingOver || !send({ type: 'implementDesign' })) return;
+        if (handingOver) return;
+        if (design?.build === 'implement') { implementWithNotes(); return; }
+        if (!send({ type: 'implementDesign' })) return;
         handingOver = true;
         renderBuild();
+      });
+      find('open-design').addEventListener('click', () => {
+        if (design?.designSessionID) send({ type: 'openSession', sessionID: design.designSessionID, conversation: 'main' });
       });
       find('discuss-design').addEventListener('click', () => {
         if (send({ type: 'openConversation', conversation: 'design' })) showDesign(false);

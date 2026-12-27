@@ -127,6 +127,25 @@ struct SessionEngineTests {
         })
     }
 
+    @Test func aClientCanStartADesignAsANewSessionOrBesideAChat() async throws {
+        let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
+        defer { fixture.tearDown() }
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
+
+        let design = try await engine.createSession(
+            in: fixture.session.projectID, worktree: false, mode: .design).get()
+        #expect(fixture.store.session(design.id)?.ownsDesign == true)
+        #expect(!engine.canStartDesign(for: design.id))
+
+        let chat = fixture.session.id
+        #expect(engine.canStartDesign(for: chat))
+        #expect(engine.startDesign(for: chat).refusal == nil)
+        let companion = try #require(fixture.store.designSession(for: chat))
+        #expect(companion.ownsDesign)
+        #expect(!engine.canStartDesign(for: chat))
+        #expect(engine.startDesign(for: chat).refusal == "This session already has a Design.")
+    }
+
     @Test func aNewSessionNeedsAProjectThatIsStillThere() async throws {
         let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
         defer { fixture.tearDown() }

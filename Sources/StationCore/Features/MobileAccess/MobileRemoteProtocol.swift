@@ -10,7 +10,7 @@ import Foundation
 package struct RemoteCommand: Codable, Equatable {
     package enum Kind: String, Codable {
         case authenticate, openSession, closeSession, createSession, resync
-        case sendPrompt, stopTurn, answerPermission, openConversation, implementDesign
+        case sendPrompt, stopTurn, answerPermission, openConversation, startDesign, implementDesign
         case readChanges, readDiff, readFolder, readFile
         case openTerminal, terminalInput, resizeTerminal, closeTerminal
     }
@@ -40,6 +40,8 @@ package struct RemoteCommand: Codable, Equatable {
     package var sessionID: String?
     package var projectID: String?
     package var worktree: Bool?
+    // What a new session is for. A plain chat when left out.
+    package var mode: SessionMode?
     // The file or folder asked for. A diff names it as the list of changes did; a folder or
     // file names it relative to the session's folder.
     package var path: String?
@@ -49,7 +51,7 @@ package struct RemoteCommand: Codable, Equatable {
     package var columns: Int?
     package var rows: Int?
 
-    package init(conversation: Conversation? = nil, type: Kind, version: Int? = nil, secret: String? = nil, prompt: String? = nil, attachments: [Upload]? = nil, requestID: String? = nil, answer: Answer? = nil, answers: [String: String]? = nil, sessionID: String? = nil, projectID: String? = nil, worktree: Bool? = nil, path: String? = nil, data: String? = nil, columns: Int? = nil, rows: Int? = nil) {
+    package init(conversation: Conversation? = nil, type: Kind, version: Int? = nil, secret: String? = nil, prompt: String? = nil, attachments: [Upload]? = nil, requestID: String? = nil, answer: Answer? = nil, answers: [String: String]? = nil, sessionID: String? = nil, projectID: String? = nil, worktree: Bool? = nil, mode: SessionMode? = nil, path: String? = nil, data: String? = nil, columns: Int? = nil, rows: Int? = nil) {
         self.conversation = conversation
         self.type = type
         self.version = version
@@ -62,6 +64,7 @@ package struct RemoteCommand: Codable, Equatable {
         self.sessionID = sessionID
         self.projectID = projectID
         self.worktree = worktree
+        self.mode = mode
         self.path = path
         self.data = data
         self.columns = columns
@@ -115,11 +118,13 @@ package struct RemoteSessionRow: Codable, Equatable {
     package let branch: String?
     package let state: String
     package var conversation: RemoteCommand.Conversation = .main
+    // Optional so a Mac on an older version, which sends no kind, can still be read.
+    package var kind: RemoteSessionKind?
     package let lastActivity: Date
     package let added: Int
     package let removed: Int
 
-    package init(id: String, title: String, agent: String, workspace: String?, branch: String?, state: String, conversation: RemoteCommand.Conversation = .main, lastActivity: Date, added: Int, removed: Int) {
+    package init(id: String, title: String, agent: String, workspace: String?, branch: String?, state: String, conversation: RemoteCommand.Conversation = .main, kind: RemoteSessionKind? = nil, lastActivity: Date, added: Int, removed: Int) {
         self.id = id
         self.title = title
         self.agent = agent
@@ -127,6 +132,7 @@ package struct RemoteSessionRow: Codable, Equatable {
         self.branch = branch
         self.state = state
         self.conversation = conversation
+        self.kind = kind
         self.lastActivity = lastActivity
         self.added = added
         self.removed = removed
@@ -173,16 +179,33 @@ package struct RemoteDesign: Encodable, Equatable {
     package let title: String
     package let revision: String
     package let hasConversation: Bool
+    // Whether a Design can be started beside this session, as the Mac's Design tab does.
+    package let canStartDesign: Bool
     package let build: DesignBuildState?
+    package let kind: RemoteSessionKind
+    // How the Design's own conversation stands, so a phone reading the main conversation
+    // still sees the Design working or waiting on an answer.
+    package let designState: DesignActivity?
+    // The approved version a build was handed, and the Design session to go back to when
+    // the Design is a session of its own rather than a conversation behind this one.
+    package let handedOff: String?
+    package let designSessionID: String?
     package let screens: [Screen]
 
     package init(sessionID: String, title: String, revision: String, hasConversation: Bool,
-                 build: DesignBuildState?, screens: [Screen]) {
+                 canStartDesign: Bool, build: DesignBuildState?, kind: RemoteSessionKind,
+                 designState: DesignActivity?, handedOff: String?, designSessionID: String?,
+                 screens: [Screen]) {
         self.sessionID = sessionID
         self.title = title
         self.revision = revision
         self.hasConversation = hasConversation
+        self.canStartDesign = canStartDesign
         self.build = build
+        self.kind = kind
+        self.designState = designState
+        self.handedOff = handedOff
+        self.designSessionID = designSessionID
         self.screens = screens
     }
 
@@ -203,4 +226,17 @@ package struct RemoteDesign: Encodable, Equatable {
 // the build there is, or nothing while the build already has the latest.
 package enum DesignBuildState: String, Encodable, Equatable {
     case implement, update, current
+}
+
+package enum DesignActivity: String, Encodable, Equatable {
+    case working, needsYou
+}
+
+// What a session is for, as the Mac names its tab: a chat, a Design, or the build of one.
+package enum RemoteSessionKind: String, Codable, Equatable {
+    case chat, design, build
+
+    package init(_ session: ChatSession) {
+        self = session.isActivelyDesigning ? .design : session.isImplementingDesign ? .build : .chat
+    }
 }

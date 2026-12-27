@@ -201,7 +201,7 @@ private struct RemoteSessionList: View {
         let header = session.header
         return RemoteSessionRow(id: row.id, title: header.title, agent: row.agent,
                                 workspace: row.workspace, branch: header.branch ?? row.branch,
-                                state: header.state, conversation: row.conversation,
+                                state: header.state, conversation: row.conversation, kind: row.kind,
                                 lastActivity: max(row.lastActivity, header.since),
                                 added: header.added, removed: header.removed)
     }

@@ -119,10 +119,17 @@ package final class EngineClients {
             if let mainID = reader.openSession {
                 open(mainID.uuidString, for: connectionID, conversation: command.conversation ?? .main)
             }
+        case .startDesign:
+            guard openSession(of: connectionID, command: command) != nil,
+                  let sessionID = readers[connectionID]?.openSession else { return }
+            switch engine.startDesign(for: sessionID) {
+            case .success: open(sessionID.uuidString, for: connectionID, conversation: .design)
+            case .failure(let failure): send(Self.error(failure.message), connectionID)
+            }
         case .implementDesign:
             guard openSession(of: connectionID, command: command) != nil,
                   let sessionID = readers[connectionID]?.openSession else { return }
-            implementDesign(of: sessionID, for: connectionID)
+            implementDesign(of: sessionID, notes: command.prompt, for: connectionID)
         case .openSession:
             open(command.sessionID, for: connectionID, conversation: command.conversation ?? .main)
         case .closeSession:
@@ -255,9 +262,9 @@ package final class EngineClients {
 
     // The build runs in the session's main conversation, so a client that started it from
     // the Design conversation is taken there to watch it begin, as the Mac does.
-    private func implementDesign(of sessionID: UUID, for connectionID: UUID) {
+    private func implementDesign(of sessionID: UUID, notes: String?, for connectionID: UUID) {
         Task { @MainActor in
-            let result = await engine.implementDesign(for: sessionID)
+            let result = await engine.implementDesign(for: sessionID, notes: notes)
             guard readers[connectionID]?.openSession == sessionID else { return }
             switch result {
             case .success:
@@ -413,7 +420,7 @@ package final class EngineClients {
         Task { @MainActor in
             defer { creating.remove(connectionID) }
             switch await engine.createSession(in: projectID, worktree: command.worktree == true,
-                                              prompt: prompt) {
+                                              mode: command.mode ?? .chat, prompt: prompt) {
             case .success(let created):
                 guard readers[connectionID] != nil else { return }
                 open(created.id.uuidString, for: connectionID)
@@ -505,6 +512,7 @@ package final class EngineClients {
                 ?? session.sessionProjects?.compactMap(\.worktreeBranch).first,
             state: SessionTone(session.id, store: store, runner: runner).word,
             conversation: LiveConversation.id(of: session.id, store: store, runner: runner) == session.id ? .main : .design,
+            kind: RemoteSessionKind(session),
             lastActivity: session.lastActivity,
             added: session.summary.added,
             removed: session.summary.removed)

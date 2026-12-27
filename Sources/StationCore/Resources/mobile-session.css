@@ -704,6 +704,12 @@
     .option.chosen { border-color: var(--green); background: rgba(62, 122, 70, .1); color: var(--green-deep); }
     .option-description { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; font-weight: 400; }
     .options { display: flex; flex-direction: column; gap: 8px; }
+    .options.side-by-side { flex-direction: row; }
+    .options.side-by-side .option { flex: 1; }
+    #design-start { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 20px; text-align: center; }
+    #design-start p { color: var(--muted); font-size: 14px; max-width: 300px; }
+    #start-design { border: 0; background: var(--green-deep); color: white; font-weight: 600; }
+    #start-design:disabled { opacity: .5; }
     .other {
       width: 100%;
       padding: 13px 15px;
@@ -716,7 +722,7 @@
 
     /* The first prompt and where the work happens, which is everything the phone gets to
        decide about a new session. The rest comes from the Mac's own defaults. */
-    #new-prompt {
+    #new-prompt, #handoff-notes {
       min-height: 96px;
       max-height: 200px;
       resize: none;
@@ -808,6 +814,12 @@
     .row-meta span { overflow-wrap: anywhere; }
     .row-meta .flag { font: inherit; letter-spacing: 0; }
     .row-state { flex: none; color: var(--muted); font-size: 12px; }
+    .kind-tag { color: var(--green-deep); font-weight: 600; letter-spacing: .04em; font-size: 11px; }
+    .tab-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; vertical-align: middle; background: var(--green); animation: tab-pulse 1.2s ease-in-out infinite alternate; }
+    .tab-dot.wait { background: var(--amber); animation: none; }
+    @keyframes tab-pulse { from { opacity: .35; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .tab-dot { animation: none; } }
+    #handoff-notes { width: 100%; margin: 4px 0 12px; }
     .row-state.wait { color: var(--amber-text); background: var(--field); padding: 6px 9px; border-radius: 6px; }
     .row-state.run { color: var(--green); }
     .foot { text-align: center; color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 30px; }

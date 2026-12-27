@@ -299,8 +299,12 @@ struct DesignSessionTests {
         _ = try writeDesign(for: design, in: store, html: "<html>Version one</html>")
         #expect(engine.designBuildState(for: design.id) == .implement)
 
-        #expect(await engine.implementDesign(for: design.id).refusal == nil)
+        #expect(RemoteSessionKind(try #require(store.session(design.id))) == .design)
+        #expect(await engine.implementDesign(for: design.id, notes: "Keep the header.").refusal == nil)
         let build = try #require(store.session(design.id))
+        #expect(RemoteSessionKind(build) == .build)
+        #expect(store.transcript(of: build.id).first?.text.contains("Additional context:\nKeep the header.") == true)
+        #expect(engine.designActivity(for: build.id) == nil)
         let editable = try #require(store.designSession(for: build.id))
         #expect(build.isImplementingDesign)
         #expect(build.handedOffDesignRevisionID == editable.approvedDesignRevisionID)

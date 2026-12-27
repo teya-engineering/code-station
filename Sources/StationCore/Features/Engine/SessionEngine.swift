@@ -74,7 +74,7 @@ package final class SessionEngine {
 
     // Starts on the app's own defaults, since a client may have no room to offer the
     // choices the Mac's new-session sheet does. Making a worktree can take a while.
-    package func createSession(in projectID: UUID, worktree: Bool,
+    package func createSession(in projectID: UUID, worktree: Bool, mode: SessionMode = .chat,
                        prompt: String = "") async -> Result<ChatSession, Failure> {
         guard let project = store.project(projectID) else {
             return .failure(Failure(message: "That project is no longer available."))
@@ -90,11 +90,11 @@ package final class SessionEngine {
         if worktree && project.isGitRepository {
             created = await SessionLifecycle.createWorktreeSession(
                 in: project, id: UUID(), base: nil, agent: agent, model: model,
-                agentAvatarName: avatar, store: store)
+                agentAvatarName: avatar, mode: mode, store: store)
                 .mapError { Failure(message: $0.message) }
         } else {
             created = store.insertSession(
-                in: project.id, seed: .init(agent: agent, model: model, agentAvatarName: avatar))
+                in: project.id, seed: .init(agent: agent, model: model, agentAvatarName: avatar, mode: mode))
                 .mapError { Failure(message: $0.message) }
         }
         if case .success(let session) = created, !prompt.isBlank {
@@ -105,20 +105,44 @@ package final class SessionEngine {
 
     // MARK: - Building a Design
 
-    // The build step a client may offer for the Design behind a session. Nothing while the
-    // Design agent is still working, since its canvas is not finished yet.
+    // A chat can have a Design started beside it, the way the Mac's Design tab does. A
+    // session that is a Design, has one, or builds one already has its place.
+    package func canStartDesign(for sessionID: UUID) -> Bool {
+        guard let session = store.session(sessionID) else { return false }
+        return !session.ownsDesign && !session.isDesignSession && session.sourceDesignSessionID == nil
+            && store.designSession(for: sessionID) == nil
+    }
+
+    package func startDesign(for sessionID: UUID) -> Result<Void, Failure> {
+        if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
+        guard canStartDesign(for: sessionID) else {
+            return refuse("This session already has a Design.", in: sessionID)
+        }
+        switch store.startDesign(for: sessionID) {
+        case .success: return .success(())
+        case .failure(let failure): return refuse(failure.message, in: sessionID)
+        }
+    }
+
+    // The build step a client may offer for the Design behind a session. A client holds it
+    // back while `designActivity` says the Design agent is still at work.
     package func designBuildState(for sessionID: UUID) -> DesignBuildState? {
+        store.session(sessionID).flatMap(store.designBuildState)
+    }
+
+    package func designActivity(for sessionID: UUID) -> DesignActivity? {
         guard let session = store.session(sessionID),
-              let owner = store.designOwner(for: session),
-              !runner.state(owner.id).isBusy else { return nil }
-        return store.designBuildState(for: session)
+              let owner = store.designOwner(for: session) else { return nil }
+        if runner.question(owner.id) != nil { return .needsYou }
+        return runner.state(owner.id).isBusy ? .working : nil
     }
 
     // Does what the Implement button in the Mac's Design view does, on the app's defaults,
     // since a client may have no room for the choices that dialog offers. There is no
     // canvas here to take a picture of, so a version saved this way has no preview image.
-    package func implementDesign(for sessionID: UUID) async -> Result<Void, Failure> {
+    package func implementDesign(for sessionID: UUID, notes: String? = nil) async -> Result<Void, Failure> {
         if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
+        guard (notes?.count ?? 0) <= 100_000 else { return refuse("Those notes are too long.", in: sessionID) }
         guard let session = store.session(sessionID), let owner = store.designOwner(for: session),
               let state = store.designBuildState(for: session) else {
             return refuse("There is no Design to implement yet.", in: sessionID)
@@ -162,7 +186,8 @@ package final class SessionEngine {
                 return refuse(failure.message, in: sessionID)
             }
         }
-        switch DesignHandoffLifecycle.startImplementation(owner.id, revision: revision, store: store, runner: runner) {
+        switch DesignHandoffLifecycle.startImplementation(
+            owner.id, revision: revision, additionalContext: notes, store: store, runner: runner) {
         case .success: return .success(())
         case .failure(let failure): return refuse(failure.message, in: sessionID)
         }

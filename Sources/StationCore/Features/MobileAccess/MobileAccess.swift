@@ -354,10 +354,26 @@ package final class MobileAccessController {
         } ?? []
         let stamp = revision?.files.map { "\($0.path):\($0.modified.timeIntervalSince1970):\($0.size)" }
             .joined(separator: "|") ?? ""
+        let session = store.session(id)
+        let owner = session.flatMap(store.designOwner)
+        // A build linked to a Design session of its own has no conversation behind it to
+        // switch to, so the phone is given that session to open instead.
+        let separateDesign = owner.flatMap { owner in
+            owner.id != id && owner.designSourceSessionID != id ? owner.id.uuidString : nil
+        }
+        let handedOff = session?.handedOffDesignRevisionID.flatMap { revisionID in
+            owner?.designRevisions.first { $0.id == revisionID }?.title
+        }
         let design = RemoteDesign(sessionID: id.uuidString, title: "Design preview",
                                   revision: String(StableHash.fnv1a(stamp), radix: 16),
-                                  hasConversation: store.designConversation(for: id) != nil,
+                                  // A Design session talks in its own conversation, so there is
+                                  // no second one to switch to.
+                                  hasConversation: store.designConversation(for: id).map { $0.id != id } ?? false,
+                                  canStartDesign: engine.canStartDesign(for: id),
                                   build: engine.designBuildState(for: id),
+                                  kind: session.map(RemoteSessionKind.init) ?? .chat,
+                                  designState: engine.designActivity(for: id),
+                                  handedOff: handedOff, designSessionID: separateDesign,
                                   screens: screens)
         guard designs[connectionID] != design else { return }
         designs[connectionID] = design
