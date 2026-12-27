@@ -829,7 +829,7 @@
     .runs-in { font: 13px/1.5 var(--sans); letter-spacing: 0; }
     .allow, #send { background: #2f4a33; color: white; }
     .row-diff { display: inline-flex; gap: 7px; white-space: nowrap; }
-    #session-tabs { display: flex; gap: 24px; padding: 0 20px; border-bottom: 1px solid var(--hairline-strong); }
+    #session-tabs { display: flex; gap: 18px; padding: 0 20px; border-bottom: 1px solid var(--hairline-strong); }
     #session-tabs button { border: 0; border-bottom: 3px solid transparent; background: none; font-size: 14px; padding: 10px 4px; }
     #session-tabs button[aria-pressed="true"] { border-bottom-color: var(--green); color: var(--green); font-weight: 600; }
     #session-tabs .tabs-gap { flex: 1; }

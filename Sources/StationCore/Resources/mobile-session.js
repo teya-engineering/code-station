@@ -1473,16 +1473,26 @@
           find('preview-expand').setAttribute('aria-pressed', 'false');
         }
         find('design-panel').hidden = !visible;
-        find('design-tab').setAttribute('aria-pressed', String(visible));
-        find('conversation-tab').setAttribute('aria-pressed', String(!visible));
+        pressTab();
         if (visible && ask) collapse(true);
       };
 
-      // The Mac's tab names: a chat, a Design, or the build of one.
+      const pressTab = () => {
+        const canvas = document.body.classList.contains('design-open');
+        find('design-tab').setAttribute('aria-pressed', String(canvas));
+        find('design-chat-tab').setAttribute('aria-pressed', String(!canvas && conversation === 'design'));
+        find('conversation-tab').setAttribute('aria-pressed', String(!canvas && conversation !== 'design'));
+      };
+
+      // The Mac's tab names: a chat, a Design, or the build of one. The Mac holds a
+      // companion Design's conversation inside its Design tab, but the phone has no room
+      // for both there, so that conversation gets a tab of its own.
       const renderTabs = () => {
         const main = design?.kind === 'build' ? 'Build' : design?.kind === 'design' ? 'Conversation' : 'Chat';
-        find('conversation-tab').textContent = conversation === 'design' ? `Back to ${main.toLowerCase()}` : main;
-        find('design-back').textContent = `Back to ${main.toLowerCase()}`;
+        find('conversation-tab').textContent = main;
+        find('design-chat-tab').hidden = !design?.hasConversation && conversation !== 'design';
+        find('design-back').textContent = conversation === 'design' ? 'Back to design chat' : `Back to ${main.toLowerCase()}`;
+        pressTab();
         const tab = find('design-tab');
         tab.replaceChildren('Design');
         if (design?.designState) {
@@ -1569,10 +1579,14 @@
         find('preview-size').textContent = wide ? '960 px' : '390 px';
       });
       find('design-tab').addEventListener('click', () => showDesign(true));
-      find('design-back').addEventListener('click', () => { showDesign(false); find('conversation-tab').focus(); });
+      find('design-back').addEventListener('click', () => { showDesign(false); find(conversation === 'design' ? 'design-chat-tab' : 'conversation-tab').focus(); });
       find('conversation-tab').addEventListener('click', () => {
         showDesign(false);
         if (conversation !== 'main') send({ type: 'openConversation', conversation: 'main' });
+      });
+      find('design-chat-tab').addEventListener('click', () => {
+        showDesign(false);
+        if (conversation !== 'design') send({ type: 'openConversation', conversation: 'design' });
       });
       // The new Design's conversation opens, since describing it is the next step.
       find('start-design').addEventListener('click', () => {
