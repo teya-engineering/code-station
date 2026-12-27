@@ -83,9 +83,11 @@ package enum DesignHandoffLifecycle {
                 to: implementationID)
             runner.sendAppCommand(
                 """
-                Review the updated \(revision.title) reference. Reconcile only its changed \
-                visual and interaction requirements with the current implementation, preserve \
-                behavior outside that gap, then run the relevant tests.
+                Review the updated \(revision.title) reference. Find what changed in how it \
+                looks and behaves, and bring the implementation to match those changes in \
+                full, including their detail, states, and motion. Preserve behavior outside \
+                them. Before finishing, compare the changed parts side by side with the \
+                updated Design, fix what differs, then run the relevant tests.
                 """,
                 attachments: store.implementationReferenceAttachments(for: implementation),
                 sessionID: implementationID)
@@ -97,17 +99,22 @@ package enum DesignHandoffLifecycle {
                                      additionalContext: String? = nil) -> String {
         let base = """
         Implement the scoped change represented by the approved \(revision.title) in the \
-        production application. Inspect the current implementation, then read the attached \
-        handoff and Design materials. Treat the Design as the gap to close, not a complete \
-        specification of the application. Preserve behavior, structure, screens, and content \
-        outside that gap. Anything omitted from the Design remains unchanged. Do not rebuild \
-        or replace an existing application, page, or feature unless the user or handoff \
-        explicitly asks for that scope.
+        production application. Inspect the current implementation, read the attached \
+        handoff, and open every Design screen in a browser to see its states and motion. \
+        The Design sets both how much of the product changes and how the changed part looks \
+        and behaves. Preserve behavior, structure, screens, and content outside that change. \
+        Anything omitted from the Design remains unchanged. Do not rebuild or replace an \
+        existing application, page, or feature unless the user or handoff explicitly asks \
+        for that scope.
 
-        Treat the HTML as a visual and interaction reference, not production code. Reuse the \
-        project's existing components, tokens, patterns, and architecture. Resolve \
-        implementation details from the real code, cover the important states and \
-        accessibility behavior, and run the relevant tests.
+        Inside the change, build the Design in full: its layout, spacing, type, colour, \
+        wording, artwork, states, motion, and small details. Reuse the project's existing \
+        components, tokens, patterns, and architecture where they can produce that result, \
+        and extend them or build what is missing where they cannot. Do not simplify the \
+        Design or leave parts of it out. Resolve implementation details from the real code \
+        and cover accessibility behavior. Before finishing, run the product, compare it \
+        side by side with the Design in the same states, fix what differs, and run the \
+        relevant tests. Say what still differs from the Design and why.
         """
         guard let context = additionalContext?.trimmed, !context.isEmpty else { return base }
         return """

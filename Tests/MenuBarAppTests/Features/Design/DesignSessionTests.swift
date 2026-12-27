@@ -331,6 +331,8 @@ struct DesignSessionTests {
             revision, additionalContext: " \n ")
 
         #expect(guided.contains("approved Design v3"))
+        #expect(unguided.contains("Do not simplify the Design or leave parts of it out"))
+        #expect(unguided.contains("compare it side by side with the Design"))
         #expect(guided.contains("Additional implementation context from the user:"))
         #expect(guided.hasSuffix("Use the second option.\nKeep the existing header."))
         #expect(!unguided.contains("Additional implementation context from the user:"))
@@ -667,6 +669,11 @@ struct DesignSessionTests {
         let prompt = AgentInstructions.designSystemPrompt(artifactURL: artifact)
 
         #expect(prompt.contains("scoped change from the existing product"))
+        // The build agent starts from the handoff, so a look that is not written down
+        // there is the first thing a build loses.
+        #expect(prompt.contains("the details that are easiest to lose in a build"))
+        #expect(prompt.contains("every piece of motion"))
+        #expect(prompt.contains("has to be brought up to it"))
         // Nothing else steers the look, so the aesthetic guidance travels with every
         // design turn rather than waiting on a skill the user may not have installed.
         #expect(prompt.contains("Generated design clusters around a few looks"))
@@ -809,8 +816,15 @@ struct DesignSessionTests {
         #expect(prompt.contains(reference.path))
         #expect(prompt.contains("scoped change to the existing product"))
         #expect(prompt.contains("Anything omitted from the Design remains unchanged"))
-        #expect(prompt.contains("Prefer the smallest coherent change"))
         #expect(prompt.contains("Keep the reference files unchanged"))
+        // A small change is about how much of the product is touched. Said without the
+        // other half, it is read as leave to build a plainer version of the Design.
+        #expect(prompt.contains("never a reason to simplify what the Design shows"))
+        #expect(prompt.contains("Do not put a plainer existing part in its place"))
+        #expect(prompt.contains("open every screen's HTML file in a browser"))
+        #expect(prompt.contains("compare them with the Design side by side"))
+        #expect(prompt.contains("Nothing in the Design is dropped quietly"))
+        #expect(!prompt.contains("smallest"))
     }
 
     @Test func theCardOfADesignCompanionSaysWhatTheCompanionIsDoing() throws {

@@ -138,7 +138,7 @@ extension ProjectStore {
 
     package func implementationReferenceAttachments(for session: ChatSession) -> [Attachment] {
         guard let directory = implementationDesignDirectory(for: session) else { return [] }
-        return ["index.html", "handoff.md", "preview.png"].compactMap { name in
+        return ["handoff.md", "design.json", "index.html", "preview.png"].compactMap { name in
             let url = directory.appendingPathComponent(name)
             return FileManager.default.fileExists(atPath: url.path) ? Attachment(url: url) : nil
         }
@@ -157,9 +157,11 @@ extension ProjectStore {
 
         ## Reference
 
-        Open `index.html` and `design.json` in this folder. Treat the HTML as a visual and \
-        interaction reference. Reuse the production project's existing components, tokens, \
-        patterns, and architecture.
+        Open `index.html`, and any other screen listed in `design.json`, in a browser. What \
+        the screens show is the target for how the change looks and moves. The HTML itself \
+        is a reference, not production code. Reuse the production project's existing \
+        components, tokens, patterns, and architecture where they can produce the same \
+        result, and extend them where they cannot.
 
         Treat this Design as a scoped change to the existing product unless the goal clearly \
         requires a new or replacement experience. Inspect the current implementation and close \
@@ -168,8 +170,9 @@ extension ProjectStore {
 
         ## Acceptance
 
-        - Match the approved visual hierarchy and content.
-        - Implement the interactions represented in the Design.
+        - Side by side, the build matches the approved Design: layout, spacing, type, colour, \
+        wording, artwork, and small details.
+        - Every state, interaction, and piece of motion in the Design is built.
         - Cover responsive and accessible behavior appropriate to the product.
         - Run the project's relevant tests before finishing.
         """
