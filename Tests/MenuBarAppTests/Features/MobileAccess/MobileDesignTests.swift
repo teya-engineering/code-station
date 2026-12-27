@@ -128,6 +128,8 @@ struct MobileDesignPairingTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try "<button>Preview</button>".write(to: directory.appendingPathComponent("index.html"),
                                           atomically: true, encoding: .utf8)
+        try #"{"screens":[{"id":"home","title":"Home","path":"index.html","width":1440,"height":900}]}"#
+            .write(to: directory.appendingPathComponent("design.json"), atomically: true, encoding: .utf8)
         let runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
         let controller = MobileAccessController(store: store, runner: runner, gitStats: GitStatsCache())
         controller.setEnabled(true)
@@ -153,8 +155,10 @@ struct MobileDesignPairingTests {
         let initial = try await receive("snapshot", from: socket)
         #expect(initial["conversation"] as? String == "main")
         let design = try await receive("design", from: socket)
-        let screens = try #require(design["screens"] as? [[String: String]])
-        let path = try #require(screens.first?["url"])
+        let screens = try #require(design["screens"] as? [[String: Any]])
+        let path = try #require(screens.first?["url"] as? String)
+        #expect(screens.first?["width"] as? Int == 1440)
+        #expect(screens.first?["height"] as? Int == 900)
         let artifactURL = try #require(URL(string: "http://127.0.0.1:\(port)" + path))
         let (html, response) = try await URLSession.shared.data(from: artifactURL)
         #expect((response as? HTTPURLResponse)?.statusCode == 200)

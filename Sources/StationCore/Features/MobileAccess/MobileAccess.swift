@@ -349,7 +349,8 @@ package final class MobileAccessController {
                 var allowed = CharacterSet.urlPathAllowed
                 allowed.remove(charactersIn: "?#%")
                 guard let path = screen.path.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-                return .init(id: screen.id, title: screen.title, url: "/design/\(token)/\(path)")
+                return .init(id: screen.id, title: screen.title, url: "/design/\(token)/\(path)",
+                             width: screen.width, height: screen.height)
             }
         } ?? []
         let stamp = revision?.files.map { "\($0.path):\($0.modified.timeIntervalSince1970):\($0.size)" }

@@ -841,13 +841,23 @@
     #design-title { flex: 1; min-width: 120px; font-size: 14px; }
     #design-screens { display: flex; gap: 6px; overflow: auto; padding: 0 16px 8px; }
     #design-canvas { flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; background: var(--field); padding: 12px; }
-    #design-frame { width: 390px; max-width: 100%; height: 100%; min-height: 360px; flex: none; border: 1px solid var(--hairline-strong); border-radius: 12px; background: var(--card); }
-    #design-canvas.wide #design-frame { width: 960px; max-width: none; }
-    #design-canvas.wide { justify-content: flex-start; }
+    #design-stage { width: 390px; max-width: 100%; height: 100%; min-height: 360px; flex: none; overflow: hidden; border: 1px solid var(--hairline-strong); border-radius: 12px; background: var(--card); }
+    #design-frame { display: block; width: 100%; height: 100%; border: 0; }
+    #design-canvas.wide #design-stage { width: 960px; max-width: none; }
+    #design-canvas.wide, #design-canvas.fixed { justify-content: flex-start; }
+    /* A fixed-size artboard keeps its own layout size and is scaled down to fit, the way
+       the Mac canvas shows it. Auto margins centre it without cutting off an edge when it
+       is shown at full size and scrolls. */
+    #design-canvas.fixed #design-stage { max-width: none; min-height: 0; margin: auto; border: 0; box-shadow: 0 0 0 1px var(--hairline-strong); }
+    #design-canvas.fixed #design-frame { transform-origin: 0 0; }
     .design-footer { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); font-size: 13px; }
     .design-footer p { color: var(--muted); }
     body.design-open #transcript, body.design-open #strip, body.design-open #queued, body.design-open #pending, body.design-open #composer, body.design-open #bar, body.design-open #conversation-target { display: none; }
-    body.design-expanded #session > header, body.design-expanded #session-tabs, body.design-expanded .design-footer { display: none; }
+    body.design-expanded #session > header, body.design-expanded #session-tabs, body.design-expanded .design-footer, body.design-expanded #design-screens:empty { display: none; }
+    body.design-expanded .preview-tools { padding-top: max(12px, env(safe-area-inset-top)); }
+    body.design-expanded #design-canvas { padding: 0 0 env(safe-area-inset-bottom); }
+    body.design-expanded #design-stage { border: 0; border-radius: 0; }
+    body.design-expanded #design-canvas:not(.wide):not(.fixed) #design-stage { width: 100%; }
     #conversation-target { padding: 8px 20px; color: var(--green); font-size: 12px; }
     @media (prefers-reduced-motion: reduce) {
       .sheet, .screen, #toast, .cursor, .light { animation: none; transition: none; }

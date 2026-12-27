@@ -213,11 +213,17 @@ package struct RemoteDesign: Encodable, Equatable {
         package let id: String
         package let title: String
         package let url: String
+        // A fixed-size artboard's own size, so the phone can scale it to fit the way the Mac
+        // canvas does. A responsive screen has none and follows the frame instead.
+        package let width: Int?
+        package let height: Int?
 
-        package init(id: String, title: String, url: String) {
+        package init(id: String, title: String, url: String, width: Int? = nil, height: Int? = nil) {
             self.id = id
             self.title = title
             self.url = url
+            self.width = width
+            self.height = height
         }
     }
 }

@@ -56,6 +56,7 @@
       let modalReturn;
       let design;
       let selectedDesignScreen;
+      let designActualSize = false;
       // Set from the tap on Implement until the Mac answers, so a second tap cannot hand
       // the Design over twice.
       let handingOver = false;
@@ -1551,7 +1552,7 @@
         find('open-design').hidden = !design?.designSessionID;
         find('design-start').hidden = !canStart;
         find('start-design').disabled = !authenticated;
-        find('design-frame').hidden = !selected;
+        find('design-stage').hidden = !selected;
         find('discuss-design').hidden = !design?.hasConversation;
         renderBuild();
         renderTabs();
@@ -1566,6 +1567,7 @@
           const url = `${selected.url}?revision=${encodeURIComponent(design.revision)}`;
           if (find('design-frame').getAttribute('src') !== url) find('design-frame').src = url;
         } else find('design-frame').removeAttribute('src');
+        fitDesign();
       };
 
       const toggleExpand = () => {
@@ -1574,9 +1576,43 @@
         find('preview-expand').setAttribute('aria-pressed', String(expanded));
       };
       find('preview-expand').addEventListener('click', toggleExpand);
+      const fixedScreen = () => {
+        const screen = design?.screens?.find(screen => screen.id === selectedDesignScreen);
+        return screen?.width > 0 && screen?.height > 0 ? screen : undefined;
+      };
+
+      // A fixed-size artboard is laid out at its own size and scaled down to the room
+      // left, as on the Mac. A phone frame is far narrower than a desktop artboard, so
+      // showing it unscaled would show only its top left corner.
+      const fitDesign = () => {
+        const canvas = find('design-canvas');
+        const stage = find('design-stage');
+        const frame = find('design-frame');
+        const screen = fixedScreen();
+        canvas.classList.toggle('fixed', !!screen);
+        find('preview-size').textContent = screen ? (designActualSize ? '100%' : 'Fit')
+          : canvas.classList.contains('wide') ? '960 px' : '390 px';
+        if (!screen) {
+          stage.style.width = stage.style.height = '';
+          frame.style.width = frame.style.height = frame.style.transform = '';
+          return;
+        }
+        const style = getComputedStyle(canvas);
+        const roomWidth = canvas.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const roomHeight = canvas.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        if (roomWidth <= 0 || roomHeight <= 0) return;
+        const scale = designActualSize ? 1 : Math.min(1, roomWidth / screen.width, roomHeight / screen.height);
+        stage.style.width = `${screen.width * scale}px`;
+        stage.style.height = `${screen.height * scale}px`;
+        frame.style.width = `${screen.width}px`;
+        frame.style.height = `${screen.height}px`;
+        frame.style.transform = `scale(${scale})`;
+      };
+      new ResizeObserver(fitDesign).observe(find('design-canvas'));
       find('preview-size').addEventListener('click', () => {
-        const wide = find('design-canvas').classList.toggle('wide');
-        find('preview-size').textContent = wide ? '960 px' : '390 px';
+        if (fixedScreen()) designActualSize = !designActualSize;
+        else find('design-canvas').classList.toggle('wide');
+        fitDesign();
       });
       find('design-tab').addEventListener('click', () => showDesign(true));
       find('design-back').addEventListener('click', () => { showDesign(false); find(conversation === 'design' ? 'design-chat-tab' : 'conversation-tab').focus(); });

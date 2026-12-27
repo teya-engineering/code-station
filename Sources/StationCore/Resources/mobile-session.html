@@ -55,11 +55,11 @@
     <div id="conversation-target" hidden></div>
     <section id="design-panel" aria-label="Design preview" hidden>
       <div class="preview-tools"><strong id="design-title">Design preview</strong>
-        <button id="preview-size" class="pill" type="button" aria-label="Switch preview width">390 px</button>
+        <button id="preview-size" class="pill" type="button" aria-label="Switch preview size">390 px</button>
         <button id="preview-expand" class="pill" type="button" aria-pressed="false">Expand</button>
       </div>
       <nav id="design-screens" aria-label="Design screens"></nav>
-      <main id="design-canvas"><iframe id="design-frame" title="Interactive Design preview" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe><p id="design-empty" class="empty">No Design preview has been published for this session yet.</p><div id="design-start" hidden><p>Sketch the screens with the agent first, then build them here.</p><button id="start-design" class="pill" type="button">Start a design</button></div></main>
+      <main id="design-canvas"><div id="design-stage" hidden><iframe id="design-frame" title="Interactive Design preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></div><p id="design-empty" class="empty">No Design preview has been published for this session yet.</p><div id="design-start" hidden><p>Sketch the screens with the agent first, then build them here.</p><button id="start-design" class="pill" type="button">Start a design</button></div></main>
       <footer class="design-footer"><p id="design-status">Try the design directly.</p><button id="open-design" class="pill" type="button" hidden>Open design</button><button id="discuss-design" class="pill" type="button" hidden>Discuss design</button><button id="design-back" class="pill" type="button">Back to conversation</button></footer>
     </section>
     <div id="strip">
