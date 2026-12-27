@@ -129,7 +129,7 @@ struct DesignView: View {
     private func canvasColumn(_ session: ChatSession, directory: URL) -> some View {
         let implementation = store.implementationSessions(for: session.id).last
         let needsImplementationUpdate = implementation.map {
-            designNeedsUpdate(session, implementation: $0, directory: directory)
+            store.designNeedsUpdate(session, implementation: $0)
         } ?? false
         let busy = runner.state(sessionID).isBusy
         return VStack(spacing: 0) {
@@ -488,17 +488,6 @@ struct DesignView: View {
         } else {
             dialogs.show(.notice(failure.title, message: failure.message))
         }
-    }
-
-    private func designNeedsUpdate(_ design: ChatSession, implementation: ChatSession,
-                                   directory: URL) -> Bool {
-        if store.designHasUpdated(for: implementation) { return true }
-        guard let revisionID = implementation.handedOffDesignRevisionID,
-              let revision = design.designRevisions.first(where: { $0.id == revisionID }) else {
-            return true
-        }
-        let handedOff = DesignArtifacts.materialsDirectory(revision, designDirectory: directory)
-        return DesignArtifactRevision.read(directory) != DesignArtifactRevision.read(handedOff)
     }
 
     private func openImplementation(_ implementation: ChatSession) {

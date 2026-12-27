@@ -138,7 +138,7 @@ struct SessionEngineTests {
     }
 }
 
-private extension Result where Failure == SessionEngine.Failure {
+extension Result where Failure == SessionEngine.Failure {
     var refusal: String? {
         guard case .failure(let failure) = self else { return nil }
         return failure.message

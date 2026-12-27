@@ -10,7 +10,7 @@ import Foundation
 package struct RemoteCommand: Codable, Equatable {
     package enum Kind: String, Codable {
         case authenticate, openSession, closeSession, createSession, resync
-        case sendPrompt, stopTurn, answerPermission, openConversation
+        case sendPrompt, stopTurn, answerPermission, openConversation, implementDesign
         case readChanges, readDiff, readFolder, readFile
         case openTerminal, terminalInput, resizeTerminal, closeTerminal
     }
@@ -173,13 +173,16 @@ package struct RemoteDesign: Encodable, Equatable {
     package let title: String
     package let revision: String
     package let hasConversation: Bool
+    package let build: DesignBuildState?
     package let screens: [Screen]
 
-    package init(sessionID: String, title: String, revision: String, hasConversation: Bool, screens: [Screen]) {
+    package init(sessionID: String, title: String, revision: String, hasConversation: Bool,
+                 build: DesignBuildState?, screens: [Screen]) {
         self.sessionID = sessionID
         self.title = title
         self.revision = revision
         self.hasConversation = hasConversation
+        self.build = build
         self.screens = screens
     }
 
@@ -194,4 +197,10 @@ package struct RemoteDesign: Encodable, Equatable {
             self.url = url
         }
     }
+}
+
+// What a Design's build step offers: the first implementation, sending a changed Design to
+// the build there is, or nothing while the build already has the latest.
+package enum DesignBuildState: String, Encodable, Equatable {
+    case implement, update, current
 }

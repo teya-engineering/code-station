@@ -19,6 +19,7 @@ package final class SessionEngine {
     private let store: ProjectStore
     private let runner: SessionRunner
     private let defaultAgentAvatarName: () -> String?
+    @ObservationIgnored private var handingOver: Set<UUID> = []
     package let feed: SessionFeed
 
     package init(store: ProjectStore, runner: SessionRunner, gitStats: GitStatsCache,
@@ -100,6 +101,71 @@ package final class SessionEngine {
             runner.send(prompt, sessionID: session.id)
         }
         return created
+    }
+
+    // MARK: - Building a Design
+
+    // The build step a client may offer for the Design behind a session. Nothing while the
+    // Design agent is still working, since its canvas is not finished yet.
+    package func designBuildState(for sessionID: UUID) -> DesignBuildState? {
+        guard let session = store.session(sessionID),
+              let owner = store.designOwner(for: session),
+              !runner.state(owner.id).isBusy else { return nil }
+        return store.designBuildState(for: session)
+    }
+
+    // Does what the Implement button in the Mac's Design view does, on the app's defaults,
+    // since a client may have no room for the choices that dialog offers. There is no
+    // canvas here to take a picture of, so a version saved this way has no preview image.
+    package func implementDesign(for sessionID: UUID) async -> Result<Void, Failure> {
+        if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
+        guard let session = store.session(sessionID), let owner = store.designOwner(for: session),
+              let state = store.designBuildState(for: session) else {
+            return refuse("There is no Design to implement yet.", in: sessionID)
+        }
+        guard state != .current else {
+            return refuse("The build already has the latest Design.", in: sessionID)
+        }
+        guard !runner.state(owner.id).isBusy else {
+            return refuse("Wait for the Design to finish first.", in: sessionID)
+        }
+        // A second tap while the first is still saving would hand over the Design twice.
+        guard handingOver.insert(owner.id).inserted else {
+            return refuse("The Design is already being handed over.", in: sessionID)
+        }
+        defer { handingOver.remove(owner.id) }
+
+        let revision: DesignRevision
+        let directory = store.designDirectory(for: owner)
+        if let saved = owner.designRevisions
+            .sorted(by: { $0.number > $1.number })
+            .first(where: { DesignArtifacts.matchesLive($0, designDirectory: directory) }) {
+            switch store.approveDesignRevision(saved.id, for: owner.id) {
+            case .success(let approved): revision = approved
+            case .failure(let failure): return refuse(failure.message, in: sessionID)
+            }
+        } else {
+            let sources = await DesignHandoffLifecycle.sourceRevisions(for: owner, store: store)
+            let promptID = store.messages(of: owner.id).last(where: { $0.role == .user })?.id
+            switch store.approveDesign(owner.id, screenshot: nil, sourceRevisions: sources, promptID: promptID) {
+            case .success(let approved): revision = approved
+            case .failure(let failure): return refuse(failure.message, in: sessionID)
+            }
+        }
+
+        if let implementation = store.implementationSessions(for: owner.id).last {
+            switch DesignHandoffLifecycle.sendLatestDesign(to: implementation.id, store: store, runner: runner) {
+            case .success:
+                store.append(ChatMessage(role: .system, text: "Sent the design to Build."), to: owner.id)
+                return .success(())
+            case .failure(let failure):
+                return refuse(failure.message, in: sessionID)
+            }
+        }
+        switch DesignHandoffLifecycle.startImplementation(owner.id, revision: revision, store: store, runner: runner) {
+        case .success: return .success(())
+        case .failure(let failure): return refuse(failure.message, in: sessionID)
+        }
     }
 
     // MARK: - What a session has changed

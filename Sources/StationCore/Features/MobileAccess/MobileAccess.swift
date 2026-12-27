@@ -357,6 +357,7 @@ package final class MobileAccessController {
         let design = RemoteDesign(sessionID: id.uuidString, title: "Design preview",
                                   revision: String(StableHash.fnv1a(stamp), radix: 16),
                                   hasConversation: store.designConversation(for: id) != nil,
+                                  build: engine.designBuildState(for: id),
                                   screens: screens)
         guard designs[connectionID] != design else { return }
         designs[connectionID] = design

@@ -56,6 +56,9 @@
       let modalReturn;
       let design;
       let selectedDesignScreen;
+      // Set from the tap on Implement until the Mac answers, so a second tap cannot hand
+      // the Design over twice.
+      let handingOver = false;
       let denialDraft = '';
       let newDraft = '';
       let authenticationTimer;
@@ -237,6 +240,7 @@
         stop.disabled = !live;
         back.disabled = !live;
         find('discuss-design').disabled = !live;
+        renderBuild();
         document.querySelectorAll('.remote').forEach(node => { node.disabled = !live; });
       };
 
@@ -1407,6 +1411,7 @@
             } else if (payload.type === 'update' && authenticated) applyUpdate(payload);
             else if (payload.type === 'design' && authenticated && payload.sessionID === activeSessionID) {
               design = payload;
+              handingOver = false;
               renderDesign();
             } else if (payload.type === 'error') {
               if (payload.code === 'pairingEnded') {
@@ -1416,6 +1421,7 @@
                 setConnected(false);
                 connection.close();
               } else showError(payload.message);
+              if (handingOver) { handingOver = false; renderBuild(); }
               if (creating) { creating = false; if (newSheet) drawNewSheet(); }
             }
           } catch (_) { showError('The Mac sent an unreadable update.'); }
@@ -1443,6 +1449,17 @@
         if (visible && ask) collapse(true);
       };
 
+      // The Mac sends nothing to build while the Design agent is still working, so the
+      // button arrives when a design finishes.
+      const renderBuild = () => {
+        const build = design?.build;
+        const action = find('build-design');
+        action.hidden = build !== 'implement' && build !== 'update';
+        action.textContent = handingOver ? 'Starting…' : build === 'update' ? 'Update build' : 'Implement';
+        action.disabled = handingOver || !authenticated;
+        find('build-current').hidden = build !== 'current';
+      };
+
       const renderDesign = () => {
         const screens = design?.screens || [];
         const selected = screens.find(screen => screen.id === selectedDesignScreen) || screens[0];
@@ -1451,6 +1468,7 @@
         find('design-empty').hidden = !!selected;
         find('design-frame').hidden = !selected;
         find('discuss-design').hidden = !design?.hasConversation;
+        renderBuild();
         find('design-screens').replaceChildren(...screens.map(screen => {
           const choice = button(`pill${screen.id === selected?.id ? ' active' : ''}`, screen.title, () => {
             selectedDesignScreen = screen.id; renderDesign();
@@ -1479,6 +1497,11 @@
       find('conversation-tab').addEventListener('click', () => {
         showDesign(false);
         if (conversation !== 'main') send({ type: 'openConversation', conversation: 'main' });
+      });
+      find('build-design').addEventListener('click', () => {
+        if (handingOver || !send({ type: 'implementDesign' })) return;
+        handingOver = true;
+        renderBuild();
       });
       find('discuss-design').addEventListener('click', () => {
         if (send({ type: 'openConversation', conversation: 'design' })) showDesign(false);

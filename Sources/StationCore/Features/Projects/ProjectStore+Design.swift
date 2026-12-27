@@ -53,6 +53,25 @@ extension ProjectStore {
         return approved != implementation.handedOffDesignRevisionID
     }
 
+    // Whether the canvas has moved on from what the build was last handed.
+    package func designNeedsUpdate(_ design: ChatSession, implementation: ChatSession) -> Bool {
+        if designHasUpdated(for: implementation) { return true }
+        guard let revisionID = implementation.handedOffDesignRevisionID,
+              let revision = design.designRevisions.first(where: { $0.id == revisionID }) else {
+            return true
+        }
+        return !DesignArtifacts.matchesLive(revision, designDirectory: designDirectory(for: design))
+    }
+
+    // What the build step offers for the Design behind a session: a first implementation,
+    // an update to the one there is, or nothing to do. Nil while there is no Design yet.
+    package func designBuildState(for session: ChatSession) -> DesignBuildState? {
+        guard let owner = designOwner(for: session),
+              DesignArtifactRevision.read(designDirectory(for: owner)) != nil else { return nil }
+        guard let implementation = implementationSessions(for: owner.id).last else { return .implement }
+        return designNeedsUpdate(owner, implementation: implementation) ? .update : .current
+    }
+
     // Design conversations live behind the session that opened them. Anything that
     // navigates or asks for attention must point at that visible session, since the
     // companion itself does not have a row in the app.

@@ -119,6 +119,10 @@ package final class EngineClients {
             if let mainID = reader.openSession {
                 open(mainID.uuidString, for: connectionID, conversation: command.conversation ?? .main)
             }
+        case .implementDesign:
+            guard openSession(of: connectionID, command: command) != nil,
+                  let sessionID = readers[connectionID]?.openSession else { return }
+            implementDesign(of: sessionID, for: connectionID)
         case .openSession:
             open(command.sessionID, for: connectionID, conversation: command.conversation ?? .main)
         case .closeSession:
@@ -247,6 +251,21 @@ package final class EngineClients {
         }
         let reason = command.prompt.flatMap { $0.count <= 100_000 ? $0.trimmed : nil }
         report(engine.answer(requestID, with: answer, reason: reason, in: sessionID), to: connectionID)
+    }
+
+    // The build runs in the session's main conversation, so a client that started it from
+    // the Design conversation is taken there to watch it begin, as the Mac does.
+    private func implementDesign(of sessionID: UUID, for connectionID: UUID) {
+        Task { @MainActor in
+            let result = await engine.implementDesign(for: sessionID)
+            guard readers[connectionID]?.openSession == sessionID else { return }
+            switch result {
+            case .success:
+                open(sessionID.uuidString, for: connectionID, conversation: .main)
+            case .failure(let failure):
+                send(Self.error(failure.message), connectionID)
+            }
+        }
     }
 
     private func report(_ result: Result<Void, SessionEngine.Failure>, to connectionID: UUID) {

@@ -290,6 +290,33 @@ struct DesignSessionTests {
         #expect(store.selection == .session(chat.id))
     }
 
+    @Test func aClientCanImplementADesignAndThenSendItUpdates() async throws {
+        let design = store.newSession(in: project.id, seed: .init(agent: .codex, mode: .design))
+        let runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
+        let engine = SessionEngine(store: store, runner: runner, gitStats: GitStatsCache())
+        #expect(engine.designBuildState(for: design.id) == nil)
+
+        _ = try writeDesign(for: design, in: store, html: "<html>Version one</html>")
+        #expect(engine.designBuildState(for: design.id) == .implement)
+
+        #expect(await engine.implementDesign(for: design.id).refusal == nil)
+        let build = try #require(store.session(design.id))
+        let editable = try #require(store.designSession(for: build.id))
+        #expect(build.isImplementingDesign)
+        #expect(build.handedOffDesignRevisionID == editable.approvedDesignRevisionID)
+        #expect(store.transcript(of: build.id).first?.text.hasPrefix("Implementation started") == true)
+        #expect(engine.designBuildState(for: build.id) == .current)
+        #expect(await engine.implementDesign(for: build.id).refusal
+            == "The build already has the latest Design.")
+
+        _ = try writeDesign(for: editable, in: store, html: "<html>Version two, longer</html>")
+        #expect(engine.designBuildState(for: build.id) == .update)
+        #expect(await engine.implementDesign(for: build.id).refusal == nil)
+        #expect(store.transcript(of: editable.id).last?.text == "Sent the design to Build.")
+        #expect(engine.designBuildState(for: build.id) == .current)
+        #expect(store.session(editable.id)?.designRevisions.count == 2)
+    }
+
     @Test func implementationPromptIncludesOptionalUserContext() {
         let revision = DesignRevision(
             id: UUID(), number: 3, createdAt: Date(), sourceRevisions: [:], screens: [])
