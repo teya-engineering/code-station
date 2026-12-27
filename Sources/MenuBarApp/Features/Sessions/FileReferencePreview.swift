@@ -248,7 +248,7 @@ struct FileReferencePreview: View {
             PaneMessage(icon: "doc", title: "This file is empty", detail: "There is no content in \(reference.name) yet.")
         case .image(let data):
             if let image = NSImage(data: data) {
-                Image(nsImage: image).resizable().scaledToFit().padding(Space.pane)
+                DataPicture(data: data, still: image).padding(Space.pane)
                     .accessibilityLabel(reference.name)
             } else { recovery("This image could not be read.") }
         case .tooLarge:

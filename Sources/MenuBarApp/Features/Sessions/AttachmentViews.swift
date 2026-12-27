@@ -263,12 +263,17 @@ private struct ImageContextMenu: ViewModifier {
 // draws one decodes a bounded copy instead of the whole image.
 struct ImageThumbnail: @unchecked Sendable {
     let image: CGImage
+    // Every frame of a moving picture, when one was asked for and the file has more than one.
+    var frames: ImageFrames?
 
     var aspectRatio: CGFloat { CGFloat(image.width) / CGFloat(image.height) }
 
-    nonisolated static func load(_ url: URL, maxPixelSize: Int) -> ImageThumbnail? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+    nonisolated static func load(_ url: URL, maxPixelSize: Int, animated: Bool = false) -> ImageThumbnail? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        if animated, let frames = ImageFrames.load(source, maxPixelSize: maxPixelSize) {
+            return ImageThumbnail(image: frames.images[0], frames: frames)
+        }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
@@ -380,6 +385,8 @@ struct InlineImageView: View {
 
     @State private var thumbnail: ImageThumbnail?
     @State private var failed = false
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     nonisolated private static let maxHeight: CGFloat = 200
 
@@ -394,8 +401,7 @@ struct InlineImageView: View {
                     // The size it fits into is a cap, not a demand: an image that could
                     // not be made narrower would hold the whole column open and push
                     // whatever is docked beside it off the edge of the window.
-                    Image(decorative: thumbnail.image, scale: 1)
-                        .resizable()
+                    picture(thumbnail)
                         .aspectRatio(thumbnail.aspectRatio, contentMode: .fit)
                         // The ideal size holds where the layout asks what the image wants,
                         // such as a row of pictures, so a small image still draws at the
@@ -403,11 +409,16 @@ struct InlineImageView: View {
                         .frame(idealWidth: size.width, maxWidth: size.width,
                                idealHeight: size.height, maxHeight: size.height)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.control))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Theme.border))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.control)
+                            .stroke(thumbnail.frames != nil && hovering ? Theme.accent : Theme.border))
+                        .motion(Motion.hover, value: hovering)
                         .contentShape(RoundedRectangle(cornerRadius: Radius.control))
                 }
                 .buttonStyle(.plain)
-                .hoverLift()
+                // A moving picture is drawn by an AppKit layer, which cannot sit under the
+                // lift's scale, so its border answers the pointer instead.
+                .hoverLift(amount: thumbnail.frames == nil ? Motion.lift : 1)
+                .onPointerHover { hovering = $0 }
                 .appTooltip { Tooltip(title: label ?? url.lastPathComponent, subtitle: url.path) }
                 .accessibilityLabel("View \(label ?? url.lastPathComponent)")
                 .imageContextMenu(url)
@@ -434,7 +445,8 @@ struct InlineImageView: View {
             let asked = size
             let maximumWidth = maximumWidth
             let loaded = await Task.detached(priority: .utility) {
-                ImageThumbnail.load(url, maxPixelSize: Self.pixelSize(for: url, asked: asked, maximumWidth: maximumWidth))
+                ImageThumbnail.load(url, maxPixelSize: Self.pixelSize(for: url, asked: asked, maximumWidth: maximumWidth),
+                                    animated: true)
             }.value
             guard !Task.isCancelled else { return }
             thumbnail = loaded
@@ -445,6 +457,17 @@ struct InlineImageView: View {
     private struct Load: Hashable {
         let url: URL
         let size: MarkdownImageAttributes?
+    }
+
+    // A moving picture plays where it lands in the transcript, and holds its first frame
+    // for anyone who asked macOS for less motion. Opening it still plays it.
+    @ViewBuilder private func picture(_ thumbnail: ImageThumbnail) -> some View {
+        if let frames = thumbnail.frames {
+            AnimatedImageView(frames: frames, playing: !reduceMotion)
+        } else {
+            Image(decorative: thumbnail.image, scale: 1)
+                .resizable()
+        }
     }
 
     // Fits the reading box without blowing a small image up past its own pixels. A size
@@ -506,7 +529,9 @@ private struct AttachmentImagePreview: View {
         ZStack {
             RoundedRectangle(cornerRadius: Radius.control).fill(Theme.sunken)
 
-            if let image {
+            if let frames = image?.frames {
+                AnimatedImageView(frames: frames)
+            } else if let image {
                 Image(decorative: image.image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -533,7 +558,7 @@ private struct AttachmentImagePreview: View {
             // The popup is at most 720 points wide. A 1,440-pixel copy remains sharp on
             // a Retina display without decoding a large screenshot at its full size.
             let loaded = await Task.detached(priority: .userInitiated) {
-                ImageThumbnail.load(url, maxPixelSize: 1_440)
+                ImageThumbnail.load(url, maxPixelSize: 1_440, animated: true)
             }.value
             guard !Task.isCancelled else { return }
             image = loaded

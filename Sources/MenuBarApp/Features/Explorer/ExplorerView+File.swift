@@ -395,10 +395,7 @@ extension ExplorerView {
         case .image(let data):
             if let image = NSImage(data: data) {
                 VStack(spacing: Space.md) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
+                    DataPicture(data: data, still: image)
                     Text("\(Int(image.size.width)) × \(Int(image.size.height)) · \(node.size.formatted(.byteCount(style: .file)))")
                         .font(Typography.data)
                         .foregroundStyle(.secondary)
