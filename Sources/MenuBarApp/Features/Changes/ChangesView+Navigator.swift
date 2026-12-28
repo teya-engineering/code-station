@@ -658,7 +658,10 @@ extension ChangesView {
 
                 fileName(file, edited: viewed?.isEdited == true).opacity(viewed == .viewed ? 0.5 : 1)
 
-                if file.isStaged && file.isUnstaged {
+                if file.kind == .conflicted {
+                    Text("conflicted").font(Font.system(size: Typography.Size.micro)).foregroundStyle(Theme.deletion)
+                        .lineLimit(1).fixedSize()
+                } else if file.isStaged && file.isUnstaged {
                     Text("partly staged").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
                         .lineLimit(1).fixedSize()
                 } else if !file.hasLocalChanges {

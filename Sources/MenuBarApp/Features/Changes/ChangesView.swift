@@ -711,7 +711,7 @@ struct ChangesView: View {
             }.toggleStyle(.appCheckbox)
             Spacer(minLength: 0)
             let conflicted = files.contains { $0.kind == .conflicted }
-            ActionButton(title: conflicted ? "Resolve conflicts to commit"
+            ActionButton(title: conflicted ? "Resolve conflicts"
                             : selectedFiles.isEmpty ? "Commit…" : "Commit \(counted(selectedFiles.count, "file"))…",
                          tone: .green, height: ControlHeight.lg) { openCommitDialog() }
                 .disabled(model.busy || commitBlocker != nil)
