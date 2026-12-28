@@ -260,18 +260,21 @@ package enum AgentInstructions {
         See the Design the way the user did before you edit. Read `handoff.md` and \
         `design.json`, which explain the Design and list its screens. A note cannot hold \
         everything a screen shows, and `preview.png` is one screen at one moment, so also \
-        open every screen's HTML file in a browser. The files are standalone and work \
-        offline. Go through each state and interaction, and work out how each thing moves \
-        from the running page and the animation code behind it. Then list what each screen \
-        holds, its parts, states, and motion, and build from that list. Controls and sample \
-        data that exist only to demonstrate the prototype are not part of the product.
+        open the HTML of each screen the change touches in a browser. The files are \
+        standalone and work offline. Step through the states and interactions the change \
+        covers, and take exact timings and easing from the animation code rather than by \
+        watching. Then list what each of those screens holds, its parts, states, and \
+        motion, and build from that list. Controls and sample data that exist only to \
+        demonstrate the prototype are not part of the product.
 
-        Before you finish, run the real product, capture the same screens and states, and \
-        compare them with the Design side by side. Fix every difference you find and \
-        compare again. Passing tests show that the build works, not that it matches. In \
-        your final reply, say what you compared and how, and list anything that still \
-        differs from the Design and why, including anything you could not run or see. \
-        Nothing in the Design is dropped quietly.
+        Before you finish, capture the screens and states the change touches in the real \
+        product and compare them with the Design side by side. Where the app cannot be \
+        opened in a window, an offscreen render or a test snapshot of the same view is \
+        enough. Do one comparison pass and one round of fixes, then stop. Do not keep \
+        comparing until nothing differs. Passing tests show that the build works, not \
+        that it matches. In your final reply, say what you compared and how, and list \
+        anything that still differs from the Design and why, including anything you could \
+        not run or see. Nothing in the Design is dropped quietly.
 
         Keep the reference files unchanged. Implement the requested behavior in production \
         source files and run the relevant tests.

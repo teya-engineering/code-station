@@ -821,7 +821,11 @@ struct DesignSessionTests {
         // other half, it is read as leave to build a plainer version of the Design.
         #expect(prompt.contains("never a reason to simplify what the Design shows"))
         #expect(prompt.contains("Do not put a plainer existing part in its place"))
-        #expect(prompt.contains("open every screen's HTML file in a browser"))
+        #expect(prompt.contains("open the HTML of each screen the change touches in a browser"))
+        // Told to compare until nothing differs, an agent never stops on detailed artwork,
+        // since some small difference always remains.
+        #expect(prompt.contains("one comparison pass and one round of fixes, then stop"))
+        #expect(prompt.contains("an offscreen render or a test snapshot of the same view is enough"))
         #expect(prompt.contains("compare them with the Design side by side"))
         #expect(prompt.contains("Nothing in the Design is dropped quietly"))
         #expect(!prompt.contains("smallest"))

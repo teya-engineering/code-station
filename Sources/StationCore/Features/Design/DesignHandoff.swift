@@ -86,8 +86,9 @@ package enum DesignHandoffLifecycle {
                 Review the updated \(revision.title) reference. Find what changed in how it \
                 looks and behaves, and bring the implementation to match those changes in \
                 full, including their detail, states, and motion. Preserve behavior outside \
-                them. Before finishing, compare the changed parts side by side with the \
-                updated Design, fix what differs, then run the relevant tests.
+                them. Before finishing, compare only the changed parts side by side with \
+                the updated Design, fix what differs in one round, then run the relevant \
+                tests and say what still differs.
                 """,
                 attachments: store.implementationReferenceAttachments(for: implementation),
                 sessionID: implementationID)
@@ -100,7 +101,8 @@ package enum DesignHandoffLifecycle {
         let base = """
         Implement the scoped change represented by the approved \(revision.title) in the \
         production application. Inspect the current implementation, read the attached \
-        handoff, and open every Design screen in a browser to see its states and motion. \
+        handoff, and open the Design screens the change touches in a browser to see their \
+        states and motion. \
         The Design sets both how much of the product changes and how the changed part looks \
         and behaves. Preserve behavior, structure, screens, and content outside that change. \
         Anything omitted from the Design remains unchanged. Do not rebuild or replace an \
@@ -113,8 +115,8 @@ package enum DesignHandoffLifecycle {
         and extend them or build what is missing where they cannot. Do not simplify the \
         Design or leave parts of it out. Resolve implementation details from the real code \
         and cover accessibility behavior. Before finishing, run the product, compare it \
-        side by side with the Design in the same states, fix what differs, and run the \
-        relevant tests. Say what still differs from the Design and why.
+        side by side with the Design in the same states, fix what differs in one round, \
+        and run the relevant tests. Say what still differs from the Design and why.
         """
         guard let context = additionalContext?.trimmed, !context.isEmpty else { return base }
         return """
