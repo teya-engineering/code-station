@@ -107,8 +107,14 @@ struct DesignView: View {
     static let justNow: TimeInterval = 60
 
     // What the small tab says over a design at rest. Just after a turn changed it, it says so.
+    // While the session that owns the design is busy, it is turning the design into code,
+    // and the header above already says it is running, so the tab says what that run is.
     private var restingLine: FloatingConversationLayout.RestingLine {
         _ = restingTick
+        let owner = store.userFacingSessionID(for: sessionID)
+        if owner != sessionID, runner.state(owner).isBusy {
+            return .init(words: "Building design. Hover to refine")
+        }
         let ended = runner.lastTurnEnding(sessionID)?.ended
         let fresh = ended.map { Date().timeIntervalSince($0) < Self.justNow } ?? false
         return .init(words: fresh ? "Updated just now. Hover to refine" : "Design ready. Hover to refine")
