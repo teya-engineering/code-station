@@ -113,7 +113,7 @@ struct DesignView: View {
         _ = restingTick
         let owner = store.userFacingSessionID(for: sessionID)
         if owner != sessionID, runner.state(owner).isBusy {
-            return .init(words: "Building design. Hover to refine")
+            return .init(words: "Building design")
         }
         let ended = runner.lastTurnEnding(sessionID)?.ended
         let fresh = ended.map { Date().timeIntervalSince($0) < Self.justNow } ?? false
