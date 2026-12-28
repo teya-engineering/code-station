@@ -53,7 +53,7 @@ extension SessionRunner {
     Do not use tools or change files. Write a short, easy-to-read recap of this conversation. Use simple English and at most 35 words. Include only the main goal, the result or blocker, and the next step when one is needed. Leave out background, minor details, and commentary. Use no markdown. Return only the recap.
     """
 
-    package func isRecapping(_ sessionID: UUID) -> Bool { hasSummary(sessionID, title: false) }
+    package func isRecapping(_ sessionID: UUID) -> Bool { hasSummary(sessionID) }
 
     package func canRecap(_ sessionID: UUID) -> Bool {
         guard let session = store.session(sessionID), session.hasAgentConversation,
@@ -97,63 +97,96 @@ extension SessionRunner {
     }
 
     package func isGeneratingTitle(_ sessionID: UUID) -> Bool {
-        hasSummary(titleConversationID(sessionID), title: true)
+        titleRuns[titleConversationID(sessionID)] != nil
     }
 
     package func canRegenerateTitle(_ sessionID: UUID) -> Bool {
         let conversationID = titleConversationID(sessionID)
         guard let session = store.session(conversationID),
               session.agentSessionID(for: session.agent)?.isEmpty == false,
-              !state(sessionID).isBusy, !state(conversationID).isBusy,
               !isBeingRemoved(sessionID), !isBeingRemoved(conversationID) else { return false }
         return !isGeneratingTitle(sessionID)
     }
 
     @discardableResult
     package func regenerateTitle(_ sessionID: UUID) -> Bool {
-        guard canRegenerateTitle(sessionID),
-              let session = store.session(store.userFacingSessionID(for: sessionID)) else {
-            return false
-        }
-        let conversationID = titleConversationID(sessionID)
-        let restingState: SummaryRestingState = if case .failed(let message) = state(conversationID) {
-            .failed(message)
-        } else {
-            .idle
-        }
-        enqueueSummary(QueuedPrompt(
-            text: SessionTitle.prompt, attachments: [], customInstructions: nil,
-            isAppCommand: true,
-            summary: SummaryAttempt(mode: .title(SessionTitleRequest(session)),
-                                    restingState: restingState, askedFor: true)),
-                              sessionID: conversationID)
-        SessionLog.note("generating session title", session: conversationID)
-        return true
+        guard canRegenerateTitle(sessionID) else { return false }
+        return startTitle(conversationID: titleConversationID(sessionID), askedFor: true)
     }
 
-    package func queueAutomaticTitle(isFirstTurn: Bool, sessionID: UUID) -> Bool {
+    package func requestAutomaticTitle(isFirstTurn: Bool, sessionID: UUID) {
         guard isFirstTurn, automaticTitlesEnabled(),
               let session = store.session(store.userFacingSessionID(for: sessionID)),
               session.titleRevision == nil,
               let conversation = store.session(sessionID),
               conversation.agentSessionID(for: conversation.agent)?.isEmpty == false,
-              !isBeingRemoved(session.id), !isBeingRemoved(sessionID) else { return false }
+              !isBeingRemoved(session.id), !isBeingRemoved(sessionID),
+              titleRuns[sessionID] == nil else { return }
+        startTitle(conversationID: sessionID, askedFor: false)
+    }
 
-        // A title gets the first turn's context before any queued follow-up runs. If
-        // no work is queued, the completed task can already be marked ready to review.
-        let noQueuedWork = queued(sessionID).isEmpty
-        var unseen = false
-        if noQueuedWork, !swarmTurnEndsQuietly(sessionID, failed: false) {
-            unseen = store.noteTurnEnded(for: sessionID)
-            notifier.turnEnded(sessionID: session.id,
-                                         sessionTitle: session.title, failure: nil)
+    @discardableResult
+    private func startTitle(conversationID: UUID, askedFor: Bool) -> Bool {
+        guard let conversation = store.session(conversationID),
+              let session = store.session(store.userFacingSessionID(for: conversationID)) else {
+            return false
         }
-        enqueueSummary(QueuedPrompt(
-            text: SessionTitle.prompt, attachments: [], customInstructions: nil,
-            isAppCommand: true,
-            summary: SummaryAttempt(mode: .title(SessionTitleRequest(session)),
-                                    restingState: .idle, recapAfterTitle: unseen)),
-                              sessionID: sessionID, atFront: true, start: false)
+        let agent = conversation.agent
+        guard let executable = catalog.executable(for: agent) else {
+            if askedFor {
+                titleFailure = TitleFailure(sessionTitle: session.title,
+                                            reason: "\(agent.title) is not installed.")
+            }
+            return false
+        }
+        let named = SessionTitleRequest(session)
+        let request = SessionTitle.Request(
+            agent: agent, executable: executable, searchPath: ProcessManager.searchPath,
+            directories: store.workingDirectories(for: conversation),
+            conversationID: agent == .claudeCode ? conversation.agentSessionID(for: agent) : nil,
+            chat: SessionTitle.chat(store.transcript(of: conversationID)),
+            model: ModelChoice.valid(conversation.settings?.model, for: agent,
+                                     discovered: catalog.discoveredModels[agent]))
+        let token = UUID()
+        titleRuns[conversationID] = token
+        SessionLog.note("generating session title", session: conversationID)
+        let generate = generateTitle
+        Task { [weak self] in
+            let outcome = await generate(request)
+            guard let self, self.titleRuns[conversationID] == token else { return }
+            self.titleRuns[conversationID] = nil
+            self.finishTitle(outcome, request: named, agent: agent, askedFor: askedFor,
+                             conversationID: conversationID)
+        }
         return true
+    }
+
+    private func finishTitle(_ outcome: Result<String, SecondOpinion.Failure>,
+                             request: SessionTitleRequest, agent: AgentKind, askedFor: Bool,
+                             conversationID: UUID) {
+        switch outcome {
+        case .success(let raw):
+            if let title = SessionTitle.cleaned(raw) {
+                store.setGeneratedTitle(title, for: request)
+                SessionLog.note("session title finished", session: conversationID)
+                return
+            }
+            SessionLog.note("session title rejected words=\(raw.split(whereSeparator: \.isWhitespace).count) chars=\(raw.count)",
+                            session: conversationID)
+            guard askedFor else { return }
+            let reason = if raw.isBlank {
+                "\(agent.title) did not send a title back."
+            } else if raw.count > SessionTitle.maximumLength {
+                "\(agent.title)'s answer was too long to use as a title."
+            } else {
+                "\(agent.title) did not send back a usable title."
+            }
+            titleFailure = TitleFailure(sessionTitle: request.originalTitle, reason: reason)
+        case .failure(let failure):
+            SessionLog.note("session title failed", session: conversationID)
+            guard askedFor else { return }
+            titleFailure = TitleFailure(sessionTitle: request.originalTitle,
+                                        reason: Self.dialogExcerpt(failure.message))
+        }
     }
 }

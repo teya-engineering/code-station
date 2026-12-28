@@ -92,7 +92,7 @@ struct SessionFactsTests {
     }
 
     @Test func namesCompletionWorkWithoutHidingAttentionOrWaiting() {
-        for activity in [SessionCompletionActivity.title, .recap, .finishing] {
+        for activity in [SessionCompletionActivity.recap, .finishing] {
             let running = SessionStateReading(tone: .running, diagnosing: true,
                                               completionActivity: activity)
             #expect(running.spokenWord == activity.label)

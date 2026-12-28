@@ -30,7 +30,13 @@ package final class SessionRunner {
         package let sessionTitle: String
         package let reason: String
     }
-    package private(set) var titleFailure: TitleFailure?
+    package internal(set) var titleFailure: TitleFailure?
+    // The title run each conversation is waiting on. An answer from any other run is out
+    // of date and is dropped.
+    package internal(set) var titleRuns: [UUID: UUID] = [:]
+    // How a title is written; tests swap in their own so nothing is run.
+    @ObservationIgnored package var generateTitle: @Sendable (SessionTitle.Request) async
+        -> Result<String, SecondOpinion.Failure> = { await SessionTitle.generate($0) }
 
     // Everything the runner keeps about one session, in one place so that removing the
     // session is one delete and nothing is left behind. Most of it outlives any single
@@ -250,7 +256,7 @@ package final class SessionRunner {
               record.asked.isEmpty else { return nil }
         switch record.state {
         case .starting, .streaming:
-            if let summary = turn.summary { return summary.mode.isTitle ? .title : .recap }
+            if turn.summary != nil { return .recap }
             return record.hasFinishedResponse ? .finishing : nil
         default:
             return nil
@@ -922,18 +928,13 @@ package final class SessionRunner {
         }
     }
 
-    // A title or recap is the app asking about a turn that has already ended and been
-    // announced, so it is not the agent working. A title followed by a queued prompt is
-    // different: the session goes straight back to work, so it stays in the running list.
-    package func isWrappingUp(_ sessionID: UUID) -> Bool {
-        isRecapping(sessionID)
-            || (hasSummary(sessionID, title: true) && !queued(sessionID).contains { $0.summary == nil })
-    }
+    // A recap is the app asking about a turn that has already ended and been announced,
+    // so it is not the agent working.
+    package func isWrappingUp(_ sessionID: UUID) -> Bool { isRecapping(sessionID) }
 
-    package func hasSummary(_ sessionID: UUID, title: Bool) -> Bool {
+    package func hasSummary(_ sessionID: UUID) -> Bool {
         guard let record = records[sessionID] else { return false }
-        return record.turn?.summary?.mode.isTitle == title
-            || record.queue.contains { $0.summary?.mode.isTitle == title }
+        return record.turn?.summary != nil || record.queue.contains { $0.summary != nil }
     }
 
     package func enqueueSummary(_ prompt: QueuedPrompt, sessionID: UUID, atFront: Bool = false,
@@ -1304,6 +1305,7 @@ package final class SessionRunner {
         reviews.remove(sessionID)
         opinions.remove(sessionID)
         asides.dismiss(sessionID)
+        titleRuns[sessionID] = nil
         designOpinions.dismiss(sessionID)
         canvasWidths[sessionID] = nil
     }
@@ -1401,7 +1403,7 @@ package final class SessionRunner {
             noteDroppedAdvisor(advisorDrop.advisor, reason: advisorDrop.reason, sessionID: sessionID)
         }
 
-        // Summaries belong to the session title or recap card, so their replies stay
+        // Summaries belong to the recap card, so their replies stay
         // private to the turn.
         let reply = ChatMessage(role: .assistant)
         if summary == nil { store.append(reply, to: sessionID) }
@@ -1418,7 +1420,7 @@ package final class SessionRunner {
         do {
             plan = try turnPlan(for: session, prompt: prompt, attachments: attachments,
                                 workingDirectories: workingDirectories,
-                                // A recap or a title is the app talking to itself, so
+                                // A recap is the app talking to itself, so
                                 // there is no next prompt for it to predict.
                                 suggestsPrompts: summary == nil && agent.predictsPrompts
                                     && promptSuggestionsEnabled(),
@@ -3042,16 +3044,15 @@ package final class SessionRunner {
             reportedFailure = message
         }
 
-        let titleQueued = completedNormally && queueAutomaticTitle(isFirstTurn: turn.isFirstTurn,
-                                                                    sessionID: sessionID)
+        if completedNormally { requestAutomaticTitle(isFirstTurn: turn.isFirstTurn, sessionID: sessionID) }
         // The next turn takes its own hold on the transcript. Releasing ours after
         // starting it would clear that hold too.
         store.release(sessionID, for: .running)
         if completedNormally { runQueue(sessionID) }
         resumeDesignWorkflowQueues(after: sessionID)
 
-        // A title already announced the end, and a new prompt is still work in progress.
-        if completedNormally, titleQueued || record.state.isBusy { return }
+        // A new prompt is still work in progress.
+        if completedNormally, record.state.isBusy { return }
         if swarmTurnEndsQuietly(sessionID, failed: reportedFailure != nil) { return }
         let unseen = store.noteTurnEnded(for: sessionID)
         if completedNormally || reportedFailure != nil, let session = store.session(sessionID) {
@@ -3137,7 +3138,7 @@ package final class SessionRunner {
 
     private func finishSummary(_ turn: Turn, attempt: SummaryAttempt, status: Int32,
                                completedNormally: Bool, sessionID: UUID) {
-        // A title or recap runs with the session's advisor, so it can be the first launch
+        // A recap runs with the session's advisor, so it can be the first launch
         // to be refused one. It is not run again, but the next turn knows to go without.
         if let advisor = turn.advisor, !turn.answered, status != 0,
            let refusal = AdvisorChoice.Refusal(in: [turn.failure, turn.stderr]
@@ -3155,39 +3156,13 @@ package final class SessionRunner {
                     ?? SessionRecap.nativeText(from: turn.resultMessage)
             case .promptRecap:
                 SessionRecap.cleaned(streamed) ?? SessionRecap.cleaned(turn.resultMessage)
-            case .title:
-                SessionTitle.cleaned(streamed) ?? SessionTitle.cleaned(turn.resultMessage)
             }
         } else {
             nil
         }
 
         let outcome: String
-        if case .title(let request) = attempt.mode {
-            if text == nil, completedNormally {
-                let raw = (streamed.isBlank ? turn.resultMessage ?? "" : streamed).trimmed
-                SessionLog.note("session title rejected words=\(raw.split(whereSeparator: \.isWhitespace).count) chars=\(raw.count)",
-                                session: sessionID)
-                if attempt.askedFor {
-                    let reason = if raw.isEmpty {
-                        "\(turn.agent.title) did not send a title back."
-                    } else if raw.count > SessionTitle.maximumLength {
-                        "\(turn.agent.title)'s answer was too long to use as a title."
-                    } else {
-                        "\(turn.agent.title) did not send back a usable title."
-                    }
-                    titleFailure = TitleFailure(sessionTitle: request.originalTitle, reason: reason)
-                }
-            } else if text == nil, attempt.askedFor, !turn.stopRequested {
-                let stderr = turn.stderr.trimmed
-                let reason = turn.failure ?? turn.lastStreamError
-                    ?? (stderr.isEmpty ? "\(turn.agent.title) exited with code \(status)." : stderr)
-                titleFailure = TitleFailure(sessionTitle: request.originalTitle,
-                                            reason: Self.dialogExcerpt(reason))
-            }
-            if let text { store.setGeneratedTitle(text, for: request) }
-            outcome = text != nil ? "session title finished" : "session title unchanged"
-        } else if let text {
+        if let text {
             let source: SessionRecap.Source = attempt.mode == .claudeRecap
                 ? .claudeCode : .prompt
             store.setRecap(SessionRecap(text: text, generatedAt: Date(), source: source),
@@ -3208,14 +3183,8 @@ package final class SessionRunner {
 
         setState(attempt.restingState.sessionState, for: sessionID)
         SessionLog.note(outcome, session: sessionID)
-        let stoppedTitle = attempt.mode.isTitle && turn.stopRequested
-        if !stoppedTitle { runQueue(sessionID) }
+        runQueue(sessionID)
         resumeDesignWorkflowQueues(after: sessionID)
-        if case .title(let request) = attempt.mode, attempt.recapAfterTitle,
-           !turn.stopRequested, store.hasFinished(request.sessionID) {
-            requestAutomaticRecap(sessionID, unseen: true)
-        }
-        // A title can run before the turn that earned a suggestion has settled.
         requestPromptSuggestion(sessionID)
     }
 

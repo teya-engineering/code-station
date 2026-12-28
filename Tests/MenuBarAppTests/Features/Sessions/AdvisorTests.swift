@@ -589,17 +589,12 @@ struct AdvisorRunnerTests {
     func aSessionOpenedWithACommandIsStillTitled(command: String) async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: """
         IFS= read -r input
-        kind=work
-        answer='Work complete'
-        case "$input" in
-            *'Return only the title.'*) kind=title; answer='Fix login retries' ;;
-        esac
-        printf '%s\\n' "$kind" >> "$folder/starts"
         printf '%s\\n' '{"type":"system","subtype":"init","session_id":"claude-1"}'
-        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$answer"'"}]}}'
-        printf '%s\\n' '{"type":"result","is_error":false,"result":"'"$answer"'"}'
+        printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Work complete"}]}}'
+        printf '%s\\n' '{"type":"result","is_error":false,"result":"Work complete"}'
         """, automaticTitlesEnabled: { true })
         defer { harness.tearDown() }
+        harness.runner.generateTitle = { _ in .success("Fix login retries") }
 
         harness.runner.send(command, sessionID: harness.session.id)
         harness.runner.send("Please fix the login retry logic", sessionID: harness.session.id)

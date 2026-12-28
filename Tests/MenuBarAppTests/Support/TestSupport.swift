@@ -257,6 +257,8 @@ final class RunnerHarness {
                                automaticTitlesEnabled: automaticTitlesEnabled,
                                promptSuggestionsEnabled: promptSuggestionsEnabled,
                                readsClaudeAdvisor: { _ in claudeAdvisor })
+        // A title is a run of its own, so a test that wants one says what it answers.
+        runner.generateTitle = { _ in .failure(.init(message: "Titles are not run in tests.")) }
     }
 
     // Snapshots only mean anything inside a repository, so a test that expects one has

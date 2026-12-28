@@ -54,12 +54,6 @@ extension SessionRunner {
     package enum SummaryMode: Equatable, Sendable {
         case claudeRecap
         case promptRecap
-        case title(SessionTitleRequest)
-
-        package var isTitle: Bool {
-            if case .title = self { return true }
-            return false
-        }
     }
 
     package enum SummaryRestingState: Equatable, Sendable {
@@ -77,14 +71,10 @@ extension SessionRunner {
     package struct SummaryAttempt: Equatable, Sendable {
         package let mode: SummaryMode
         package let restingState: SummaryRestingState
-        package var recapAfterTitle = false
-        package var askedFor = false
 
-        package init(mode: SummaryMode, restingState: SummaryRestingState, recapAfterTitle: Bool = false, askedFor: Bool = false) {
+        package init(mode: SummaryMode, restingState: SummaryRestingState) {
             self.mode = mode
             self.restingState = restingState
-            self.recapAfterTitle = recapAfterTitle
-            self.askedFor = askedFor
         }
     }
 

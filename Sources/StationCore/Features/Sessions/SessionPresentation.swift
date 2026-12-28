@@ -3,11 +3,10 @@ import Foundation
 // Work a running session is doing that is not the agent's own turn, named in place of
 // RUNNING so the row says what is actually happening.
 package enum SessionCompletionActivity: Equatable {
-    case title, recap, finishing, secondOpinion, swarm
+    case recap, finishing, secondOpinion, swarm
 
     package var label: String {
         switch self {
-        case .title: "Generating title"
         case .recap: "Writing recap"
         case .finishing: "Finishing up"
         case .secondOpinion: "Second opinion"
@@ -17,7 +16,6 @@ package enum SessionCompletionActivity: Equatable {
 
     package var detail: String {
         switch self {
-        case .title: "Naming the session from its conversation."
         case .recap: "Summarising the completed turn."
         case .finishing: "The agent has reported completion. Waiting for its process to close."
         case .secondOpinion: "Another agent is reviewing the work. This session's own agent is idle."
