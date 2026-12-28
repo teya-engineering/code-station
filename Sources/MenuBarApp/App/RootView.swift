@@ -151,7 +151,6 @@ struct RootView: View {
             }
             .onPreferenceChange(PaneFindShortcutKey.self) { paneOwnsFindShortcut = $0 }
             ScheduledTaskConfirmation()
-            SnoozeReminder()
             AppUpdateRestartPrompt()
             TitleFailureNotice()
             QuitConfirmation(isFront: sheet == nil)

@@ -85,8 +85,6 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     // Set by the person to come back to this session later. It is saved, unlike the mark
     // left by a turn that ended unseen, because it is a choice rather than a moment.
     package var isMarkedUnread = false
-    // Put out of the way for a while. Saved, like the unread mark, because it is a choice.
-    package var snooze: SessionSnooze?
     // Set when the person answers "ask again later" to cleanup. Until then the session is
     // kept like a pinned one, so it is neither offered nor taken.
     package var cleanupDeferredUntil: Date?
@@ -271,7 +269,7 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     // encodes to. It is still decoded: a file written before the split holds every
     // conversation inline, and that is what the store moves out on the first launch.
     private enum CodingKeys: String, CodingKey {
-        case id, projectID, title, titleRevision, isPinned, isMarkedUnread, snooze, cleanupDeferredUntil
+        case id, projectID, title, titleRevision, isPinned, isMarkedUnread, cleanupDeferredUntil
         case importedAt
         case isTroubleshooting
         case troubleshootEnvironment, troubleshootTimeWindow
@@ -306,7 +304,6 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isMarkedUnread = try container.decodeIfPresent(Bool.self, forKey: .isMarkedUnread)
             ?? false
-        snooze = try container.decodeIfPresent(SessionSnooze.self, forKey: .snooze)
         cleanupDeferredUntil = try container.decodeIfPresent(Date.self,
                                                              forKey: .cleanupDeferredUntil)
         importedAt = try container.decodeIfPresent(Date.self, forKey: .importedAt)
@@ -384,7 +381,6 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(titleRevision, forKey: .titleRevision)
         try container.encode(isPinned, forKey: .isPinned)
         if isMarkedUnread { try container.encode(isMarkedUnread, forKey: .isMarkedUnread) }
-        try container.encodeIfPresent(snooze, forKey: .snooze)
         try container.encodeIfPresent(cleanupDeferredUntil, forKey: .cleanupDeferredUntil)
         try container.encodeIfPresent(importedAt, forKey: .importedAt)
         try container.encode(isTroubleshooting, forKey: .isTroubleshooting)

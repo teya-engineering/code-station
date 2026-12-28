@@ -654,16 +654,10 @@ private struct WaitingRow: View {
         return item.session?.title ?? ""
     }
 
-    // "Snoozed until 15 Nov" when the snooze has an end, and the count of commits once
-    // the branch has been read.
+    // The count of commits once the branch has been read.
     private func chipText(_ reason: CleanupReason) -> String {
-        if reason == .unpushedCommits, commits > 0 {
-            return "\(counted(commits, "commit")) not pushed"
-        }
-        guard reason == .snoozed, let deadline = item.session?.snooze?.deadline else {
-            return reason.title
-        }
-        return "Snoozed until \(ProjectSnooze.wakeDay(deadline))"
+        guard reason == .unpushedCommits, commits > 0 else { return reason.title }
+        return "\(counted(commits, "commit")) not pushed"
     }
 }
 

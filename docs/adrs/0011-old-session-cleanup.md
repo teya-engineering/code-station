@@ -8,7 +8,7 @@ Deleting a session can destroy work that exists nowhere else: uncommitted change
 
 ## Decision
 
-Cleanup is driven by rules the person sets, and by nothing else. There is one rule for each condition a session can be in (uncommitted changes, commits not pushed, design never built, reply not read, snoozed) and a default rule for sessions that match none of them. Each rule has three settings:
+Cleanup is driven by rules the person sets, and by nothing else. There is one rule for each condition a session can be in (uncommitted changes, commits not pushed, design never built, reply not read) and a default rule for sessions that match none of them. Each rule has three settings:
 
 - **Old after.** How many days after its last turn a session counts as old. An imported session counts from its import until it is used.
 - **Auto-delete.** On: an old session is deleted after a warning. Off: it waits for the person to review it.

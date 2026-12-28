@@ -177,11 +177,11 @@ struct AppPathsTests {
                                                     force: settings.oldSessionForceDelete))
 
         settings.oldSessionsDeleteOnTheirOwn = false
-        settings.oldSessionAskReasons = [.snoozed]
+        settings.oldSessionAskReasons = [.unpushedCommits]
         settings.sweepsOrphanedWorktrees = true
 
         let reloaded = AppSettings(agentAvatarURL: avatar, preferences: defaults)
-        #expect(reloaded.cleanupRule == CleanupRule(deletesOnItsOwn: false, asked: [.snoozed],
+        #expect(reloaded.cleanupRule == CleanupRule(deletesOnItsOwn: false, asked: [.unpushedCommits],
                                                     includesOrphans: true,
                                                     conditionDays: settings.oldSessionConditionDays,
                                                     force: settings.oldSessionForceDelete))
@@ -193,10 +193,10 @@ struct AppPathsTests {
     // back ticked rather than letting that work go on its own.
     @Test func keepsAskingAboutLostWorkForAnOlderInstall() throws {
         let defaults = scratchDefaults()
-        defaults.set(["snoozed"], forKey: "oldSessionAskReasons")
+        defaults.set(["unread"], forKey: "oldSessionAskReasons")
 
         #expect(Preferences.oldSessionAskReasons(in: defaults)
-                    == [.snoozed, .uncommittedChanges, .unbuiltDesign])
+                    == [.unread, .uncommittedChanges, .unbuiltDesign])
 
         Preferences.setOldSessionAskReasons([], in: defaults)
         #expect(Preferences.oldSessionAskReasons(in: defaults).isEmpty)

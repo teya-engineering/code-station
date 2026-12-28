@@ -34,7 +34,6 @@ extension SessionView {
                         dictates: true,
                         fileDragOver: fileDragOver,
                         above: {
-                            snoozeStrip(session)
                             runChoices(session, project: project)
                             contextNudge(session)
                             aside(directory: session.worktreePath ?? project.path)
@@ -51,8 +50,6 @@ extension SessionView {
                                              sessionID: sessionID,
                                              size: 22)
                         })
-                        .motion(store.isSnoozed(sessionID) ? Motion.reveal : Motion.leave,
-                                value: store.isSnoozed(sessionID))
                         .motion(Motion.reveal, value: runner.queued(sessionID).isEmpty)
                         .motion(Motion.reveal, value: runner.asides.aside(sessionID)?.id)
                         .motion(Motion.leave, value: runner.isNudgeDismissed(sessionID))
@@ -259,17 +256,6 @@ extension SessionView {
             dismissSuggestion()
         }
         return true
-    }
-
-    // A snoozed session says so where the next prompt is typed, with the way back.
-    @ViewBuilder private func snoozeStrip(_ session: ChatSession) -> some View {
-        if let snooze = store.snooze(of: session.id) {
-            SessionSnoozeStrip(snooze: snooze) {
-                SessionSnoozeMenu.wake(session.id, store: store)
-                composerFocused = true
-            }
-            .transition(dismissal)
-        }
     }
 
     private func offerTextFile(_ text: String) {

@@ -52,8 +52,8 @@ struct OldSessionsSettingsTests {
         #expect(host.view.fittingSize == before)
 
         window.appearance = NSAppearance(named: .darkAqua)
-        settings.oldSessionAskReasons = [.uncommittedChanges, .snoozed]
-        settings.oldSessionForceDelete[.snoozed] = ForceDelete(isOn: false)
+        settings.oldSessionAskReasons = [.uncommittedChanges, .unread]
+        settings.oldSessionForceDelete[.unread] = ForceDelete(isOn: false)
         await waitForLayout(host.view)
         try capture(host.view, named: "mixed-dark-\(Int(width))")
         window.appearance = NSAppearance(named: .aqua)
@@ -141,18 +141,18 @@ struct OldSessionsSettingsTests {
         #expect(OldSessionOutcome(of: .unpushedCommits, in: settings.cleanupRule) == .askThenDelete)
 
         // Arrow keys step a focused day field, and focus brings the lifeline to its row.
-        // Snoozed is the last rule and asks first, so its day field is the last one.
+        // Reply not read is the last rule and asks first, so its day field is the last one.
         window.makeFirstResponder(try #require(textFields(in: host.view).last))
         await waitForLayout(host.view)
         try capture(host.view, named: "after-focus")
         try press(126, in: window)
         await waitForLayout(host.view)
-        #expect(settings.cleanupRule.age(for: .snoozed) == OldSessions.defaultDays + 1)
+        #expect(settings.cleanupRule.age(for: .unread) == OldSessions.defaultDays + 1)
         try press(125, in: window)
         await waitForLayout(host.view)
         try press(125, in: window)
         await waitForLayout(host.view)
-        #expect(settings.cleanupRule.age(for: .snoozed) == OldSessions.defaultDays - 1)
+        #expect(settings.cleanupRule.age(for: .unread) == OldSessions.defaultDays - 1)
         try capture(host.view, named: "after-keys")
     }
 

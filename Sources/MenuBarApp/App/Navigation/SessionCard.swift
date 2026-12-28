@@ -4,7 +4,6 @@ import StationCore
 // A session as a compact card. It carries the same state, title and activity the session
 // shows on its project and on Home, so it reads the same wherever it is met.
 struct SessionCard: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PullRequestReviewStore.self) private var pullRequestReviews
     let session: ChatSession
     let worktrees: WorktreeCoverage
@@ -20,8 +19,6 @@ struct SessionCard: View {
     let needsInput: Bool
     let finished: Bool
     var completionActivity: SessionCompletionActivity?
-    // Set while the session is put out of the way, so the card can say so.
-    var snoozed: SessionSnooze? = nil
     // Set while the session waits for a yes with a force delete deadline, so the card
     // can say how long is left.
     var deleteDeadline: Date? = nil
@@ -38,7 +35,6 @@ struct SessionCard: View {
     // session leads. A click on it that lands on nothing of its own opens the session.
     var foot: AnyView? = nil
     let onOpen: () -> Void
-    let onWake: () -> Void
     let onDelete: () -> Void
     let onRename: (String) -> Void
     let onCancelRename: () -> Void
@@ -48,7 +44,6 @@ struct SessionCard: View {
     @State private var hovering = false
     @FocusState private var cardFocused: Bool
     @FocusState private var deleteFocused: Bool
-    @AccessibilityFocusState private var cardAccessibilityFocused: Bool
 
     private var tone: SessionTone {
         SessionTone(busy: busy, needsInput: needsInput, finished: finished,
@@ -60,7 +55,6 @@ struct SessionCard: View {
             Group {
                 if isRenaming {
                     cardContent
-                        .frame(minHeight: snoozed == nil ? 0 : 74, alignment: .top)
                 } else {
                     Button(action: onOpen) {
                         // The box floats over the card rather than standing beside it, so
@@ -72,7 +66,6 @@ struct SessionCard: View {
                                         .padding(.leading, Self.boxInset)
                                 }
                             }
-                            .frame(minHeight: snoozed == nil ? 0 : 74, alignment: .top)
                             // The click on this card is what selects it, and a motion
                             // outside a button never reaches its label on its own click.
                             .motion(Motion.control, value: selected)
@@ -80,21 +73,10 @@ struct SessionCard: View {
                     }
                     .buttonStyle(.plain)
                     .sidebarFocusRing($cardFocused)
-                    .accessibilityFocused($cardAccessibilityFocused)
                     .accessibilityLabel(session.title)
                     .accessibilityValue(accessibilityStatus)
                     .accessibilityAddTraits(selected || checked == true ? [.isSelected] : [])
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                SessionSnoozeTag(snoozed: snoozed != nil)
-                    .frame(width: 39, height: 66)
-                    .padding(.leading, Space.md)
-                    .padding(.trailing, Space.lg)
-                    .padding(.top, Space.xs)
-                    .clipped()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
             .overlay(alignment: .trailing) {
                 TrailingRowAction(
@@ -108,18 +90,6 @@ struct SessionCard: View {
             }
             .appTooltip { tooltip }
 
-            if let snoozed {
-                SessionSnoozePocket(snooze: snoozed) {
-                    cardFocused = true
-                    cardAccessibilityFocused = true
-                    onWake()
-                }
-                .disabled(checked != nil)
-                .transition(reduceMotion ? .opacity.animation(Motion.reveal)
-                    : .asymmetric(insertion: .fadeIn.animation(Motion.reveal),
-                                  removal: .fold.animation(Motion.leave)))
-            }
-
             if let foot {
                 foot
                     .contentShape(Rectangle())
@@ -132,7 +102,6 @@ struct SessionCard: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.card)
             .stroke(cardStroke, lineWidth: selected ? 1.4 : 1.2))
         .motion(Motion.control, value: [busy, finished, failed, selected])
-        .motion(snoozed == nil ? Motion.leave : Motion.reveal, value: snoozed)
         .motion(foot == nil ? Motion.leave : Motion.reveal, value: foot != nil)
         .contentShape(RoundedRectangle(cornerRadius: Radius.card))
         .onPointerHover { hovering = $0 }
@@ -153,7 +122,6 @@ struct SessionCard: View {
         var labels = [word.capitalized]
         if selected { labels.append("Currently viewing") }
         if session.isPinned { labels.append("Pinned") }
-        if let snoozed { labels.append("Snoozed \(snoozed.phrase())") }
         if let deleteDeadline {
             labels.append("Deleted in \(CleanupDeadline.phrase(until: deleteDeadline)) unless you keep it")
         }
@@ -256,7 +224,7 @@ struct SessionCard: View {
                 ActivityLine(activity: activity())
             }
             .padding(.leading, leading)
-            .padding(.trailing, snoozed == nil ? 10 : 60)
+            .padding(.trailing, 10)
             .padding(.top, band == nil ? 5 : 7)
             .padding(.bottom, edge)
         }
@@ -265,9 +233,6 @@ struct SessionCard: View {
     // The hint carries the branch and full path because the compact card leaves both out.
     private var tooltip: Tooltip {
         var rows = [Tooltip.Row(label: "State", value: word.capitalized)]
-        if let snoozed {
-            rows.append(Tooltip.Row(label: "Snoozed", value: snoozed.phrase()))
-        }
         if let deleteDeadline {
             rows.append(Tooltip.Row(
                 label: "Deleted",
@@ -317,10 +282,8 @@ struct SessionCard: View {
         return worktrees.isComplete ? "Runs in its own git worktree." : nil
     }
 
-    // Snoozed cards keep a solid surface behind their tag. Selection and run state
-    // still have their own ring, band, light and word.
     private var cardFill: Color {
-        if selected || snoozed != nil { return Theme.card }
+        if selected { return Theme.card }
         return hovering ? Theme.field : Theme.sunken
     }
 
@@ -328,7 +291,6 @@ struct SessionCard: View {
         if selected { return Theme.accent.opacity(0.64) }
         if checked == true { return Theme.accent.opacity(0.4) }
         if failed { return Theme.deletion.opacity(0.45) }
-        if snoozed != nil { return Theme.snoozeEdge }
         return tone == .idle ? .clear : tone.ring
     }
 }

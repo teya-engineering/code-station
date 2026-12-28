@@ -106,11 +106,6 @@ package final class ProjectStore {
 
     package let navigation: ProjectNavigation
     package let attention = SessionAttention()
-    @ObservationIgnored private var snoozeExpiry: Task<Void, Never>?
-    // Sessions whose timed snooze ran out on its own, with the snooze they had, waiting
-    // for the window to tell the person they are back. A snooze ended by a reply, a
-    // question or a click needs no reminder, since that already says so.
-    package private(set) var snoozeReminders: [(sessionID: UUID, snooze: SessionSnooze)] = []
 
     // MARK: - Removal
 
@@ -536,9 +531,6 @@ package final class ProjectStore {
     package func noteTurnEnded(for sessionID: UUID) -> Bool {
         let visibleID = userFacingSessionID(for: sessionID)
         guard sessions.contains(where: { $0.id == visibleID }) else { return false }
-        // A snooze that was to last until the reply has had it, so the reply is told of
-        // like any other.
-        if snooze(of: visibleID)?.endsOnReply == true { wake(visibleID) }
         attention.secondOpinionReady.remove(visibleID)
         let isVisible = sessionID != visibleID
             ? holds[sessionID]?.contains(.open) == true
@@ -619,12 +611,11 @@ package final class ProjectStore {
     package func unreadCount(in projectID: UUID) -> Int {
         sidebarSessions.count {
             $0.projectID == projectID && $0.workspaceID == nil && isUnread($0.id)
-                && !isSnoozed($0.id)
         }
     }
 
     package func unreadCount(inWorkspace workspaceID: UUID) -> Int {
-        sidebarSessions.count { $0.workspaceID == workspaceID && isUnread($0.id) && !isSnoozed($0.id) }
+        sidebarSessions.count { $0.workspaceID == workspaceID && isUnread($0.id) }
     }
 
     package func setMarkedUnread(_ isMarked: Bool, for sessionID: UUID) {
@@ -642,71 +633,6 @@ package final class ProjectStore {
     package func markRead(_ sessionID: UUID) {
         clearFinished(sessionID)
         setMarkedUnread(false, for: sessionID)
-    }
-
-    // MARK: - Snoozing
-
-    // Hands over the reminders still worth giving, so each one is shown once.
-    package func takeSnoozeReminders() -> [(session: ChatSession, snooze: SessionSnooze)] {
-        let due = snoozeReminders.compactMap { reminder in
-            session(reminder.sessionID).map { (session: $0, snooze: reminder.snooze) }
-        }
-        snoozeReminders = []
-        return due
-    }
-
-    // Read off the rail's copy, so a sidebar asking about every row observes the rows and
-    // not the transcripts behind them.
-    package func snooze(of sessionID: UUID, now: Date = Date()) -> SessionSnooze? {
-        guard let snooze = sidebarSession(userFacingSessionID(for: sessionID))?.snooze,
-              snooze.isActive(now: now) else { return nil }
-        return snooze
-    }
-
-    package func isSnoozed(_ sessionID: UUID, now: Date = Date()) -> Bool {
-        snooze(of: sessionID, now: now) != nil
-    }
-
-    package func snooze(_ sessionID: UUID, _ snooze: SessionSnooze) {
-        guard update(userFacingSessionID(for: sessionID), { $0.snooze = snooze }) else { return }
-        scheduleSnoozeExpiry()
-    }
-
-    // Ends a snooze early. The agent asking for something is one reason; the person
-    // changing their mind is the other.
-    package func wake(_ sessionID: UUID) {
-        guard update(userFacingSessionID(for: sessionID), { $0.snooze = nil }) else { return }
-        scheduleSnoozeExpiry()
-    }
-
-    // Lets go of the timed snoozes that have run out. The row comes back the moment the
-    // time passes rather than the next time something else redraws the rail.
-    package func expireSnoozes(now: Date = Date()) {
-        var changed = false
-        for i in sessions.indices {
-            guard let snooze = sessions[i].snooze, !snooze.isActive(now: now) else { continue }
-            snoozeReminders.append((sessions[i].id, snooze))
-            sessions[i].snooze = nil
-            changed = true
-        }
-        guard changed else { return }
-        publishSidebarSessions()
-        scheduleIndexSave()
-    }
-
-    private func scheduleSnoozeExpiry(now: Date = Date()) {
-        snoozeExpiry?.cancel()
-        guard let soonest = sessions.compactMap({ $0.snooze?.deadline })
-            .filter({ $0 > now }).min() else {
-            snoozeExpiry = nil
-            return
-        }
-        snoozeExpiry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(soonest.timeIntervalSince(now) + 0.5))
-            guard !Task.isCancelled, let self else { return }
-            self.expireSnoozes()
-            self.scheduleSnoozeExpiry()
-        }
     }
 
     // MARK: - Projects
@@ -2904,9 +2830,6 @@ package final class ProjectStore {
         // Filled in after the selection is restored, so the session that was open when it
         // was marked does not count as opened again and lose its mark at launch.
         attention.markedUnread = Set(sessions.filter(\.isMarkedUnread).map(\.id))
-        // A snooze can run out while the app is closed, and is owed its reminder all the same.
-        expireSnoozes()
-        scheduleSnoozeExpiry()
         navigation.recordVisit()
     }
 

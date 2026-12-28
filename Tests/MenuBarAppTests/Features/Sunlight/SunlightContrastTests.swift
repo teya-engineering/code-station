@@ -52,8 +52,6 @@ struct SunlightContrastTests {
                 ("accent on card", try lit(Theme.accent, in: appearance, under: lamp), card),
                 ("warning", try lit(Theme.warningText, in: appearance, under: lamp),
                  try lit(Theme.warningBackground, in: appearance, under: lamp)),
-                ("snooze", try lit(Theme.snoozeText, in: appearance, under: lamp),
-                 try lit(Theme.snoozeSurface, in: appearance, under: lamp)),
                 ("terminal text", try lit(Theme.terminalText, in: appearance, under: lamp),
                  try lit(Theme.terminal, in: appearance, under: lamp))
             ]

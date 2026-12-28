@@ -392,7 +392,6 @@ private struct OldSessionRuleRow: View {
         case .unpushedCommits: "square.and.arrow.up"
         case .unbuiltDesign: "rectangle.split.2x2"
         case .unread: "text.bubble"
-        case .snoozed: "moon"
         case nil: "checkmark.circle"
         }
     }
@@ -582,7 +581,7 @@ struct OldSessionLifeline: View {
 }
 
 // A reason, in the colour of its family: red for work that would be lost, amber for
-// something not looked at yet, the snooze lilac for something put aside. Uncommitted
+// something not looked at yet. Uncommitted
 // changes show the diff itself once it is known, since the lines are the cost.
 struct CleanupReasonChip: View {
     let text: String
@@ -614,7 +613,6 @@ struct CleanupReasonChip: View {
 
     private var foreground: Color {
         switch reason {
-        case .snoozed: Theme.snoozeText
         case .unread: Theme.attentionText
         default: Theme.warningText
         }
@@ -622,7 +620,6 @@ struct CleanupReasonChip: View {
 
     private var background: Color {
         switch reason {
-        case .snoozed: Theme.snoozeSurface
         case .unread: Theme.attention.opacity(0.14)
         default: Theme.warningBackground
         }

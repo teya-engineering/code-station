@@ -189,10 +189,7 @@ enum OldSessionSweep {
     // git last gave.
     static func reasons(of session: ChatSession, cost: SessionRemovalCost?,
                         store: ProjectStore, now: Date) -> [CleanupReason] {
-        let attention = CleanupReason.attention(
-            isUnread: store.isUnread(session.id),
-            isSnoozed: session.snooze?.isActive(now: now) == true)
-        return (cost?.reasons ?? []) + attention
+        (cost?.reasons ?? []) + CleanupReason.attention(isUnread: store.isUnread(session.id))
     }
 
     // The last date the session was held out of cleanup: an "ask again later" or a

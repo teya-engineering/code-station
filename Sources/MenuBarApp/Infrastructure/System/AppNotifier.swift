@@ -13,9 +13,6 @@ final class AppNotifier: NSObject, SessionNotifier {
 
     // How a clicked notification opens its session, handed in by the app delegate.
     var openSession: ((UUID) -> Void)?
-    // Whether a session has asked to be left alone, so nothing it does makes a sound or
-    // a banner until it is woken.
-    var isMuted: ((UUID) -> Bool)?
 
     // Only a real app bundle has a notification centre worth posting to, and asking for
     // the centre from a bare `swift run` binary or a test runner can bring the process
@@ -36,7 +33,6 @@ final class AppNotifier: NSObject, SessionNotifier {
     }
 
     func turnEnded(sessionID: UUID, sessionTitle: String, failure: String?) {
-        guard isMuted?(sessionID) != true else { return }
         playFinishedSound()
         post(identifier: "finished-\(sessionID.uuidString)",
              sessionID: sessionID,
@@ -49,7 +45,6 @@ final class AppNotifier: NSObject, SessionNotifier {
     // A second opinion can take minutes, long enough for the person to move on, and it
     // ends with something to read just like a turn does.
     func secondOpinionReady(sessionID: UUID, sessionTitle: String) {
-        guard isMuted?(sessionID) != true else { return }
         playFinishedSound()
         post(identifier: "opinion-\(sessionID.uuidString)",
              sessionID: sessionID,
@@ -105,7 +100,7 @@ final class AppNotifier: NSObject, SessionNotifier {
     private func post(identifier: String, sessionID: UUID, title: String, body: String,
                       sound: UNNotificationSound? = .default) {
         // The window says all of this better while it is being looked at.
-        guard let center, !NSApp.isActive, isMuted?(sessionID) != true else { return }
+        guard let center, !NSApp.isActive else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

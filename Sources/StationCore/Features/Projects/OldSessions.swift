@@ -26,9 +26,9 @@ package enum OldSessions {
     package typealias SnoozeDeadline = (ChatSession) -> Date?
 
     // A pinned session is never old: pinning is how a session is kept for good. One the
-    // person asked to hear about later is kept until that date. Unread and snoozed
-    // sessions do go old: they are not deleted on their own, but they are shown, so
-    // nothing sits out of sight forever.
+    // person asked to hear about later is kept until that date. Unread sessions do go
+    // old: they are not deleted on their own, but they are shown, so nothing sits out of
+    // sight forever.
     package static func olderThan(_ days: Int, in sessions: [ChatSession], now: Date = Date(),
                           snoozedUntil: SnoozeDeadline = { _ in nil }) -> [ChatSession] {
         let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
@@ -84,7 +84,6 @@ package enum CleanupReason: String, CaseIterable, Codable, Sendable, Identifiabl
     case unpushedCommits
     case unbuiltDesign
     case unread
-    case snoozed
 
     package enum Family: Equatable {
         case losesWork
@@ -96,7 +95,7 @@ package enum CleanupReason: String, CaseIterable, Codable, Sendable, Identifiabl
     package var family: Family {
         switch self {
         case .uncommittedChanges, .unpushedCommits, .unbuiltDesign: .losesWork
-        case .unread, .snoozed: .notLookedAt
+        case .unread: .notLookedAt
         }
     }
 
@@ -106,7 +105,6 @@ package enum CleanupReason: String, CaseIterable, Codable, Sendable, Identifiabl
         case .unpushedCommits: "Commits not pushed"
         case .unbuiltDesign: "Design never built"
         case .unread: "Reply not read"
-        case .snoozed: "Snoozed"
         }
     }
 
@@ -116,13 +114,12 @@ package enum CleanupReason: String, CaseIterable, Codable, Sendable, Identifiabl
         case .unpushedCommits: "Its commits exist nowhere else."
         case .unbuiltDesign: "Its design files are the only copy."
         case .unread: "A reply is waiting for you to look at it."
-        case .snoozed: "Sessions you put aside for later."
         }
     }
 
     // The reasons a session has that need no git to know.
-    package static func attention(isUnread: Bool, isSnoozed: Bool) -> [CleanupReason] {
-        (isUnread ? [.unread] : []) + (isSnoozed ? [.snoozed] : [])
+    package static func attention(isUnread: Bool) -> [CleanupReason] {
+        isUnread ? [.unread] : []
     }
 }
 

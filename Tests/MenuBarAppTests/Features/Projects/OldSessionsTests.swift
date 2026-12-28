@@ -42,17 +42,6 @@ struct OldSessionsTests {
         #expect(OldSessions.olderThan(1, in: [session(daysAgo: 24.01 / 24)], now: now).count == 1)
     }
 
-    // A snoozed session still goes old. It is shown once old rather than hidden, and the
-    // ask list decides whether it waits for a yes.
-    @Test func aSnoozedSessionStillGoesOld() {
-        var untilWoken = session(daysAgo: 30)
-        untilWoken.snooze = .untilWoken
-        var timed = session(daysAgo: 30)
-        timed.snooze = .until(now.addingTimeInterval(3_600))
-
-        #expect(OldSessions.olderThan(7, in: [untilWoken, timed], now: now).count == 2)
-    }
-
     // "Ask again in a week" keeps a session like a pin until the date, and the list looks
     // again on that day.
     @Test func aDeferredSessionIsKeptUntilItsDate() {
@@ -152,12 +141,12 @@ struct OldSessionsTests {
 
     @Test func holdsOnlyTheReasonsOnTheAskList() {
         let all: [CleanupReason] = [.uncommittedChanges, .unpushedCommits, .unbuiltDesign,
-                                    .unread, .snoozed]
+                                    .unread]
         let none = CleanupRule(deletesOnItsOwn: true, asked: [], includesOrphans: false)
-        let some = CleanupRule(deletesOnItsOwn: true, asked: [.unbuiltDesign, .snoozed],
+        let some = CleanupRule(deletesOnItsOwn: true, asked: [.unbuiltDesign, .unread],
                                includesOrphans: false)
         #expect(none.held(all).isEmpty)
-        #expect(some.held(all) == [.unbuiltDesign, .snoozed])
+        #expect(some.held(all) == [.unbuiltDesign, .unread])
     }
 
     @Test func findsWhenTheNextSessionBecomesOld() {

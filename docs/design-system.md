@@ -60,7 +60,7 @@ All colours come from `Theme` (`Theme.swift`). Each one works in light and dark 
 | `additionEmphasis`, `deletionEmphasis` | The words that changed within an added or removed line: the same colour as the line's band, a step stronger. Each has an `...NSColor` twin. |
 | `plan` | Read only. Nothing will be changed. |
 | `brand`, `listen...` | The app itself. Lime on screen means the microphone is open. |
-| `showcase`, `snooze...` | A Design session going all out, and a snoozed item. |
+| `showcase` | A Design session going all out. |
 | `projectTint(for:)` | A project's own colour. The same one wherever the project shows up. |
 | `board`, `boardInk`, `boardTint` | A message board: its tile, its glyph and its bars on a chart. It is the brown of the project wheel, which no project is given, so a board is never taken for a project. A board that belongs to one project wears that project's colour instead. |
 | `agentClaudeCode`, `agentCodex`, `agentCopilot`, `agentKiro`, `agentOpenCode` | An agent's own colour, as the tile behind its symbol wherever it speaks (`ReviewAvatar`, `LineupTiles`). The rest of a lineup sits on the second opinion's plum. On the header rail the lineup stays grey until pointed at. |

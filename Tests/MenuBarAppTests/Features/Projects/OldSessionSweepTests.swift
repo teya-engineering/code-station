@@ -435,7 +435,7 @@ struct OldSessionSweepTests {
         let old = agedSession()
         store.setMarkedUnread(true, for: old.id)
         let firstSeen = Date()
-        let rule = rule(asking: [.unpushedCommits, .snoozed])
+        let rule = rule(asking: [.unpushedCommits])
         var buffer = OldSessionSweep.EligibilityBuffer()
 
         _ = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
@@ -447,24 +447,6 @@ struct OldSessionSweepTests {
 
         #expect(deleted == 1)
         #expect(store.session(old.id) == nil)
-    }
-
-    // A snoozed session is shown once old rather than hidden, and waits for a yes.
-    @Test func holdsAnOldSnoozedSessionForAYes() async throws {
-        let old = agedSession()
-        store.snooze(old.id, .untilWoken)
-        let firstSeen = Date()
-        var buffer = OldSessionSweep.EligibilityBuffer()
-
-        _ = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
-                                      buffer: &buffer, now: firstSeen)
-        let deleted = await OldSessionSweep.run(
-            rule: rule, store: store, runner: runner, buffer: &buffer,
-            now: firstSeen.addingTimeInterval(OldSessionSweep.gracePeriod))
-
-        #expect(deleted == 0)
-        #expect(buffer.parked == [OldSessionSweep.Parked(item: .session(old.id),
-                                                         reasons: [.snoozed])])
     }
 
     @Test func holdsCommitsThatNoRemoteHasOnlyWhileTheyAreAskedAbout() async throws {
@@ -651,18 +633,18 @@ struct OldSessionSweepTests {
     }
 
     @Test func oneMatchingRuleWithoutADeadlineKeepsTheSessionWaiting() async throws {
-        let old = agedSession()
+        let old = agedSession(worktreePath: try folderOnDisk())
         store.setMarkedUnread(true, for: old.id)
-        store.snooze(old.id, .untilWoken)
+        let inspect: SessionCost.Inspect = { _ in self.snapshot(changedFiles: 0, unpushed: 2) }
         let rule = forcing([.unread])
         var buffer = OldSessionSweep.EligibilityBuffer()
 
         let muchLater = Date().addingTimeInterval(60 * 86_400)
         _ = await OldSessionSweep.run(rule: rule, store: store, runner: runner,
-                                      buffer: &buffer, now: muchLater)
+                                      buffer: &buffer, now: muchLater, inspect: inspect)
         let deleted = await OldSessionSweep.run(
             rule: rule, store: store, runner: runner, buffer: &buffer,
-            now: muchLater.addingTimeInterval(OldSessionSweep.gracePeriod))
+            now: muchLater.addingTimeInterval(OldSessionSweep.gracePeriod), inspect: inspect)
 
         #expect(deleted == 0)
         #expect(buffer.parked.map(\.sessionID) == [old.id])
@@ -757,7 +739,7 @@ struct OldSessionSweepTests {
             OldSessionSweep.Parked(item: .session(UUID()), reasons: [.unread, .unbuiltDesign]),
             OldSessionSweep.Parked(item: .worktree("/w"), reasons: [.uncommittedChanges]),
             OldSessionSweep.Parked(item: .session(UUID()), reasons: [.unread]),
-            OldSessionSweep.Parked(item: .session(UUID()), reasons: [.snoozed])
+            OldSessionSweep.Parked(item: .session(UUID()), reasons: [.unread])
         ]
         #expect(CleanupStrip.waitingTitle(parked) == "5 waiting for your OK")
         #expect(CleanupStrip.waitingDetail(parked) == "3 hold work · 2 not seen yet")

@@ -839,9 +839,7 @@ struct AppSidebar: View {
         let rowOf = Dictionary(visible.enumerated().map { ($1.id, $0) }) { first, _ in first }
         ForEach(visible) { session in
             let selected = session.id == list.selectedCardID
-            let snooze = store.snooze(of: session.id)
-            // A sleeping session is not asking for anyone, however its last turn ended.
-            let finished = store.isUnread(session.id) && snooze == nil
+            let finished = store.isUnread(session.id)
             // Design has no card of its own, so while it is the side working, this
             // card is what says so: its light, its line and its time come from there.
             let live = LiveConversation.of(session.id, store: store, runner: runner)
@@ -867,7 +865,6 @@ struct AppSidebar: View {
                                 || lines.contains { $0.standing.tone == .needsYou },
                             finished: finished,
                             completionActivity: runner.rowActivity(session.id, live: live.id),
-                            snoozed: snooze,
                             deleteDeadline: cleanup.status.deadline(session.id)?.at,
                             activity: { [runner, store] in
                                 Self.activity(live, of: session.id, runner: runner, store: store)
@@ -882,7 +879,7 @@ struct AppSidebar: View {
                                     lines: lines,
                                     picked: selected && store.selection == .session(session.id)
                                         ? swarms?.openRoom(of: session.id)?.id : nil,
-                                    lifted: selected || snooze != nil,
+                                    lifted: selected,
                                     doing: { [runner, store] id in
                                         store.session(id).flatMap {
                                             Self.activity($0, of: id, runner: runner, store: store)
@@ -903,7 +900,6 @@ struct AppSidebar: View {
                                                     destination: destination(for: session),
                                                     revealingInSidebar: false)
                             },
-                            onWake: { SessionSnoozeMenu.wake(session.id, store: store) },
                             onDelete: { confirmRemoveSession(session) },
                             onRename: { name in
                                 store.renameSession(session.id, to: name)
@@ -934,9 +930,8 @@ struct AppSidebar: View {
                        icon: session.isPinned ? "pin.slash" : "pin") {
                      store.setPinned(!session.isPinned, forSession: session.id)
                  },
-                 SessionUnread.menuEntry(for: session.id, store: store)]
-                 + SessionSnoozeMenu.entries(for: session, store: store, dialogs: dialogs)
-                 + [.item("Rename…") { renamingID = session.id },
+                 SessionUnread.menuEntry(for: session.id, store: store),
+                 .item("Rename…") { renamingID = session.id },
                  SessionTitle.menuEntry(for: session.id, runner: runner, store: store),
                  .separator,
                  .item("Delete session", kind: .destructive) {
@@ -974,7 +969,7 @@ struct AppSidebar: View {
         let state = runner.state(live.id)
         return SessionTone(busy: state.isBusy || runner.isWorkingBeside(session.id),
                            needsInput: runner.question(live.id) != nil,
-                           finished: store.isUnread(session.id) && !store.isSnoozed(session.id),
+                           finished: store.isUnread(session.id),
                            waiting: state == .waiting,
                            waitIsStale: runner.waitIsStale(live.id))
     }

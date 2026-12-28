@@ -2406,8 +2406,6 @@ package final class SessionRunner {
             case .permissionRequest(let request):
                 setState(.streaming, for: sessionID)
                 records[sessionID]?.asked.append(request)
-                // A question wants an answer whatever the person asked for earlier.
-                store.wake(sessionID)
                 if let session = store.session(sessionID) {
                     notifier.needsInput(
                         sessionID: store.userFacingSessionID(for: sessionID),

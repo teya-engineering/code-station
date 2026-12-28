@@ -49,14 +49,14 @@ struct OldSessionRulesTests {
             let preferences = scratchDefaults()
             Preferences.oldSessionDays.write(17, in: preferences)
             Preferences.setOldSessionsDeleteOnTheirOwn(enabled, in: preferences)
-            Preferences.setOldSessionAskReasons([.snoozed, .unbuiltDesign], in: preferences)
+            Preferences.setOldSessionAskReasons([.unread, .unbuiltDesign], in: preferences)
             let settings = AppSettings(preferences: preferences)
             #expect(settings.cleanupRule.age(for: nil) == 17)
             #expect(settings.cleanupRule.automaticallyDeletes([]) == enabled)
             for reason in CleanupReason.allCases {
                 #expect(settings.cleanupRule.age(for: reason) == 17)
                 #expect(settings.cleanupRule.automaticallyDeletes([reason])
-                        == (enabled && reason != .snoozed && reason != .unbuiltDesign))
+                        == (enabled && reason != .unread && reason != .unbuiltDesign))
             }
         }
     }
@@ -82,7 +82,7 @@ struct OldSessionRulesTests {
     @Test @MainActor func migrationKeepsTheProtectionsOfOlderPreferences() {
         let preferences = scratchDefaults()
         preferences.set("review", forKey: "oldSessionCleanupPolicy")
-        preferences.set(["snoozed"], forKey: "oldSessionAskReasons")
+        preferences.set(["unread"], forKey: "oldSessionAskReasons")
         let settings = AppSettings(preferences: preferences)
         #expect(!settings.cleanupRule.hasAutomaticDeletion)
     }
@@ -114,7 +114,7 @@ struct OldSessionRulesTests {
         var rule = CleanupRule(deletesOnItsOwn: false, asked: CleanupRule.askedByDefault,
                                includesOrphans: false)
         #expect(!rule.hasAutomaticDeletion)
-        rule.force[.snoozed] = ForceDelete(isOn: true)
+        rule.force[.unread] = ForceDelete(isOn: true)
         #expect(rule.hasAutomaticDeletion)
     }
 
@@ -134,25 +134,25 @@ struct OldSessionRulesTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let quiet = session(quietFor: 20, now: now)
         let lastTurn = quiet.cleanupActivity
-        var rule = CleanupRule(deletesOnItsOwn: false, asked: [.unread, .snoozed],
+        var rule = CleanupRule(deletesOnItsOwn: false, asked: [.unread, .unpushedCommits],
                                includesOrphans: false, days: 3,
-                               conditionDays: [.unread: 5, .snoozed: 2, .unbuiltDesign: 30])
+                               conditionDays: [.unread: 5, .unpushedCommits: 2, .unbuiltDesign: 30])
         rule.force[.unread] = ForceDelete(isOn: true, extraDays: 3)
 
         #expect(rule.forceDeadline(for: quiet, reasons: [.unread])?.at
                 == lastTurn.addingTimeInterval(8 * 86_400))
-        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .snoozed]) == nil)
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .unpushedCommits]) == nil)
         // A matching rule with auto-delete on holds nothing, so it needs no deadline.
         #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .unbuiltDesign])?.at
                 == lastTurn.addingTimeInterval(8 * 86_400))
         #expect(rule.forceDeadline(for: quiet, reasons: []) == nil)
         #expect(rule.forceDeadline(for: quiet, reasons: [.unbuiltDesign]) == nil)
 
-        rule.force[.snoozed] = ForceDelete(isOn: true, extraDays: 10)
-        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .snoozed])?.at
+        rule.force[.unpushedCommits] = ForceDelete(isOn: true, extraDays: 10)
+        #expect(rule.forceDeadline(for: quiet, reasons: [.unread, .unpushedCommits])?.at
                 == lastTurn.addingTimeInterval(12 * 86_400))
-        #expect(rule.deletes(quiet, reasons: [.unread, .snoozed], now: now))
-        #expect(!rule.deletes(session(quietFor: 11, now: now), reasons: [.unread, .snoozed],
+        #expect(rule.deletes(quiet, reasons: [.unread, .unpushedCommits], now: now))
+        #expect(!rule.deletes(session(quietFor: 11, now: now), reasons: [.unread, .unpushedCommits],
                               now: now))
     }
 
@@ -195,19 +195,19 @@ struct OldSessionRulesTests {
         #expect(restored.force(for: nil).extraDays == 6)
         #expect(!restored.forces(.unread))
         #expect(restored.force(for: .unread).extraDays == 9)
-        #expect(!restored.forces(.snoozed))
+        #expect(!restored.forces(.unbuiltDesign))
     }
 
     @Test func theSettingsHeaderCountsBothKindsOfDeletion() {
-        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .snoozed, .unbuiltDesign],
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .unbuiltDesign],
                                includesOrphans: false)
         rule.force[.unread] = ForceDelete(isOn: true)
         rule.force[.uncommittedChanges] = ForceDelete(isOn: true)
-        #expect(OldSessionsSettings.count(rule) == "3 of 6 delete on their own, 1 after a wait")
+        #expect(OldSessionsSettings.count(rule) == "3 of 5 delete on their own, 1 after a wait")
     }
 
     @Test func oneChoiceStandsForBothStoredSwitches() {
-        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .snoozed],
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .unbuiltDesign],
                                includesOrphans: false)
         rule.force[.unread] = ForceDelete(isOn: true)
         // A deadline kept from before has no say while the rule deletes on its own.
@@ -216,18 +216,18 @@ struct OldSessionRulesTests {
         #expect(OldSessionOutcome(of: nil, in: rule) == .delete)
         #expect(OldSessionOutcome(of: .uncommittedChanges, in: rule) == .delete)
         #expect(OldSessionOutcome(of: .unread, in: rule) == .askThenDelete)
-        #expect(OldSessionOutcome(of: .snoozed, in: rule) == .ask)
+        #expect(OldSessionOutcome(of: .unbuiltDesign, in: rule) == .ask)
         #expect(OldSessionsSettings.saved(.askThenDelete, forceDay: 7) == "ask, then delete on day 7")
     }
 
     @Test func theLifelineSaysHowEachRuleEnds() {
-        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .snoozed],
+        var rule = CleanupRule(deletesOnItsOwn: true, asked: [.unread, .unbuiltDesign],
                                includesOrphans: false, days: 2, conditionDays: [.unread: 5])
         rule.force[.unread] = ForceDelete(isOn: true, extraDays: 3)
 
         #expect(OldSessionsSettings.end(of: nil, in: rule) == .countdown)
         #expect(OldSessionsSettings.end(of: .unread, in: rule) == .forced(extraDays: 3))
-        #expect(OldSessionsSettings.end(of: .snoozed, in: rule) == .stays)
+        #expect(OldSessionsSettings.end(of: .unbuiltDesign, in: rule) == .stays)
         #expect(OldSessionLifeline.outcome(days: 5, end: .countdown)
                 == "is deleted after 5 days, with a one-hour warning.")
         #expect(OldSessionLifeline.outcome(days: 5, end: .stays)
