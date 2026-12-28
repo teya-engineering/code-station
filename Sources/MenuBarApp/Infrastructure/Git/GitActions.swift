@@ -65,6 +65,8 @@ enum GitActions {
     // Fetches origin, and the remote of the project's base branch when it has one of
     // its own, so a comparison with upstream/main in a fork is as fresh as origin. Every
     // remote is tried even when one fails, and the error names the ones that did.
+    // Every fetch of a whole remote prunes, so a branch deleted on the server also
+    // leaves the branch lists here instead of lingering until someone prunes by hand.
     static func fetchRemotes(at root: String, base: String? = nil) async -> String? {
         guard let tool = Git.tool() else {
             return Git.notFoundMessage
@@ -79,7 +81,7 @@ enum GitActions {
             var failures: [String] = []
             for remote in remotes {
                 guard Git.run(tool, ["remote", "get-url", "--", remote], in: url).ok else { continue }
-                let fetch = Git.run(tool, ["fetch", "--quiet", "--", remote], in: url,
+                let fetch = Git.run(tool, ["fetch", "--quiet", "--prune", "--", remote], in: url,
                                     timeout: networkTimeout)
                 if !fetch.ok { failures.append("Could not fetch \(remote): \(fetch.failureMessage)") }
             }
@@ -333,7 +335,7 @@ enum GitActions {
         let url = URL(fileURLWithPath: root)
         return await Git.offMain(lane: .slow) {
             if hasUpstream {
-                _ = Git.run(tool, ["fetch", "--quiet", "origin"], in: url,
+                _ = Git.run(tool, ["fetch", "--quiet", "--prune", "origin"], in: url,
                             timeout: networkTimeout)
             }
             let tip = hasUpstream ? nil : originTipForCurrentBranch(tool, in: url)
@@ -468,7 +470,7 @@ enum GitActions {
         guard !GitBranches.blocksOtherActions(tool, url) else {
             return .failed("Finish or abort the current operation in Branches before pulling.")
         }
-        let fetch = Git.run(tool, ["fetch", "--quiet", "--", remote], in: url,
+        let fetch = Git.run(tool, ["fetch", "--quiet", "--prune", "--", remote], in: url,
                             timeout: networkTimeout)
         guard fetch.ok else { return .failed(fetch.failureMessage) }
 

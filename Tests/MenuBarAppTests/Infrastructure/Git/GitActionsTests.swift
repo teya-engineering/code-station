@@ -541,6 +541,22 @@ struct GitActionsTests {
         #expect(second.read("README.md") == "hello")
     }
 
+    @Test func fetchDropsRemoteBranchesDeletedOnOrigin() async throws {
+        let remote = try GitRepo.bare()
+        let first = try GitRepo()
+        try first.addRemote(remote)
+        try first.git("push", "-q", "-u", "origin", "HEAD")
+        try first.git("push", "-q", "origin", "HEAD:refs/heads/merged")
+
+        let second = try remote.clone()
+        #expect((try? second.git("rev-parse", "--verify", "refs/remotes/origin/merged")) != nil)
+        try first.git("push", "-q", "origin", "--delete", "merged")
+
+        #expect(await GitActions.fetchRemotes(at: second.path) == nil)
+        #expect((try? second.git("rev-parse", "--verify", "refs/remotes/origin/merged")) == nil)
+        #expect((try? second.git("rev-parse", "--verify", "refs/remotes/origin/main")) != nil)
+    }
+
     // In a fork the base lives on upstream, which has to be as fresh as origin for the
     // comparison with it to mean anything.
     @Test func fetchAlsoReadsTheRemoteOfTheProjectsBase() async throws {

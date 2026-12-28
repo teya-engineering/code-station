@@ -110,7 +110,7 @@ enum GitBranches {
                 var verified = !branch.remote
                 if branch.remote {
                     let remote = String(branch.name.prefix { $0 != "/" })
-                    let fetch = Git.run(tool, ["fetch", "--quiet", "--", remote], in: url, timeout: 30)
+                    let fetch = Git.run(tool, ["fetch", "--quiet", "--prune", "--", remote], in: url, timeout: 30)
                     verified = fetch.ok
                     freshness = fetch.ok ? "Fetched \(remote) just now. Checked remote-tracking ref \(branch.name)."
                         : "Fetch failed. \(branch.name) may be stale. Refresh before merging.\n" + fetch.failureMessage

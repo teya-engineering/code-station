@@ -175,7 +175,7 @@ enum GitFreshness {
         if Task.isCancelled { return nil }
         var fetched: (output: Git.Output, wait: TimeInterval)?
         if fetch {
-            let output = await Git.runCancellable(tool, ["fetch", "--quiet", configured?.remote ?? "origin"],
+            let output = await Git.runCancellable(tool, ["fetch", "--quiet", "--prune", configured?.remote ?? "origin"],
                                                   in: url, timeout: timeout)
             if Task.isCancelled { return nil }
             fetched = (output, timeout)
@@ -189,7 +189,7 @@ enum GitFreshness {
             if !exists {
                 configured = nil
                 if fetch {
-                    let output = await Git.runCancellable(tool, ["fetch", "--quiet", "origin"], in: url,
+                    let output = await Git.runCancellable(tool, ["fetch", "--quiet", "--prune", "origin"], in: url,
                                                           timeout: timeout)
                     if Task.isCancelled { return nil }
                     fetched = (output, timeout)
