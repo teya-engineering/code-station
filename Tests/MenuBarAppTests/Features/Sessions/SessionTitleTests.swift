@@ -140,6 +140,7 @@ struct SessionTitleRunnerTests {
 
         let request = try #require(titles.requests.first)
         #expect(request.agent == agent)
+        #expect(request.model == PromptSuggestion.quickModel(for: agent))
         if agent == .claudeCode {
             #expect(request.conversationID == "claude-1")
         } else {

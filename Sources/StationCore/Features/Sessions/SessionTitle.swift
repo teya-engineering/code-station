@@ -14,9 +14,13 @@ package struct SessionTitleRequest: Equatable, Sendable {
 
 // A session's title is written in a run of its own, so asking for one never adds to the
 // conversation it names and can happen while a turn is running. Claude Code reads a copy
-// of the conversation that is never saved, which knows everything said so far and reuses
-// its cached context. The other agents cannot copy a conversation without writing to it,
-// so they are handed the chat as text instead.
+// of the conversation that is never saved, so it knows everything said so far. The other
+// agents cannot copy a conversation without writing to it, so they are handed the chat
+// as text instead.
+//
+// It runs on the agent's quick model where it has one. The prompt cache belongs to one
+// model, so the run reads the conversation at full price either way, and a full read on
+// the quick model costs about what a cached read costs on the session's own model.
 package enum SessionTitle {
     package static let prompt = """
     Do not use tools or change files. Summarise the main goal of this conversation as a short session title in one sentence, using at most 8 words and 60 characters. Use simple language and sentence case. Do not answer the task or mention that you are generating a title. Use no markdown, quotes, prefixes, or em dashes. Return only the title.

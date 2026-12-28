@@ -145,7 +145,8 @@ extension SessionRunner {
             directories: store.workingDirectories(for: conversation),
             conversationID: agent == .claudeCode ? conversation.agentSessionID(for: agent) : nil,
             chat: SessionTitle.chat(store.transcript(of: conversationID)),
-            model: ModelChoice.valid(conversation.settings?.model, for: agent,
+            model: PromptSuggestion.quickModel(for: agent)
+                ?? ModelChoice.valid(conversation.settings?.model, for: agent,
                                      discovered: catalog.discoveredModels[agent]))
         let token = UUID()
         titleRuns[conversationID] = token
