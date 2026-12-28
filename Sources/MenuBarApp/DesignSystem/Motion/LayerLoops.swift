@@ -18,8 +18,11 @@ enum LayerLoop {
         CAMediaTimingFunction(controlPoints: 0.37, 0, 0.63, 1)
     }
 
-    static func repeating<A: CAAnimation>(_ animation: A, period: CFTimeInterval) -> A {
-        animation.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: period)
+    // Loops that must keep a fixed gap between them pass one reading of the clock, since
+    // the clock moves on, and can wrap past the period, between two separate reads.
+    static func repeating<A: CAAnimation>(_ animation: A, period: CFTimeInterval,
+                                          now: CFTimeInterval = CACurrentMediaTime()) -> A {
+        animation.timeOffset = now.truncatingRemainder(dividingBy: period)
         animation.repeatCount = .infinity
         animation.isRemovedOnCompletion = false
         return animation
@@ -862,6 +865,7 @@ final class WorkWavesView: LoopLayerView {
     }
 
     override func restartLoops() {
+        let now = CACurrentMediaTime()
         for (index, bar) in bars.enumerated() {
             bar.removeAnimation(forKey: "wave")
             guard moving else { continue }
@@ -871,7 +875,7 @@ final class WorkWavesView: LoopLayerView {
             wave.duration = Self.period / 2
             wave.autoreverses = true
             wave.timingFunction = LayerLoop.swingCurve
-            let loop = LayerLoop.repeating(wave, period: Self.period)
+            let loop = LayerLoop.repeating(wave, period: Self.period, now: now)
             loop.timeOffset += Double(index) * Self.lag
             bar.add(loop, forKey: "wave")
         }
