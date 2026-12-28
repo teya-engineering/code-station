@@ -660,8 +660,10 @@ extension ChangesView {
 
                 if file.isStaged && file.isUnstaged {
                     Text("partly staged").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize()
                 } else if !file.hasLocalChanges {
                     Text("committed").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize()
                 }
 
                 notesBadge(file, in: root)

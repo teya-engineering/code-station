@@ -438,12 +438,12 @@ struct CommitHistoryView: View {
 
     @ViewBuilder private func counts(_ file: GitChange) -> some View {
         if file.isBinary {
-            Text("binary").font(Typography.caption).foregroundStyle(.secondary)
+            Text("binary").font(Typography.caption).foregroundStyle(.secondary).fixedSize()
         } else {
             HStack(spacing: Space.md) {
                 Text("+\(file.added ?? 0)").foregroundStyle(Theme.addition)
                 Text("-\(file.removed ?? 0)").foregroundStyle(Theme.deletion)
-            }.font(Typography.data)
+            }.font(Typography.data).lineLimit(1).fixedSize()
         }
     }
 

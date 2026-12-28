@@ -844,7 +844,7 @@ struct ChangesView: View {
 
     @ViewBuilder func counts(_ file: GitChange) -> some View {
         if file.isBinary {
-            Text("binary").font(Typography.caption).foregroundStyle(.secondary)
+            Text("binary").font(Typography.caption).foregroundStyle(.secondary).fixedSize()
         } else {
             HStack(spacing: Space.sm) {
                 Text(file.added.map { "+\($0)" } ?? "")
@@ -853,6 +853,8 @@ struct ChangesView: View {
                     .foregroundStyle(Theme.deletion)
             }
             .font(Typography.data.weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
             .contentTransition(.numericText())
             .motion(Motion.control, value: [file.added, file.removed])
         }
