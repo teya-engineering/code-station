@@ -39,13 +39,18 @@ package final class EngineServer {
     @ObservationIgnored private var stoppedServer: LANWebSocketServer?
     // Sockets that opened on the current address and have not yet sent its token.
     @ObservationIgnored private var pending: Set<UUID> = []
+    // Sockets that sent a token and are waiting for the gate to check it. A socket gets
+    // one try, so it cannot queue up guesses of its own.
+    @ObservationIgnored private var checking: Set<UUID> = []
+    @ObservationIgnored private let signIn: SignInGate
     // Bumped on every start and stop, so a start that finishes after a stop is let go.
     @ObservationIgnored private var generation = 0
     private let preferences: UserDefaults
 
     package init(store: ProjectStore, runner: SessionRunner, engine: SessionEngine,
-         preferences: UserDefaults = .standard) {
+         preferences: UserDefaults = .standard, signIn: SignInGate = SignInGate()) {
         self.preferences = preferences
+        self.signIn = signIn
         clients = EngineClients(store: store, runner: runner, engine: engine, opensShells: true) { [weak self] text, connectionID in
             self?.server?.send(text, to: connectionID)
         }
@@ -113,6 +118,8 @@ package final class EngineServer {
         generation += 1
         clients.removeAll()
         pending.removeAll()
+        checking.removeAll()
+        signIn.clear()
         if let server {
             server.stop()
             stoppedServer = server
@@ -140,9 +147,15 @@ package final class EngineServer {
         return nil
     }
 
+    // An address that is not in use goes through the gate like a wrong token, so it costs
+    // a guesser the same wait.
     private func opened(_ connectionID: UUID, socketID: String) {
         guard let address, socketID == address.socketID.uuidString else {
-            refuse(connectionID, "This address is not in use. Copy the current one from where the engine runs.")
+            let taken = signIn.submit { [weak self] in
+                self?.refuse(connectionID, "This address is not in use. Copy the current one from where the engine runs.")
+                return false
+            }
+            if !taken { turnAwayBusy(connectionID) }
             return
         }
         pending.insert(connectionID)
@@ -159,26 +172,49 @@ package final class EngineServer {
         }
 
         // Until it has proved itself, a client has one short thing to say.
-        guard pending.contains(connectionID),
-              message.utf8.count <= EngineToken.unprovenMessageLimit,
-              let command = Self.decode(message),
+        guard pending.remove(connectionID) != nil,
+              message.utf8.count <= EngineToken.unprovenMessageLimit else {
+            refuse(connectionID, "That token is not valid. Copy the current one from where the engine runs.")
+            return
+        }
+        checking.insert(connectionID)
+        let taken = signIn.submit { [weak self] in
+            self?.check(message, from: connectionID) ?? false
+        }
+        if !taken {
+            checking.remove(connectionID)
+            turnAwayBusy(connectionID)
+        }
+    }
+
+    // Runs when the gate gets to this socket, which may have closed or seen the address
+    // change while it waited.
+    private func check(_ message: String, from connectionID: UUID) -> Bool {
+        guard checking.remove(connectionID) != nil else { return false }
+        guard let command = Self.decode(message),
               command.type == .authenticate, command.version == 1,
               let address, let token = command.secret,
               EngineToken.matches(token, address.token) else {
             refuse(connectionID, "That token is not valid. Copy the current one from where the engine runs.")
-            return
+            return false
         }
-        pending.remove(connectionID)
         clients.admit(connectionID)
+        return true
     }
 
     private func closed(_ connectionID: UUID) {
         pending.remove(connectionID)
+        checking.remove(connectionID)
         clients.remove(connectionID)
     }
 
     private func refuse(_ connectionID: UUID, _ message: String) {
         server?.send(EngineClients.error(message, code: "notAuthorized"), to: connectionID)
+        server?.close(connectionID)
+    }
+
+    private func turnAwayBusy(_ connectionID: UUID) {
+        server?.send(EngineClients.error("The engine is busy. Try again in a moment."), to: connectionID)
         server?.close(connectionID)
     }
 

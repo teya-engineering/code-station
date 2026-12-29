@@ -86,6 +86,40 @@ struct MobilePairingTests {
         #expect(!controller.lastCodeEnded, "stopping by hand is not a code running out")
     }
 
+    @Test(.enabled(if: LANAddress.currentIPv4() != nil, "Requires a local network interface"))
+    func aWrongSecretHoldsUpTheNextPhone() async throws {
+        let scratch = ScratchDirectory(prefix: "mobile-guess")
+        let testPreferences = TestPreferences()
+        let store = ProjectStore(preferences: testPreferences.store, storeURL: scratch.path("projects.json"))
+        let runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
+        let controller = MobileAccessController(store: store, runner: runner, gitStats: GitStatsCache(),
+                                                signIn: SignInGate(penalty: .seconds(1)))
+        controller.setEnabled(true)
+        defer { controller.stop() }
+        let share = try await controller.startSharing()
+        let components = try #require(URLComponents(url: share.url, resolvingAgainstBaseURL: false))
+        let port = try #require(components.port)
+        let secret = try #require(components.fragment)
+        let address = URL(string: "ws://127.0.0.1:\(port)/socket/\(share.id)")!
+
+        let guesser = URLSession.shared.webSocketTask(with: address)
+        guesser.resume()
+        defer { guesser.cancel(with: .normalClosure, reason: nil) }
+        try await guesser.send(.string(#"{"type":"authenticate","version":1,"secret":"a-guess"}"#))
+        guard case .string(let refusal) = try await guesser.receive() else { Issue.record("no refusal"); return }
+        #expect(refusal.contains("pairingEnded"))
+
+        let clock = ContinuousClock()
+        let started = clock.now
+        let phone = URLSession.shared.webSocketTask(with: address)
+        phone.resume()
+        defer { phone.cancel(with: .normalClosure, reason: nil) }
+        try await phone.send(.string(#"{"type":"authenticate","version":1,"secret":"\#(secret)"}"#))
+
+        #expect(await waitUntil { controller.share?.isConnected == true })
+        #expect(clock.now - started >= .milliseconds(500), "the right secret waits out the wrong one's penalty")
+    }
+
     @Test func theDialogPhaseFollowsTheCode() {
         let url = URL(string: "http://192.168.1.24:52814/m/abcdefgh#secret")!
         let waiting = MobileShare(id: "abcdefgh", url: url)
