@@ -1353,7 +1353,10 @@
         contextRow.hidden = next === 'chat';
         renderFoot();
         if (changed && !quiet && next === 'changes' && authenticated) send({ type: 'readChanges' });
-        if (next === 'design') requestAnimationFrame(fitDesign);
+        if (next === 'design') {
+          loadDesign();
+          requestAnimationFrame(fitDesign);
+        }
       };
 
       // MARK: - Changes
@@ -1446,13 +1449,53 @@
         return screens.find(candidate => candidate.id === selectedDesignScreen) || screens[0];
       };
 
-      const renderDesign = () => {
+      // A design is a live page, and it can need more memory than a phone browser gives one
+      // tab. The browser then closes this page along with it. So the design loads only when
+      // its tab is looked at, and the page keeps a note of the design it is showing. A note
+      // still there when the page starts means that design closed the page, so it is held
+      // back until the person asks for it.
+      const designNoteKey = `${storageKey}-design`;
+      let heldDesign;
+      try { heldDesign = sessionStorage.getItem(designNoteKey) || undefined; } catch { /* private mode keeps no note */ }
+      let shownDesign;
+      const noteDesign = () => {
+        try {
+          if (shownDesign && !document.hidden) sessionStorage.setItem(designNoteKey, shownDesign);
+          else sessionStorage.removeItem(designNoteKey);
+        } catch { /* private mode keeps no note */ }
+      };
+
+      const loadDesign = () => {
         const chosen = selectedScreen();
-        selectedDesignScreen = chosen?.id;
+        const key = chosen && `${design.sessionID}/${chosen.id}/${design.revision}`;
+        if (!chosen || key === heldDesign) {
+          designFrame.removeAttribute('src');
+          shownDesign = undefined;
+        } else if (tab === 'design' && screen === 'session') {
+          const url = `${chosen.url}?revision=${encodeURIComponent(design.revision)}`;
+          if (designFrame.getAttribute('src') !== url) designFrame.src = url;
+          designFrame.title = `Design preview: ${chosen.title}`;
+          shownDesign = key;
+        } else if (shownDesign !== key) {
+          designFrame.removeAttribute('src');
+          shownDesign = undefined;
+        }
+        noteDesign();
+      };
+
+      const renderDesign = () => {
+        const picked = selectedScreen();
+        selectedDesignScreen = picked?.id;
+        const held = !!picked && `${design.sessionID}/${picked.id}/${design.revision}` === heldDesign;
+        const chosen = held ? undefined : picked;
         designCanvas.hidden = !chosen;
         const empty = find('design-empty');
         empty.hidden = !!chosen;
-        if (!chosen) {
+        loadDesign();
+        if (held) {
+          setDesignFull(false);
+          empty.innerHTML = '<div><b>This design closed the page</b>It may need more memory than your phone can give it. You can still see it on your Mac.</div><button class="pb quiet" type="button" data-act="load-design">Try it again</button>';
+        } else if (!chosen) {
           setDesignFull(false);
           const canStart = !!design?.canStartDesign && !design?.designState;
           empty.innerHTML = design?.designState === 'working'
@@ -1464,16 +1507,11 @@
                 : design?.kind === 'design'
                   ? '<div><b>No design yet</b>Your design shows up here. Say what to design in the chat.</div>'
                   : '<div><b>No design yet</b>This session has no design.</div>';
-          designFrame.removeAttribute('src');
-        } else {
-          const url = `${chosen.url}?revision=${encodeURIComponent(design.revision)}`;
-          if (designFrame.getAttribute('src') !== url) designFrame.src = url;
-          designFrame.title = `Design preview: ${chosen.title}`;
         }
         const screens = design?.screens || [];
         const shots = find('design-shots');
-        shots.hidden = !chosen && !design?.designSessionID;
-        shots.innerHTML = `${screens.length > 1 || chosen ? screens.map(candidate => `<button class="ph-pill" type="button" data-screen="${esc(candidate.id)}" aria-pressed="${candidate.id === chosen?.id}">${esc(candidate.title)}</button>`).join('') : ''}
+        shots.hidden = !picked && !design?.designSessionID;
+        shots.innerHTML = `${screens.length > 1 || picked ? screens.map(candidate => `<button class="ph-pill" type="button" data-screen="${esc(candidate.id)}" aria-pressed="${candidate.id === picked?.id}">${esc(candidate.title)}</button>`).join('') : ''}
           ${design?.hasConversation && conversation !== 'design' && chosen ? '<button class="ph-pill needs-mac" type="button" data-act="discuss">Discuss</button>' : ''}
           ${design?.designSessionID ? '<button class="ph-pill needs-mac" type="button" data-act="open-design">Open design</button>' : ''}
           ${chosen ? `<button class="ph-pill end" type="button" data-act="expand" aria-pressed="${designCanvas.classList.contains('full')}" aria-label="Show the design full screen">${ic('expand')}</button>` : ''}`;
@@ -1942,7 +1980,8 @@
           closeSheet(true);
           renderContext();
           toast('Build started. It shows up in your sessions.');
-        } else if (act === 'start-design') send({ type: 'startDesign' });
+        } else if (act === 'load-design') { heldDesign = undefined; renderDesign(); }
+        else if (act === 'start-design') send({ type: 'startDesign' });
         else if (act === 'discuss') send({ type: 'openConversation', conversation: 'design' });
         else if (act === 'main-chat') send({ type: 'openConversation', conversation: 'main' });
         else if (act === 'open-design') { if (design?.designSessionID) send({ type: 'openSession', sessionID: design.designSessionID, conversation: 'main' }); }
@@ -2076,7 +2115,10 @@
       // than waiting out the retry delay.
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && !authenticated && !pairingEnded && socket?.readyState !== WebSocket.CONNECTING) connect();
+        // A tab the phone drops while it sits in the background was not closed by the design.
+        noteDesign();
       });
+      window.addEventListener('pagehide', () => { shownDesign = undefined; noteDesign(); });
       new ResizeObserver(() => { find('list-pad').style.height = `${dock.offsetHeight - 8}px`; }).observe(dock);
       new ResizeObserver(fitDesign).observe(designCanvas);
       setInterval(() => {
