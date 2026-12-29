@@ -267,7 +267,7 @@ struct MobileAccessTests {
         let received = AsyncStream.makeStream(of: String.self)
         let opened = AsyncStream.makeStream(of: (LANWebSocketServer.ConnectionID, String).self)
         let server = LANWebSocketServer(page: Data(),
-                                        onOpen: { opened.continuation.yield(($0, $1)) },
+                                        onOpen: { connection, pairing, _ in opened.continuation.yield((connection, pairing)) },
                                         onMessage: { received.continuation.yield($1) },
                                         onClose: { _ in })
         let port = try await server.start()
@@ -298,8 +298,63 @@ struct MobileAccessTests {
         #expect(reply == "from the Mac")
     }
 
+    @Test func pairingSetsACookieTheScriptCannotReadAndTheSocketCarriesIt() async throws {
+        let opened = AsyncStream.makeStream(of: String?.self)
+        let server = LANWebSocketServer(page: Data(),
+                                        pair: { pairingID, secret in
+                                            pairingID == "abcd2345" && secret == "right" ? .paired(token: "device-1") : .refused
+                                        },
+                                        onOpen: { _, _, token in opened.continuation.yield(token) },
+                                        onMessage: { _, _ in }, onClose: { _ in })
+        let port = try await server.start()
+        defer { server.stop() }
+        let session = URLSession(configuration: .ephemeral)
+
+        func pair(_ secret: String) async throws -> HTTPURLResponse {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/m/abcd2345/pair")!)
+            request.httpMethod = "POST"
+            request.httpBody = Data(secret.utf8)
+            request.httpShouldHandleCookies = false
+            return try #require(try await session.data(for: request).1 as? HTTPURLResponse)
+        }
+
+        #expect(try await pair("wrong").statusCode == 403)
+        let paired = try await pair("right")
+        #expect(paired.statusCode == 204)
+        let cookie = try #require(paired.value(forHTTPHeaderField: "Set-Cookie"))
+        #expect(cookie.hasPrefix("\(LANWebSocketServer.deviceCookie)=device-1;"))
+        #expect(cookie.contains("Path=/socket/abcd2345"))
+        #expect(cookie.contains("HttpOnly"))
+        #expect(cookie.contains("SameSite=Strict"))
+
+        var request = URLRequest(url: URL(string: "ws://127.0.0.1:\(port)/socket/abcd2345")!)
+        request.setValue("other=1; \(LANWebSocketServer.deviceCookie)=device-1", forHTTPHeaderField: "Cookie")
+        let socket = session.webSocketTask(with: request)
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        var openings = opened.stream.makeAsyncIterator()
+        #expect(await openings.next() == "device-1")
+    }
+
+    // Another site open on the phone could otherwise open the socket and have the
+    // browser attach the phone's cookie.
+    @Test func refusesASocketOpenedByAnotherSite() async throws {
+        let server = LANWebSocketServer(page: Data(), onOpen: { _, _, _ in Issue.record("Opened") },
+                                        onMessage: { _, _ in }, onClose: { _ in })
+        let port = try await server.start()
+        defer { server.stop() }
+
+        var request = URLRequest(url: URL(string: "ws://127.0.0.1:\(port)/socket/abcd2345")!)
+        request.setValue("https://example.com", forHTTPHeaderField: "Origin")
+        let socket = URLSession.shared.webSocketTask(with: request)
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        await #expect(throws: (any Error).self) { try await socket.receive() }
+        #expect((socket.response as? HTTPURLResponse)?.statusCode == 404)
+    }
+
     @Test func refusesASocketThatDoesNotNameAPairing() async throws {
-        let server = LANWebSocketServer(page: Data(), onOpen: { _, _ in Issue.record("Opened") },
+        let server = LANWebSocketServer(page: Data(), onOpen: { _, _, _ in Issue.record("Opened") },
                                         onMessage: { _, _ in }, onClose: { _ in })
         let port = try await server.start()
         defer { server.stop() }
@@ -515,7 +570,7 @@ struct MobileAccessTests {
     @Test func servesTheMobilePageOnTheLocalListener() async throws {
         let expected = Data("<html>mobile</html>".utf8)
         let server = LANWebSocketServer(page: expected,
-                                        onOpen: { _, _ in },
+                                        onOpen: { _, _, _ in },
                                         onMessage: { _, _ in },
                                         onClose: { _ in })
         let port = try await server.start()

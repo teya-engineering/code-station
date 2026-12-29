@@ -23,6 +23,13 @@ package struct LANResource: Sendable {
     }
 }
 
+// What the phone hears back when it trades the secret from its code for a device token.
+package enum PairingAnswer: Sendable {
+    case paired(token: String)
+    case refused
+    case busy
+}
+
 // A way in for clients outside the app, on one port: a page, its assets and design
 // previews over plain HTTP, and the session itself over a WebSocket. The phone's listener
 // is open to the local network. The engine socket listens on loopback only and serves no
@@ -45,19 +52,22 @@ package final class LANWebSocketServer: Sendable {
     private let host: String
     private let page: Data?
     private let resource: @Sendable (String) async -> LANResource?
-    private let onOpen: @Sendable (ConnectionID, String) -> Void
+    private let pair: (@Sendable (_ pairingID: String, _ secret: String) async -> PairingAnswer)?
+    private let onOpen: @Sendable (_ connectionID: ConnectionID, _ pairingID: String, _ deviceToken: String?) -> Void
     private let onMessage: @Sendable (ConnectionID, String) -> Void
     private let onClose: @Sendable (ConnectionID) -> Void
     private let state = Mutex(State())
 
     package init(host: String = "0.0.0.0", page: Data?,
          resource: @escaping @Sendable (String) async -> LANResource? = { _ in nil },
-         onOpen: @escaping @Sendable (ConnectionID, String) -> Void,
+         pair: (@Sendable (String, String) async -> PairingAnswer)? = nil,
+         onOpen: @escaping @Sendable (ConnectionID, String, String?) -> Void,
          onMessage: @escaping @Sendable (ConnectionID, String) -> Void,
          onClose: @escaping @Sendable (ConnectionID) -> Void) {
         self.host = host
         self.page = page
         self.resource = resource
+        self.pair = pair
         self.onOpen = onOpen
         self.onMessage = onMessage
         self.onClose = onClose
@@ -163,7 +173,8 @@ package final class LANWebSocketServer: Sendable {
         let upgrader = NIOWebSocketServerUpgrader(
             maxFrameSize: Self.maximumMessageSize,
             shouldUpgrade: { channel, head in
-                channel.eventLoop.makeSucceededFuture(Self.pairingID(in: head.uri) == nil ? nil : HTTPHeaders())
+                let allowed = Self.pairingID(in: head.uri) != nil && Self.comesFromThisServer(head)
+                return channel.eventLoop.makeSucceededFuture(allowed ? HTTPHeaders() : nil)
             },
             upgradePipelineHandler: { [weak self] channel, head in
                 let server = self
@@ -175,7 +186,8 @@ package final class LANWebSocketServer: Sendable {
                         minNonFinalFragmentSize: 0,
                         maxAccumulatedFrameCount: 1_000,
                         maxAccumulatedFrameSize: Self.maximumMessageSize))
-                    try channel.pipeline.syncOperations.addHandler(SocketHandler(server: server, pairingID: pairingID))
+                    try channel.pipeline.syncOperations.addHandler(SocketHandler(
+                        server: server, pairingID: pairingID, deviceToken: Self.deviceToken(in: head)))
                 }
             })
         try channel.pipeline.syncOperations.configureHTTPServerPipeline(
@@ -183,6 +195,33 @@ package final class LANWebSocketServer: Sendable {
                 context.pipeline.removeHandler(name: PageHandler.name, promise: nil)
             }))
         try channel.pipeline.syncOperations.addHandler(PageHandler(server: self), name: PageHandler.name)
+    }
+
+    // A browser always says which page opened a socket. One opened by another site would
+    // carry the phone's cookie along with it, so only this server's own page gets in.
+    // Clients that are not browsers send no origin and bring their own proof.
+    private static func comesFromThisServer(_ head: HTTPRequestHead) -> Bool {
+        guard let origin = head.headers.first(name: "Origin") else { return true }
+        guard let host = head.headers.first(name: "Host") else { return false }
+        return origin == "http://\(host)" || origin == "https://\(host)"
+    }
+
+    // The cookie that proves a paired phone. It is only ever sent to its own code's socket,
+    // and the page's script cannot read it.
+    package static let deviceCookie = "station-device"
+
+    // A month is only how long the phone keeps it. The Mac forgets the token as soon as
+    // its code ends, which is what really decides how long it works.
+    private static func deviceCookieHeader(token: String, pairingID: String) -> String {
+        "\(deviceCookie)=\(token); Path=/socket/\(pairingID); Max-Age=2592000; HttpOnly; SameSite=Strict"
+    }
+
+    private static func deviceToken(in head: HTTPRequestHead) -> String? {
+        head.headers["Cookie"]
+            .flatMap { $0.split(separator: ";") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.hasPrefix("\(deviceCookie)=") }
+            .map { String($0.dropFirst(deviceCookie.count + 1)) }
     }
 
     private static func pairingID(in target: String) -> String? {
@@ -194,7 +233,7 @@ package final class LANWebSocketServer: Sendable {
         return short || UUID(uuidString: pairingID) != nil ? pairingID : nil
     }
 
-    private func opened(_ connectionID: ConnectionID, socket: Channel, pairingID: String) {
+    private func opened(_ connectionID: ConnectionID, socket: Channel, pairingID: String, deviceToken: String?) {
         let kept = state.withLock { state in
             guard !state.stopped else { return false }
             state.sockets[connectionID] = socket
@@ -204,7 +243,7 @@ package final class LANWebSocketServer: Sendable {
             socket.close(promise: nil)
             return
         }
-        onOpen(connectionID, pairingID)
+        onOpen(connectionID, pairingID, deviceToken)
     }
 
     private func received(_ text: String, from connectionID: ConnectionID) {
@@ -218,8 +257,26 @@ package final class LANWebSocketServer: Sendable {
 
     // MARK: - Pages
 
-    private func answer(_ head: HTTPRequestHead, on channel: Channel) {
+    private func answer(_ head: HTTPRequestHead, body: Data, on channel: Channel) {
         let path = LocalHTTP.path(in: head.uri)
+        if head.method == .POST, let pair, let pairingID = Self.pairingID(toPair: path) {
+            guard Self.comesFromThisServer(head), let secret = String(data: body, encoding: .utf8) else {
+                reply(on: channel, status: .forbidden, body: Data("pairingEnded".utf8))
+                return
+            }
+            Task {
+                switch await pair(pairingID, secret) {
+                case .paired(let token):
+                    reply(on: channel, status: .noContent, body: Data(),
+                          extraHeaders: [("Set-Cookie", Self.deviceCookieHeader(token: token, pairingID: pairingID))])
+                case .refused:
+                    reply(on: channel, status: .forbidden, body: Data("pairingEnded".utf8))
+                case .busy:
+                    reply(on: channel, status: .serviceUnavailable, body: Data("busy".utf8))
+                }
+            }
+            return
+        }
         guard head.method == .GET else {
             reply(on: channel, status: .notFound, body: Data("Not found".utf8))
             return
@@ -239,21 +296,29 @@ package final class LANWebSocketServer: Sendable {
         }
     }
 
+    // `/m/<pairing id>/pair`, where the page trades the secret from its code for a cookie.
+    private static func pairingID(toPair path: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count == 3, parts[0] == "m", parts[2] == "pair" else { return nil }
+        return pairingID(in: "/socket/\(parts[1])")
+    }
+
     private func reply(on channel: Channel, status: HTTPResponseStatus, body: Data,
-                       contentType: String = "text/plain; charset=utf-8", design: Bool = false) {
+                       contentType: String = "text/plain; charset=utf-8", design: Bool = false,
+                       extraHeaders: [(String, String)] = []) {
         let policy = design
             ? "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; "
                 + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
                 + "frame-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'"
             : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                + "connect-src ws: wss:; frame-src 'self'; base-uri 'none'; object-src 'none'"
+                + "connect-src 'self' ws: wss:; frame-src 'self'; base-uri 'none'; object-src 'none'"
         LocalHTTP.reply(on: channel, status: status, headers: [
             ("Content-Type", contentType),
             ("Cache-Control", "no-store"),
             ("Content-Security-Policy", policy),
             ("Referrer-Policy", "no-referrer"),
             ("X-Content-Type-Options", "nosniff"),
-        ], body: body)
+        ] + extraHeaders, body: body)
     }
 
     // Removable, since the upgrade to a socket takes it out of the pipeline.
@@ -263,21 +328,38 @@ package final class LANWebSocketServer: Sendable {
 
         private weak var server: LANWebSocketServer?
         private var head: HTTPRequestHead?
+        private var body = Data()
+        private var tooLong = false
 
         package init(server: LANWebSocketServer) {
             self.server = server
         }
 
+        // Only the pairing request has a body, and it holds one short secret, so anything
+        // longer is turned away unread.
         package func channelRead(context: ChannelHandlerContext, data: NIOAny) {
             switch unwrapInboundIn(data) {
             case .head(let head):
                 self.head = head
-            case .body:
-                break
+                body = Data()
+                tooLong = false
+            case .body(var buffer):
+                guard !tooLong else { return }
+                if body.count + buffer.readableBytes > EngineToken.unprovenMessageLimit {
+                    tooLong = true
+                    body = Data()
+                } else if let bytes = buffer.readBytes(length: buffer.readableBytes) {
+                    body.append(contentsOf: bytes)
+                }
             case .end:
                 guard let head else { return }
                 self.head = nil
-                server?.answer(head, on: context.channel)
+                if tooLong {
+                    LocalHTTP.reply(on: context.channel, status: .payloadTooLarge)
+                } else {
+                    server?.answer(head, body: body, on: context.channel)
+                }
+                body = Data()
             }
         }
     }
@@ -289,15 +371,17 @@ package final class LANWebSocketServer: Sendable {
 
         private let connectionID = ConnectionID()
         private let pairingID: String
+        private let deviceToken: String?
         private weak var server: LANWebSocketServer?
 
-        package init(server: LANWebSocketServer, pairingID: String) {
+        package init(server: LANWebSocketServer, pairingID: String, deviceToken: String?) {
             self.server = server
             self.pairingID = pairingID
+            self.deviceToken = deviceToken
         }
 
         package func handlerAdded(context: ChannelHandlerContext) {
-            server?.opened(connectionID, socket: context.channel, pairingID: pairingID)
+            server?.opened(connectionID, socket: context.channel, pairingID: pairingID, deviceToken: deviceToken)
         }
 
         package func channelRead(context: ChannelHandlerContext, data: NIOAny) {

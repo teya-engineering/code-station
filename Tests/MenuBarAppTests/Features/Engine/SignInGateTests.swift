@@ -9,7 +9,7 @@ struct SignInGateTests {
         var checked = 0
 
         for _ in 0..<3 {
-            #expect(gate.submit { checked += 1; return true })
+            #expect(gate.submit { checked += 1; return .right })
         }
 
         #expect(checked == 3)
@@ -20,9 +20,9 @@ struct SignInGateTests {
         var checkedAt: [ContinuousClock.Instant] = []
         let clock = ContinuousClock()
 
-        _ = gate.submit { checkedAt.append(clock.now); return false }
-        _ = gate.submit { checkedAt.append(clock.now); return false }
-        _ = gate.submit { checkedAt.append(clock.now); return true }
+        _ = gate.submit { checkedAt.append(clock.now); return .wrong }
+        _ = gate.submit { checkedAt.append(clock.now); return .wrong }
+        _ = gate.submit { checkedAt.append(clock.now); return .right }
         #expect(checkedAt.count == 1, "the second waits for the first one's penalty")
 
         try #require(await waitUntil { checkedAt.count == 3 })
@@ -30,16 +30,26 @@ struct SignInGateTests {
         #expect(checkedAt[2] - checkedAt[1] >= .milliseconds(300))
     }
 
+    @Test func anAttemptThatWentAwayCostsNoWait() {
+        let gate = SignInGate(penalty: .seconds(60))
+        var checked = 0
+
+        _ = gate.submit { .gone }
+        _ = gate.submit { checked += 1; return .right }
+
+        #expect(checked == 1)
+    }
+
     @Test func aFullQueueTurnsAttemptsAwayUnchecked() async {
         let gate = SignInGate(penalty: .seconds(60))
         var checked = 0
 
-        _ = gate.submit { checked += 1; return false }
+        _ = gate.submit { checked += 1; return .wrong }
         for _ in 0..<SignInGate.queueLimit {
-            #expect(gate.submit { checked += 1; return true })
+            #expect(gate.submit { checked += 1; return .right })
         }
 
-        #expect(!gate.submit { checked += 1; return true })
+        #expect(!gate.submit { checked += 1; return .right })
         #expect(checked == 1)
     }
 }

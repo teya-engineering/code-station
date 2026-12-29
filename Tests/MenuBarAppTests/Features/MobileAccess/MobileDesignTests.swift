@@ -97,7 +97,7 @@ struct MobileDesignTests {
         let server = LANWebSocketServer(page: Data(), resource: { path in
             guard path == "/design/capability/index.html" else { return nil }
             return LANResource(data: Data("<button>Preview</button>".utf8), contentType: "text/html")
-        }, onOpen: { _, _ in }, onMessage: { _, _ in }, onClose: { _ in })
+        }, onOpen: { _, _, _ in }, onMessage: { _, _ in }, onClose: { _ in })
         let port = try await server.start()
         defer { server.stop() }
         let root = "http://127.0.0.1:\(port)"
@@ -148,15 +148,14 @@ struct MobileDesignPairingTests {
         let share = try await controller.startSharing()
         let components = try #require(URLComponents(url: share.url, resolvingAgainstBaseURL: false))
         let port = try #require(components.port)
-        let secret = try #require(components.fragment?.split(separator: "=").last.map(String.init))
-        let socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)/socket/\(share.id)")!)
-        socket.resume()
+        let secret = try #require(components.fragment)
+        let token = try #require(try await PhoneSignIn.pair(port: port, id: share.id, secret: secret).token)
+        let socket = PhoneSignIn.socket(port: port, id: share.id, token: token)
         let deadline = Task {
             try await Task.sleep(for: .seconds(10))
             socket.cancel(with: .goingAway, reason: nil)
         }
         defer { deadline.cancel(); socket.cancel(with: .normalClosure, reason: nil) }
-        try await socket.send(.string(#"{"type":"authenticate","version":1,"secret":"\#(secret)"}"#))
         let list = try await receive("directory", from: socket)
         let projects = list["projects"] as? [[String: Any]] ?? []
         let listed = Set(projects.flatMap { $0["sessions"] as? [[String: Any]] ?? [] }

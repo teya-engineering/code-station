@@ -92,7 +92,11 @@ extension LANServerFailure {
 package final class MobileAccessController {
     private struct Pairing {
         package var share: MobileShare
+        // Only ever traded for a device token, never accepted on the socket itself.
         package let secret: String
+        // What the phone that paired last holds in its cookie. Pairing again hands out a
+        // new one, so only the newest phone on a code can come back.
+        package var deviceToken: String?
         // Where the phone had got to when it last dropped, so a reconnect lands back on
         // the session it was reading rather than at the top of the list.
         package var position: EngineClients.Position?
@@ -103,10 +107,7 @@ package final class MobileAccessController {
     private var server: LANWebSocketServer?
     private var port: UInt16?
     private var pairing: Pairing?
-    // Sockets that opened on the current code and have not yet sent its secret.
-    private var pendingConnections: Set<UUID> = []
-    // Sockets that sent a secret and are waiting for the gate to check it. A socket gets
-    // one try, so it cannot queue up guesses of its own.
+    // Sockets waiting for the gate to check their cookie.
     private var checkingConnections: Set<UUID> = []
     @ObservationIgnored private let signIn: SignInGate
     // Once a phone has proved itself, it is one of the engine's clients like any other.
@@ -208,18 +209,14 @@ package final class MobileAccessController {
         expiryTask = nil
         expiresAt = nil
         pairing = nil
-        pendingConnections.removeAll()
         checkingConnections.removeAll()
-        signIn.clear()
         for connectionID in clients.connections { drop(connectionID) }
         stopServer()
     }
 
     package func stop() {
         for connectionID in clients.connections { drop(connectionID) }
-        pendingConnections.removeAll()
         checkingConnections.removeAll()
-        signIn.clear()
         pairing = nil
         expiryTask?.cancel()
         expiryTask = nil
@@ -229,11 +226,9 @@ package final class MobileAccessController {
 
     // Forgets a phone and lets go of whatever it was holding. The socket closing comes
     // back as `closed`, which finds nothing left to do.
-    private func drop(_ connectionID: UUID) {
+    private func drop(_ connectionID: UUID, saying message: String = "Sharing ended. Scan a fresh QR code on your Mac.") {
         guard forget(connectionID) != nil else { return }
-        server?.send(EngineClients.error("Sharing ended. Scan a fresh QR code on your Mac.", code: "pairingEnded"),
-                     to: connectionID)
-        server?.close(connectionID)
+        refuse(connectionID, message)
     }
 
     // Lets go of everything kept for one phone, and says where it was so the caller can
@@ -251,8 +246,11 @@ package final class MobileAccessController {
             resource: { [weak self] path in
                 await self?.resource(path)
             },
-            onOpen: { [weak self] connectionID, pairingID in
-                Task { @MainActor in self?.opened(connectionID, pairingID: pairingID) }
+            pair: { [weak self] pairingID, secret in
+                await self?.pairPhone(pairingID, secret: secret) ?? .refused
+            },
+            onOpen: { [weak self] connectionID, pairingID, deviceToken in
+                Task { @MainActor in self?.opened(connectionID, pairingID: pairingID, deviceToken: deviceToken) }
             },
             onMessage: { [weak self] connectionID, message in
                 Task { @MainActor in self?.received(message, from: connectionID) }
@@ -272,52 +270,36 @@ package final class MobileAccessController {
         port = nil
     }
 
-    // A code that is not out goes through the gate like a wrong secret, so the short code
-    // in the link cannot be guessed any faster than the secret.
-    private func opened(_ connectionID: UUID, pairingID: String) {
-        guard pairingID == pairing?.share.id else {
+    // The page trades the secret from the code for a token of its own, which comes back
+    // as a cookie the page's script cannot read. A wrong code or secret costs a guesser
+    // the gate's wait. The secret stays good while the code lasts, so a second phone can
+    // still take the code over.
+    private func pairPhone(_ pairingID: String, secret: String) async -> PairingAnswer {
+        await withCheckedContinuation { continuation in
             let taken = signIn.submit { [weak self] in
-                self?.refuse(connectionID, "This QR code has expired or was revoked. Scan a fresh code on your Mac.")
-                return false
+                guard let self else {
+                    continuation.resume(returning: .refused)
+                    return .gone
+                }
+                guard var pairing, pairingID == pairing.share.id,
+                      EngineToken.matches(secret, pairing.secret) else {
+                    continuation.resume(returning: .refused)
+                    return .wrong
+                }
+                let token = EngineToken.make()
+                pairing.deviceToken = token
+                self.pairing = pairing
+                continuation.resume(returning: .paired(token: token))
+                return .right
             }
-            if !taken { turnAwayBusy(connectionID) }
-            return
-        }
-        pendingConnections.insert(connectionID)
-    }
-
-    private func received(_ message: String, from connectionID: UUID) {
-        let admitted = clients.isAdmitted(connectionID)
-        // A phone that has not proved itself has one short thing to say. Anything else
-        // is turned away unread, so a stranger on the network cannot make the app decode
-        // megabytes on the main actor.
-        if !admitted {
-            guard pendingConnections.contains(connectionID),
-                  message.utf8.count <= EngineToken.unprovenMessageLimit else {
-                refuse(connectionID, "This QR code is not valid. Scan a fresh code on your Mac.")
-                return
-            }
-        }
-
-        guard let data = message.data(using: .utf8),
-              let command = try? JSONDecoder().decode(RemoteCommand.self, from: data) else {
-            server?.send(EngineClients.error("The phone sent a message Code Station could not read."),
-                         to: connectionID)
-            return
-        }
-
-        if admitted {
-            clients.handle(command, from: connectionID)
-        } else {
-            authenticate(command, connectionID: connectionID)
+            if !taken { continuation.resume(returning: .busy) }
         }
     }
 
-    private func authenticate(_ command: RemoteCommand, connectionID: UUID) {
-        pendingConnections.remove(connectionID)
+    private func opened(_ connectionID: UUID, pairingID: String, deviceToken: String?) {
         checkingConnections.insert(connectionID)
         let taken = signIn.submit { [weak self] in
-            self?.check(command, connectionID: connectionID) ?? false
+            self?.admit(connectionID, pairingID: pairingID, deviceToken: deviceToken) ?? .gone
         }
         if !taken {
             checkingConnections.remove(connectionID)
@@ -325,24 +307,43 @@ package final class MobileAccessController {
         }
     }
 
+    private func received(_ message: String, from connectionID: UUID) {
+        // A phone is let in by its cookie before it says anything, so a message from one
+        // that is not in yet is turned away unread. A stranger on the network cannot make
+        // the app decode megabytes on the main actor.
+        guard clients.isAdmitted(connectionID) else {
+            checkingConnections.remove(connectionID)
+            refuse(connectionID, "This phone is not paired. Scan the code on your Mac.")
+            return
+        }
+        guard let data = message.data(using: .utf8),
+              let command = try? JSONDecoder().decode(RemoteCommand.self, from: data) else {
+            server?.send(EngineClients.error("The phone sent a message Code Station could not read."),
+                         to: connectionID)
+            return
+        }
+        clients.handle(command, from: connectionID)
+    }
+
     // Runs when the gate gets to this socket, which may have closed or seen its code end
     // while it waited.
-    private func check(_ command: RemoteCommand, connectionID: UUID) -> Bool {
-        guard checkingConnections.remove(connectionID) != nil else { return false }
-        guard command.type == .authenticate,
-              command.version == 1,
-              var pairing,
-              let secret = command.secret,
-              EngineToken.matches(secret, pairing.secret) else {
-            refuse(connectionID, "This QR code is not valid. Scan a fresh code on your Mac.")
-            return false
+    private func admit(_ connectionID: UUID, pairingID: String, deviceToken: String?) -> SignInGate.Outcome {
+        guard checkingConnections.remove(connectionID) != nil else { return .gone }
+        guard var pairing, pairingID == pairing.share.id else {
+            refuse(connectionID, "This QR code has expired or was revoked. Scan a fresh code on your Mac.")
+            return .wrong
+        }
+        guard let deviceToken, let expected = pairing.deviceToken,
+              EngineToken.matches(deviceToken, expected) else {
+            refuse(connectionID, "This phone is not paired. Scan the code on your Mac.")
+            return .wrong
         }
 
-        // One code, one phone: a second scan takes the code over rather than doubling it,
-        // and carries on from where the first phone was.
+        // One code, one phone: a second phone takes the code over rather than doubling
+        // it, and carries on from where the first phone was.
         if let previous = pairing.share.connectionID, previous != connectionID {
             pairing.position = clients.position(of: previous) ?? pairing.position
-            drop(previous)
+            drop(previous, saying: "This code was opened on another phone. Scan it again to come back here.")
         }
         pairing.share.connectionID = connectionID
         pairing.share.connectedAt = Date()
@@ -352,7 +353,7 @@ package final class MobileAccessController {
         expiresAt = nil
         designTokens[connectionID] = UUID().uuidString
         clients.admit(connectionID, at: pairing.position)
-        return true
+        return .right
     }
 
     private func refuse(_ connectionID: UUID, _ message: String) {
@@ -367,7 +368,6 @@ package final class MobileAccessController {
     }
 
     private func closed(_ connectionID: UUID) {
-        pendingConnections.remove(connectionID)
         checkingConnections.remove(connectionID)
         guard let position = forget(connectionID) else { return }
         if var pairing, pairing.share.connectionID == connectionID {

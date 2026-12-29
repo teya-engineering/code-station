@@ -1,16 +1,15 @@
     (() => {
       // The link is /m/<pairing id>#<secret>. Older links put the secret in the hash as
-      // secret=<secret>, under /mobile/<id>. The secret is held for this tab only, so a
-      // reload keeps working but the page never writes it anywhere that outlives the tab.
+      // secret=<secret>, under /mobile/<id>. The page trades the secret once for a cookie
+      // the Mac sets and the page's script cannot read, and the socket carries that cookie
+      // from then on. So the secret is only ever held in memory until that trade, and a
+      // reload or a reopened tab still gets back in.
       const pairingID = location.pathname.split('/').filter(Boolean).pop();
       const hash = location.hash.slice(1);
-      const scannedSecret = hash.includes('secret=') ? new URLSearchParams(hash).get('secret')
+      let pairingSecret = hash.includes('secret=') ? new URLSearchParams(hash).get('secret')
         : hash ? decodeURIComponent(hash) : null;
-      const storageKey = `code-station-pairing-${pairingID}`;
-      const stored = () => { try { return sessionStorage.getItem(storageKey); } catch { return null; } };
-      if (scannedSecret) { try { sessionStorage.setItem(storageKey, scannedSecret); } catch { /* private mode keeps it in memory only */ } }
-      const secret = scannedSecret || stored();
       if (location.hash) history.replaceState(history.state, '', location.pathname);
+      try { sessionStorage.removeItem(`code-station-pairing-${pairingID}`); } catch { /* nothing was kept */ }
 
       const ICONS = {
         chevLeft: '<path d="M15 5l-7 7 7 7"/>',
@@ -1800,13 +1799,40 @@
 
       // MARK: - Connecting
 
+      // Answers paired, ended or retry. A Mac that cannot be reached, or one busy with
+      // other attempts, is tried again with the secret still in memory.
+      const pair = async () => {
+        try {
+          const response = await fetch(`/m/${encodeURIComponent(pairingID)}/pair`, {
+            method: 'POST', body: pairingSecret, cache: 'no-store', credentials: 'same-origin',
+          });
+          if (response.ok) return 'paired';
+          return response.status === 403 ? 'ended' : 'retry';
+        } catch { return 'retry'; }
+      };
+
+      let pairing = false;
       const connect = () => {
         clearTimeout(reconnectTimer);
         clearTimeout(authenticationTimer);
-        if (pairingEnded) return;
-        if (!secret) {
-          pairingEnded = true;
-          setLink('ended');
+        if (pairingEnded || pairing) return;
+        if (pairingSecret) {
+          pairing = true;
+          pair().then(answer => {
+            pairing = false;
+            if (answer === 'paired') {
+              pairingSecret = null;
+              connect();
+            } else if (answer === 'ended') {
+              pairingSecret = null;
+              pairingEnded = true;
+              setLink('ended');
+            } else {
+              failedAttempts += 1;
+              setLink(everLive ? (failedAttempts >= unreachableAfter ? 'unreachable' : 'dropped') : 'connecting');
+              reconnectTimer = setTimeout(connect, 1500);
+            }
+          });
           return;
         }
         const previous = socket;
@@ -1818,10 +1844,9 @@
         socket = connection;
         authenticationTimer = setTimeout(() => connection.close(), 10000);
         let reached = false;
-        connection.addEventListener('open', () => {
-          reached = true;
-          connection.send(JSON.stringify({ type: 'authenticate', version: 1, secret }));
-        });
+        // The cookie rides on the handshake, so there is nothing to send until the Mac
+        // answers with the list.
+        connection.addEventListener('open', () => { reached = true; });
         connection.addEventListener('message', event => {
           if (socket !== connection) return;
           let payload;

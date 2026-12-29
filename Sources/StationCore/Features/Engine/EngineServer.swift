@@ -119,7 +119,6 @@ package final class EngineServer {
         clients.removeAll()
         pending.removeAll()
         checking.removeAll()
-        signIn.clear()
         if let server {
             server.stop()
             stoppedServer = server
@@ -131,7 +130,7 @@ package final class EngineServer {
     private func makeServer() -> LANWebSocketServer {
         LANWebSocketServer(
             host: "127.0.0.1", page: nil,
-            onOpen: { [weak self] connectionID, socketID in
+            onOpen: { [weak self] connectionID, socketID, _ in
                 Task { @MainActor in self?.opened(connectionID, socketID: socketID) }
             },
             onMessage: { [weak self] connectionID, message in
@@ -152,8 +151,9 @@ package final class EngineServer {
     private func opened(_ connectionID: UUID, socketID: String) {
         guard let address, socketID == address.socketID.uuidString else {
             let taken = signIn.submit { [weak self] in
-                self?.refuse(connectionID, "This address is not in use. Copy the current one from where the engine runs.")
-                return false
+                guard let self else { return .gone }
+                refuse(connectionID, "This address is not in use. Copy the current one from where the engine runs.")
+                return .wrong
             }
             if !taken { turnAwayBusy(connectionID) }
             return
@@ -179,7 +179,7 @@ package final class EngineServer {
         }
         checking.insert(connectionID)
         let taken = signIn.submit { [weak self] in
-            self?.check(message, from: connectionID) ?? false
+            self?.check(message, from: connectionID) ?? .gone
         }
         if !taken {
             checking.remove(connectionID)
@@ -189,17 +189,17 @@ package final class EngineServer {
 
     // Runs when the gate gets to this socket, which may have closed or seen the address
     // change while it waited.
-    private func check(_ message: String, from connectionID: UUID) -> Bool {
-        guard checking.remove(connectionID) != nil else { return false }
+    private func check(_ message: String, from connectionID: UUID) -> SignInGate.Outcome {
+        guard checking.remove(connectionID) != nil else { return .gone }
         guard let command = Self.decode(message),
               command.type == .authenticate, command.version == 1,
               let address, let token = command.secret,
               EngineToken.matches(token, address.token) else {
             refuse(connectionID, "That token is not valid. Copy the current one from where the engine runs.")
-            return false
+            return .wrong
         }
         clients.admit(connectionID)
-        return true
+        return .right
     }
 
     private func closed(_ connectionID: UUID) {

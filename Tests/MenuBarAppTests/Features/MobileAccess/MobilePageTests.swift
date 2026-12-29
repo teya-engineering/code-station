@@ -6,7 +6,7 @@ import Testing
 struct MobilePageTests {
     @Test func servesBundledAssetsWithTheRightTypesAndPolicy() async throws {
         let server = LANWebSocketServer(page: MobilePage.data, resource: { MobilePage.resource($0) },
-                                        onOpen: { _, _ in }, onMessage: { _, _ in }, onClose: { _ in })
+                                        onOpen: { _, _, _ in }, onMessage: { _, _ in }, onClose: { _ in })
         let port = try await server.start()
         defer { server.stop() }
         let root = "http://127.0.0.1:\(port)"

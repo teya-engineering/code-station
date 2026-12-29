@@ -99,9 +99,8 @@ struct MobilePairingTests {
         let port = try #require(components.port)
         let secret = try #require(components.fragment)
 
-        let socket = URLSession.shared.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)/socket/\(share.id)")!)
-        socket.resume()
-        try await socket.send(.string(#"{"type":"authenticate","version":1,"secret":"\#(secret)"}"#))
+        let token = try #require(try await PhoneSignIn.pair(port: port, id: share.id, secret: secret).token)
+        let socket = PhoneSignIn.socket(port: port, id: share.id, token: token)
         #expect(await waitUntil { controller.share?.isConnected == true })
         #expect(controller.expiresAt == nil, "a phone that is on the code is never cut off")
         #expect(controller.share?.connectedAt != nil)
@@ -123,35 +122,71 @@ struct MobilePairingTests {
     @Test(.enabled(if: LANAddress.currentIPv4() != nil, "Requires a local network interface"))
     func aWrongSecretHoldsUpTheNextPhone() async throws {
         let scratch = ScratchDirectory(prefix: "mobile-guess")
+        let (controller, share, port, secret) = try await Self.sharing(in: scratch)
+        defer { controller.stop() }
+
+        #expect(try await PhoneSignIn.pair(port: port, id: share.id, secret: "a-guess").status == 403)
+
+        let clock = ContinuousClock()
+        let started = clock.now
+        let paired = try await PhoneSignIn.pair(port: port, id: share.id, secret: secret)
+        #expect(paired.status == 204)
+        #expect(clock.now - started >= .milliseconds(500), "the right secret waits out the wrong one's penalty")
+    }
+
+    // The tab keeps nothing but a cookie the Mac set, so a reload or a reopened tab gets
+    // back in without the secret. Only the newest phone on a code can come back.
+    @Test(.enabled(if: LANAddress.currentIPv4() != nil, "Requires a local network interface"))
+    func theCookieLetsAPhoneBackInUntilAnotherPhoneTakesTheCode() async throws {
+        let scratch = ScratchDirectory(prefix: "mobile-cookie")
+        let (controller, share, port, secret) = try await Self.sharing(in: scratch)
+        defer { controller.stop() }
+
+        let first = try #require(try await PhoneSignIn.pair(port: port, id: share.id, secret: secret).token)
+        let tab = PhoneSignIn.socket(port: port, id: share.id, token: first)
+        #expect(await waitUntil { controller.share?.isConnected == true })
+        tab.cancel(with: .goingAway, reason: nil)
+        #expect(await waitUntil { controller.share?.isAway == true })
+
+        let reopened = PhoneSignIn.socket(port: port, id: share.id, token: first)
+        #expect(await waitUntil { controller.share?.isConnected == true }, "the cookie alone gets the phone back in")
+
+        let second = try #require(try await PhoneSignIn.pair(port: port, id: share.id, secret: secret).token)
+        #expect(second != first)
+        let otherPhone = PhoneSignIn.socket(port: port, id: share.id, token: second)
+        defer { otherPhone.cancel(with: .normalClosure, reason: nil) }
+        let takenOver = try await Self.nextText(reopened)
+        #expect(takenOver.contains("another phone"))
+        #expect(takenOver.contains("pairingEnded"))
+
+        let stale = PhoneSignIn.socket(port: port, id: share.id, token: first)
+        defer { stale.cancel(with: .normalClosure, reason: nil) }
+        #expect(try await Self.nextText(stale).contains("pairingEnded"), "the first phone's cookie no longer works")
+
+        let noCookie = PhoneSignIn.socket(port: port, id: share.id, token: nil)
+        defer { noCookie.cancel(with: .normalClosure, reason: nil) }
+        #expect(try await Self.nextText(noCookie).contains("pairingEnded"))
+    }
+
+    private static func sharing(in scratch: ScratchDirectory) async throws
+        -> (MobileAccessController, MobileShare, Int, String) {
         let testPreferences = TestPreferences()
         let store = ProjectStore(preferences: testPreferences.store, storeURL: scratch.path("projects.json"))
         let runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
         let controller = MobileAccessController(store: store, runner: runner, gitStats: GitStatsCache(),
                                                 signIn: SignInGate(penalty: .seconds(1)))
         controller.setEnabled(true)
-        defer { controller.stop() }
         let share = try await controller.startSharing()
         let components = try #require(URLComponents(url: share.url, resolvingAgainstBaseURL: false))
-        let port = try #require(components.port)
-        let secret = try #require(components.fragment)
-        let address = URL(string: "ws://127.0.0.1:\(port)/socket/\(share.id)")!
+        return (controller, share, try #require(components.port), try #require(components.fragment))
+    }
 
-        let guesser = URLSession.shared.webSocketTask(with: address)
-        guesser.resume()
-        defer { guesser.cancel(with: .normalClosure, reason: nil) }
-        try await guesser.send(.string(#"{"type":"authenticate","version":1,"secret":"a-guess"}"#))
-        guard case .string(let refusal) = try await guesser.receive() else { Issue.record("no refusal"); return }
-        #expect(refusal.contains("pairingEnded"))
-
-        let clock = ContinuousClock()
-        let started = clock.now
-        let phone = URLSession.shared.webSocketTask(with: address)
-        phone.resume()
-        defer { phone.cancel(with: .normalClosure, reason: nil) }
-        try await phone.send(.string(#"{"type":"authenticate","version":1,"secret":"\#(secret)"}"#))
-
-        #expect(await waitUntil { controller.share?.isConnected == true })
-        #expect(clock.now - started >= .milliseconds(500), "the right secret waits out the wrong one's penalty")
+    // The first text that is not the list or a snapshot, which is how a refusal arrives.
+    private static func nextText(_ socket: URLSessionWebSocketTask) async throws -> String {
+        while true {
+            guard case .string(let text) = try await socket.receive() else { continue }
+            if !text.contains(#""type":"directory""#), !text.contains(#""type":"snapshot""#) { return text }
+        }
     }
 
     @Test func theDialogPhaseFollowsTheCode() {
