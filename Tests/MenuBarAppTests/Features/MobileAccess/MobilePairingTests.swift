@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import MenuBarApp
 @testable import StationCore
@@ -30,6 +32,38 @@ struct MobilePairingTests {
         #expect(components.fragment?.count == 43, "the secret keeps all 256 bits")
         #expect(controller.expiresAt != nil, "a waiting code counts down")
         #expect(!share.isAway)
+    }
+
+    // The dialog is offered the whole window. Its card must stay as tall as what is in it.
+    @Test(.enabled(if: LANAddress.currentIPv4() != nil, "Requires a local network interface"))
+    func theCardWithTheCodeDoesNotGrowWithTheWindow() async throws {
+        let scratch = ScratchDirectory(prefix: "mobile-card")
+        let testPreferences = TestPreferences()
+        let store = ProjectStore(preferences: testPreferences.store, storeURL: scratch.path("projects.json"))
+        let runner = SessionRunner(store: store, preferences: testPreferences.store, paths: [:])
+        let controller = MobileAccessController(store: store, runner: runner, gitStats: GitStatsCache())
+        controller.setEnabled(true)
+        defer { controller.stop() }
+        _ = try await controller.startSharing()
+
+        var height: CGFloat = 0
+        let window = ZStack {
+            MobilePairingDialog()
+                .frame(width: PairingMetrics.dialogWidth)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .frame(width: 1400, height: 1100)
+        .environment(controller)
+        .environment(AppSettings(preferences: testPreferences.store))
+        .environment(DialogPresenter())
+        .environment(MenuPresenter())
+        .environment(store)
+        let host = NSHostingView(rootView: window)
+        host.frame = NSRect(x: 0, y: 0, width: 1400, height: 1100)
+        host.layoutSubtreeIfNeeded()
+
+        #expect(height > PairingMetrics.columnHeight)
+        #expect(height < PairingMetrics.columnHeight + 160)
     }
 
     // The eyes sit in three corners, so a grid read upside down would put one at the

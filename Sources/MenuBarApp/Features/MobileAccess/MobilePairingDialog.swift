@@ -103,6 +103,9 @@ struct MobilePairingDialog: View {
                     .frame(maxWidth: .infinity, minHeight: PairingMetrics.columnHeight, alignment: .topLeading)
                     .padding(.top, Space.xxs)
             }
+            // The panes push their last row down with a spacer. Left free, that spacer
+            // takes the whole window's height and the card grows with it.
+            .fixedSize(horizontal: false, vertical: true)
             Hairline()
                 .padding(.top, Space.xl)
             footer(phase)
