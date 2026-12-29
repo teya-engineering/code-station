@@ -25,6 +25,9 @@ enum GitFreshness {
         var remoteTitle: String { remote.prefix(1).uppercased() + remote.dropFirst() }
         // Commits the comparison target has that HEAD does not.
         var behind = 0
+        // Commits HEAD has that the remote ref does not: work not pushed yet. A new
+        // worktree carries them, so they alone do not make the checkout stale.
+        var ahead = 0
         // Commits that exist on only one side of the local default branch and its remote.
         // These are separate from `behind`, which follows HEAD and may describe a feature
         // branch instead of the branch an update would switch to.
@@ -48,6 +51,9 @@ enum GitFreshness {
         // A repository with no idea of a default branch leaves nothing for the checkout
         // to differ from, so it reads as fine.
         var onDefaultBranch: Bool { defaultBranch == nil || currentBranch == defaultBranch }
+        // Only counted on the default branch: on a feature branch, being ahead of the
+        // remote default is the whole point of the branch.
+        var unpushed: Int { onDefaultBranch ? ahead : 0 }
         var fetchFailed: Bool { fetchAttempted && !fetched }
         var isStale: Bool { !onDefaultBranch || behind > 0 }
         var defaultBranchHasDiverged: Bool {
@@ -68,6 +74,17 @@ enum GitFreshness {
         var canFastForwardDefaultBranch: Bool {
             dirty && defaultBranch != nil && remoteRef != nil
                 && defaultBranchBehind > 0 && defaultBranchAhead == 0
+        }
+
+        // The report in a few words, for a chip beside the project's name.
+        var summary: String {
+            if !onDefaultBranch { return "Not on \(defaultBranch ?? "default branch")" }
+            switch (unpushed, behind) {
+            case (0, 0): return "Up to date"
+            case (0, let behind): return "\(behind) behind"
+            case (let ahead, 0): return "\(ahead) ahead"
+            case (let ahead, let behind): return "\(ahead) ahead · \(behind) behind"
+            }
         }
 
         var divergenceExplanation: String? {
@@ -93,6 +110,8 @@ enum GitFreshness {
             } else if behind > 0, let target = remoteRef ?? defaultBranch {
                 let subject = sentences.isEmpty ? (currentBranch ?? "The checkout") : "It"
                 sentences.append("\(subject) is \(counted(behind, "commit")) behind \(target).")
+            } else if unpushed > 0, let branch = defaultBranch, let remote = remoteRef {
+                sentences.append("\(branch) has \(counted(unpushed, "commit")) not pushed to \(remote) yet.")
             }
             if sentences.isEmpty {
                 sentences.append(defaultBranch.map { "The checkout is \($0) at its latest revision." }
@@ -279,9 +298,10 @@ enum GitFreshness {
         // could be behind.
         let target = report.remoteRef ?? (report.onDefaultBranch ? nil : report.defaultBranch)
         if let target {
-            let count = Git.run(tool, ["rev-list", "--count", "HEAD..\(target)"], in: url)
-            if count.ok {
-                report.behind = Int(count.trimmedText) ?? 0
+            let counts = Git.run(tool, ["rev-list", "--count", "--left-right", "HEAD...\(target)"], in: url)
+            if let drift = counts.aheadBehind {
+                report.behind = drift.behind
+                if target == report.remoteRef { report.ahead = drift.ahead }
             }
         }
 

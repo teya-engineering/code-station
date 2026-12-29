@@ -518,14 +518,15 @@ struct WorkspaceDetailView: View {
                 .transition(.fadeIn)
         } else if let report = freshness[project.id] {
             let stale = report.isStale
-            let label = !report.onDefaultBranch ? "Not on \(report.defaultBranch ?? "default branch")"
-                : report.behind > 0 ? "\(report.behind) behind" : "Up to date"
+            let unpushed = !stale && report.unpushed > 0
+            let label = report.summary
             let reading = HStack(spacing: Space.xs) {
-                Image(systemName: stale ? "exclamationmark.triangle" : "checkmark.circle")
+                Image(systemName: stale ? "exclamationmark.triangle"
+                      : unpushed ? "arrow.up.circle" : "checkmark.circle")
                 if !compact { Text(label).lineLimit(1).truncationMode(.middle) }
             }
             .font(Typography.detail)
-            .foregroundStyle(stale ? Theme.attentionText : Theme.addition)
+            .foregroundStyle(stale ? Theme.attentionText : unpushed ? Theme.secondaryText : Theme.addition)
             .accessibilityLabel(label)
             Group {
                 if stale {

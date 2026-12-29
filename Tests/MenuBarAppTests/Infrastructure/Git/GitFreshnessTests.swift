@@ -35,6 +35,40 @@ struct GitFreshnessTests {
         #expect(fresh.isStale)
     }
 
+    // Unpushed work on main is worth a mention, but a worktree made from main carries it,
+    // so it must not read as stale.
+    @Test func countsUnpushedCommitsWithoutCallingThemStale() async throws {
+        let pair = try ClonedRepo()
+        try pair.clone.commitChange("local.txt", "local work")
+
+        let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: false))
+        #expect(report.ahead == 1)
+        #expect(report.behind == 0)
+        #expect(report.unpushed == 1)
+        #expect(!report.isStale)
+        #expect(report.summary == "1 ahead")
+        #expect(report.explanation == "main has 1 commit not pushed to origin/main yet.")
+
+        try pair.origin.commitChange("remote.txt", "remote work")
+        let both = try #require(await GitFreshness.check(at: pair.clone.path, fetch: true))
+        #expect(both.ahead == 1)
+        #expect(both.behind == 1)
+        #expect(both.isStale)
+        #expect(both.summary == "1 ahead · 1 behind")
+    }
+
+    // A feature branch is ahead of main by design, so only the branch is reported.
+    @Test func ignoresFeatureWorkWhenCountingUnpushedCommits() async throws {
+        let pair = try ClonedRepo()
+        try pair.clone.git("checkout", "-q", "-b", "feature")
+        try pair.clone.commitChange("feature.txt", "feature work")
+
+        let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: false))
+        #expect(report.ahead == 1)
+        #expect(report.unpushed == 0)
+        #expect(report.summary == "Not on main")
+    }
+
     // HEAD may be a feature branch, but the update offered by the sheet switches to main.
     // Its safety and copy therefore have to describe main rather than the checked-out ref.
     @Test func measuresDivergenceOnTheDefaultBranchInsteadOfHead() async throws {
