@@ -644,7 +644,10 @@ extension ChangesView {
             select(file)
         } label: {
             HStack(spacing: Space.md) {
-                if mode == .changes {
+                // With nothing local in the list, no row has a checkbox or a discard
+                // button, so neither keeps a place and the names get the room.
+                let hasLocalWork = !localFiles.isEmpty
+                if mode == .changes && hasLocalWork {
                     if file.hasLocalChanges {
                         commitCheckbox(file)
                     } else {
@@ -664,9 +667,6 @@ extension ChangesView {
                 } else if file.isStaged && file.isUnstaged {
                     Text("partly staged").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
                         .lineLimit(1).fixedSize()
-                } else if !file.hasLocalChanges {
-                    Text("committed").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
-                        .lineLimit(1).fixedSize()
                 }
 
                 notesBadge(file, in: root)
@@ -678,14 +678,16 @@ extension ChangesView {
                 // Only this file, even with several picked: the list's menu discards a
                 // selection. The space is kept while hidden, and on a row with only
                 // committed work, so the counts stay in one column.
-                GlyphButton(icon: trashes ? "trash" : "arrow.uturn.backward",
-                            side: ControlHeight.xs) {
-                    discard(file)
+                if hasLocalWork {
+                    GlyphButton(icon: trashes ? "trash" : "arrow.uturn.backward",
+                                side: ControlHeight.xs) {
+                        discard(file)
+                    }
+                    .disabled(model.busy)
+                    .appTooltip(discardName)
+                    .accessibilityHidden(true)
+                    .shownOnHover(hovering && file.hasLocalChanges)
                 }
-                .disabled(model.busy)
-                .appTooltip(discardName)
-                .accessibilityHidden(true)
-                .shownOnHover(hovering && file.hasLocalChanges)
             }
             .motion(Motion.control, value: viewedState(file, in: root))
             .padding(.horizontal, Space.md)
@@ -927,15 +929,19 @@ extension ChangesView {
 
     func fileName(_ file: GitChange, edited: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
-            Text(file.fileName).font(Typography.detail.weight(.medium)).lineLimit(1)
+            // The start and the extension tell files apart, so the middle goes first.
+            Text(file.fileName).font(Typography.detail.weight(.medium)).lineLimit(1).truncationMode(.middle)
             // A file at the top of the repository has no folder, and an empty line would
-            // still take its height and lift the name off the row's centre.
+            // still take its height and lift the name off the row's centre. The nearest
+            // folders tell files apart, so the path is cut from the front.
             if let folder = file.folder {
                 Text(folder)
-                    .font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.head)
             }
             if let original = file.originalPath {
-                Text("was \(original)").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary).lineLimit(1)
+                Text("was \(original)").font(Font.system(size: Typography.Size.micro)).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.head)
             }
             if edited {
                 Text("Edited since you viewed it")
