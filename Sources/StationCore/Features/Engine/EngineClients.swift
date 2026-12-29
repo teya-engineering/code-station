@@ -165,6 +165,12 @@ package final class EngineClients {
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
             report(engine.stop(sessionID), to: connectionID)
         case .answerPermission:
+            // A request on the list is answered where it waits, whichever session the
+            // client has open, so it does not have to open the session first.
+            if let named = command.sessionID, named != reader.openSession?.uuidString {
+                answerFromList(command, sessionID: named, connectionID: connectionID)
+                return
+            }
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
             answer(command, sessionID: sessionID, connectionID: connectionID)
         case .readChanges:
@@ -258,6 +264,22 @@ package final class EngineClients {
         }
         let reason = command.prompt.flatMap { $0.count <= 100_000 ? $0.trimmed : nil }
         report(engine.answer(requestID, with: answer, reason: reason, in: sessionID), to: connectionID)
+    }
+
+    // A session's request can wait in its Design conversation as well as its own, so the
+    // answer goes to whichever of the two is asking it.
+    private func answerFromList(_ command: RemoteCommand, sessionID: String, connectionID: UUID) {
+        guard let id = UUID(uuidString: sessionID), store.session(id) != nil else {
+            send(Self.error("That session is no longer available."), connectionID)
+            return
+        }
+        let asking = [id, store.designCompanions[id]?.id].compactMap { $0 }
+            .first { runner.question($0)?.id == command.requestID }
+        guard let asking else {
+            send(Self.error("That question is no longer waiting for an answer."), connectionID)
+            return
+        }
+        answer(command, sessionID: asking, connectionID: connectionID)
     }
 
     // The build runs in the session's main conversation, so a client that started it from
@@ -490,6 +512,7 @@ package final class EngineClients {
         }
 
         return RemoteDirectory(
+            host: Self.machineName,
             projects: ordered.map { project in
                 RemoteProject(id: project.id.uuidString,
                               name: project.name,
@@ -502,20 +525,36 @@ package final class EngineClients {
             })
     }
 
+    // The name in the Mac's sharing settings, such as "Daniel's MacBook Pro". Read once,
+    // since the list is built many times a second while a client watches it.
+    private static let machineName: String? = {
+        #if os(macOS)
+        return Host.current().localizedName
+        #else
+        return ProcessInfo.processInfo.hostName
+        #endif
+    }()
+
     private func row(_ session: ChatSession) -> RemoteSessionRow {
-        RemoteSessionRow(
+        let live = LiveConversation.id(of: session.id, store: store, runner: runner)
+        let branch = session.worktreeBranch ?? session.sessionProjects?.compactMap(\.worktreeBranch).first
+        let project = store.project(session.projectID)?.name
+        return RemoteSessionRow(
             id: session.id.uuidString,
             title: session.title,
             agent: session.agent.title,
             workspace: session.workspaceID.flatMap(store.workspace)?.name,
-            branch: session.worktreeBranch
-                ?? session.sessionProjects?.compactMap(\.worktreeBranch).first,
+            branch: branch,
             state: SessionTone(session.id, store: store, runner: runner).word,
-            conversation: LiveConversation.id(of: session.id, store: store, runner: runner) == session.id ? .main : .design,
+            conversation: live == session.id ? .main : .design,
             kind: RemoteSessionKind(session),
             lastActivity: session.lastActivity,
             added: session.summary.added,
-            removed: session.summary.removed)
+            removed: session.summary.removed,
+            request: runner.question(live).map {
+                RemotePermission($0, runsIn: [project, branch].compactMap { $0 }.joined(separator: " / "))
+            },
+            since: runner.turnStarted(live))
     }
 
     // MARK: - Messages

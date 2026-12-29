@@ -215,6 +215,11 @@ struct Elevation {
     static let raised = Elevation(opacity: 0.12, radius: 1.5, y: 1)
     // A surface over the window: a menu, a tooltip, a dialog.
     static let floating = Elevation(opacity: 0.16, radius: 18, y: 6)
+    // Something held up off a painting, such as the code on the pairing stage, which has
+    // to part from a busy picture rather than from a plain page.
+    static let lifted = Elevation(opacity: 0.34, radius: 13, y: 10)
+    // A chip or a badge laid on a painting.
+    static let onPicture = Elevation(opacity: 0.3, radius: 4, y: 2)
 }
 
 extension View {
@@ -274,6 +279,59 @@ enum DispatchMetrics {
     static let elapsedWidth: CGFloat = 56
     static let dot: CGFloat = 6
     static let spinner: CGFloat = 16
+}
+
+// The dialog that pairs a phone: a stage on the left that holds the app mark or the code,
+// and the words on the right. The stage is drawn as a picture, so its parts are placed by
+// these points rather than by layout.
+enum PairingMetrics {
+    static let dialogWidth: CGFloat = 660
+    static let stage = CGSize(width: 288, height: 320)
+    // The code is the only thing on the stage a phone reads, so it gets most of it.
+    static let mark: CGFloat = 112
+    static let markCorner: CGFloat = 22
+    static let markCentre = CGPoint(x: 144, y: 160)
+    static let code: CGFloat = 248
+    static let codeCorner: CGFloat = 16
+    static let codePadding: CGFloat = 14
+    static let codeCentre = CGPoint(x: 144, y: 140)
+    // Where the painting is pinned, so the train and the station house stay in view.
+    static let sceneFocus: CGFloat = 0.84
+    static let sceneZoom: CGFloat = 1.06
+    // The ring of time left, measured from the edge of the code to the middle of its line.
+    static let timeRingGap: CGFloat = 5.5
+    static let timeRingCorner: CGFloat = 21
+    // The ring round the mark while a phone is on it, over a wider pale line.
+    static let haloGap: CGFloat = 9
+    static let haloCorner: CGFloat = 30
+    static let ringLine: CGFloat = 3
+    static let haloUnderLine: CGFloat = 8
+    static let echoLine: CGFloat = 2
+    static let echoReach: CGFloat = 1.45
+    static let badge: CGFloat = 34
+    static let badgeEdge: CGFloat = 3
+    static let badgeGlyph: CGFloat = 17
+    // The chips that sit at the foot of the stage.
+    static let chipHeight: CGFloat = 26
+    static let chipInset: CGFloat = 12
+    static let chipRise: CGFloat = 8
+    static let copyButton = CGSize(width: 22, height: 20)
+    // The right column.
+    static let columnHeight: CGFloat = 320
+    static let headingLine: CGFloat = 27
+    static let readingLine: CGFloat = 19
+    static let detailLine: CGFloat = 17
+    static let rowTile: CGFloat = 28
+    static let stepMark: CGFloat = 22
+    static let statusHeight: CGFloat = 40
+    static let statusDot: CGFloat = 7
+    static let readingTile: CGFloat = 30
+    static let readingHeight: CGFloat = 58
+    static let paneRise: CGFloat = 6
+    static let closeButton: CGFloat = 26
+    static let closeInset: CGFloat = 14
+    // Room kept beside the heading for the close button.
+    static let headingTrailing: CGFloat = 28
 }
 
 enum ReviewMetrics {

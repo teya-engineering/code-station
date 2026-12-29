@@ -246,6 +246,8 @@ struct GlyphButton: View {
     // Stands on a card of its own, for a button on a washed surface that a clear one
     // would sink into.
     var raised = false
+    // No edge at rest, only a fill under the pointer, for a close mark in a card's corner.
+    var bare = false
     // A toggle that opens something of a tool's own, which then wears that tool's wash
     // while it is on instead of the accent fill.
     var wash: Theme.RailTint? = nil
@@ -279,10 +281,10 @@ struct GlyphButton: View {
             // new one rather than being swapped.
             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             .actOut(icon, trigger: actOuts)
-            .foregroundStyle(active ? wash?.ink ?? Color.white : tint ?? (raised ? Color.primary : Color.secondary))
+            .foregroundStyle(active ? wash?.ink ?? Color.white : tint ?? (raised || bare && hovering ? Color.primary : Color.secondary))
             .frame(width: side, height: side)
             .surface(fill, cornerRadius: circular ? side / 2 : side * 0.27,
-                     border: active ? wash?.edge ?? .clear : Theme.border)
+                     border: active ? wash?.edge ?? .clear : bare ? .clear : Theme.border)
             .contentShape(RoundedRectangle(cornerRadius: circular ? side / 2 : side * 0.27))
     }
 
@@ -303,21 +305,25 @@ struct OptionMenu: View {
     let value: String
     var matchWidth = true
     var height: CGFloat? = nil
+    // Which side of the pill the menu opens on. A pill near the foot of a dialog opens
+    // upward, so the menu stays over the dialog instead of running off it.
+    var edge: VerticalEdge = .bottom
     let entries: () -> [MenuEntry]
 
     init(caption: String? = nil, value: String, matchWidth: Bool = true, height: CGFloat? = nil,
-         entries: @escaping () -> [MenuEntry]) {
+         edge: VerticalEdge = .bottom, entries: @escaping () -> [MenuEntry]) {
         self.caption = caption
         self.value = value
         self.matchWidth = matchWidth
         self.height = height
+        self.edge = edge
         self.entries = entries
     }
 
     // The one-of-a-set form: each option says whether it is the one in force.
-    init(caption: String? = nil, value: String,
-         options: [(label: String, checked: Bool, choose: () -> Void)]) {
-        self.init(caption: caption, value: value) {
+    init(caption: String? = nil, value: String, matchWidth: Bool = true, height: CGFloat? = nil,
+         edge: VerticalEdge = .bottom, options: [(label: String, checked: Bool, choose: () -> Void)]) {
+        self.init(caption: caption, value: value, matchWidth: matchWidth, height: height, edge: edge) {
             options.map { option in
                 .item(option.label, checked: option.checked, action: option.choose)
             }
@@ -330,7 +336,7 @@ struct OptionMenu: View {
                 SectionLabel(caption, style: .field)
             }
             OptionMenuPill(value: value, height: height)
-                .appMenu(matchWidth: matchWidth, entries)
+                .appMenu(edge: edge, matchWidth: matchWidth, entries)
         }
     }
 }

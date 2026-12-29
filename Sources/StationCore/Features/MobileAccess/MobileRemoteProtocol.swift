@@ -77,11 +77,15 @@ package struct RemoteCommand: Codable, Equatable {
 package struct RemoteDirectory: Codable, Equatable {
     package var type = "directory"
     package var version = 1
+    // The name the person gave the machine the sessions run on, so a phone can say which
+    // Mac it is reading. Optional so a Mac on an older version can still be read.
+    package var host: String?
     package let projects: [RemoteProject]
 
-    package init(type: String = "directory", version: Int = 1, projects: [RemoteProject]) {
+    package init(type: String = "directory", version: Int = 1, host: String? = nil, projects: [RemoteProject]) {
         self.type = type
         self.version = version
+        self.host = host
         self.projects = projects
     }
 }
@@ -123,8 +127,13 @@ package struct RemoteSessionRow: Codable, Equatable {
     package let lastActivity: Date
     package let added: Int
     package let removed: Int
+    // What the session is waiting on, in full, so a client can answer it from the list
+    // without opening the session first.
+    package var request: RemotePermission?
+    // When the turn now running began, so a list can say how long it has been at work.
+    package var since: Date?
 
-    package init(id: String, title: String, agent: String, workspace: String?, branch: String?, state: String, conversation: RemoteCommand.Conversation = .main, kind: RemoteSessionKind? = nil, lastActivity: Date, added: Int, removed: Int) {
+    package init(id: String, title: String, agent: String, workspace: String?, branch: String?, state: String, conversation: RemoteCommand.Conversation = .main, kind: RemoteSessionKind? = nil, lastActivity: Date, added: Int, removed: Int, request: RemotePermission? = nil, since: Date? = nil) {
         self.id = id
         self.title = title
         self.agent = agent
@@ -136,6 +145,8 @@ package struct RemoteSessionRow: Codable, Equatable {
         self.lastActivity = lastActivity
         self.added = added
         self.removed = removed
+        self.request = request
+        self.since = since
     }
 }
 

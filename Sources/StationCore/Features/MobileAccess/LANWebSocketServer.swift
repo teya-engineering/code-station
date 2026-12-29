@@ -189,7 +189,9 @@ package final class LANWebSocketServer: Sendable {
         let path = LocalHTTP.path(in: target)
         guard path.hasPrefix("/socket/") else { return nil }
         let pairingID = String(path.dropFirst("/socket/".count))
-        return UUID(uuidString: pairingID) == nil ? nil : pairingID
+        let short = (1...64).contains(pairingID.count)
+            && pairingID.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII }
+        return short || UUID(uuidString: pairingID) != nil ? pairingID : nil
     }
 
     private func opened(_ connectionID: ConnectionID, socket: Channel, pairingID: String) {
@@ -230,7 +232,7 @@ package final class LANWebSocketServer: Sendable {
                       contentType: found?.contentType ?? "text/plain",
                       design: path.hasPrefix("/design/"))
             }
-        } else if path.hasPrefix("/mobile/"), let page {
+        } else if path.hasPrefix("/m/") || path.hasPrefix("/mobile/"), let page {
             reply(on: channel, status: .ok, body: page, contentType: "text/html; charset=utf-8")
         } else {
             reply(on: channel, status: .notFound, body: Data("Not found".utf8))

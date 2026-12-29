@@ -4,91 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F5F3ED" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1F1F1C" media="(prefers-color-scheme: dark)">
   <title>Code Station</title>
   <link rel="stylesheet" href="/assets/mobile-session.css">
 </head>
 <body>
-  <div id="toast" role="alert"></div>
-
-  <div id="offline" role="status" hidden><strong id="offline-title">Connection interrupted</strong>
-    <div id="offline-detail">Your sessions and draft are still here. Keep your Mac awake and both devices on the same Wi-Fi.</div>
-    <button id="retry" type="button">Try again</button>
-  </div>
-  <div id="directory" class="screen" hidden>
-    <header>
-      <div class="head-copy">
-        <div id="list-title" class="head-title">Code Station</div>
-        <div id="list-where" class="head-where">Teya Code Station</div>
+  <div id="app" class="ph">
+    <section class="ph-page ph-home" aria-label="Sessions">
+      <header class="ph-bar">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="wordmark">Code Station</span>
+        <button class="ph-mac" type="button" data-act="mac"><span><i class="ph-light"></i><b id="mac-name">Your Mac</b></span></button>
+      </header>
+      <div class="ph-scroll">
+        <div class="ph-hero"><div class="ph-hero-art"></div><div class="ph-hero-copy" aria-live="polite"><h1 id="headline"></h1><p id="headline-line"></p></div></div>
+        <div class="ph-list" id="list"></div>
+        <p class="ph-foot-note">Sessions run on your Mac. You can close this page at any time.</p>
+        <div class="ph-pad" id="list-pad"></div>
       </div>
-      <button class="connection" type="button"><span id="list-light" class="light" aria-hidden="true"></span><span class="connection-label">Connecting…</span></button>
-    </header>
-    <main id="directory-scroll"><div class="directory-content">
-      <div class="intro"><div><h1>Your sessions</h1><p>Pick up where you left off on your Mac.</p></div><div class="intro-actions"><span id="scope">All projects shared</span><button id="new-session" class="new remote" type="button">New session</button></div></div>
-      <div class="toolbar"><nav class="filters" aria-label="Filter sessions">
-        <button class="pill active" data-filter="all" aria-pressed="true">All</button>
-        <button class="pill" data-filter="wait" aria-pressed="false">Needs you</button>
-        <button class="pill" data-filter="run" aria-pressed="false">Running</button>
-      </nav><input id="search" type="search" placeholder="Find a session…" aria-label="Find a session"></div>
-      <div id="attention" hidden></div>
-      <div id="projects"><div class="empty">Connecting to your Mac…</div></div>
-      <p class="foot">Sessions run on your Mac. You can close this page anytime.</p>
-    </div></main>
-  </div>
-
-  <div id="session" class="screen" hidden>
-    <header>
-      <button id="back" type="button" aria-label="Back to the list">‹</button>
-      <div class="head-copy">
-        <div id="title" class="head-title">Connecting…</div>
-        <div id="where" class="head-where">Teya Code Station</div>
+      <div class="ph-dock" id="dock">
+        <div class="ph-deck-slot" id="deck"></div>
+        <div class="ph-tray">
+          <label class="ph-find"><span data-ic="search"></span><input id="search" type="search" placeholder="Search sessions" aria-label="Search sessions" enterkeyhint="search" autocomplete="off"><button id="clear-search" type="button" hidden aria-label="Clear the search"><span data-ic="x"></span></button></label>
+          <button class="ph-new needs-mac" id="new-session" type="button"><span data-ic="plus"></span>New</button>
+        </div>
       </div>
-      <button class="connection" type="button"><span id="light" class="light" aria-hidden="true"></span><span class="connection-label">Connecting…</span></button>
-    </header>
-    <nav id="session-tabs" aria-label="Session views">
-      <button id="conversation-tab" type="button" aria-pressed="true">Conversation</button>
-      <button id="design-chat-tab" type="button" aria-pressed="false" hidden>Design chat</button>
-      <button id="design-tab" type="button" aria-pressed="false">Design</button>
-      <span class="tabs-gap"></span>
-      <button id="build-design" type="button" hidden>Implement</button>
-      <span id="build-current" hidden>Build up to date</span>
-    </nav>
-    <div id="conversation-target" hidden></div>
-    <section id="design-panel" aria-label="Design preview" hidden>
-      <div class="preview-tools"><strong id="design-title">Design preview</strong>
-        <button id="preview-size" class="pill" type="button" aria-label="Switch preview size">390 px</button>
-        <button id="preview-expand" class="pill" type="button" aria-pressed="false">Expand</button>
-      </div>
-      <nav id="design-screens" aria-label="Design screens"></nav>
-      <main id="design-canvas"><div id="design-stage" hidden><iframe id="design-frame" title="Interactive Design preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></div><p id="design-empty" class="empty">No Design preview has been published for this session yet.</p><div id="design-start" hidden><p>Sketch the screens with the agent first, then build them here.</p><button id="start-design" class="pill" type="button">Start a design</button></div></main>
-      <footer class="design-footer"><p id="design-status">Try the design directly.</p><button id="open-design" class="pill" type="button" hidden>Open design</button><button id="discuss-design" class="pill" type="button" hidden>Discuss design</button><button id="design-back" class="pill" type="button">Back to conversation</button></footer>
     </section>
-    <div id="strip">
-      <span id="state" class="quiet">CONNECTING</span>
-      <span id="diff" hidden></span>
-      <span id="failure" hidden></span>
-      <span class="strip-gap"></span>
-      <button id="stop" type="button" hidden>STOP</button>
-      <span id="context" hidden>CTX<span class="meter"><span id="meter-fill"></span></span></span>
-    </div>
-    <main id="transcript"><div class="empty">Connecting to your Mac…</div></main>
-    <section id="queued" aria-label="Queued messages" hidden>
-      <div id="queued-head" class="queued-head"></div>
-      <div id="queued-list" class="queued-list"></div>
+
+    <section class="ph-page ph-session" aria-label="Session" id="session">
+      <header class="ph-top" id="top"></header>
+      <div class="ph-strip" id="strip"></div>
+      <div class="ph-views">
+        <div class="ph-view ph-chat" id="chat" role="log" aria-label="Conversation"></div>
+        <div class="ph-view ph-changes" id="changes" aria-label="Changes"></div>
+        <div class="ph-view ph-design" id="design" aria-label="Design"></div>
+      </div>
+      <footer class="ph-foot" id="foot"></footer>
     </section>
-    <button id="bar" type="button" hidden></button>
-    <div id="pending" aria-label="Files to send" hidden></div>
-    <form id="composer">
-      <button id="attach" type="button" aria-label="Attach files">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 11.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/>
-        </svg>
-      </button>
-      <input id="file-input" type="file" multiple hidden>
-      <textarea id="prompt" maxlength="100000" placeholder="Nudge the session…"
-                aria-label="Nudge the session"></textarea>
-      <button id="send" type="submit" aria-label="Send prompt">↑</button>
-    </form>
+
+    <div class="ph-net" id="net" role="status"></div>
+    <div class="ph-scrim" id="scrim"></div>
+    <section class="ph-sheet" id="sheet" role="dialog" aria-modal="true" tabindex="-1"></section>
+    <section class="ph-gate" id="gate" data-gate="connecting"></section>
+    <div class="ph-toast" id="toast" role="alert"></div>
+    <input id="file-input" type="file" multiple hidden>
   </div>
 
   <script src="/assets/mobile-session.js"></script>

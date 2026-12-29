@@ -10,24 +10,29 @@ import StationCore
 enum MobilePairing {
     static func open(dialogs: DialogPresenter) {
         dialogs.show(Dialog(
-            title: "Open Code Station on your phone",
-            message: """
-            A phone on the same trusted Wi-Fi can read any session in any project, start new ones anywhere, send prompts, stop turns and answer requests.
-
-            No phone can connect until you start sharing below. Sharing continues after this dialog closes. Reopen it to cancel or stop sharing.
-            """,
-            content: AnyView(MobilePairingView()),
-            actions: [.init(label: "Done", kind: .primary)],
-            width: 390))
+            title: "Use Code Station on your phone",
+            content: AnyView(MobilePairingDialog()),
+            actions: [],
+            width: PairingMetrics.dialogWidth,
+            framesItself: true,
+            cornerRadius: Radius.floating))
     }
 }
 
 // How far along a phone link is. Green is kept for a phone that is really on the other
-// end. A code that is out but not picked up yet is amber news, not a live link.
+// end. A code that is out but not picked up yet, or a phone that has dropped off it, is
+// amber news, not a live link.
 enum PhoneLink: Equatable {
     case none
     case waiting
     case connected
+    case away
+
+    static func of(_ share: MobileShare?) -> PhoneLink {
+        guard let share else { return .none }
+        if share.isConnected { return .connected }
+        return share.isAway ? .away : .waiting
+    }
 
     static func of(shared: Bool, connected: Bool) -> PhoneLink {
         if connected { return .connected }
@@ -41,13 +46,14 @@ enum PhoneLink: Equatable {
         case .none: nil
         case .waiting: "Waiting for phone"
         case .connected: "Phone connected"
+        case .away: "Phone away"
         }
     }
 
     var tint: Color {
         switch self {
         case .none: .secondary
-        case .waiting: Theme.attentionText
+        case .waiting, .away: Theme.attentionText
         case .connected: Theme.addition
         }
     }
@@ -55,10 +61,13 @@ enum PhoneLink: Equatable {
     var fill: Color? {
         switch self {
         case .none: nil
-        case .waiting: Theme.attention.opacity(0.11)
+        case .waiting, .away: Theme.attentionWash
         case .connected: HeaderRailState.live.seat
         }
     }
+
+    // A code still counting down shows its time beside the words.
+    var counts: Bool { self == .waiting || self == .away }
 }
 
 // The phone pill on the Home header, the one place a code is handed out. The code reaches
@@ -68,26 +77,22 @@ struct MobileAccessButton: View {
     @Environment(DialogPresenter.self) private var dialogs
 
     var body: some View {
-        let shared = mobileAccess.share != nil
-        let connected = mobileAccess.share?.isConnected == true
-        PhonePill(link: .of(shared: shared, connected: connected),
-                  label: tooltip(shared: shared, connected: connected)) {
+        let link = PhoneLink.of(mobileAccess.share)
+        PhonePill(link: link,
+                  expiresAt: link.counts ? mobileAccess.expiresAt : nil,
+                  label: link.word ?? "Open Code Station on a phone") {
             MobilePairing.open(dialogs: dialogs)
         }
-    }
-
-    private func tooltip(shared: Bool, connected: Bool) -> String {
-        if connected { return "Phone connected" }
-        if shared { return "Shared with a phone" }
-        return "Open Code Station on a phone"
     }
 }
 
 // A bordered pill that says "Open on phone" while nothing is shared, and lets a peek card
-// explain what that means. Once a code is out it fills amber and says it is waiting, and
-// once a phone joins it turns green with a slow ring around its light.
+// explain what that means. Once a code is out it fills amber, says it is waiting and how
+// long the code has left, and once a phone joins it turns green with a slow ring around
+// its light. A phone that drops off goes back to amber and counts down again.
 private struct PhonePill: View {
     let link: PhoneLink
+    let expiresAt: Date?
     let label: String
     let action: () -> Void
 
@@ -106,6 +111,15 @@ private struct PhonePill: View {
                     .font(Typography.body.weight(.semibold))
                     .lineLimit(1)
                     .fixedSize()
+                if let expiresAt {
+                    // Room for the clock, which is drawn over the pill rather than in it:
+                    // the label is scaled under the pointer, and the clock is an AppKit view
+                    // that cannot be laid out under a scale.
+                    Text(TickingReading<Text>.shape(of: PairingClock.text(expiresAt.timeIntervalSinceNow)))
+                        .font(Typography.body.weight(.medium))
+                        .monospacedDigit()
+                        .hidden()
+                }
             }
             .foregroundStyle(offering ? Theme.accent : link.tint)
             .padding(.leading, offering ? 11 : 12)
@@ -124,6 +138,19 @@ private struct PhonePill: View {
             .hoverLift(hovering)
         }
         .buttonStyle(PressablePill())
+        .overlay(alignment: .trailing) {
+            if let expiresAt {
+                TickingReading(since: expiresAt, reading: PairingClock.reading(until: expiresAt)) { clock in
+                    Text(clock)
+                        .font(Typography.body.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(link.tint.opacity(0.8))
+                }
+                .padding(.trailing, Space.lg)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .focused($focused)
         .onPointerHover { hovering = $0 }
         .motion(Motion.hover, value: lit)
@@ -140,10 +167,15 @@ private struct PhonePill: View {
         }
         .background(FrameAnchorView(anchor: anchor))
         .accessibilityLabel(label)
-        .accessibilityValue(link.word ?? "Not shared")
+        .accessibilityValue(accessibilityValue)
     }
 
     private var lit: Bool { hovering || focused }
+
+    private var accessibilityValue: String {
+        guard let expiresAt else { return link.word ?? "Not shared" }
+        return "The code ends in \(PairingClock.text(expiresAt.timeIntervalSinceNow))"
+    }
 
     @ViewBuilder
     private var lead: some View {
@@ -151,10 +183,12 @@ private struct PhonePill: View {
         case .none:
             Image(systemName: "qrcode")
                 .font(Typography.body.weight(.semibold))
-        case .waiting:
-            Circle()
-                .fill(Theme.attention)
-                .frame(width: 6, height: 6)
+        case .waiting, .away:
+            Breathing(period: Breath.slowPeriod, depth: Breath.deep) {
+                Circle()
+                    .fill(Theme.attention)
+                    .frame(width: 6, height: 6)
+            }
         case .connected:
             PulsingDot(colour: Theme.addition, size: 6)
         }
@@ -182,8 +216,8 @@ private struct PressablePill: ButtonStyle {
 // picture of one, blurred, since no code exists until sharing starts.
 private struct PhonePeek: View {
     static let width: CGFloat = 280
-    static let title = "Take Code Station with you"
-    static let message = "Scan a code to watch your sessions and answer them from your phone. Works on the same Wi-Fi."
+    static let title = "Use Code Station on your phone"
+    static let message = "Check on your sessions and answer them while you're away."
 
     var body: some View {
         HStack(spacing: Space.lg) {
@@ -193,18 +227,19 @@ private struct PhonePeek: View {
                     Image(nsImage: image)
                         .interpolation(.none)
                         .resizable()
-                        .blur(radius: 2.5)
-                        .opacity(0.55)
+                        .blur(radius: 1.6)
+                        .opacity(0.6)
                 }
             }
             .frame(width: 60, height: 60)
             .padding(Space.sm)
-            .background(RoundedRectangle(cornerRadius: Radius.control).fill(.white))
+            .background(RoundedRectangle(cornerRadius: Radius.control).fill(Theme.paper))
             .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Theme.border))
             .clipShape(RoundedRectangle(cornerRadius: Radius.control))
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(Self.title)
                     .font(Typography.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(Self.message)
                     .font(Typography.detail)
                     .foregroundStyle(.secondary)
@@ -213,169 +248,5 @@ private struct PhonePeek: View {
             }
         }
         .padding(Space.lg)
-    }
-}
-
-struct MobilePairingView: View {
-    private enum ContentState: Equatable {
-        case idle(hasFailure: Bool)
-        case confirming
-        case sharing
-    }
-
-    @Environment(MobileAccessController.self) private var mobileAccess
-
-    @State private var starting = false
-    @State private var confirming = false
-    @State private var failure: String?
-
-    var body: some View {
-        Group {
-            if let share = mobileAccess.share {
-                VStack(spacing: Space.lg) {
-                    if let image = MobilePairingQRCode.image(for: share.url) {
-                        Image(nsImage: image)
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: 214, height: 214)
-                            .padding(Space.xl)
-                            .surface(.white, cornerRadius: Radius.floating)
-                    }
-
-                    HStack(spacing: Space.sm) {
-                        Circle()
-                            .fill(share.isConnected ? Theme.addition : Color.secondary)
-                            .frame(width: 7, height: 7)
-                        Text(share.isConnected ? "Phone connected" : "Waiting for the phone")
-                            .font(Typography.label)
-                    }
-
-                    if !share.isConnected {
-                        Text(mobileAccess.pairingLifetime.summary)
-                            .font(Typography.detail)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .transition(.fadeIn)
-                    }
-
-                    Text(share.url.absoluteString)
-                        .font(Font.mono(Typography.Size.micro))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-
-                    ActionButton(title: share.isConnected ? "Stop sharing" : "Cancel sharing",
-                                 tone: .danger, height: ControlHeight.xl, size: Typography.Size.body, fills: true) {
-                        mobileAccess.revoke()
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, Space.sm)
-                .motion(Motion.reveal, value: share.isConnected)
-                .transition(.fadeIn)
-            } else if confirming {
-                confirmation.transition(.fadeIn)
-            } else {
-                idle.transition(.fadeIn)
-            }
-        }
-        .smoothlyResizes(when: contentState)
-    }
-
-    private var idle: some View {
-        VStack(spacing: Space.lg) {
-            Image(systemName: "iphone.slash")
-                .font(.system(size: 25, weight: .medium))
-                .foregroundStyle(.secondary)
-
-            VStack(spacing: Space.xs) {
-                Text("Sharing is off")
-                    .font(Typography.body.weight(.semibold))
-                Text("Start sharing to create a temporary QR code and allow one phone to connect.")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let failure {
-                Text(failure)
-                    .font(Typography.detail)
-                    .foregroundStyle(Theme.deletion)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.fadeIn)
-            }
-
-            ActionButton(title: starting ? "Starting…" : "Start sharing",
-                         tone: .green, height: ControlHeight.xl, size: Typography.Size.body, fills: true,
-                         action: startSharing)
-                .disabled(starting)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Space.lg)
-    }
-
-    // The code hands over every project, so that reach is spelled out once more and has to
-    // be agreed to before the code exists.
-    private var confirmation: some View {
-        VStack(spacing: Space.lg) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 25, weight: .medium))
-                .foregroundStyle(Theme.accent)
-
-            VStack(spacing: Space.xs) {
-                Text("This code opens more than one session")
-                    .font(Typography.body.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Whoever scans it can browse every project, read any session and start new ones anywhere, all running on this Mac. Only scan it on a phone you trust.")
-                    .font(Typography.detail)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: Space.md) {
-                ActionButton(title: "Back", tone: .outlined, height: ControlHeight.xl, size: Typography.Size.body, fills: true) {
-                    confirming = false
-                }
-                ActionButton(title: "Confirm", tone: .green, height: ControlHeight.xl, size: Typography.Size.body, fills: true,
-                             action: begin)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Space.lg)
-    }
-
-    private var contentState: ContentState {
-        if mobileAccess.share != nil { return .sharing }
-        if confirming { return .confirming }
-        return .idle(hasFailure: failure != nil)
-    }
-
-    private func startSharing() {
-        guard !starting else { return }
-        failure = nil
-        confirming = true
-    }
-
-    private func begin() {
-        guard !starting else { return }
-        starting = true
-        confirming = false
-        failure = nil
-        Task { @MainActor in
-            defer { starting = false }
-            do {
-                _ = try await mobileAccess.startSharing()
-            } catch let error as LANServerFailure {
-                failure = error.message
-            } catch {
-                failure = error.localizedDescription
-            }
-        }
     }
 }

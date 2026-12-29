@@ -136,6 +136,31 @@ enum Motion {
     // curve a line draws on.
     static let flood = drawAnimation(duration: revealDuration)
 
+    // The pairing stage: the app mark unfolding into a phone's code and folding back. The
+    // unfold runs on an even clock, since each square has its own easing inside it, and
+    // the fold starts slow and ends fast, as something put away does.
+    static let codeUnfoldDuration: TimeInterval = 0.82
+    static let codeFoldDuration: TimeInterval = 0.46
+    static let codeUnfold = Animation.linear(duration: codeUnfoldDuration)
+    static let codeFold = Animation.timingCurve(1 / 3, 0, 2 / 3, 1 / 3, duration: codeFoldDuration)
+    // The picture behind the code settling back while the code is out.
+    static let stageSettle = drawAnimation(duration: 0.9)
+    // The time ring around the code takes a moment to land after the code does.
+    static let codeRingDelay: TimeInterval = 0.55
+    static let codeChipDelay: TimeInterval = 0.5
+    // A phone joining: the ring draws round the mark once the code has folded, the badge
+    // lands on its corner, one ring spreads out and fades, then the chip rises.
+    static let haloDelay: TimeInterval = 0.42
+    static let halo = drawAnimation(duration: 0.5)
+    static let badgeDelay: TimeInterval = 0.78
+    static let echoDelay: TimeInterval = 0.8
+    static let echo = drawAnimation(duration: 0.9)
+    static let stageNoteDelay: TimeInterval = 0.9
+    // A reading that runs down once a second, such as the ring of time left on a code.
+    static let tick = Animation.linear(duration: 1)
+    // The rows of a pane that has just swapped in follow one another this far apart.
+    static let paneStagger: TimeInterval = 0.05
+
     static let brandOrbitDuration: TimeInterval = 1.12
     static let brandGleamDuration: TimeInterval = 1.6
     static let wordmarkPeriod: TimeInterval = 2.2

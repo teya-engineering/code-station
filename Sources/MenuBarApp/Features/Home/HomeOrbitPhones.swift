@@ -121,7 +121,7 @@ struct OrbitPhoneBeacon: View {
                     BreathingCircle(colour: Theme.dotOn.opacity(0.35), restingScale: 1, fullScale: 1.45,
                                     restingOpacity: 0.6, fullOpacity: 0)
                     Circle().fill(link.link.fill ?? .clear)
-                case .waiting, .none:
+                case .waiting, .away, .none:
                     BreathingCircle(colour: link.link.fill ?? .clear, period: 2.2,
                                     restingOpacity: 1, fullOpacity: 0.45)
                 }

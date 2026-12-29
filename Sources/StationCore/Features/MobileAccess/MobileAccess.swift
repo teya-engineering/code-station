@@ -4,17 +4,33 @@ import Observation
 // The one code that is out. It always reaches every project, so a phone either has the
 // whole app or nothing.
 package struct MobileShare: Equatable {
-    package let id: UUID
+    package let id: String
     package let url: URL
     package var connectionID: UUID?
+    // When the phone on the code last joined. Kept after it drops, which is how a phone
+    // that is away is told from one that never came.
+    package var connectedAt: Date?
 
-    package init(id: UUID, url: URL, connectionID: UUID? = nil) {
+    package init(id: String, url: URL, connectionID: UUID? = nil, connectedAt: Date? = nil) {
         self.id = id
         self.url = url
         self.connectionID = connectionID
+        self.connectedAt = connectedAt
     }
 
     package var isConnected: Bool { connectionID != nil }
+
+    // A phone was on the code and has dropped, usually because it was locked. It comes
+    // back on its own while the code still works.
+    package var isAway: Bool { connectionID == nil && connectedAt != nil }
+
+    // Short enough to keep the link, and so the code, small. The secret in the link is what
+    // proves a phone, so this only has to tell one code from the next.
+    package static func makeID() -> String {
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789")
+        var generator = SystemRandomNumberGenerator()
+        return String((0..<8).map { _ in alphabet.randomElement(using: &generator)! })
+    }
 }
 
 // How long a code keeps working while no phone is on it. The clock only runs while the
@@ -55,9 +71,20 @@ package enum MobilePairingLifetime: Int, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    // How long a locked phone keeps coming back on its own, as the end of a sentence.
+    package var reconnectWindow: String? {
+        self == .untilStopped ? nil : "for \(title)"
+    }
+
     package var duration: Duration? {
         self == .untilStopped ? nil : .seconds(rawValue)
     }
+}
+
+extension LANServerFailure {
+    // The one failure the pairing dialog draws as a box of its own, with a way to retry.
+    package static let noNetwork = LANServerFailure(
+        message: "No local network address was found. Connect this Mac to the same Wi-Fi as the phone.")
 }
 
 @MainActor
@@ -87,6 +114,12 @@ package final class MobileAccessController {
     @ObservationIgnored private var lastDesignCheck = Date.distantPast
     private var expiryTask: Task<Void, Never>?
     package private(set) var enabled = false
+    // When the code that is out stops working. Nil while a phone is on it, since the clock
+    // only runs while none is, and for a code kept until sharing stops.
+    package private(set) var expiresAt: Date?
+    // The last code ran out with no phone on it. The pairing dialog says so the next time
+    // it opens, so a code that vanished is not a mystery.
+    package private(set) var lastCodeEnded = false
 
     // A new length applies to a code that is waiting right now, not only to the next one.
     package var pairingLifetime = MobilePairingLifetime.standard {
@@ -134,32 +167,40 @@ package final class MobileAccessController {
         let port = try await ensureServer()
         guard let address = LANAddress.currentIPv4() else {
             if pairing == nil { stopServer() }
-            throw LANServerFailure(
-                message: "No local network address was found. Connect this Mac to the same Wi-Fi as the phone.")
+            throw LANServerFailure.noNetwork
         }
 
-        let pairingID = UUID()
+        let pairingID = MobileShare.makeID()
         let secret = EngineToken.make()
+        // The secret rides in the fragment, which a browser never sends, so it stays off
+        // the network until the page hands it over the socket.
         var components = URLComponents()
         components.scheme = "http"
         components.host = address
         components.port = Int(port)
-        components.path = "/mobile/\(pairingID.uuidString)"
-        components.fragment = "secret=\(secret)"
+        components.path = "/m/\(pairingID)"
+        components.fragment = secret
         guard let url = components.url else {
             throw LANServerFailure(message: "The mobile access address could not be created.")
         }
 
         let share = MobileShare(id: pairingID, url: url, connectionID: nil)
         pairing = Pairing(share: share, secret: secret)
+        lastCodeEnded = false
         scheduleExpiry()
         return share
     }
 
     package func revoke() {
         guard pairing != nil else { return }
+        lastCodeEnded = false
+        end()
+    }
+
+    private func end() {
         expiryTask?.cancel()
         expiryTask = nil
+        expiresAt = nil
         pairing = nil
         pendingConnections.removeAll()
         for connectionID in clients.connections { drop(connectionID) }
@@ -172,6 +213,7 @@ package final class MobileAccessController {
         pairing = nil
         expiryTask?.cancel()
         expiryTask = nil
+        expiresAt = nil
         stopServer()
     }
 
@@ -221,7 +263,7 @@ package final class MobileAccessController {
     }
 
     private func opened(_ connectionID: UUID, pairingID: String) {
-        guard let id = UUID(uuidString: pairingID), id == pairing?.share.id else {
+        guard pairingID == pairing?.share.id else {
             server?.send(EngineClients.error("This QR code has expired or was revoked. Scan a fresh code on your Mac.", code: "pairingEnded"),
                          to: connectionID)
             server?.close(connectionID)
@@ -280,9 +322,11 @@ package final class MobileAccessController {
         }
         pendingConnections.remove(connectionID)
         pairing.share.connectionID = connectionID
+        pairing.share.connectedAt = Date()
         self.pairing = pairing
         expiryTask?.cancel()
         expiryTask = nil
+        expiresAt = nil
         designTokens[connectionID] = UUID().uuidString
         clients.admit(connectionID, at: pairing.position)
     }
@@ -302,7 +346,9 @@ package final class MobileAccessController {
         guard let pairingID = pairing?.share.id else { return }
         expiryTask?.cancel()
         expiryTask = nil
+        expiresAt = nil
         guard let lifetime = pairingLifetime.duration else { return }
+        expiresAt = Date().addingTimeInterval(TimeInterval(pairingLifetime.rawValue))
         expiryTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: lifetime)
@@ -310,7 +356,8 @@ package final class MobileAccessController {
                 return
             }
             guard let self, let share = self.share, share.id == pairingID, !share.isConnected else { return }
-            self.revoke()
+            self.lastCodeEnded = true
+            self.end()
         }
     }
 

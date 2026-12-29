@@ -156,33 +156,36 @@ struct MobileAccessTests {
         let context = try #require(JSContext())
         let value = try #require(context.evaluateScript("""
         let queuedPrompts = [{ text: 'Run the tests', attachments: ['test-plan.md'] }];
-        const header = { isBusy: true };
-        const queuedPanel = { hidden: true };
-        const queuedHead = { textContent: '' };
-        const queuedList = {
-          children: [],
+        let header = { isBusy: true };
+        let tab = 'chat';
+        let queueOpen = false;
+        const queueSlot = {
+          hidden: true, className: '', attributes: {}, children: [],
+          setAttribute(name, value) { this.attributes[name] = value; },
           replaceChildren(...children) { this.children = children; }
         };
         const element = (tag, className, text) => ({
-          tag, className, textContent: text, children: [],
+          tag, className, children: text === undefined ? [] : [text],
           append(...children) { this.children.push(...children); }
         });
+        const text = node => typeof node === 'string' ? [node] : node.children.flatMap(text);
         \(function)
         renderQueue();
-        JSON.stringify([
-          String(queuedPanel.hidden),
-          queuedHead.textContent,
-          queuedList.children[0].children[0].textContent,
-          queuedList.children[0].children[1].textContent
-        ]);
+        const busy = [String(queueSlot.hidden), ...queueSlot.children.flatMap(text)];
+        queuedPrompts = [{ text: 'First' }, { text: 'Second' }];
+        header = { isBusy: false };
+        renderQueue();
+        const idle = [String(queueSlot.hidden), ...queueSlot.children.flatMap(text)];
+        tab = 'changes';
+        renderQueue();
+        JSON.stringify([busy, idle, [String(queueSlot.hidden)]]);
         """))
         let data = try #require(value.toString().data(using: .utf8))
 
-        #expect(try JSONDecoder().decode([String].self, from: data) == [
-            "false",
-            "QUEUED · 1 · RUNS WHEN THIS TURN ENDS",
-            "Run the tests",
-            "test-plan.md",
+        #expect(try JSONDecoder().decode([[String]].self, from: data) == [
+            ["false", "1 message waiting", "Sent when this turn ends", "Run the tests", "test-plan.md"],
+            ["false", "2 messages waiting", "First", "Second"],
+            ["true"],
         ])
     }
 

@@ -489,6 +489,10 @@ final class DriftingStripesView: LoopLayerView {
 // reads the same media clock, so everything breathing at once shares a phase.
 enum Breath {
     static let period: TimeInterval = 1.6
+    // A slower, deeper breath for something that waits rather than works, such as a phone
+    // that has dropped off its code and will come back.
+    static let slowPeriod: TimeInterval = 2.2
+    static let deep = 0.6
 }
 
 // Content that fades a little and comes back once per period while it is active. Held at

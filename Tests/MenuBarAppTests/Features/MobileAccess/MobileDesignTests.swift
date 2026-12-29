@@ -37,33 +37,43 @@ struct MobileDesignTests {
         #expect(RemoteDesignArtifacts.resource("style.css", in: scratch.url) == nil)
     }
 
-    @Test func searchAndStatusFiltersComposeWithoutChangingDirectoryData() throws {
-        let function = try mobileFunction("filteredProjects", before: "renderDirectory")
+    @Test func sessionsGroupByWhatNeedsYouAndSearchAcrossEveryProject() throws {
+        let function = try mobileFunction("sessionGroups", before: "renderDirectory")
         let context = try #require(JSContext())
         let result = try #require(context.evaluateScript("""
+        const needsYou = row => !!row.request || row.state === 'NEEDS YOU';
         \(function)
         const projects = [
           { name: 'Code Station', sessions: [
-            { title: 'Pairing', agent: 'Codex', branch: 'mobile', state: 'NEEDS YOU' },
-            { title: 'Search', agent: 'Claude', branch: 'main', state: 'RUNNING' }
+            { title: 'Pairing', agent: 'Codex', branch: 'mobile', state: 'NEEDS YOU', lastActivity: '2026-01-01T10:00:00Z' },
+            { title: 'Search', agent: 'Claude', branch: 'main', state: 'RUNNING', lastActivity: '2026-01-01T09:00:00Z' },
+            { title: 'Docs', agent: 'Claude', branch: 'docs', state: 'IDLE', lastActivity: '2026-01-01T08:00:00Z' }
           ] },
           { name: 'Settings', sessions: [
-            { title: 'Validate', agent: 'Codex', branch: 'config', state: 'RUNNING' }
+            { title: 'Validate', agent: 'Codex', branch: 'config', state: 'RUNNING', lastActivity: '2026-01-01T11:00:00Z',
+              request: { id: 'r1' } },
+            { title: 'Sync', agent: 'Codex', branch: 'sync', state: 'WAITING', lastActivity: '2026-01-01T12:00:00Z' }
           ] }
         ];
+        const titles = rows => rows.map(row => row.title);
+        const groups = sessionGroups(projects, '');
         JSON.stringify([
-          filteredProjects(projects, 'wait', ' MOBILE ')[0].sessions[0].title,
-          filteredProjects(projects, 'run', 'codex')[0].name,
-          filteredProjects(projects, 'wait', 'settings').length,
-          filteredProjects(projects, 'all', 'station')[0].sessions.length,
-          projects[0].sessions.length
+          titles(groups.needs),
+          titles(groups.running),
+          titles(groups.earlier),
+          groups.needs[0].project.name,
+          titles(sessionGroups(projects, ' MOBILE ').found),
+          titles(sessionGroups(projects, 'codex').found),
+          titles(sessionGroups(projects, 'station').found),
+          projects[0].sessions.length,
+          'project' in projects[0].sessions[0]
         ]);
         """))
-        #expect(result.toString() == #"["Pairing","Settings",0,2,2]"#)
+        #expect(result.toString() == #"[["Validate","Pairing"],["Sync","Search"],["Docs"],"Settings",["Pairing"],["Sync","Validate","Pairing"],["Pairing","Search","Docs"],3,false]"#)
     }
 
     @Test func remoteCommandsWaitForAuthenticationAndNameTheirConversation() throws {
-        let function = try mobileFunction("send", before: "remoteButton")
+        let function = try mobileFunction("send", before: "setLink")
         let context = try #require(JSContext())
         let result = try #require(context.evaluateScript("""
         let authenticated = false;
@@ -77,9 +87,10 @@ struct MobileDesignTests {
         const blocked = send({ type: 'answerPermission', answer: 'allowOnce' });
         authenticated = true;
         const accepted = send({ type: 'sendPrompt', prompt: '<literal text>' });
+        send({ type: 'answerPermission', sessionID: 'listed-session', requestID: 'r1', answer: 'allowOnce' });
         JSON.stringify([blocked, accepted, sent]);
         """))
-        #expect(result.toString() == #"[false,true,[{"sessionID":"main-session","conversation":"design","type":"sendPrompt","prompt":"<literal text>"}]]"#)
+        #expect(result.toString() == #"[false,true,[{"sessionID":"main-session","conversation":"design","type":"sendPrompt","prompt":"<literal text>"},{"type":"answerPermission","sessionID":"listed-session","requestID":"r1","answer":"allowOnce"}]]"#)
     }
 
     @Test func designResponsesAreSandboxedAndMissingCapabilitiesAreNotServed() async throws {
