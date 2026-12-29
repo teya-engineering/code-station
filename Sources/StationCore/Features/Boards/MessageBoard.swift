@@ -355,11 +355,11 @@ package enum MessageBoardWords {
     }
 
     // The main board covers the whole Mac, so its prompt talks about the Mac and not the
-    // board. A Mac has room for two heavy jobs side by side, so it lets two run at once.
+    // board. A Mac has room for three heavy jobs side by side, so it lets three run at once.
     package static let mainPrompt = "Other sessions also use this Mac. Before you run the full tests or a big build, "
-        + "read this board. Two such jobs may run at the same time. If two other sessions already have a message up, "
-        + "wait until one of them is gone. Then post what you are doing and how long it should take, and remove the "
-        + "message as soon as you finish."
+        + "read this board. Three such jobs may run at the same time. If three other sessions already have a message "
+        + "up, wait until one of them is gone. Then post what you are doing and how long it should take, and remove "
+        + "the message as soon as you finish."
 
     package static func ownPrompt(for placeName: String) -> String {
         "Other sessions are working in \(placeName) too. Before you run the full tests or a big build, read this "
