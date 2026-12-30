@@ -155,6 +155,29 @@ struct SessionEngineTests {
 
         #expect(result.refusal == "That project is no longer available.")
     }
+
+    @Test func aNewSessionCanStartInAWorkspaceWithOrWithoutMembers() async throws {
+        let fixture = try RunnerHarness(agent: .claudeCode, script: Self.asksAQuestion)
+        defer { fixture.tearDown() }
+        let engine = SessionEngine(store: fixture.store, runner: fixture.runner, gitStats: GitStatsCache())
+        let project = fixture.session.projectID
+        let grouped = try #require(fixture.store.addWorkspace(name: "Group", projectIDs: [project],
+                                                               leadProjectID: project))
+        let empty = try #require(fixture.store.addWorkspace(name: "Scratch", projectIDs: [], leadProjectID: nil))
+
+        let led = try await engine.createSession(inWorkspace: grouped.id, worktree: true, prompt: "Go").get()
+        #expect(led.workspaceID == grouped.id)
+        #expect(led.projectID == project)
+        #expect(led.worktreePath == nil, "a folder that is not a repository has no worktree to make")
+        #expect(await waitUntil { fixture.store.transcript(of: led.id).contains { $0.text.contains("Go") } })
+
+        let scratch = try await engine.createSession(inWorkspace: empty.id, worktree: true).get()
+        #expect(scratch.workspaceID == empty.id)
+        #expect(scratch.projectID != project, "a workspace with no member works in a folder of its own")
+
+        let gone = await engine.createSession(inWorkspace: UUID(), worktree: false)
+        #expect(gone.refusal == "That workspace is no longer available.")
+    }
 }
 
 extension Result where Failure == SessionEngine.Failure {

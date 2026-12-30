@@ -39,6 +39,8 @@ package struct RemoteCommand: Codable, Equatable {
     package var answers: [String: String]?
     package var sessionID: String?
     package var projectID: String?
+    // A new session in a workspace names the workspace here instead of a project.
+    package var workspaceID: String?
     package var worktree: Bool?
     // What a new session is for. A plain chat when left out.
     package var mode: SessionMode?
@@ -51,7 +53,7 @@ package struct RemoteCommand: Codable, Equatable {
     package var columns: Int?
     package var rows: Int?
 
-    package init(conversation: Conversation? = nil, type: Kind, version: Int? = nil, secret: String? = nil, prompt: String? = nil, attachments: [Upload]? = nil, requestID: String? = nil, answer: Answer? = nil, answers: [String: String]? = nil, sessionID: String? = nil, projectID: String? = nil, worktree: Bool? = nil, mode: SessionMode? = nil, path: String? = nil, data: String? = nil, columns: Int? = nil, rows: Int? = nil) {
+    package init(conversation: Conversation? = nil, type: Kind, version: Int? = nil, secret: String? = nil, prompt: String? = nil, attachments: [Upload]? = nil, requestID: String? = nil, answer: Answer? = nil, answers: [String: String]? = nil, sessionID: String? = nil, projectID: String? = nil, workspaceID: String? = nil, worktree: Bool? = nil, mode: SessionMode? = nil, path: String? = nil, data: String? = nil, columns: Int? = nil, rows: Int? = nil) {
         self.conversation = conversation
         self.type = type
         self.version = version
@@ -63,6 +65,7 @@ package struct RemoteCommand: Codable, Equatable {
         self.answers = answers
         self.sessionID = sessionID
         self.projectID = projectID
+        self.workspaceID = workspaceID
         self.worktree = worktree
         self.mode = mode
         self.path = path
@@ -90,20 +93,27 @@ package struct RemoteDirectory: Codable, Equatable {
     }
 }
 
+// A place sessions run in: a project, or a workspace that groups several. Workspaces sit in
+// the same list so a client can show and start sessions in either the same way.
 package struct RemoteProject: Codable, Equatable {
+    package enum Kind: String, Codable { case project, workspace }
+
     package let id: String
+    // Optional so a Mac on an older version, which sends only projects, can still be read.
+    package var kind: Kind?
     package let name: String
     package let path: String
     package let tint: String
     package let tintInk: String
     // Whether a session here can have a checkout of its own, which is the one choice the
-    // phone offers when starting one.
+    // phone offers when starting one. In a workspace, any Git member is enough.
     package let isGit: Bool
     package let isMissing: Bool
     package let sessions: [RemoteSessionRow]
 
-    package init(id: String, name: String, path: String, tint: String, tintInk: String, isGit: Bool, isMissing: Bool, sessions: [RemoteSessionRow]) {
+    package init(id: String, kind: Kind? = .project, name: String, path: String, tint: String, tintInk: String, isGit: Bool, isMissing: Bool, sessions: [RemoteSessionRow]) {
         self.id = id
+        self.kind = kind
         self.name = name
         self.path = path
         self.tint = tint

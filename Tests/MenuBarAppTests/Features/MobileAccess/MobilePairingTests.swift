@@ -210,6 +210,35 @@ struct MobilePairingTests {
         #expect(PairingClock.text(-4) == "0:00")
     }
 
+    @Test func theListShowsWorkspacesWithTheirOwnSessions() async throws {
+        let harness = try RunnerHarness(agent: .claudeCode, script: Self.asksToRun)
+        defer { harness.tearDown() }
+        let engine = SessionEngine(store: harness.store, runner: harness.runner, gitStats: GitStatsCache())
+        var sent: [String] = []
+        let clients = EngineClients(store: harness.store, runner: harness.runner, engine: engine,
+                                    opensShells: false) { text, _ in sent.append(text) }
+        defer { clients.removeAll() }
+        let project = harness.session.projectID
+        let grouped = try #require(harness.store.addWorkspace(name: "Group", projectIDs: [project],
+                                                               leadProjectID: project))
+        let empty = try #require(harness.store.addWorkspace(name: "Scratch", projectIDs: [], leadProjectID: nil))
+        let led = try await engine.createSession(inWorkspace: grouped.id, worktree: false).get()
+        let scratch = try await engine.createSession(inWorkspace: empty.id, worktree: false).get()
+
+        clients.admit(UUID())
+        let list = try #require(sent.last { $0.contains("\"type\":\"directory\"") }.flatMap { $0.data(using: .utf8) })
+        let directory = try JSONDecoder.iso8601.decode(RemoteDirectory.self, from: list)
+        let place = { (id: UUID) in directory.projects.first { $0.id == id.uuidString } }
+
+        #expect(place(grouped.id)?.kind == .workspace)
+        #expect(place(grouped.id)?.sessions.map(\.id) == [led.id.uuidString])
+        #expect(place(empty.id)?.sessions.map(\.id) == [scratch.id.uuidString],
+                "a session in a workspace with no member is listed under the workspace")
+        #expect(place(project)?.kind == .project)
+        #expect(place(project)?.sessions.map(\.id) == [harness.session.id.uuidString],
+                "a workspace session is not listed twice under its lead project")
+    }
+
     @Test func aRequestOnTheListCanBeAnsweredWithoutOpeningItsSession() async throws {
         let harness = try RunnerHarness(agent: .claudeCode, script: Self.asksToRun)
         defer { harness.tearDown() }

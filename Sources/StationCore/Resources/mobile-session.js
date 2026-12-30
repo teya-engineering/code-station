@@ -359,7 +359,7 @@
         return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr`;
       };
 
-      const tile = (project, small) => `<span class="ph-tile${small ? ' sm' : ''}" style="--tint:${esc(project?.tint || '#8A8A80')};--tint-ink:${esc(project?.tintInk || 'var(--muted)')}">${esc((project?.name || '?').trim().charAt(0).toUpperCase() || '?')}</span>`;
+      const tile = (project, small) => `<span class="ph-tile${small ? ' sm' : ''}${project?.kind === 'workspace' ? ' stack' : ''}" style="--tint:${esc(project?.tint || '#8A8A80')};--tint-ink:${esc(project?.tintInk || 'var(--muted)')}">${esc((project?.name || '?').trim().charAt(0).toUpperCase() || '?')}</span>`;
       const delta = (added, removed) => (added || removed
         ? `<span class="ph-delta"><span class="ph-add">+${count(added)}</span><span class="ph-del">\u2212${count(removed)}</span></span>` : '');
       const branchTag = name => (name ? `<span class="ph-br">${ic('branch')}<span>${esc(name)}</span></span>` : '');
@@ -409,7 +409,8 @@
           : `<span>${ago(row.lastActivity)}</span>`;
         const kind = row.kind === 'design' ? `<span class="ph-row-kind">${ic('spark')}Design</span>`
           : row.kind === 'build' ? '<span class="ph-row-kind">Build</span>' : '';
-        const where = row.branch || row.workspace;
+        // A row listed under its workspace already names it, so only the branch is left to say.
+        const where = project.kind === 'workspace' ? row.branch : row.branch || row.workspace;
         return `<button class="ph-row needs-mac" type="button" data-row="${esc(row.id)}" style="--i:${index}">
           ${tile(project)}
           <span class="ph-row-main"><span class="ph-row-title">${esc(row.title || 'New session')}</span>
@@ -1684,9 +1685,10 @@
           const project = projects.find(candidate => candidate.id === newDraft.projectID) || projects[0];
           newDraft.projectID = project?.id;
           const designing = newDraft.mode === 'design';
+          const grouped = project?.kind === 'workspace';
           body = `<h2 class="ph-h tight">Start a session</h2>
-            <p class="ph-label">Project</p>
-            <div class="ph-chips">${projects.map(candidate => `<button class="ph-pick" type="button" data-project="${esc(candidate.id)}" aria-pressed="${candidate.id === project?.id}">${tile(candidate, true)}${esc(candidate.name)}</button>`).join('')}</div>
+            <p class="ph-label">${projects.some(candidate => candidate.kind === 'workspace') ? 'Project or workspace' : 'Project'}</p>
+            <div class="ph-chips">${projects.map(candidate => `<button class="ph-pick" type="button" data-project="${esc(candidate.id)}" aria-pressed="${candidate.id === project?.id}"${candidate.kind === 'workspace' ? ` aria-label="${esc(candidate.name)}, workspace"` : ''}>${tile(candidate, true)}${esc(candidate.name)}</button>`).join('')}</div>
             <p class="ph-label">First prompt</p>
             <textarea class="ph-area" id="new-prompt" maxlength="100000" placeholder="${designing ? 'What should it design?' : 'What should it do?'} You can leave this empty." aria-label="First prompt">${esc(newDraft.prompt)}</textarea>
             <p class="ph-label">Kind</p>
@@ -1695,15 +1697,17 @@
             <p class="ph-hint">${designing ? 'Sketches the screens first. You build them after.' : 'Works on the code.'}</p>
             ${project?.isGit ? `<p class="ph-label">Where it works</p>
             <div class="ph-seg" style="--n:2;--at:${newDraft.worktree ? 0 : 1}" role="group" aria-label="Where it works"><span class="ph-seg-thumb"></span>
-              <button type="button" data-tree="1" aria-pressed="${newDraft.worktree}">Its own worktree</button><button type="button" data-tree="0" aria-pressed="${!newDraft.worktree}">The project folder</button></div>
-            <p class="ph-hint">${newDraft.worktree ? 'A separate checkout on a new branch, so it can run next to the others.' : 'Edits the files on your Mac directly.'}</p>` : ''}
+              <button type="button" data-tree="1" aria-pressed="${newDraft.worktree}">Its own worktree</button><button type="button" data-tree="0" aria-pressed="${!newDraft.worktree}">${grouped ? 'The project folders' : 'The project folder'}</button></div>
+            <p class="ph-hint">${newDraft.worktree
+              ? (grouped ? 'Each repository gets a separate checkout on a new branch, so it can run next to the others.' : 'A separate checkout on a new branch, so it can run next to the others.')
+              : 'Edits the files on your Mac directly.'}</p>` : ''}
             <div class="ph-actions"><button class="pb quiet" type="button" data-new="cancel">Cancel</button><button class="pb fill needs-mac" type="button" data-new="start"${creating || !project ? ' disabled' : ''}>${creating ? '<span class="spin"></span>Starting' : designing ? 'Start design' : 'Start session'}</button></div>`;
         } else if (sheet === 'mac') {
           const lasts = lifetime();
           body = `<div class="ph-kind plain">Connection</div><h2 class="ph-h tight">${linkState === 'live' ? `Connected to ${esc(macName())}` : 'Not connected right now'}</h2>
             <ul class="ph-facts">
               <li><span class="g">${ic('wifi')}</span><div><b>${esc(hostAddress())}</b><small>Both devices need to stay on the same Wi-Fi.</small></div></li>
-              <li><span class="g">${ic('eye')}</span><div><b>Every project on this Mac</b><small>You can read sessions, start them, send prompts and answer requests.</small></div></li>
+              <li><span class="g">${ic('eye')}</span><div><b>Every project and workspace on this Mac</b><small>You can read sessions, start them, send prompts and answer requests.</small></div></li>
               <li><span class="g">${ic('lock')}</span><div><b>Locking your phone is fine</b><small>${lasts ? `It reconnects on its own for ${lasts}.` : 'It reconnects on its own while the code lasts.'} After that, scan a new code.</small></div></li>
             </ul>
             <p class="ph-hint">To disconnect, press Stop sharing on your Mac.</p>
@@ -1774,7 +1778,8 @@
         const project = listing.projects.find(candidate => candidate.id === newDraft.projectID);
         if (!project || creating) return;
         newDraft.prompt = find('new-prompt').value;
-        if (!send({ type: 'createSession', projectID: project.id, mode: newDraft.mode,
+        const place = project.kind === 'workspace' ? { workspaceID: project.id } : { projectID: project.id };
+        if (!send({ type: 'createSession', ...place, mode: newDraft.mode,
                     worktree: !!project.isGit && newDraft.worktree, prompt: newDraft.prompt.trim() })) return;
         creating = true;
         target.innerHTML = '<span class="spin"></span>Starting';

@@ -143,6 +143,15 @@ svg.ic { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; 
 }
 
 .ph-tile.sm { width: 28px; height: 28px; border-radius: 8px; font-size: 12px; }
+/* A workspace wears a second tile peeking out behind, as it does on the Mac. Outer shadows
+   are never painted under the tile, so the back one cannot cover the letter. */
+.ph-tile.stack {
+  --peek: 3px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 30%, transparent),
+    var(--peek) calc(-1 * var(--peek)) 0 -1px color-mix(in srgb, var(--tint) 10%, var(--card)),
+    var(--peek) calc(-1 * var(--peek)) 0 0 color-mix(in srgb, var(--tint) 30%, transparent);
+}
+.ph-tile.sm.stack { --peek: 2.5px; }
 .ph-add { color: var(--green-text); }
 .ph-del { color: var(--red); }
 .ph-delta { display: inline-flex; gap: 6px; font: 600 13px/18px var(--sans); font-variant-numeric: tabular-nums; }

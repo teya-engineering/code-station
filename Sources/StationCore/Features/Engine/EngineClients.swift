@@ -428,8 +428,12 @@ package final class EngineClients {
     }
 
     private func create(_ command: RemoteCommand, for connectionID: UUID) {
-        guard let projectID = command.projectID.flatMap(UUID.init(uuidString:)) else {
-            send(Self.error("That project is no longer available."), connectionID)
+        let workspaceID = command.workspaceID.flatMap(UUID.init(uuidString:))
+        let projectID = command.projectID.flatMap(UUID.init(uuidString:))
+        guard workspaceID != nil || projectID != nil else {
+            send(Self.error(command.workspaceID == nil
+                            ? "That project is no longer available." : "That workspace is no longer available."),
+                 connectionID)
             return
         }
         let prompt = command.prompt?.trimmed ?? ""
@@ -441,8 +445,17 @@ package final class EngineClients {
 
         Task { @MainActor in
             defer { creating.remove(connectionID) }
-            switch await engine.createSession(in: projectID, worktree: command.worktree == true,
-                                              mode: command.mode ?? .chat, prompt: prompt) {
+            let worktree = command.worktree == true
+            let mode = command.mode ?? .chat
+            let created: Result<ChatSession, SessionEngine.Failure>
+            if let workspaceID {
+                created = await engine.createSession(inWorkspace: workspaceID, worktree: worktree, mode: mode, prompt: prompt)
+            } else if let projectID {
+                created = await engine.createSession(in: projectID, worktree: worktree, mode: mode, prompt: prompt)
+            } else {
+                return
+            }
+            switch created {
             case .success(let created):
                 guard readers[connectionID] != nil else { return }
                 open(created.id.uuidString, for: connectionID)
@@ -493,36 +506,50 @@ package final class EngineClients {
         send(text, connectionID)
     }
 
-    // Every project, grouped the way the rail groups it: a project, then the sessions that
-    // have run in it, newest first. A session in a workspace is listed under the project
-    // that leads it and says which workspace it belongs to.
+    // Every project and workspace, grouped the way the rail groups them: a place, then the
+    // sessions that have run in it, newest first. A workspace with no member works in a
+    // folder that is not in the project list, so its sessions are only reachable through
+    // the workspace.
     private func directory() -> RemoteDirectory {
         var rows: [UUID: [RemoteSessionRow]] = [:]
         for session in store.sidebarSessions.sorted(by: { $0.lastActivity > $1.lastActivity }) {
-            rows[session.projectID, default: []].append(row(session))
+            let place = session.workspaceID.flatMap(store.workspace)?.id ?? session.projectID
+            rows[place, default: []].append(row(session))
         }
 
-        let ordered = store.projects.sorted { first, second in
-            let left = rows[first.id]?.first?.lastActivity ?? .distantPast
-            let right = rows[second.id]?.first?.lastActivity ?? .distantPast
+        let places = store.projects.map { project in
+            RemoteProject(id: project.id.uuidString,
+                          kind: .project,
+                          name: project.name,
+                          path: project.collapsedPath,
+                          tint: ProjectWheel.hex(for: project.name),
+                          tintInk: ProjectWheel.hex(for: project.name, ink: true),
+                          isGit: project.isGitRepository,
+                          isMissing: store.isMissing(project),
+                          sessions: rows[project.id] ?? [])
+        } + store.workspaces.map { workspace in
+            let members = workspace.projectIDs.compactMap(store.project)
+            let lead = workspace.leadProjectID.flatMap(store.project)
+            return RemoteProject(id: workspace.id.uuidString,
+                                 kind: .workspace,
+                                 name: workspace.name,
+                                 path: lead?.collapsedPath ?? "",
+                                 tint: ProjectWheel.hex(for: workspace.name),
+                                 tintInk: ProjectWheel.hex(for: workspace.name, ink: true),
+                                 isGit: members.contains(where: \.isGitRepository),
+                                 isMissing: members.contains(where: store.isMissing),
+                                 sessions: rows[workspace.id] ?? [])
+        }
+
+        let ordered = places.sorted { first, second in
+            let left = first.sessions.first?.lastActivity ?? .distantPast
+            let right = second.sessions.first?.lastActivity ?? .distantPast
             guard left != right else {
                 return first.name.localizedCaseInsensitiveCompare(second.name) == .orderedAscending
             }
             return left > right
         }
-
-        return RemoteDirectory(
-            host: Self.machineName,
-            projects: ordered.map { project in
-                RemoteProject(id: project.id.uuidString,
-                              name: project.name,
-                              path: project.collapsedPath,
-                              tint: ProjectWheel.hex(for: project.name),
-                              tintInk: ProjectWheel.hex(for: project.name, ink: true),
-                              isGit: project.isGitRepository,
-                              isMissing: store.isMissing(project),
-                              sessions: rows[project.id] ?? [])
-            })
+        return RemoteDirectory(host: Self.machineName, projects: ordered)
     }
 
     // The name in the Mac's sharing settings, such as "Daniel's MacBook Pro". Read once,

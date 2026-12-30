@@ -103,6 +103,38 @@ package final class SessionEngine {
         return created
     }
 
+    // A client offers one worktree choice for the whole workspace, so it applies to every
+    // Git member. The lead goes first, since the first member is the one the agent works in.
+    package func createSession(inWorkspace workspaceID: UUID, worktree: Bool, mode: SessionMode = .chat,
+                       prompt: String = "") async -> Result<ChatSession, Failure> {
+        guard let workspace = store.workspace(workspaceID) else {
+            return .failure(Failure(message: "That workspace is no longer available."))
+        }
+        let members = workspace.projectIDs.compactMap(store.project)
+        if let missing = members.first(where: store.isMissing) {
+            return .failure(Failure(message: "\(missing.name) is missing from disk."))
+        }
+        let ordered = members.filter { $0.id == workspace.leadProjectID }
+            + members.filter { $0.id != workspace.leadProjectID }
+        let agent = runner.catalog.agent
+        let choice = WorkspaceSessionChoice(
+            sessionID: UUID(),
+            projects: ordered.map {
+                WorkspaceProjectChoice(projectID: $0.id, useWorktree: worktree && $0.isGitRepository)
+            },
+            agent: agent,
+            model: runner.catalog.defaults(for: agent).model,
+            agentAvatarName: defaultAgentAvatarName(),
+            mode: mode)
+
+        let created = await SessionLifecycle.createWorkspaceSession(choice, in: workspace, store: store)
+            .mapError { Failure(message: $0.message) }
+        if case .success(let session) = created, !prompt.isBlank {
+            runner.send(prompt, sessionID: session.id)
+        }
+        return created
+    }
+
     // MARK: - Building a Design
 
     // A chat can have a Design started beside it, the way the Mac's Design tab does. A
