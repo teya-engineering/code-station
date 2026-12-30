@@ -53,6 +53,7 @@ struct NewWorkspaceSessionView: View {
     // a click anywhere while git works could only start the same work twice.
     @State private var pulling = false
     @State private var showsWhy = false
+    @State private var title = ""
     @State private var branchName = ""
     @State private var branchAccepted = true
     @State private var boardPick = BoardSessionPick()
@@ -166,7 +167,7 @@ struct NewWorkspaceSessionView: View {
     }
 
     private var header: some View {
-        SheetTitle(name: "New session", icon: "plus.bubble") {
+        NewSessionTitle(title: $title) {
             WhyButton(label: "How a workspace session works", isOpen: $showsWhy) {
                 Text("The lead is the agent's working directory. Attached projects are available to the same conversation. With no project, or in a workspace with no lead, the agent works in a folder of the workspace's own.")
                     .font(Typography.detail)
@@ -519,7 +520,8 @@ struct NewWorkspaceSessionView: View {
                                         agentAvatarName: selectedAvatarName,
                                         mode: .chat,
                                         branch: worktreeProjects.isEmpty ? nil : chosenBranch,
-                                        boards: boards == nil ? nil : boardPick.choice(of: placeBoards)))
+                                        boards: boards == nil ? nil : boardPick.choice(of: placeBoards),
+                                        title: title))
         dismiss()
     }
 }

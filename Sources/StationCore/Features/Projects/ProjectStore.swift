@@ -1120,8 +1120,10 @@ package final class ProjectStore {
         // A session made for someone else, such as a swarm member, is not opened. Opening
         // it would let go of the session on show and drop its messages until they reload.
         package var opens = true
+        // The name typed before the session was made. Without one the first prompt names it.
+        package var title: String?
 
-        package init(id: UUID = UUID(), agent: AgentKind = .claudeCode, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, isTroubleshooting: Bool = false, troubleshootEnvironment: String? = nil, opens: Bool = true) {
+        package init(id: UUID = UUID(), agent: AgentKind = .claudeCode, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, isTroubleshooting: Bool = false, troubleshootEnvironment: String? = nil, opens: Bool = true, title: String? = nil) {
             self.id = id
             self.agent = agent
             self.model = model
@@ -1130,6 +1132,7 @@ package final class ProjectStore {
             self.isTroubleshooting = isTroubleshooting
             self.troubleshootEnvironment = troubleshootEnvironment
             self.opens = opens
+            self.title = title
         }
     }
 
@@ -1209,6 +1212,7 @@ package final class ProjectStore {
         session.agentAvatarName = seed.agentAvatarName
         session.isTroubleshooting = seed.isTroubleshooting
         session.troubleshootEnvironment = seed.isTroubleshooting ? seed.troubleshootEnvironment : nil
+        if let title = seed.title { session.rename(to: title) }
         return session
     }
 
@@ -1764,12 +1768,8 @@ package final class ProjectStore {
     }
 
     package func renameSession(_ sessionID: UUID, to title: String) {
-        let trimmed = title.trimmed
-        guard !trimmed.isEmpty else { return }
-        update(sessionID) {
-            $0.title = trimmed
-            $0.titleRevision = UUID()
-        }
+        guard !title.trimmed.isEmpty else { return }
+        update(sessionID) { $0.rename(to: title) }
     }
 
     package func setGeneratedTitle(_ title: String, for request: SessionTitleRequest) {

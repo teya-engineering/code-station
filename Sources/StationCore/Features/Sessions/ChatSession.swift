@@ -239,6 +239,15 @@ package struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         AgentKind.allCases.contains { agentSessionID(for: $0)?.isEmpty == false }
     }
 
+    // The new revision marks the title as chosen, so the first prompt and the title made
+    // after the first turn both leave it alone.
+    package mutating func rename(to title: String) {
+        let trimmed = title.trimmed
+        guard !trimmed.isEmpty else { return }
+        self.title = trimmed
+        titleRevision = UUID()
+    }
+
     // The first thing the user asked makes a better title than "New session". Pasted
     // terminal output can carry long runs of spaces and tabs, which would spend the whole
     // title on blanks, so runs collapse to one space before it is cut to length.

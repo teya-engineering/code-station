@@ -284,6 +284,23 @@ struct SessionCheckoutPaths<BranchField: View>: View {
     }
 }
 
+// The heading of both new-session sheets, which is also where the session gets its name.
+struct NewSessionTitle<Trailing: View>: View {
+    @Binding var title: String
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: Space.md) {
+            TitleMark(icon: "plus.bubble")
+                .padding(.trailing, Space.xs)
+            TypedTitle(heading: "New session", prompt: "Name this session",
+                       note: "Or let your first prompt name it", text: $title)
+            Spacer(minLength: Space.md)
+            trailing
+        }
+    }
+}
+
 // `accepted` stays false until every project has checked the typed name.
 struct SessionBranchField: View {
     private static let typingPause: Duration = .milliseconds(250)

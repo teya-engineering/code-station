@@ -39,11 +39,13 @@ struct SessionLifecycleTests {
         let result = await SessionLifecycle.createWorktreeSession(
             in: project, id: sessionID, base: "origin/main", branch: "feature/login",
             agent: .codex, model: "gpt-5.6-terra",
-            agentAvatarName: "agent-avatar-2.png", mode: .design, store: store,
-            worktrees: worktrees)
+            agentAvatarName: "agent-avatar-2.png", mode: .design, title: "Login work",
+            store: store, worktrees: worktrees)
 
         let session = try result.get()
         #expect(session.id == sessionID)
+        #expect(session.title == "Login work")
+        #expect(session.titleRevision != nil)
         #expect(session.worktreePath == "/worktrees/project")
         #expect(session.agent == .codex)
         #expect(session.settings?.model == "gpt-5.6-terra")
@@ -144,7 +146,8 @@ struct SessionLifecycleTests {
             ],
             agent: .claudeCode,
             mode: .design,
-            branch: "feature/login")
+            branch: "feature/login",
+            title: "Login work")
         let worktrees = WorktreeOperations(
             addProject: { _, _, _, _, _ in
                 .failure(GitWorktree.Failure(message: "Unexpected project operation"))
@@ -164,6 +167,7 @@ struct SessionLifecycleTests {
 
         let session = try result.get()
         #expect(session.mode == .design)
+        #expect(session.title == "Login work")
         #expect(await recorder.bases() == ["first": "origin/main", "second": nil])
     }
 
