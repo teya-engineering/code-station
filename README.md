@@ -46,7 +46,7 @@ cd code-station
 open "build/Teya Code Station.app"
 ```
 
-The build script creates an ad-hoc signed release bundle at `build/Teya Code Station.app`. You can move it to `/Applications` for normal use. The app bundle is required for the Start at Login setting.
+The build script creates a release bundle at `build/Teya Code Station.app`. You can move it to `/Applications` for normal use. The app bundle is required for the Start at Login setting. It is signed with your Apple Development certificate if you have one, so macOS remembers the permissions you give it across builds.
 
 For a quick development run of the app without creating an app bundle:
 

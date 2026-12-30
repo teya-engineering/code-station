@@ -76,7 +76,7 @@ step "Building $APP_NAME $VERSION ($BUILD_NUMBER)"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER"       "$APP/Contents/Info.plist"
 
 # ---------------------------------------------------------------- 2. sign
-# build-app.sh leaves an ad-hoc signature. It gets replaced with Developer ID,
+# build-app.sh leaves a signature meant for local use. It gets replaced with Developer ID,
 # from the inside out: everything nested first, then the app itself.
 if [ "$AD_HOC" = true ]; then
     # Setting the version above broke the signature build-app.sh made, so it is redone.

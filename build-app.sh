@@ -50,8 +50,32 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# macOS ties permissions such as Screen Recording, Accessibility and Keychain access to the
+# app's signature. An ad-hoc signature changes with every build, so each build would be
+# asked again. A certificate from the keychain keeps the same identity across builds.
+# SIGN_IDENTITY picks one by name; otherwise the first Apple Development certificate is
+# used, and a machine with none (a fresh clone, CI) falls back to ad-hoc.
+IDENTITY="${SIGN_IDENTITY:-}"
+if [ -z "$IDENTITY" ]; then
+    IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null |
+        sed -n 's/^ *[0-9][0-9]*) [0-9A-F]\{40\} "\(Apple Development: .*\)"$/\1/p' |
+        head -n 1)"
+fi
+
+# The hardened runtime is left off so lldb and Instruments can attach to a local build.
 # Even an ad-hoc build carries the entitlements, so it asks macOS for the same things as
 # the app that ships, and a re-sign that keeps them has them to keep.
-codesign --force --deep --sign - --entitlements Resources/CodeStation.entitlements "$APP" \
-    >/dev/null 2>&1 || true
+sign() {
+    codesign --force --deep --sign "$1" --identifier "$BUNDLE_ID" \
+        --entitlements Resources/CodeStation.entitlements "$APP"
+}
+if [ -n "$IDENTITY" ] && sign "$IDENTITY" >/dev/null 2>&1; then
+    echo "Signed with $IDENTITY"
+else
+    if [ -n "$IDENTITY" ]; then
+        echo "warning: could not sign with \"$IDENTITY\", signing ad-hoc." >&2
+        echo "warning: macOS will ask for permissions again after each build." >&2
+    fi
+    sign - >/dev/null 2>&1 || true
+fi
 echo "Built $APP"

@@ -30,7 +30,9 @@ Create the app bundle used for normal manual testing:
 open "build/Teya Code Station.app"
 ```
 
-`build-app.sh` builds the `MenuBarApp` executable, copies the SwiftPM resource bundles of the app and of `StationCore` into it, adds the icon and `Info.plist`, and applies an ad-hoc signature. The result is written to `build/Teya Code Station.app`.
+`build-app.sh` builds the `MenuBarApp` executable, copies the SwiftPM resource bundles of the app and of `StationCore` into it, adds the icon and `Info.plist`, and signs it. The result is written to `build/Teya Code Station.app`.
+
+It signs with the first Apple Development certificate in your keychain, or with the one named in `SIGN_IDENTITY`. macOS ties permissions such as Screen Recording and Accessibility to that identity, so they carry over from one build to the next. With no certificate the app is signed ad-hoc, and macOS asks for those permissions again after every build.
 
 Pass `debug` or `release` as its first argument. Any following options go to SwiftPM, such as `./build-app.sh debug --disable-sandbox`.
 
