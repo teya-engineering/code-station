@@ -218,11 +218,6 @@ package final class MessageBoardStore {
         return Self.hasRun(session) ? [] : boardsTold(in: session.containerID)
     }
 
-    // When the session heard about its boards: the first of them.
-    package func toldAt(_ sessionID: UUID) -> Date? {
-        knowledge[hands.host(sessionID) ?? sessionID]?.told.map(\.date).min()
-    }
-
     // Sessions of a place that started before one of its boards was turned on.
     package func untold(in placeID: UUID) -> [ChatSession] {
         let here = boardsTold(in: placeID)

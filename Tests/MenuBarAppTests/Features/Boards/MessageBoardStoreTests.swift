@@ -75,7 +75,6 @@ final class BoardFixture {
         #expect(launch.url.contains("/boards/"))
         #expect(launch.systemPrompt.contains(board.prompt))
         #expect(fixture.boards.boards(knownTo: here.id).map(\.id) == [board.id])
-        #expect(fixture.boards.toldAt(here.id) == fixture.clock)
 
         #expect(fixture.boards.launch(for: elsewhere.id) == nil)
         #expect(fixture.boards.boards(knownTo: elsewhere.id).isEmpty)
