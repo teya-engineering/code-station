@@ -163,6 +163,8 @@ package final class SessionRunner {
     // the same as the Codex context refreshes.
     @ObservationIgnored private var waitWatchdogs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private let memoryLimit: () -> UInt64
+    // Read by whoever starts the app. Left unread, agents get the app's own environment.
+    @ObservationIgnored package let shellEnvironment = ShellEnvironment()
     @ObservationIgnored private let midTurnPromptDelivery: () -> PromptDelivery
     @ObservationIgnored package let automaticRecapsEnabled: () -> Bool
     @ObservationIgnored package let automaticTitlesEnabled: () -> Bool
@@ -1827,7 +1829,13 @@ package final class SessionRunner {
                        messageID: UUID, attachments: [Attachment], avatarSequence: Int,
                        canRetryWithoutResume: Bool, summary: SummaryAttempt?,
                        sessionID: UUID) throws -> Turn {
-        var env = ProcessManager.environment()
+        var env = shellEnvironment.applied(to: ProcessManager.environment())
+        switch shellEnvironment.state {
+        case .reading, .failed:
+            SessionLog.note("starting without the shell environment state=\(shellEnvironment.state)",
+                            session: sessionID)
+        case .unread, .read: break
+        }
         if let directory = plan.historyDirectory {
             env[plan.agent.historyEnvironmentVariable] = directory
         }

@@ -25,6 +25,10 @@ Writes to one transcript happen in order, so a queued write cannot bring back a 
 
 Every process the engine starts is its child and is stopped when the app or `station-engine` quits. A Mac app opened from Finder gets a short `PATH`, so commands are found through `ProcessManager.resolve`, which also checks the usual Homebrew and user tool folders.
 
+An agent is started with the environment the person's own shell exports. A Mac app opened from Finder or the Dock gets almost none of it, so a build an agent runs would miss the Java home, the Docker socket or a registry token that the same build finds in a terminal, and it would hang or fail far from the cause. The app asks the shell once at launch, as a login and interactive shell so every profile file a terminal reads is read, and keeps the answer for every agent it starts. The shell's values go on top of the app's own, its `PATH` folders come first with the app's kept behind them, and what the app sets for one launch still wins. There is no switch and no list of names to copy: a person cannot know which variable a build is missing until it fails, and the terminal drawer and shortcuts already run through the same shell.
+
+The profile is the person's own code, so the read has a time limit and must never hold up the app. If it runs out of time or fails, agents start with the app's own environment, and Settings and the session log say why. Only agents get the shell's environment. Git and the other commands the app runs for itself keep the app's own, so a slow or broken profile cannot touch them. `station-engine` skips the read, since it is started from a shell or a service that already gave it a real environment.
+
 Docker commands support every common engine on a Mac (Docker Desktop, Rancher Desktop, Podman, Colima and OrbStack), and fall back to plainer forms when one engine rejects a command.
 
 ## Consequences
@@ -32,3 +36,6 @@ Docker commands support every common engine on a Mac (Docker Desktop, Rancher De
 - There is no account or sync. A user's data is only on the machine whose engine made it. A Mac using another machine's engine reads it over the socket and keeps no copy.
 - Uninstalling the app leaves its data folders behind until the user removes them.
 - New command-line integrations must use `ProcessManager.resolve` and run as child processes, or they will miss tools and outlive the app.
+- An agent sees what a terminal sees, including any secret the shell profile exports.
+- The shell is read at launch, so a change to a profile reaches agents after the app restarts or the person asks Settings to read it again. A turn that is running keeps what it started with.
+- An agent started in the first moments after launch, before the read ends, gets the app's own environment. The session log says so.

@@ -89,7 +89,7 @@ struct SettingsSearchTests {
         #expect(titles == ["Prompts sent during a turn", "Automatic session recaps",
                            "Automatic session titles", "Suggest the next prompt",
                            "Session finished sound", "Session memory",
-                           "Old sessions", "Orphaned worktrees", "Build files"])
+                           "Shell environment", "Old sessions", "Orphaned worktrees", "Build files"])
     }
 
     @Test func findsBuildFileClearing() throws {

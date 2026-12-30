@@ -354,6 +354,7 @@ struct SettingsView: View {
                 recaps.id(SettingsSearchTarget.sessionsRecaps.id)
                 finishedSound.id(SettingsSearchTarget.sessionsSound.id)
                 sessionMemory.id(SettingsSearchTarget.sessionsMemory.id)
+                shellEnvironment.id(SettingsSearchTarget.sessionsShellEnvironment.id)
                 oldSessions.id(SettingsSearchTarget.sessionsOldSessions.id)
                 orphanedWorktrees.id(SettingsSearchTarget.sessionsOrphanedWorktrees.id)
                 buildOutput.id(SettingsSearchTarget.sessionsBuildOutput.id)
@@ -675,6 +676,38 @@ struct SettingsView: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .accessibilityLabel("Session memory limit: \(limit.title)")
+                }
+                .padding(.horizontal, Space.lg)
+                .padding(.vertical, Space.lg)
+            }
+        }
+    }
+
+    private var shellEnvironment: some View {
+        let state = runner.shellEnvironment.state
+        let detail = switch state {
+        case .unread:
+            "Agents start with the app's own environment."
+        case .reading:
+            "Reading what your shell exports…"
+        case .read(let variables, let at):
+            "Agents start with the \(variables) variables your shell exports, read at \(at.formatted(date: .omitted, time: .shortened)). Read it again after you change your shell profile. Turns that are running keep what they started with."
+        case .failed(let reason):
+            "\(reason) Agents start with the app's own environment until it can be read."
+        }
+        return ChoiceBlock("SHELL ENVIRONMENT") {
+            SettingsCard {
+                HStack(alignment: .top, spacing: Space.lg) {
+                    settingCopy(title: "Start agents with your shell's environment", detail: detail)
+                        .contentTransition(.opacity)
+                        .motion(Motion.control, value: state)
+                    Spacer(minLength: 0)
+                    ActionButton(title: "Read again", tone: .outlined,
+                                 height: ControlHeight.md, size: Typography.Size.detail) {
+                        Task { await runner.shellEnvironment.load() }
+                    }
+                    .disabled(state == .reading)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, Space.lg)
                 .padding(.vertical, Space.lg)

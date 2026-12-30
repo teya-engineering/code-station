@@ -124,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // needs somewhere to show that the run it belonged to ended here.
         SessionLog.note("app launched")
         SessionLog.startMemoryMonitoring()
+        Task { [runner] in await runner.shellEnvironment.load() }
         RunRegistry.shared.record(RunRegistry.launchCoalition())
         clearUpAfterEarlierRuns()
         // A deleted project or session leaves no way back to its terminals, so they are

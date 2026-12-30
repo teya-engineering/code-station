@@ -13,6 +13,7 @@ enum SettingsSearchTarget: String, Hashable {
     case sessionsTitles
     case sessionsSound
     case sessionsMemory
+    case sessionsShellEnvironment
     case sessionsOldSessions
     case sessionsOrphanedWorktrees
     case sessionsBuildOutput
@@ -94,6 +95,8 @@ enum SettingsSearchIndex {
                "sound alert audio chime beep play finish turn ends notification silent off"),
         result("Session memory", .sessions, .sessionsMemory,
                "limit ram gigabytes gb stop turn protect mac build automatic out of memory"),
+        result("Shell environment", .sessions, .sessionsShellEnvironment,
+               "env variables export zshrc zprofile bashrc profile path java home docker host login shell terminal agent build read again reload"),
         result("Old sessions", .sessions, .sessionsOldSessions,
                "count old after days age kept keep wait deadline force delete rule condition auto-delete delete automatically on their own review clear stale cleanup design saved work uncommitted unpushed commits ask me first confirm unread snoozed park"),
         result("Orphaned worktrees", .sessions, .sessionsOrphanedWorktrees,
