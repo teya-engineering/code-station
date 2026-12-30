@@ -19,7 +19,9 @@ struct SessionHeaderTitle: View {
     private static let inset: CGFloat = 5
 
     var body: some View {
-        Group {
+        // A stack rather than a group, so the motion sits on something that stays while
+        // the two trade places. On a group it lands on each of them and the swap snaps.
+        ZStack(alignment: .leading) {
             if draft != nil {
                 field.transition(.opacity)
             } else {

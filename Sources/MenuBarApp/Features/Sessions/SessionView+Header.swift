@@ -24,8 +24,9 @@ extension SessionView {
 
     // How much of the session title the row is fitted around. The title truncates by
     // design, so its full length says nothing about whether the rest fits; this is the
-    // stub worth keeping, and the readings give way rather than cut into it.
-    private static let titleRoom: CGFloat = 110
+    // stub worth keeping, pencil included, and the readings give way rather than cut
+    // into it.
+    private static let titleRoom: CGFloat = 130
 
     // How wide the branch is allowed to grow on each fit.
     private static let branchRoom: CGFloat = 210

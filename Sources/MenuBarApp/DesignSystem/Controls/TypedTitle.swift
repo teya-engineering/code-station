@@ -5,8 +5,9 @@ import StationCore
 // on the way. At rest it is the heading alone with a faint pencil. A click turns it into
 // a field of the same size with an underline that draws itself. Every keystroke is kept,
 // so the sheet can go ahead at any point without the name being lost. Return finishes the
-// name and leaves the next Return to the sheet, Escape belongs to the sheet throughout,
-// and leaving it blank brings the heading back.
+// name and leaves the next Return to the sheet. Escape puts back what was there before
+// the click and leaves the next Escape to the sheet, so backing out of a name never
+// throws away the rest of the sheet. Leaving it blank brings the heading back.
 struct TypedTitle: View {
     let heading: String
     // What the empty field asks for, and what happens when nobody answers.
@@ -17,6 +18,7 @@ struct TypedTitle: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing = false
+    @State private var original = ""
     @State private var hovering = false
     @State private var underlined = false
     @State private var typedWidth: CGFloat = 0
@@ -36,7 +38,10 @@ struct TypedTitle: View {
     }
 
     private var label: some View {
-        Button { editing = true } label: {
+        Button {
+            original = text
+            editing = true
+        } label: {
             HStack(spacing: Space.sm) {
                 Text(shown)
                     .font(font)
@@ -62,6 +67,10 @@ struct TypedTitle: View {
                 .font(font)
                 .focused($focused)
                 .onSubmit { focused = false }
+                .onExitCommand {
+                    text = original
+                    focused = false
+                }
                 .accessibilityLabel(prompt)
                 .background(alignment: .leading) {
                     Text(text.isEmpty ? prompt : text)

@@ -77,9 +77,17 @@ struct TypedTitleTests {
         }
     }
 
-    @Test func escapeStillCancelsTheSheet() async throws {
+    // Backing out of a name must not throw away the rest of the sheet.
+    @Test func escapePutsTheNameBackAndTheNextOneCancels() async throws {
         let sheet = Sheet()
-        try await editing(sheet) { window, _ in
+        try await editing(sheet) { window, field in
+            field.insertText("Refund retries", replacementRange: field.selectedRange())
+            #expect(sheet.name == "Refund retries")
+            try press("\u{1b}", code: 53, in: window)
+            #expect(await waitUntil(timeout: .seconds(5)) { !(window.firstResponder is NSTextView) })
+            #expect(sheet.name == "")
+            #expect(!sheet.cancelled)
+
             try press("\u{1b}", code: 53, in: window)
             #expect(await waitUntil(timeout: .seconds(5)) { sheet.cancelled })
             #expect(sheet.created == nil)

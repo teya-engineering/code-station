@@ -111,10 +111,9 @@ struct RenameableTitle: View {
             }
             hint
         }
-        .onAppear {
-            focused = true
-            underlined = true
-        }
+        .onAppear { underlined = true }
+        // A focus asked for before the field is in its window is dropped.
+        .background { WindowArrival { focused = true } }
         .onChange(of: focused) { _, focused in
             // A click away keeps whatever is in the field when it is a name, and the old
             // name when it is not.
