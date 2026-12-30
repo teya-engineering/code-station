@@ -1453,7 +1453,7 @@
       // its tab is looked at, and the page keeps a note of the design it is showing. A note
       // still there when the page starts means that design closed the page, so it is held
       // back until the person asks for it.
-      const designNoteKey = `${storageKey}-design`;
+      const designNoteKey = `code-station-pairing-${pairingID}-design`;
       let heldDesign;
       try { heldDesign = sessionStorage.getItem(designNoteKey) || undefined; } catch { /* private mode keeps no note */ }
       let shownDesign;
