@@ -30,3 +30,19 @@ package struct TurnEnding: Equatable, Sendable {
         (0..<2).contains(now.timeIntervalSince(moment))
     }
 }
+
+// Where a request to stop a turn came from. A stop looks the same from the inside
+// whoever asked, so this is the only record that tells a slip of the hand from a choice.
+package enum StopSource: String, Sendable {
+    case stopButton, escapeKey, remoteClient, swarm, appQuit
+
+    package var note: String {
+        switch self {
+        case .stopButton: "You stopped this turn before it finished."
+        case .escapeKey: "You stopped this turn with Escape before it finished."
+        case .remoteClient: "This turn was stopped from another device before it finished."
+        case .swarm: "This turn was stopped with its swarm before it finished."
+        case .appQuit: "Code Station quit before this turn finished."
+        }
+    }
+}

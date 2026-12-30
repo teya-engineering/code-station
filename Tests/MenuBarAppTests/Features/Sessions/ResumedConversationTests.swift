@@ -69,6 +69,27 @@ struct ResumedConversationTests {
         #expect(fixture.store.session(fixture.session.id)?.claudeSessionID == "claude-2")
     }
 
+    @MainActor @Test func aStopSaysWhereItCameFromWhenNoCallWasRunning() async throws {
+        let fixture = try Self.harness("""
+        \(Self.initialized)
+        \(Self.speaks)
+        wait_for "$folder/never"
+        """)
+        defer { fixture.tearDown() }
+
+        fixture.runner.send("carry on", sessionID: fixture.session.id)
+        try #require(await waitUntil {
+            fixture.store.transcript(of: fixture.session.id)
+                .contains { $0.role == .assistant && $0.text == "Working" }
+        })
+
+        fixture.runner.stop(fixture.session.id, from: .escapeKey)
+
+        #expect(await waitUntil { !fixture.runner.state(fixture.session.id).isBusy })
+        #expect(fixture.store.transcript(of: fixture.session.id).last?.text
+            == "You stopped this turn with Escape before it finished.")
+    }
+
     @MainActor @Test func aFailedTurnKeepsTheConversationItWasResuming() async throws {
         let fixture = try Self.harness("""
         \(Self.initialized)

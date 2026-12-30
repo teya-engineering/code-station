@@ -47,9 +47,9 @@ package final class SessionEngine {
     }
 
     @discardableResult
-    package func stop(_ sessionID: UUID) -> Result<Void, Failure> {
+    package func stop(_ sessionID: UUID, from source: StopSource = .stopButton) -> Result<Void, Failure> {
         if case .failure(let failure) = liveSession(sessionID) { return .failure(failure) }
-        runner.stop(sessionID)
+        runner.stop(sessionID, from: source)
         return .success(())
     }
 

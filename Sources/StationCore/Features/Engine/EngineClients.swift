@@ -163,7 +163,7 @@ package final class EngineClients {
             report(engine.send(prompt, attachments: attachments, to: sessionID), to: connectionID)
         case .stopTurn:
             guard let sessionID = openSession(of: connectionID, command: command) else { return }
-            report(engine.stop(sessionID), to: connectionID)
+            report(engine.stop(sessionID, from: .remoteClient), to: connectionID)
         case .answerPermission:
             // A request on the list is answered where it waits, whichever session the
             // client has open, so it does not have to open the session first.

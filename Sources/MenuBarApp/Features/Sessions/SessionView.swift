@@ -760,8 +760,8 @@ struct SessionView: View {
         }
     }
 
-    func stop(_ sessionID: UUID) {
-        engine.stop(sessionID)
+    func stop(_ sessionID: UUID, from source: StopSource = .stopButton) {
+        engine.stop(sessionID, from: source)
     }
 
     // Escape calls off the running turn, so a run can be stopped without reaching for
@@ -774,7 +774,7 @@ struct SessionView: View {
         if state.isBusy, state != .stopping, escapeIsUnclaimed,
            !recapState.isOpen, !commandPalette.isPresented,
            !(tab == .changes && changesNavigation.askingWholeChange) {
-            Button("") { stop(target) }
+            Button("") { stop(target, from: .escapeKey) }
                 .keyboardShortcut(.escape, modifiers: [])
                 .opacity(0)
         }

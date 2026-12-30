@@ -708,7 +708,8 @@ struct CodexTests {
 
         let stopped = try #require(fixture.store.transcript(of: fixture.session.id).last)
         #expect(stopped.role == .system)
-        #expect(stopped.text == "Stopped. The turn ended before it finished.")
+        #expect(stopped.text.hasPrefix("You stopped this turn before it finished."))
+        #expect(stopped.text.hasSuffix("was still running, so it was cut off."))
         #expect(fixture.runner.canContinueAfterStop(fixture.session.id))
 
         #expect(fixture.runner.continueAfterStop(fixture.session.id))

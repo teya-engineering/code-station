@@ -1271,15 +1271,17 @@ package final class SessionRunner {
     }
 
     // Leaves whatever has streamed in so far in place.
-    package func stop(_ sessionID: UUID) {
-        requestStop(sessionID)
+    package func stop(_ sessionID: UUID, from source: StopSource = .stopButton) {
+        requestStop(sessionID, .byHand(source))
     }
 
     // Only for the app going away. The transcripts are not given back because there is
     // nothing left to give them back to; the store writes out what is still pending as
     // part of the same shutdown.
     package func stopAll() {
-        for (sessionID, record) in records where record.turn != nil { requestStop(sessionID) }
+        for (sessionID, record) in records where record.turn != nil {
+            requestStop(sessionID, .byHand(.appQuit))
+        }
         // Over a copy of the keys: stopping a session's groups writes back to `records`,
         // which the live key view is a window onto.
         for sessionID in Array(records.keys) {
@@ -1313,10 +1315,16 @@ package final class SessionRunner {
     // A stop kills the process wherever it had got to, so the transcript ends mid-sentence
     // or mid-command with nothing to say why. Left unmarked that reads as a crash, and the
     // session sitting idle underneath it reads as a broken one.
-    private func noteStop(_ sessionID: UUID) {
-        store.append(
-            ChatMessage(role: .system, text: "Stopped. The turn ended before it finished."),
-            to: sessionID)
+    //
+    // The note names who asked and what was cut off, since a command killed by a stop
+    // reports the kill as its own failure, which reads as the app giving up on it.
+    private func noteStop(_ sessionID: UUID, from source: StopSource, cutOff: ToolUse?) {
+        var text = source.note
+        if let cutOff {
+            let call = cutOff.name == "Bash" ? "A command" : "A \(cutOff.name) call"
+            text += " \(call) was still running, so it was cut off."
+        }
+        store.append(ChatMessage(role: .system, text: text), to: sessionID)
         if store.session(sessionID)?.hasAgentConversation == true {
             recordAddingIfMissing(sessionID).continuable = .stoppedTurn
         }
@@ -1331,14 +1339,20 @@ package final class SessionRunner {
         turn.closeInput()
     }
 
-    private func requestStop(_ sessionID: UUID, _ stop: Turn.Stop = .byHand) {
+    private func requestStop(_ sessionID: UUID, _ stop: Turn.Stop) {
         guard let turn = records[sessionID]?.turn, !turn.stopRequested else { return }
+        // Read before the stop clears them: the calls still open are what it cuts off.
+        let running = records[sessionID]?.runningTools ?? []
+        turn.cutOff = running.last { $0.parentID == nil } ?? running.last
         let reason = switch stop {
         case .forRetry: "stopping stalled turn for retry"
         case .failed: "stopping turn after runner failure"
-        case .byHand: "stopped by hand"
+        case .byHand(let source): "stopped by hand source=\(source.rawValue)"
         }
-        SessionLog.note(reason, session: sessionID)
+        let silence = Int(Date().timeIntervalSince(turn.lastActivity))
+        SessionLog.note(
+            "\(reason) runningTools=\(running.map(\.name).joined(separator: ",")) silentSeconds=\(silence)",
+            session: sessionID)
         beginStopping(turn, stop, sessionID: sessionID)
         CommandRunner.signalProcessGroup(turn.processGroup, signal: SIGTERM)
         let token = turn.token
@@ -3016,10 +3030,10 @@ package final class SessionRunner {
                 store.release(sessionID, for: .running)
                 resume(sessionID, after: .stalledTurn)
                 return
-            case .byHand:
+            case .byHand(let source):
                 recordEnding(.stopped, of: turn, sessionID: sessionID)
                 setState(.idle, for: sessionID)
-                noteStop(sessionID)
+                noteStop(sessionID, from: source, cutOff: turn.cutOff)
             case .failed(let reason):
                 recordEnding(.failed, of: turn, sessionID: sessionID)
                 setState(.failed(reason), for: sessionID)
@@ -3308,8 +3322,10 @@ package final class SessionRunner {
         package var answered = false
         // Why the turn is being stopped, once it is. A stalled turn stopped for a retry
         // is picked up again when its process has gone; a failed stop shows its reason.
-        package enum Stop { case byHand, forRetry, failed(String) }
+        package enum Stop { case byHand(StopSource), forRetry, failed(String) }
         package var stop: Stop?
+        // The call a stop interrupted, if one was open when the stop was asked for.
+        package var cutOff: ToolUse?
         package var stopRequested: Bool { stop != nil }
         package var stallWatchdog: Task<Void, Never>?
         package var stdoutOpen = true

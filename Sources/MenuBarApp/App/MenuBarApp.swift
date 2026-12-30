@@ -202,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             availableAgents: { [runner] in runner.catalog.availableAgents },
             defaults: { [runner] agent in runner.catalog.defaults(for: agent) },
-            stop: { [runner] id in runner.stop(id) },
+            stop: { [runner] id in runner.stop(id, from: .swarm) },
             teamSettled: { [runner] id in runner.swarmSettled(id) },
             bots: { [appSettings] in appSettings.agentAvatars.map { $0.url.lastPathComponent } },
             begin: { [runner] id, task, attachments, hints in
