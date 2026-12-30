@@ -40,6 +40,15 @@ enum SidebarNotices {
         .sorted(by: comesFirst)
     }
 
+    // How many sessions are waiting on an answer, matching the NEEDS YOU rows. Kept apart
+    // from `all` so a reader that only wants the count does not also follow every session's
+    // running state.
+    static func waitingCount(store: ProjectStore, runner: SessionRunner) -> Int {
+        store.sidebarSessions.count { session in
+            runner.question(LiveConversation.id(of: session.id, store: store, runner: runner)) != nil
+        }
+    }
+
     // Whatever is waiting on a person leads, since that is the only kind anyone has to
     // act on. Within a kind the session touched most recently leads, so the rail reads
     // newest first the way the cards under it do.

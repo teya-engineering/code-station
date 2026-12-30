@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // change the same setting the Settings sheet shows.
     let appSettings = AppSettings()
     private lazy var sunlight = SunlightController(settings: appSettings)
+    private lazy var dockBadge = DockBadge(store: projects, runner: runner)
     private let docker = DockerService()
     private let dispatch = DispatchStore()
     private let dispatchRunner = DispatchRunner()
@@ -154,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         scheduledTasks.start()
         cleanup.start()
         sunlight.start()
+        dockBadge.start()
         followTerminalScrollback()
     }
 
