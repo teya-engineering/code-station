@@ -170,7 +170,7 @@ struct RenameableTitle: View {
     }
 }
 
-private struct UnderlineShape: Shape {
+struct UnderlineShape: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             path.move(to: CGPoint(x: rect.minX, y: rect.midY))

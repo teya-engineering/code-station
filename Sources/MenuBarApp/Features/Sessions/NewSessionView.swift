@@ -46,6 +46,7 @@ struct NewSessionView: View {
     // The filename is saved with the session so the photo and its personality stay in
     // force for every turn. The built-in Default bot is ready before settings load.
     @State private var selectedAvatarName = AgentAvatarSelection.defaultName
+    @State private var title = ""
     @State private var branchName = ""
     @State private var branchAccepted = true
     @State private var jump: SessionProjectJump?
@@ -158,7 +159,7 @@ struct NewSessionView: View {
     }
 
     private var header: some View {
-        SheetTitle("New session", icon: "plus.bubble")
+        NewSessionTitle(title: $title) { EmptyView() }
             .padding(.horizontal, Space.pane)
             .headerBand()
     }
@@ -272,9 +273,11 @@ struct NewSessionView: View {
                  ? .worktree(sessionID, base: base, branch: chosenBranch,
                              carryChanges: carryChanges && freshness?.dirty == true,
                              agent: agent, model: model,
-                             agentAvatarName: selectedAvatarName, mode: .chat, boards: boardChoice)
+                             agentAvatarName: selectedAvatarName, mode: .chat, boards: boardChoice,
+                             title: title)
                  : .folder(sessionID, agent: agent, model: model,
-                           agentAvatarName: selectedAvatarName, mode: .chat, boards: boardChoice))
+                           agentAvatarName: selectedAvatarName, mode: .chat, boards: boardChoice,
+                           title: title))
         dismiss()
     }
 }
@@ -297,13 +300,14 @@ enum SessionStartPoint: Equatable {
 
 // The worktree case carries the id the sheet named the folder and default branch after.
 // Any requested pull has already run by then. The boards are nil when nobody was asked,
-// and the session then knows every board of its project.
+// and the session then knows every board of its project. With no title, or a
+// blank one, the session is named after its first prompt.
 enum NewSessionChoice: Equatable {
     case worktree(UUID, base: String?, branch: String?, carryChanges: Bool, agent: AgentKind,
                   model: String?, agentAvatarName: String?, mode: SessionMode,
-                  boards: SessionBoardChoice? = nil)
+                  boards: SessionBoardChoice? = nil, title: String? = nil)
     case folder(UUID, agent: AgentKind, model: String?, agentAvatarName: String?,
-                mode: SessionMode, boards: SessionBoardChoice? = nil)
+                mode: SessionMode, boards: SessionBoardChoice? = nil, title: String? = nil)
 }
 
 // Says when the checkout a session would fork from is not the default branch at its

@@ -37,6 +37,26 @@ struct SessionTitleTests {
         #expect(retitled(ChatMessage(role: .user, text: " \n ")) == "New session")
     }
 
+    @Test func aChosenTitleOutlastsTheFirstPrompt() {
+        var session = ChatSession(projectID: UUID())
+        session.rename(to: "  Payments cleanup ")
+        session.retitleIfNeeded(from: ChatMessage(role: .user, text: "Fix the login retry"))
+        #expect(session.title == "Payments cleanup")
+        #expect(session.titleRevision != nil)
+    }
+
+    @Test(arguments: [nil, "", " \n "] as [String?])
+    @MainActor func aSessionMadeWithoutATitleIsNamedByItsFirstPrompt(title: String?) throws {
+        let (store, scratch) = TestStore.make()
+        defer { withExtendedLifetime(scratch) {} }
+        let project = try TestStore.project(in: store)
+        var session = try store.insertSession(in: project.id, seed: .init(title: title)).get()
+        #expect(session.title == "New session")
+        #expect(session.titleRevision == nil)
+        session.retitleIfNeeded(from: ChatMessage(role: .user, text: "Fix the login retry"))
+        #expect(session.title == "Fix the login retry")
+    }
+
     private func message(text: String, attachments: [String]) -> ChatMessage {
         var message = ChatMessage(role: .user, text: text)
         message.attachments = attachments

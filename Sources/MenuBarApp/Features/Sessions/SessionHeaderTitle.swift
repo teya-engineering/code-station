@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import StationCore
 
-// The session's title on the header, which a double-click turns into a field to rename
-// it in place. The draft is held by the pane rather than here, because the header is
+// The session's title on the header, with a faint pencil. A click turns it into a field
+// to rename it in place. The draft is held by the pane rather than here, because the header is
 // drawn in more than one fit and the pane can trade one for another mid-edit.
 struct SessionHeaderTitle: View {
     let title: String
@@ -11,6 +11,7 @@ struct SessionHeaderTitle: View {
     @Binding var draft: SessionTitleDraft?
     let onRename: (String) -> Void
 
+    @State private var hovering = false
     @FocusState private var focused: Bool
 
     // The field and the label share an inset, so the words stay where they were when
@@ -50,33 +51,47 @@ struct SessionHeaderTitle: View {
             // A click on something that cannot take the keyboard, such as the transcript
             // or the empty header, leaves the field focused, so it is watched for here.
             .background(ClickOutsideWatcher(onClickOutside: commit))
-            .onAppear { focused = true }
+            // A focus asked for before the field is in its window is dropped, and the typing
+            // carries on in the message box.
+            .background { WindowArrival { focused = true } }
     }
 
     private var label: some View {
         // A prompt cut to a line is a label rather than a heading, so it is drawn
         // as one: the same family, a step down in size, and a step back in
         // contrast from the name it qualifies.
-        Text(title)
-            .font(Typography.body)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .changingName(title)
+        Button(action: startEditing) {
+            HStack(spacing: Space.sm) {
+                Text(title)
+                    .font(Typography.body)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .changingName(title)
+                TitlePencil(hovering: hovering)
+            }
+            // The pencil has a fixed width, so the pair is allowed to be cut to nothing
+            // rather than hold the header open.
+            .frame(minWidth: 0, alignment: .leading)
+            .clipped()
             .padding(.horizontal, Self.inset)
             .padding(.vertical, Space.xxs)
             .hoverFill(cornerRadius: Radius.inset)
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { startEditing() }
-            .appTooltip { Tooltip(title: title, subtitle: "Double-click to rename") }
-            // The inset is drawn but not laid out, so the header sizes the title as bare
-            // text. The title is the first thing the header gives up, and padded text
-            // squeezed to nothing still asks for its padding and an ellipsis, which
-            // pushed the header past the edge of the pane.
-            .padding(.horizontal, -Self.inset)
-            .frame(idealWidth: idealWidth, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityAction(named: "Rename") { startEditing() }
+        }
+        .buttonStyle(.plain)
+        .onPointerHover { hovering = $0 }
+        .onDisappear { hovering = false }
+        .appTooltip { Tooltip(title: title, subtitle: "Click to rename") }
+        // The inset is drawn but not laid out, so the header sizes the title as bare
+        // text. The title is the first thing the header gives up, and padded text
+        // squeezed to nothing still asks for its padding and an ellipsis, which
+        // pushed the header past the edge of the pane.
+        .padding(.horizontal, -Self.inset)
+        .frame(idealWidth: idealWidth, alignment: .leading)
+        .accessibilityLabel(title)
+        .accessibilityHint("Rename")
+        .accessibilityAddTraits(.isHeader)
     }
 
     private func startEditing() {

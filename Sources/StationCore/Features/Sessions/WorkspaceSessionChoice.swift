@@ -14,8 +14,11 @@ package struct WorkspaceSessionChoice: Equatable {
     package var opens = true
     // Nil when nobody was asked, and the session then knows every board of its workspace.
     package var boards: SessionBoardChoice? = nil
+    // Nil or blank leaves the session to be named after its first prompt.
+    package var title: String? = nil
 
-    package init(sessionID: UUID, projects: [WorkspaceProjectChoice], agent: AgentKind, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, branch: String? = nil, copyingLayout: Bool = false, opens: Bool = true, boards: SessionBoardChoice? = nil) {
+    package init(sessionID: UUID, projects: [WorkspaceProjectChoice], agent: AgentKind, model: String? = nil, agentAvatarName: String? = nil, mode: SessionMode = .chat, branch: String? = nil, copyingLayout: Bool = false, opens: Bool = true, boards: SessionBoardChoice? = nil, title: String? = nil) {
+        self.title = title
         self.boards = boards
         self.sessionID = sessionID
         self.projects = projects

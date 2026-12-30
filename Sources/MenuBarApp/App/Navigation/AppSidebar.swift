@@ -1270,15 +1270,17 @@ struct AppSidebar: View {
         setExpanded(true, for: project.id)
         switch choice {
         case .worktree(let sessionID, let base, let branch, let carryChanges, let agent,
-                       let model, let agentAvatarName, let mode, let boardChoice):
+                       let model, let agentAvatarName, let mode, let boardChoice, let title):
             createWorktreeSession(in: project, id: sessionID, base: base, branch: branch,
                                   carryChanges: carryChanges, agent: agent, model: model,
-                                  agentAvatarName: agentAvatarName, mode: mode, boards: boardChoice)
-        case .folder(let sessionID, let agent, let model, let agentAvatarName, let mode, let boardChoice):
+                                  agentAvatarName: agentAvatarName, mode: mode, boards: boardChoice,
+                                  title: title)
+        case .folder(let sessionID, let agent, let model, let agentAvatarName, let mode,
+                     let boardChoice, let title):
             switch store.insertSession(
                 in: project.id,
                 seed: .init(id: sessionID, agent: agent, model: model,
-                            agentAvatarName: agentAvatarName, mode: mode)) {
+                            agentAvatarName: agentAvatarName, mode: mode, title: title)) {
             case .success(let session):
                 boards?.sessionCreated(session.id, with: boardChoice)
                 store.navigation.sessionToReveal = session.id
@@ -1392,13 +1394,14 @@ struct AppSidebar: View {
     private func createWorktreeSession(in project: Project, id sessionID: UUID, base: String?,
                                        branch: String?, carryChanges: Bool, agent: AgentKind,
                                        model: String?, agentAvatarName: String?,
-                                       mode: SessionMode, boards boardChoice: SessionBoardChoice?) {
+                                       mode: SessionMode, boards boardChoice: SessionBoardChoice?,
+                                       title: String?) {
         Task {
             switch await SessionLifecycle.createWorktreeSession(
                 in: project, id: sessionID, base: base, branch: branch,
                 agent: agent, model: model,
                 agentAvatarName: agentAvatarName, mode: mode, carryChanges: carryChanges,
-                store: store, composer: runner.composer) {
+                title: title, store: store, composer: runner.composer) {
             case .success:
                 boards?.sessionCreated(sessionID, with: boardChoice)
                 store.navigation.sessionToReveal = sessionID
