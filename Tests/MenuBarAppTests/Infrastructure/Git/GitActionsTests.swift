@@ -8,6 +8,62 @@ import Testing
 // repo rather than trusted to pass its arguments through correctly.
 struct GitActionsTests {
 
+    // Commits made on main by mistake go to a branch of their own on origin, and main
+    // returns to what origin has, with uncommitted work in other files left alone.
+    @Test func movingCommitsToANewBranchPushesThemAndPutsTheBranchBack() async throws {
+        let origin = try GitRepo()
+        let clone = try origin.clone()
+        let base = clone.head
+        try clone.write("feature.txt", "work")
+        try clone.commit("feature")
+        let work = clone.head
+        try clone.write("notes.txt", "not committed")
+
+        let outcome = await GitActions.moveCommits(toNewBranch: "feature", from: "main", backTo: "origin/main",
+                                                   at: clone.path)
+        #expect(outcome == .moved(checkedOut: false))
+        #expect(try clone.git("branch", "--show-current") == "main")
+        #expect(clone.head == base)
+        #expect(try clone.git("rev-parse", "feature") == work)
+        #expect(try origin.git("rev-parse", "feature") == work)
+        #expect(try clone.git("rev-parse", "--abbrev-ref", "feature@{u}") == "origin/feature")
+        #expect(clone.read("notes.txt") == "not committed")
+    }
+
+    // Uncommitted edits to a file the commits also changed cannot go back to main, so the
+    // folder follows the commits rather than lose them.
+    @Test func movingCommitsKeepsTheFolderOnTheNewBranchWhenItsEditsDependOnThem() async throws {
+        let origin = try GitRepo()
+        let clone = try origin.clone()
+        let base = clone.head
+        try clone.write("README.md", "committed")
+        try clone.commit("change readme")
+        try clone.write("README.md", "committed, then edited")
+
+        let outcome = await GitActions.moveCommits(toNewBranch: "feature", from: "main", backTo: "origin/main",
+                                                   at: clone.path)
+        #expect(outcome == .moved(checkedOut: true))
+        #expect(try clone.git("branch", "--show-current") == "feature")
+        #expect(try clone.git("rev-parse", "main") == base)
+        #expect(clone.read("README.md") == "committed, then edited")
+    }
+
+    @Test func aRefusedPushLeavesTheCommitsWhereTheyWere() async throws {
+        let origin = try GitRepo()
+        let clone = try origin.clone()
+        try clone.write("feature.txt", "work")
+        try clone.commit("feature")
+        let work = clone.head
+        try clone.git("remote", "set-url", "--push", "origin", "/nowhere/at/all")
+
+        let outcome = await GitActions.moveCommits(toNewBranch: "feature", from: "main", backTo: "origin/main",
+                                                   at: clone.path)
+        guard case .failed = outcome else { Issue.record("expected a failure"); return }
+        #expect(clone.head == work)
+        #expect(try clone.git("branch", "--show-current") == "main")
+        #expect(try clone.git("branch", "--list", "feature").isEmpty)
+    }
+
     @Test func discardPutsAModifiedFileBack() async throws {
         let repo = try GitRepo()
         try repo.write("README.md", "changed")

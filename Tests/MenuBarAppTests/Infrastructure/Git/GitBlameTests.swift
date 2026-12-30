@@ -153,6 +153,12 @@ struct GitBlameTests {
         #expect(BlameMetrics.heat == BlameMetrics.heat.sorted(by: >))
     }
 
+    @Test func onlyAGitHubOriginGetsANewPullRequestPage() {
+        #expect(GitBlame.newPullRequestPage(origin: "git@github.com:teya/portal.git", base: "main", branch: "fix/login")
+                == URL(string: "https://github.com/teya/portal/compare/main...fix/login?expand=1"))
+        #expect(GitBlame.newPullRequestPage(origin: "git@gitlab.com:teya/portal.git", base: "main", branch: "fix") == nil)
+    }
+
     @Test func onlyAGitHubOriginGetsACommitPage() {
         let page = URL(string: "https://github.com/teya/portal/commit/abc123")
         #expect(GitBlame.commitPage(origin: "git@github.com:teya/portal.git", hash: "abc123") == page)

@@ -36,6 +36,15 @@ enum GitPushPreview: Sendable, Equatable {
     case failed(String)
 }
 
+// What moving the default branch's own commits to a new branch did.
+enum GitBranchMoveOutcome: Sendable, Equatable {
+    // The commits are on origin under the new name. `checkedOut` says whether the folder
+    // had to follow them there, which happens when its uncommitted work could not be
+    // carried back to the default branch.
+    case moved(checkedOut: Bool)
+    case failed(String)
+}
+
 // What a pull did, in the terms the screen has to report. Up to date and updated are both
 // success; they read differently only because one of them has nothing to show.
 enum GitPullOutcome: Sendable, Equatable {
@@ -320,6 +329,67 @@ enum GitActions {
 
             return Git.run(tool, ["push", "--force-with-lease=refs/heads/\(branch.trimmedText):\(tip)"]
                            + publish, in: url)
+        }
+    }
+
+    // Takes the commits `branch` has that `target` does not, and gives them a branch of
+    // their own on origin, ready for a pull request. `branch` then goes back to `target`.
+    // The new branch is pushed before anything else moves, so a refused push leaves the
+    // repository as it was. The folder stays on `branch` when its uncommitted work
+    // survives the move back, and follows the commits to the new branch when it would not.
+    static func moveCommits(toNewBranch name: String, from branch: String, backTo target: String,
+                            at root: String) async -> GitBranchMoveOutcome {
+        guard let tool = Git.tool() else { return .failed(Git.notFoundMessage) }
+        let url = URL(fileURLWithPath: root)
+        return await Git.offMain(lane: .slow) {
+            guard !GitBranches.blocksOtherActions(tool, url) else {
+                return .failed("Finish or abort the current operation in Branches before starting another Git action.")
+            }
+            let current = Git.currentBranch(tool, in: url)
+            guard current.ok, current.trimmedText == branch else {
+                return .failed("The checkout is no longer on \(branch). Nothing was moved.")
+            }
+            guard !name.hasPrefix("-"),
+                  Git.run(tool, ["check-ref-format", "refs/heads/" + name], in: url).ok else {
+                return .failed("Choose a valid branch name without spaces or Git special characters.")
+            }
+            guard !Git.run(tool, ["show-ref", "--verify", "--quiet", "refs/remotes/origin/" + name], in: url).ok else {
+                return .failed("Origin already has a branch called \(name). Choose another name.")
+            }
+            let created = Git.run(tool, ["branch", "--no-track", "--", name], in: url)
+            guard created.ok else { return .failed(created.failureMessage) }
+
+            let pushed = Git.run(tool, ["push", "-u", "origin", "refs/heads/\(name):refs/heads/\(name)"],
+                                 in: url, timeout: networkTimeout)
+            guard pushed.ok else {
+                _ = Git.run(tool, ["branch", "-D", "--", name], in: url)
+                return .failed(pushed.failureMessage)
+            }
+
+            // `--keep` carries uncommitted work across and refuses when a changed file
+            // differs between the two commits, so that work is never overwritten.
+            if Git.run(tool, ["reset", "--keep", target], in: url).ok { return .moved(checkedOut: false) }
+
+            let switched = Git.run(tool, ["switch", name], in: url)
+            guard switched.ok else {
+                return .failed("\(name) was pushed, but \(branch) could not be moved back to \(target).\n\n"
+                               + switched.failureMessage)
+            }
+            let reset = Git.run(tool, ["branch", "-f", branch, target], in: url)
+            return reset.ok ? .moved(checkedOut: true)
+                : .failed("\(name) was pushed, but \(branch) could not be moved back to \(target).\n\n"
+                          + reset.failureMessage)
+        }
+    }
+
+    // The remote branch the checked-out branch tracks, such as "origin/main", or nil
+    // when it tracks none.
+    static func upstream(at root: String) async -> String? {
+        guard let tool = Git.tool() else { return nil }
+        let url = URL(fileURLWithPath: root)
+        return await Git.offMain {
+            let output = Git.run(tool, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], in: url)
+            return output.ok && !output.trimmedText.isEmpty ? output.trimmedText : nil
         }
     }
 

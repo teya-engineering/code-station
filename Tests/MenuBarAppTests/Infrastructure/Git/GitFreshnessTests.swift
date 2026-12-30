@@ -45,6 +45,7 @@ struct GitFreshnessTests {
         #expect(report.ahead == 1)
         #expect(report.behind == 0)
         #expect(report.unpushed == 1)
+        #expect(report.canPushDefaultBranch)
         #expect(!report.isStale)
         #expect(report.summary == "1 ahead")
         #expect(report.explanation == "main has 1 commit not pushed to origin/main yet.")
@@ -66,6 +67,7 @@ struct GitFreshnessTests {
         let report = try #require(await GitFreshness.check(at: pair.clone.path, fetch: false))
         #expect(report.ahead == 1)
         #expect(report.unpushed == 0)
+        #expect(!report.canPushDefaultBranch)
         #expect(report.summary == "Not on main")
     }
 

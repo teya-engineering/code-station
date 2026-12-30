@@ -528,14 +528,17 @@ struct WorkspaceDetailView: View {
             .font(Typography.detail)
             .foregroundStyle(stale ? Theme.attentionText : unpushed ? Theme.secondaryText : Theme.addition)
             .accessibilityLabel(label)
+            let pushes = report.canPushDefaultBranch
             Group {
-                if stale {
+                if stale || pushes {
                     reading.hoverLift().appMenu(showsFocusRing: true) { freshenMenu(project, report: report) }
                 } else {
                     reading.fixedSize()
                 }
             }
-            .appTooltip(stale ? report.explanation + " Click to bring the checkout up to date." : report.explanation)
+            .appTooltip(stale ? report.explanation + " Click to bring the checkout up to date."
+                        : pushes ? report.explanation + " Click to push."
+                        : report.explanation)
             .transition(.fadeIn)
         }
     }
@@ -568,10 +571,76 @@ struct WorkspaceDetailView: View {
                 freshen(project, report: report)
             }]
         }
-        return [.item("Pull \(counted(report.behind, "commit"))",
-                      subtitle: "Fast-forward pull from \(report.remoteRef ?? "origin").") {
-            freshen(project, report: report)
-        }]
+        var entries: [MenuEntry] = []
+        if report.behind > 0 {
+            entries.append(.item("Pull \(counted(report.behind, "commit"))",
+                                 subtitle: "Fast-forward pull from \(report.remoteRef ?? "origin").") {
+                freshen(project, report: report)
+            })
+        }
+        if report.canPushDefaultBranch {
+            entries.append(.item("Push \(counted(report.unpushed, "commit"))",
+                                 subtitle: "Review the commits, then send them to origin.") {
+                reviewPush(project, branch: branch)
+            })
+            if let target = report.remoteRef {
+                entries.append(.item("Move to a branch and open a PR",
+                                     subtitle: "Push them on a new branch and put \(branch) back to \(target).") {
+                    moveToBranch(project, branch: branch, target: target, commits: report.unpushed)
+                })
+            }
+        }
+        return entries
+    }
+
+    // The same review the Changes view shows before a push, so nothing leaves this
+    // computer on one click. The chip re-reads the repository when the dialog reports back.
+    private func reviewPush(_ project: Project, branch: String) {
+        Task {
+            let upstream = await GitActions.upstream(at: project.path)
+            let review = PushReviewModel(root: project.path, hasUpstream: upstream != nil)
+            dialogs.show(Dialog(title: "Review your push", content: AnyView(
+                PushReviewView(model: review, repository: project.name, branch: branch, upstream: upstream) {
+                    let fresh = await GitFreshness.check(at: project.path, fetch: false, base: project.baseBranch)
+                    withAnimation(reduceMotion ? nil : Motion.reveal) {
+                        if let fresh { freshness[project.id] = fresh }
+                    }
+                }), actions: [], onCancel: { review.invalidate() },
+                width: 560, isModal: true, framesItself: true, fitsWindow: true, hugsContent: true,
+                maximumHeight: 480, canDismiss: { !review.isWorking }))
+        }
+    }
+
+    // For commits that landed on the default branch but should go through review. Only
+    // GitHub's page for a new pull request is known, so on any other host the branch is
+    // pushed and the person is told where it went.
+    private func moveToBranch(_ project: Project, branch: String, target: String, commits: Int) {
+        let form = MoveToBranchDialog(root: project.path, branch: branch, target: target,
+                                      commits: commits) { name, checkedOut in
+            Task {
+                let origin = await GitBlame.originURL(in: URL(fileURLWithPath: project.path))
+                let page = origin.flatMap { GitBlame.newPullRequestPage(origin: $0, base: branch, branch: name) }
+                let fresh = await GitFreshness.check(at: project.path, fetch: false, base: project.baseBranch)
+                withAnimation(reduceMotion ? nil : Motion.reveal) {
+                    if let fresh { freshness[project.id] = fresh }
+                }
+                let stayed = checkedOut
+                    ? " \(project.name) is now on \(name), since its uncommitted changes could not go back to \(branch)."
+                    : ""
+                if let page {
+                    NSWorkspace.shared.open(page)
+                    if checkedOut {
+                        dialogs.show(.notice("Pushed \(name)", message: "The pull request page is open in your browser." + stayed))
+                    } else {
+                        note.show("Pushed \(name) and opened its pull request page.", icon: "arrow.up.right.square")
+                    }
+                } else {
+                    dialogs.show(.notice("Pushed \(name)",
+                                         message: "Open the pull request on your Git host." + stayed))
+                }
+            }
+        }
+        dialogs.show(Dialog(title: "Move to a branch", content: AnyView(form), actions: [], width: 460, isModal: true))
     }
 
     // Fixes what the chip complains about: the checkout ends up on the default branch at

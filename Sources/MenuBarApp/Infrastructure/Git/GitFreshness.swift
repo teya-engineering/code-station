@@ -54,6 +54,9 @@ enum GitFreshness {
         // Only counted on the default branch: on a feature branch, being ahead of the
         // remote default is the whole point of the branch.
         var unpushed: Int { onDefaultBranch ? ahead : 0 }
+        // A push goes to origin, so the count only says what a push would send when
+        // origin is also what the checkout is measured against.
+        var canPushDefaultBranch: Bool { unpushed > 0 && remoteRef != nil && remote == "origin" }
         var fetchFailed: Bool { fetchAttempted && !fetched }
         var isStale: Bool { !onDefaultBranch || behind > 0 }
         var defaultBranchHasDiverged: Bool {

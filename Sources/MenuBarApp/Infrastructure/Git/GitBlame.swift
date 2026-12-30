@@ -259,6 +259,19 @@ enum GitBlame {
     // A commit's page, for a repository whose origin is on github.com. Other hosts lay
     // their pages out their own way, so they get no link.
     static func commitPage(origin: String, hash: String) -> URL? {
+        repositoryPage(origin: origin).flatMap { URL(string: "\($0)/commit/\(hash)") }
+    }
+
+    // The page that opens a pull request from `branch` into `base`, with the form
+    // already unfolded.
+    static func newPullRequestPage(origin: String, base: String, branch: String) -> URL? {
+        guard let page = repositoryPage(origin: origin),
+              let base = base.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let branch = branch.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: "\(page)/compare/\(base)...\(branch)?expand=1")
+    }
+
+    private static func repositoryPage(origin: String) -> String? {
         var path: Substring
         if let match = origin.firstMatch(of: #/^(?:ssh://)?git@github\.com[:/](.+)$/#) {
             path = match.1
@@ -270,6 +283,6 @@ enum GitBlame {
         if path.hasSuffix("/") { path = path.dropLast() }
         if path.hasSuffix(".git") { path = path.dropLast(4) }
         guard path.split(separator: "/").count == 2 else { return nil }
-        return URL(string: "https://github.com/\(path)/commit/\(hash)")
+        return "https://github.com/\(path)"
     }
 }
