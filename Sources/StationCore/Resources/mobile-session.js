@@ -617,6 +617,7 @@
         later(() => { if (screen === 'list') sessionPage.classList.remove('leaving'); }, reducedMotion() ? 0 : 340);
         home.inert = !!sheet;
         sessionPage.inert = true;
+        loadDesign();
         document.title = 'Code Station';
         renderList();
       };
@@ -1353,10 +1354,8 @@
         contextRow.hidden = next === 'chat';
         renderFoot();
         if (changed && !quiet && next === 'changes' && authenticated) send({ type: 'readChanges' });
-        if (next === 'design') {
-          loadDesign();
-          requestAnimationFrame(fitDesign);
-        }
+        loadDesign();
+        if (next === 'design') requestAnimationFrame(fitDesign);
       };
 
       // MARK: - Changes
@@ -1442,7 +1441,7 @@
         <div class="ph-shots" id="design-shots"></div>`;
       const designCanvas = find('design-canvas');
       const designStage = find('design-stage');
-      const designFrame = find('design-frame');
+      let designFrame = find('design-frame');
 
       const selectedScreen = () => {
         const screens = design?.screens || [];
@@ -1450,10 +1449,11 @@
       };
 
       // A design is a live page, and it can need more memory than a phone browser gives one
-      // tab. The browser then closes this page along with it. So the design loads only when
-      // its tab is looked at, and the page keeps a note of the design it is showing. A note
-      // still there when the page starts means that design closed the page, so it is held
-      // back until the person asks for it.
+      // tab. The browser then closes this page along with it. So the design is loaded only
+      // while its tab is on screen, and put away as soon as the person looks elsewhere, so it
+      // never runs unseen behind the chat or the list. The page keeps a note of the design it
+      // is showing. A note still there when the page starts means that design closed the
+      // page, so it is held back until the person asks for it.
       const designNoteKey = `code-station-pairing-${pairingID}-design`;
       let heldDesign;
       try { heldDesign = sessionStorage.getItem(designNoteKey) || undefined; } catch { /* private mode keeps no note */ }
@@ -1465,19 +1465,28 @@
         } catch { /* private mode keeps no note */ }
       };
 
+      // Each design gets a new frame rather than a new address in the old one. Changing
+      // a frame's address adds a step to the browser's history, so Back would step through
+      // the designs instead of leaving the session. Taking the old frame out of the page is
+      // also what makes sure the browser lets go of its memory.
+      const swapDesignFrame = url => {
+        if ((designFrame.getAttribute('src') || undefined) === url) return;
+        const next = designFrame.cloneNode(false);
+        next.removeAttribute('src');
+        if (url) next.src = url;
+        designFrame.replaceWith(next);
+        designFrame = next;
+      };
+
       const loadDesign = () => {
         const chosen = selectedScreen();
         const key = chosen && `${design.sessionID}/${chosen.id}/${design.revision}`;
-        if (!chosen || key === heldDesign) {
-          designFrame.removeAttribute('src');
-          shownDesign = undefined;
-        } else if (tab === 'design' && screen === 'session') {
-          const url = `${chosen.url}?revision=${encodeURIComponent(design.revision)}`;
-          if (designFrame.getAttribute('src') !== url) designFrame.src = url;
+        if (chosen && key !== heldDesign && tab === 'design' && screen === 'session') {
           designFrame.title = `Design preview: ${chosen.title}`;
+          swapDesignFrame(`${chosen.url}?revision=${encodeURIComponent(design.revision)}`);
           shownDesign = key;
-        } else if (shownDesign !== key) {
-          designFrame.removeAttribute('src');
+        } else {
+          swapDesignFrame(undefined);
           shownDesign = undefined;
         }
         noteDesign();
