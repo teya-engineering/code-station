@@ -653,7 +653,7 @@
 
       const renderTop = () => {
         const project = projectOf(activeSessionID) || { name: header.project };
-        top.innerHTML = `${tile(project)}
+        top.innerHTML = `<button class="ph-back" type="button" data-act="back" aria-label="Back to all sessions">${ic('chevLeft')}</button>${tile(project)}
           <div class="ph-top-copy"><h1 class="ph-top-t">${esc(header.title || 'Session')}</h1><div class="ph-top-s"><span>${esc(header.project || project.name || '')}</span>${branchTag(header.branch)}</div></div>
           <button class="ph-mac" type="button" data-act="mac" aria-label="${linkState === 'live' ? `Connected to ${esc(macName())}` : 'Not connected right now'}"><span><i class="ph-light"></i></span></button>`;
       };
@@ -1232,7 +1232,6 @@
           <button type="button" data-tab="design" aria-pressed="false">Design<i id="design-dot" hidden></i></button></div>
         <div class="ph-files" id="files" aria-label="Files to send" hidden></div>
         <form class="ph-compose" id="compose">
-          <button class="ph-back" type="button" data-act="back" aria-label="Back to all sessions">${ic('chevLeft')}</button>
           <div class="ph-field"><button class="ph-attach needs-mac" type="button" data-act="attach" aria-label="Attach a file or photo">${ic('clip')}</button>
             <textarea id="prompt" rows="1" maxlength="100000" placeholder="Message this session" aria-label="Message this session" enterkeyhint="send"></textarea></div>
           <button class="ph-stop needs-mac" type="button" data-act="stop" aria-label="Stop this turn" tabindex="-1">${ic('stop')}</button>
@@ -1249,7 +1248,6 @@
       const sendButton = compose.querySelector('.ph-send');
       const contextRow = find('context');
       const TABS = ['chat', 'changes', 'design'];
-      const back = `<button class="ph-back" type="button" data-act="back" aria-label="Back to all sessions">${ic('chevLeft')}</button>`;
 
       const renderFiles = () => {
         filesRow.replaceChildren(...files.map(file => {
@@ -1311,7 +1309,7 @@
       const renderContext = () => {
         if (tab === 'changes') {
           const many = changes?.files?.length;
-          contextRow.innerHTML = `${back}<p>${many ? 'Tap a file to see what changed.' : 'Nothing to look at yet.'}</p><button class="pb quiet needs-mac" type="button" data-act="refresh">${ic('refresh')}Refresh</button>`;
+          contextRow.innerHTML = `<p>${many ? 'Tap a file to see what changed.' : 'Nothing to look at yet.'}</p><button class="pb quiet needs-mac" type="button" data-act="refresh">${ic('refresh')}Refresh</button>`;
         } else if (tab === 'design') {
           const status = design?.designState === 'working' ? 'Updating the design.'
             : design?.designState === 'needsYou' ? 'The design is waiting for your answer.'
@@ -1320,7 +1318,7 @@
             : selectedScreen() ? 'Design ready. Try it here.' : '';
           const build = design?.build === 'implement' || design?.build === 'update'
             ? `<button class="pb fill needs-mac" type="button" data-act="implement"${design.designState ? ' disabled' : ''}>${handingOver ? '<span class="spin"></span>Starting' : design.build === 'update' ? 'Update build' : 'Implement'}</button>` : '';
-          contextRow.innerHTML = `${back}<p>${status}</p>${build}`;
+          contextRow.innerHTML = `<p>${status}</p>${build}`;
         }
       };
 
