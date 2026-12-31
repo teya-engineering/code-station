@@ -99,7 +99,9 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+/* The page is one fixed app, so a downward drag that no pane can take must not reach the
+   browser, which would read it as pull-to-refresh and reload the page. */
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
 body { background: var(--canvas); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow: hidden; }
 button, input, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
