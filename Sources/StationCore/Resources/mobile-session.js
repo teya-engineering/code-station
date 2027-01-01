@@ -709,7 +709,9 @@
       // MARK: - Transcript
 
       // The row says what ran. What it said back is a tap away, so a long result never
-      // takes the conversation over.
+      // takes the conversation over. A closed row holds no output at all: a long session
+      // has hundreds of calls, and keeping every result in the page is enough to make a
+      // phone browser close it for using too much memory.
       const renderTool = tool => {
         const row = element('button', `ph-tool${tool.isError ? ' error' : ''}`);
         row.type = 'button';
@@ -721,10 +723,35 @@
         const open = expandedTools.has(tool.id);
         row.setAttribute('aria-expanded', String(open));
         const out = element('div', `ph-tool-out${open ? ' open' : ''}`);
-        const inner = element('div');
-        inner.append(element('pre', tool.isError ? 'error' : '', said));
-        out.append(inner);
+        out.said = said;
+        out.saidError = tool.isError;
+        out.append(element('div'));
+        if (open) fillToolOut(out);
         return [row, out];
+      };
+
+      const fillToolOut = out => {
+        const inner = out.firstElementChild;
+        if (!inner.firstChild) inner.append(element('pre', out.saidError ? 'error' : '', out.said));
+      };
+
+      const toggleTool = row => {
+        const out = row.nextElementSibling;
+        const open = !out.classList.contains('open');
+        row.setAttribute('aria-expanded', String(open));
+        if (open) {
+          expandedTools.add(row.dataset.tool);
+          fillToolOut(out);
+          // The output has to be laid out closed first, or it lands open with no unfold.
+          void out.offsetHeight;
+          out.classList.add('open');
+          return;
+        }
+        expandedTools.delete(row.dataset.tool);
+        out.classList.remove('open');
+        const empty = () => { if (!out.classList.contains('open')) out.firstElementChild.replaceChildren(); };
+        if (reducedMotion()) empty();
+        else out.addEventListener('transitionend', empty, { once: true });
       };
 
       // Fenced code stays source text on the phone, matching the transcript on the Mac.
@@ -1970,10 +1997,7 @@
         if (data.new === 'cancel') { closeSheet(); return; }
         if (data.new === 'start') { startSession(target); return; }
         if (data.tool && target.hasAttribute('aria-expanded')) {
-          const open = target.nextElementSibling.classList.toggle('open');
-          target.setAttribute('aria-expanded', String(open));
-          if (open) expandedTools.add(data.tool);
-          else expandedTools.delete(data.tool);
+          toggleTool(target);
           return;
         }
         if (target.classList.contains('ph-file')) { toggleDiff(target); return; }
