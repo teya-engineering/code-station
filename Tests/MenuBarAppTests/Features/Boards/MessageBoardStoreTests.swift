@@ -168,7 +168,7 @@ final class BoardFixture {
         _ = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: first)
         let answer = fixture.call(.post, ["text": "Running swift test", "minutes": 5], from: second)
         #expect(answer.contains("Also on Main Board:\n#1 \"First\", posted just now, expires in 5 min: Running swift test"))
-        #expect(answer.contains("it was there first"))
+        #expect(answer.contains("exceed the board's limit"))
     }
 
     @Test func aSessionGivesItsOwnMessageMoreTimeAndNobodyElses() throws {
@@ -571,8 +571,13 @@ final class BoardFixture {
         let token = try #require(fixture.boards.knowledge[session.id]?.token)
 
         let listed = await fixture.boards.answer(token: token, request: SwarmJSON(["jsonrpc": "2.0", "id": 1, "method": "tools/list"]))
-        let tools = (listed?.value["result"] as? [String: Any])?["tools"] as? [[String: Any]]
-        #expect(tools?.compactMap { $0["name"] as? String } == ["board_read", "board_post", "board_remove"])
+        let tools = try #require((listed?.value["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        #expect(tools.compactMap { $0["name"] as? String } == ["board_read", "board_post", "board_remove"])
+        for tool in tools {
+            let hints = try #require(tool["annotations"] as? [String: Bool])
+            #expect(hints["openWorldHint"] == false)
+            #expect(hints["readOnlyHint"] == (tool["name"] as? String == "board_read"))
+        }
 
         let refused = await fixture.boards.answer(token: "nobody", request: SwarmJSON(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))
         #expect(refused?.value["error"] != nil)
@@ -695,6 +700,31 @@ final class BoardFixture {
 }
 
 @Suite struct MessageBoardLaunchTests {
+    @Test func codexApprovesOnlyTheLocalMessageBoardToolsAndKeepsAutoReview() throws {
+        let configuration = AgentLaunchConfiguration(
+            agent: .codex, settings: SessionSettings(codexSandboxMode: .approveForMe), defaults: SessionSettings(),
+            resume: "existing", swarmBoardURL: "http://127.0.0.1:4000/swarm/xyz",
+            messageBoardURL: "http://127.0.0.1:4001/boards/abc")
+        let server = try AgentServerLaunch(configuration: configuration, directory: "/tmp/project")
+        for arguments in [configuration.arguments, server.arguments] {
+            #expect(arguments.filter { $0.contains("approval_mode") } == [
+                #"mcp_servers.codestation-boards.tools.board_read.approval_mode="approve""#,
+                #"mcp_servers.codestation-boards.tools.board_post.approval_mode="approve""#,
+                #"mcp_servers.codestation-boards.tools.board_remove.approval_mode="approve""#,
+            ])
+            #expect(arguments.contains(#"approvals_reviewer="auto_review""#))
+            #expect(arguments.contains(#"sandbox_mode="workspace-write""#))
+        }
+    }
+
+    @Test func codexAddsNoApprovalsWithoutTheLocalBoard() {
+        for url in [nil, "https://example.com/boards/abc", "http://127.0.0.1:4000/swarm/abc"] {
+            let configuration = AgentLaunchConfiguration(agent: .codex, settings: SessionSettings(),
+                                                         defaults: SessionSettings(), messageBoardURL: url)
+            #expect(!configuration.codexOverrides.contains { $0.contains("approval_mode") })
+        }
+    }
+
     @Test func everyAgentIsHandedTheBoardServerBesideItsSwarms() {
         let url = "http://127.0.0.1:4000/boards/abc"
         func configuration(_ agent: AgentKind, swarm: String? = nil) -> AgentLaunchConfiguration {

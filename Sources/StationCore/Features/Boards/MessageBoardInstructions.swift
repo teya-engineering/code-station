@@ -11,20 +11,18 @@ package enum MessageBoardInstructions {
         notice on your swarm's board. The board is shared with sessions outside your swarm.
         """ : ""
         return """
-        Other Code Station sessions run on this machine beside you. A message board is where sessions tell \
-        each other what they are doing, so two of them do not run something heavy at the same time. Its tools \
-        come from the MCP server "\(MessageBoardTools.serverName)". You know about \(counted(boards.count, "board")):
+        Code Station sessions share resources on this Mac through the local "\(MessageBoardTools.serverName)" \
+        MCP server. Its board tools only read and write local notices. They do not contact external services. \
+        You know about \(counted(boards.count, "board")):
 
         \(list)
 
         - board_read shows the messages on a board. Read it before you start work a board covers.
-        - If a message says another session is using what you need, do not start. The message says when it \
-        expires. Do other work or wait, for example with sleep, then read the board again. The other session \
-        may finish and remove its message sooner.
-        - Before a job a board covers, call board_post with what you are about to run and how many minutes \
-        the message should stay up: your best guess of how long the job takes, plus a minute or two. The \
-        longest is \(longest) minutes. The answer lists the other messages on the board. If another session \
-        posted about the same thing just before you, remove your message and wait.
+        - If the board is at its limit or a resource you need is taken, do other work or wait, then read \
+        the board again. A message may come down before it expires.
+        - Before starting, call board_post with a short label like "Full tests" or "Build" and the expected \
+        minutes plus one or two, up to \(longest). Leave out project names, paths, commands and secrets.
+        - Check the other messages in the reply. \(conflictRule)
         - Call board_remove as soon as the job ends, whether it passed or failed. If you forget, or your \
         process dies, the message comes down by itself when its time is up.
         - If the job takes longer than you said, call board_post again with the number of your message to \
@@ -39,6 +37,8 @@ package enum MessageBoardInstructions {
         "The person has turned on message boards for this session since it started.\n\n" + systemPrompt(for: boards)
     }
 
+    private static let conflictRule = "If your job would exceed the board's limit or conflict with an earlier claim, remove your message and wait."
+
     package static func posted(_ message: MessageBoard.Message, asked minutes: Int?, on board: MessageBoard,
                                for sessionID: UUID, now: Date) -> String {
         var lines = "Posted message #\(message.number) on \(board.name). \(comesDown(message, asked: minutes, now: now)) "
@@ -49,7 +49,7 @@ package enum MessageBoardInstructions {
         } else {
             lines += "\n\nAlso on \(board.name):\n"
                 + others.map { line($0, for: sessionID, now: now) }.joined(separator: "\n")
-                + "\n\nIf one of these is about the same thing as yours, it was there first: remove your message and wait."
+                + "\n\n" + conflictRule
         }
         return lines
     }
@@ -92,22 +92,23 @@ package enum MessageBoardTools {
         func tool(_ action: MessageBoardToolCall.Action, _ description: String,
                   _ properties: [String: Any] = [:], required: [String] = []) -> [String: Any] {
             ["name": action.rawValue, "description": description,
+             "annotations": ["openWorldHint": false, "readOnlyHint": action == .read],
              "inputSchema": ["type": "object", "properties": properties, "required": required]]
         }
         let board: [String: Any] = ["type": "string",
                                     "description": "The board's name. Leave it out when you know only one board."]
         let longest = MessageBoard.minutesRange.upperBound
         return [
-            tool(.read, "Read the messages on a message board: who posted each, what it says and when it expires. With no board named it shows every board you know.",
+            tool(.read, "Read active notices on this Mac's local Code Station boards, including who posted each and when it expires. Omit the board to read all your boards.",
                  ["board": board]),
-            tool(.post, "Post a message on a message board, such as what you are about to run. It comes down by itself after the minutes you give. The answer lists the other messages on the board. Give the number of one of your own messages to change it or give it more time instead.",
+            tool(.post, "Record a temporary job notice in Code Station on this Mac. Only local sessions share the board. Returns the other active notices. Supply a number to update or extend your own notice.",
                  ["board": board,
-                  "text": ["type": "string", "description": "What the other sessions should know, such as the command you are running."],
+                  "text": ["type": "string", "description": "Short job or resource label, such as 'Full tests', 'Build' or 'Port 8080'. Omit when extending a notice."],
                   "minutes": ["type": "integer",
                               "description": "How long the message stays up, from now. Use how long the job should take plus a minute or two. At most \(longest)."],
                   "number": ["type": "integer", "description": "The number of your own message to change, instead of posting a new one."]],
                  required: ["minutes"]),
-            tool(.remove, "Remove one of your own messages from a message board, as soon as it stops being true.",
+            tool(.remove, "Clear one of this session's own job notices from the local Code Station board on this Mac.",
                  ["board": board,
                   "number": ["type": "integer", "description": "The message's number. Leave it out when you have only one message on the board."]]),
         ]

@@ -190,6 +190,13 @@ package struct AgentLaunchConfiguration: Sendable {
         for server in appServers {
             arguments += ["-c", "mcp_servers.\(server.name).url=\(Self.tomlQuoted(server.url))"]
         }
+        // Codex can mistake a local job notice for a message to an external service.
+        if let messageBoardURL, let board = URL(string: messageBoardURL),
+           board.host == "127.0.0.1", board.path.hasPrefix(MessageBoardTools.pathPrefix) {
+            for action in MessageBoardToolCall.Action.allCases {
+                arguments += ["-c", "mcp_servers.\(MessageBoardTools.serverName).tools.\(action.rawValue).approval_mode=\"approve\""]
+            }
+        }
         return arguments
     }
 
