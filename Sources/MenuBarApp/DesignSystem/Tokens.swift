@@ -736,8 +736,7 @@ enum ScratchMetrics {
     static let memberRow: CGFloat = 62
 }
 
-// A menu of tiles for one choice: its width, a row and the heading over the rows, the
-// lines the foot holds, and the room kept for the foot under a list long enough to scroll.
+// A menu of tiles for one choice: its width, a row and the heading over the rows.
 enum TileMenuMetrics {
     static let width: CGFloat = 280
     static let row: CGFloat = 48
@@ -749,8 +748,6 @@ enum TileMenuMetrics {
     static let heading: CGFloat = 26
     static let tick: CGFloat = 14
     static let tickLine: CGFloat = 2
-    static let footLines = 4
-    static let footRoom: CGFloat = 96
 }
 
 // A menu whose rows unfold into tiles: its width when it does not take its control's,

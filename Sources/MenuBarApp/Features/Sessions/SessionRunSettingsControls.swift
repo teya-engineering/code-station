@@ -187,7 +187,7 @@ struct SessionRunSettingsControls: View {
     // The models as the session stands right now.
     private func modelMenu() -> TileMenu {
         guard let session = store.session(sessionID) else {
-            return TileMenu(icon: "cpu", title: "Model", role: "", hint: "", summary: TileMenu.Line(""))
+            return TileMenu(icon: "cpu", title: "Model", role: "", hint: "")
         }
         let agent = session.agent
         let catalog = runner.catalog

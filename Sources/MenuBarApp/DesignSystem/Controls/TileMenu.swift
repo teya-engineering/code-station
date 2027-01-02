@@ -3,30 +3,9 @@ import StationCore
 
 // A menu for one choice that needs a few words to pick well, such as a model. Each row
 // is a tile with the choice's mark, its name over a caption of a few words, and a tick
-// at the end of the pick, which sits on a solid fill. A caption is never a sentence: the
-// foot under the rows says what the pick comes to, and gives way to a row's own sentence
-// while that row is under the pointer or has keyboard focus. A pick closes it.
+// at the end of the pick, which sits on a solid fill. A row's longer sentence is read
+// out as its hint. A pick closes it.
 struct TileMenu {
-    // One sentence of the foot. Some of its words stand out, such as a name.
-    struct Line: Equatable {
-        enum Tone: Equatable { case plain, strong }
-
-        struct Span: Equatable {
-            var text: String
-            var tone: Tone = .plain
-
-            static func plain(_ text: String) -> Span { Span(text: text) }
-            static func strong(_ text: String) -> Span { Span(text: text, tone: .strong) }
-        }
-
-        var spans: [Span]
-
-        init(_ spans: [Span]) { self.spans = spans }
-        init(_ text: String) { spans = [.plain(text)] }
-
-        var text: String { spans.map(\.text).joined() }
-    }
-
     struct Row: Identifiable {
         let id: String
         // The mark on the row's tile.
@@ -35,7 +14,7 @@ struct TileMenu {
         // A few words under the name. One line, cut short when it runs long.
         var caption: String?
         var checked = false
-        var hint: Line
+        var hint: String
         var pick: () -> Void = {}
     }
 
@@ -45,7 +24,6 @@ struct TileMenu {
     var role: String
     var hint: String
     var rows: [Row] = []
-    var summary: Line
 
     var checked: Int? { rows.firstIndex(where: \.checked) }
 
@@ -62,7 +40,6 @@ struct TileMenuView: View {
     let dismiss: () -> Void
 
     @State private var hovered: Int?
-    @State private var hoveredHeading = false
     // How often each row's mark has played its part: once each time the pointer comes
     // to the row, and once when it is picked.
     @State private var acts: [Int: Int] = [:]
@@ -71,22 +48,16 @@ struct TileMenuView: View {
     private let rowHeight = TileMenuMetrics.row
 
     var body: some View {
-        VStack(spacing: 0) {
-            MenuContentScrollView(maxHeight: max(rowHeight, maxHeight - TileMenuMetrics.footRoom)) {
-                list
-            }
-            foot
+        MenuContentScrollView(maxHeight: max(rowHeight, maxHeight)) {
+            list
         }
         .padding(Space.sm)
         .frame(width: TileMenuMetrics.width)
         .onKeyPress(keys: [.upArrow, .downArrow, .return, .space], action: key)
         .onAppear { focused = menu.checked ?? 0 }
-        .onChange(of: menu.summary.text) { _, sentence in
-            AccessibilityNotification.Announcement(sentence).post()
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(menu.title)
-        .accessibilityValue(menu.summary.text)
+        .accessibilityValue(menu.checked.map { menu.rows[$0].label } ?? "")
     }
 
     // MARK: - Rows
@@ -125,8 +96,6 @@ struct TileMenuView: View {
         .lineLimit(1)
         .padding(.horizontal, Space.md)
         .frame(height: TileMenuMetrics.heading)
-        .contentShape(Rectangle())
-        .onPointerHover { hoveredHeading = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
         .accessibilityHint(menu.hint)
@@ -211,65 +180,9 @@ struct TileMenuView: View {
         .motion(Motion.reveal, value: row.caption)
         .arrivesInTurn(index)
         .accessibilityLabel(row.label)
-        .accessibilityHint([row.caption.map { "\($0)." }, row.hint.text]
+        .accessibilityHint([row.caption.map { "\($0)." }, row.hint]
             .compactMap { $0 }.joined(separator: " "))
         .accessibilityAddTraits(row.checked ? .isSelected : [])
-    }
-
-    // MARK: - Foot
-
-    private var hint: TileMenu.Line? {
-        if let hovered, menu.rows.indices.contains(hovered) { return menu.rows[hovered].hint }
-        if hoveredHeading { return TileMenu.Line(menu.hint) }
-        if KeyboardFocusVisibility.shared.isVisible, let focused, menu.rows.indices.contains(focused) {
-            return menu.rows[focused].hint
-        }
-        return nil
-    }
-
-    private var foot: some View {
-        let line = hint ?? menu.summary
-        return VStack(spacing: 0) {
-            Hairline()
-            ZStack(alignment: .topLeading) {
-                // Holds the foot at its full height whatever the sentence, so the menu
-                // never changes size under the pointer.
-                Text(String(repeating: "\n", count: TileMenuMetrics.footLines - 1))
-                    .font(Typography.detail)
-                    .hidden()
-                    .accessibilityHidden(true)
-                Text(Self.attributed(line))
-                    .lineLimit(TileMenuMetrics.footLines)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(line.text)
-                    .transition(.opacity)
-            }
-            .padding(.horizontal, Space.md)
-            .padding(.top, Space.md)
-            .padding(.bottom, Space.xs)
-        }
-        .padding(.top, Space.sm)
-        .motion(Motion.hover, value: line)
-        // The rows already carry their sentences as hints, and the summary is the
-        // menu's own value.
-        .accessibilityHidden(true)
-    }
-
-    static func attributed(_ line: TileMenu.Line) -> AttributedString {
-        var sentence = AttributedString()
-        for span in line.spans {
-            var part = AttributedString(span.text)
-            switch span.tone {
-            case .plain:
-                part.font = Typography.detail
-                part.foregroundColor = Theme.secondaryText
-            case .strong:
-                part.font = Typography.label
-                part.foregroundColor = Color.primary
-            }
-            sentence += part
-        }
-        return sentence
     }
 
     // MARK: - Picking and keys

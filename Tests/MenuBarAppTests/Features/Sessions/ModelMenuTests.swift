@@ -17,7 +17,6 @@ struct ModelMenuTests {
         let menu = menu(model: "sonnet")
         #expect(menu.rows.map(\.label) == ModelChoice.options(for: .claudeCode).map(\.title))
         #expect(menu.rows[menu.checked ?? -1].id == "sonnet")
-        #expect(menu.summary.text == "From your next prompt, Sonnet does the work.")
     }
 
     @Test func everyRowCarriesAMarkAndAShortCaption() {
@@ -49,19 +48,17 @@ struct ModelMenuTests {
         #expect(menu.rows.filter(\.checked).count == 1)
     }
 
-    @Test func theDefaultModelNamesTheAgent() {
-        let menu = menu(model: nil, agent: .codex)
-        #expect(menu.checked == 0)
-        #expect(menu.summary.text == "From your next prompt, Codex's default model does the work.")
+    @Test func theDefaultModelIsPickedWhenNoneIsSet() {
+        #expect(menu(model: nil, agent: .codex).checked == 0)
     }
 
     @Test func theCacheWarningShowsOnlyOnAnotherModelOnceThereAreTurns() {
         let fresh = menu()
-        #expect(row("sonnet", in: fresh)?.hint.text == "The everyday balance of speed and depth.")
+        #expect(row("sonnet", in: fresh)?.hint == "The everyday balance of speed and depth.")
         let used = menu(hasTurns: true)
-        #expect(row("sonnet", in: used)?.hint.text
+        #expect(row("sonnet", in: used)?.hint
                 == "The everyday balance of speed and depth. A different model may not reuse the cached context.")
-        #expect(row("opus", in: used)?.hint.text == "The strongest reasoning, and the slowest.")
+        #expect(row("opus", in: used)?.hint == "The strongest reasoning, and the slowest.")
     }
 
     @Test func picksReachTheSessionWithTheRowsOwnValue() {

@@ -2,7 +2,7 @@ import Foundation
 import StationCore
 
 // What the menu behind a session's model pill shows. It is worked out from the session's
-// settings alone, so the rows and the sentences can be checked without a window.
+// settings alone, so the rows can be checked without a window.
 struct ModelMenu {
     var agent: AgentKind
     var options: [ModelChoice.Option]
@@ -15,14 +15,7 @@ struct ModelMenu {
     func menu(pickModel: @escaping (String?) -> Void = { _ in }) -> TileMenu {
         TileMenu(icon: "cpu", title: "Model", role: "does the work",
                  hint: "The model that runs every turn of this session.",
-                 rows: rows(pick: pickModel),
-                 summary: TileMenu.Line([.plain("From your next prompt, "), .strong(modelWords),
-                                         .plain(" does the work.")]))
-    }
-
-    private var modelWords: String {
-        guard let model else { return "\(agent.title)'s default model" }
-        return options.first { $0.id == model }?.title ?? ModelChoice.shortName(of: model)
+                 rows: rows(pick: pickModel))
     }
 
     private func rows(pick: @escaping (String?) -> Void) -> [TileMenu.Row] {
@@ -39,7 +32,7 @@ struct ModelMenu {
             return TileMenu.Row(id: option.id ?? "default", icon: ModelChoice.symbol(of: option.id),
                                 label: option.title, caption: option.caption ?? option.detail,
                                 checked: checked,
-                                hint: TileMenu.Line(option.detail + warning)) { pick(option.id) }
+                                hint: option.detail + warning) { pick(option.id) }
         }
     }
 }

@@ -19,12 +19,6 @@ struct TileMenuTests {
         return host.fittingSize
     }
 
-    private func height(of line: TileMenu.Line, width: CGFloat) -> CGFloat {
-        NSHostingView(rootView: Text(TileMenuView.attributed(line))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: width)).fittingSize.height
-    }
-
     @Test func rowsAreAsTallAsTheDesignAsksAndTheWidthHolds() async {
         let five = await size(of: menu("opus"))
         // A model named by its full id adds a row of its own.
@@ -48,19 +42,6 @@ struct TileMenuTests {
                               "gpt-5.6-luna", "gpt-5.4"]
         for name in ids.map(ModelChoice.symbol(of:)) {
             #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name)")
-        }
-    }
-
-    // The foot never grows, so a sentence longer than it holds would be cut short.
-    @Test func everySentenceFitsTheFoot() {
-        let width = TileMenuMetrics.width - 2 * (Space.sm + Space.md)
-        let foot = height(of: TileMenu.Line((1...TileMenuMetrics.footLines).map(String.init).joined(separator: "\n")),
-                          width: width)
-        for agent in AgentKind.allCases {
-            let menu = menu(nil, agent: agent)
-            for line in [menu.summary, TileMenu.Line(menu.hint)] + menu.rows.map(\.hint) {
-                #expect(height(of: line, width: width) <= foot, "\(agent.title): \(line.text)")
-            }
         }
     }
 
