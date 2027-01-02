@@ -47,9 +47,9 @@ package struct AgentStreamParser: Sendable {
 }
 
 // What one run of Claude Code has said about the model its main loop is on. The result
-// that closes a turn lists every model the turn touched, subagents and the advisor
-// included, and not which of them led. The lines before it do say, so this remembers
-// them for the result to be read against.
+// that closes a turn lists every model the turn touched, subagents included, and not
+// which of them led. The lines before it do say, so this remembers them for the result
+// to be read against.
 package final class ClaudeStream: Sendable {
     package init() {}
     private struct Models {

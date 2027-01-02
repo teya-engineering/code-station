@@ -14,9 +14,9 @@ struct SessionResizeTests {
                                        worktreeBranch: "code-station/a-long-branch-name",
                                        seed: .init(agent: .claudeCode))
         store.setAgentSessionID("resize-fixture", agent: .claudeCode, for: session.id)
-        // The widest run row a session has: an advisor beside the model and a saved prompt
-        // on the Run button.
-        store.setSettings(SessionSettings(advisorModel: "claude-fable-5-2", permissionMode: .auto),
+        // The widest run row a session has: a long model name and a saved prompt on the
+        // Run button.
+        store.setSettings(SessionSettings(model: "claude-fable-5-2", permissionMode: .auto),
                           for: session.id)
         let shortcuts = ShortcutStore(storageURL: scratch.path("shortcuts.json"))
         shortcuts.add(name: "Review PR", text: "Review the open pull request", kind: .prompt,

@@ -97,12 +97,6 @@ package final class SessionRunner {
         // The spinner words Claude was set up with when the last turn started. Kept past
         // the turn, so the next one opens with them rather than switching a moment in.
         package var spinnerVerbs: ClaudeSpinnerVerbs?
-        // The advisor this session was last told it is running without, so the note says
-        // so once rather than on every turn. Picking an advisor again clears it.
-        package var notedDroppedAdvisor: String?
-        // The advisor and model Claude Code last said could not be paired, so the note
-        // about it is said once. Picking an advisor again clears it.
-        package var notedUnusedAdvisor: String?
 
         // A turn inside a command, parked on a question or holding for a task is quiet
         // for a reason. Only silence with none of those is a turn that has stopped moving.
@@ -211,18 +205,14 @@ package final class SessionRunner {
          automaticRecapsEnabled: (() -> Bool)? = nil,
          automaticTitlesEnabled: (() -> Bool)? = nil,
          promptSuggestionsEnabled: (() -> Bool)? = nil,
-         midTurnPromptDelivery: (() -> PromptDelivery)? = nil,
-         readsClaudeAdvisor: (@Sendable (AgentCatalog.ClaudeSettingsPlace) -> AdvisorChoice.Saved)? = nil) {
+         midTurnPromptDelivery: (() -> PromptDelivery)? = nil) {
         self.store = store
         self.configs = configs
         self.persistentAgentSessions = persistentAgentSessions
         // A runner that keeps nothing between launches, as tests make, keeps no review either.
         reviews = ReviewCommentStore(url: persistentAgentSessions
             ? AppPaths.supportFile("review-comments.json") : nil)
-        catalog = readsClaudeAdvisor.map {
-            AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences,
-                         readsClaudeAdvisor: $0)
-        } ?? AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences)
+        catalog = AgentCatalog(paths: paths, discoveredModels: discoveredModels, preferences: preferences)
         self.stalledAfter = stalledAfter
         self.stallCheckInterval = stallCheckInterval
         self.taskRefreshInterval = taskRefreshInterval
@@ -993,12 +983,6 @@ package final class SessionRunner {
             askAside(question, sessionID: sessionID)
             return
         }
-        if attachments.isEmpty, instructions?.isEmpty != false,
-           store.session(sessionID)?.agent.takesAdvisor == true,
-           let argument = Self.advisorCommandArgument(text) {
-            handleAdvisorCommand(argument, sessionID: sessionID)
-            return
-        }
         // The CLI refuses /plan in a headless run, so the app turns it into the setting it
         // stands for. The words after it, if any, are the prompt the plan is about.
         if store.session(sessionID)?.agent == .claudeCode,
@@ -1190,7 +1174,7 @@ package final class SessionRunner {
         let titleSession = store.session(store.userFacingSessionID(for: sessionID)) ?? session
         // A note answering a window command is a message too, so whether a prompt has
         // been sent is asked of the transcript, not of `hasStarted`. Otherwise a session
-        // opened with /advisor, /plan or /clear would never be given a title.
+        // opened with /plan or /clear would never be given a title.
         let isFirstTurn = !next.isAppCommand && !hasHadPrompt(session) && !hasHadPrompt(titleSession)
             && titleSession.title == "New session"
         let ambition = next.isAppCommand || next.summary != nil
@@ -1373,8 +1357,7 @@ package final class SessionRunner {
     // here, so a turn that never ran leaves nothing behind.
     private func launch(_ prompt: String, attachments: [Attachment], sessionID: UUID, avatarSequence: Int,
                         canRetryWithoutResume: Bool,
-                        summary: SummaryAttempt? = nil, isFirstTurn: Bool = false,
-                        withoutAdvisor: Bool = false) {
+                        summary: SummaryAttempt? = nil, isFirstTurn: Bool = false) {
         // Read the session again rather than passing it in: a retry runs after the stored
         // claudeSessionID has been cleared, and must not try to resume anything.
         guard let session = store.session(sessionID) else { return }
@@ -1413,12 +1396,6 @@ package final class SessionRunner {
         if let git = Git.tool() {
             TreeSnapshots.shared.baseline(at: workingDirectory, using: git)
         }
-        // Before the reply opens, so the note reads above the answer it explains.
-        let advisorDrop = withoutAdvisor ? nil : advisorDrop(for: session)
-        if let advisorDrop, summary == nil {
-            noteDroppedAdvisor(advisorDrop.advisor, reason: advisorDrop.reason, sessionID: sessionID)
-        }
-
         // Summaries belong to the recap card, so their replies stay
         // private to the turn.
         let reply = ChatMessage(role: .assistant)
@@ -1439,8 +1416,7 @@ package final class SessionRunner {
                                 // A recap is the app talking to itself, so
                                 // there is no next prompt for it to predict.
                                 suggestsPrompts: summary == nil && agent.predictsPrompts
-                                    && promptSuggestionsEnabled(),
-                                withoutAdvisor: withoutAdvisor || advisorDrop != nil)
+                                    && promptSuggestionsEnabled())
         } catch {
             fail(error.localizedDescription)
             return
@@ -1460,15 +1436,6 @@ package final class SessionRunner {
         }
 
         turn.isFirstTurn = isFirstTurn
-        turn.promptAsWritten = prompt
-        turn.withoutAdvisor = withoutAdvisor || advisorDrop != nil
-        turn.advisor = plan.advisor.model
-        // A launch that leaves the advisor to Claude's settings names no model, but the
-        // settings may, and the row for a consultation reads better saying which.
-        turn.consultedModel = plan.advisor == .claudeSetting
-            ? claudeSavedAdvisor(for: session).model : plan.advisor.model
-        turn.mainModel = plan.mainModel
-        turn.configFolder = plan.historyDirectory
         recordAddingIfMissing(sessionID).turn = turn
         // Read as the turn starts, which is long before the agent could make a commit.
         Task { [weak turn] in
@@ -1498,9 +1465,7 @@ package final class SessionRunner {
         }
         setState(.starting, for: sessionID)
         startStallWatchdog(turn, sessionID: sessionID)
-        SessionLog.note("starting \(agent.command) arguments=\(plan.arguments.count)"
-                        + (agent.takesAdvisor ? " advisor=\(plan.advisorLogWord)" : ""),
-                        session: sessionID)
+        SessionLog.note("starting \(agent.command) arguments=\(plan.arguments.count)", session: sessionID)
         handOver(plan.prompt, to: turn, sessionID: sessionID)
     }
 
@@ -1522,27 +1487,12 @@ package final class SessionRunner {
         package var suggestsPrompts = false
         package var serverLaunch: AgentServerLaunch?
         package var historyDirectory: String?
-        // What the launch does about the advisor, and what it changes in the environment
-        // for that.
-        package var advisor: AdvisorChoice.Resolved = .claudeSetting
-        package var droppedAdvisor: String?
-        package var environmentChanges: (set: [String: String], remove: [String]) = ([:], [])
-        package var mainModel: String?
-
-        // How the advisor reads in the log: the model, off, dropped or Claude's setting.
-        package var advisorLogWord: String {
-            if droppedAdvisor != nil { return "dropped" }
-            switch advisor {
-            case .claudeSetting: return "claude"
-            case .off: return "off"
-            case .model(let id): return id
-            }
-        }
+        package var environment: [String: String] = [:]
     }
 
     private func turnPlan(for session: ChatSession, prompt: String, attachments: [Attachment],
                           workingDirectories: [String],
-                          suggestsPrompts: Bool, withoutAdvisor: Bool = false) throws -> TurnPlan {
+                          suggestsPrompts: Bool) throws -> TurnPlan {
         let agent = session.agent
         let resume = session.agentSessionID(for: agent).flatMap { $0.isEmpty ? nil : $0 }
         let promptForAgent = resume == nil ? workspacePrompt(prompt, session: session)
@@ -1607,24 +1557,19 @@ package final class SessionRunner {
             acpMCPServers: acpServers,
             costBaseline: resume.flatMap { session.usage?.reportedCostTotals?[$0] } ?? 0,
             swarmBoardURL: swarm?.url,
-            messageBoardURL: boards?.url,
-            withoutAdvisor: withoutAdvisor)
+            messageBoardURL: boards?.url)
         // Kiro and OpenCode have no one-shot streaming mode, so they always run as a
         // session server.
         // A member's temporary files go to its scratch folder, which the app clears when
         // the member leaves the swarm.
-        var environmentChanges = configuration.environmentChanges
-        if let scratch = swarm?.scratchDirectory { environmentChanges.set["TMPDIR"] = scratch }
+        let environment = swarm?.scratchDirectory.map { ["TMPDIR": $0] } ?? [:]
         let serverLaunch = (persistentAgentSessions || agent.speaksACP) && agent != .claudeCode
             ? try AgentServerLaunch(configuration: configuration, directory: workingDirectories[0]) : nil
         return TurnPlan(agent: agent, arguments: serverLaunch?.arguments ?? configuration.arguments, prompt: promptForAgent,
                         resumeSessionID: resume, presetSessionID: presetSessionID,
                         suggestsPrompts: suggestsPrompts, serverLaunch: serverLaunch,
                         historyDirectory: historyDirectory(for: session),
-                        advisor: configuration.advisor,
-                        droppedAdvisor: configuration.droppedAdvisor,
-                        environmentChanges: environmentChanges,
-                        mainModel: configuration.model)
+                        environment: environment)
     }
 
     // The config folder an imported session's CLI is pointed at, when it is not the one
@@ -1632,194 +1577,6 @@ package final class SessionRunner {
     private func historyDirectory(for session: ChatSession) -> String? {
         session.importedOrigin.flatMap {
             $0.agent == session.agent ? $0.historyOverride() : nil
-        }
-    }
-
-    // MARK: - Advisor
-
-    // Where a Claude session's own settings files are read from, or nil for an agent
-    // without an advisor.
-    package func claudeSettingsPlace(for session: ChatSession) -> AgentCatalog.ClaudeSettingsPlace? {
-        guard session.agent.takesAdvisor else { return nil }
-        let configDirectory = historyDirectory(for: session) ?? session.agent.configDirectory().path
-        return .init(configDirectory: configDirectory,
-                     lead: store.workingDirectories(for: session).first)
-    }
-
-    // What a session's advisor resolves to once Claude Code's own setting is looked up,
-    // as far as it has been read.
-    package func claudeSavedAdvisor(for session: ChatSession) -> AdvisorChoice.Saved {
-        claudeSettingsPlace(for: session).map { catalog.claudeSavedAdvisor(at: $0) } ?? .unknown
-    }
-
-    // Why a session's advisor will not be sent on its next launch, when it will not: the
-    // installed Claude Code is too old for it, or Claude Code already refused it under
-    // this login. Nil when the advisor goes out as asked, or none was asked for.
-    private func advisorDrop(for session: ChatSession) -> (advisor: String, reason: String)? {
-        let agent = session.agent
-        let settings = session.settings ?? SessionSettings()
-        guard let advisor = AdvisorChoice.resolved(session: settings.advisorModel,
-                                                   appDefault: catalog.defaults(for: agent).advisorModel,
-                                                   agent: agent).model else { return nil }
-        if let tooOld = catalog.advisorTooOldNote(for: agent) { return (advisor, tooOld) }
-        // Read now rather than trusted from the last reading: Claude applies its settings'
-        // variables after the app has set up the environment, so the flag would be ignored
-        // and the pill would claim an advisor that never runs.
-        if let place = claudeSettingsPlace(for: session),
-           catalog.readClaudeAdvisorNow(at: place) == .disabled {
-            return (advisor, "\(agent.title)'s settings set \(AdvisorChoice.disablingVariable) in their env, which switches the advisor off. Take it out of those settings to use one.")
-        }
-        let model = ModelChoice.valid(settings.model, for: agent,
-                                      discovered: catalog.discoveredModels[agent])
-        guard let refusal = catalog.advisorRefusal(advisor, mainModel: model,
-                                                   configFolder: historyDirectory(for: session))
-        else { return nil }
-        return (advisor, Self.advisorRefusalReason(refusal, advisor: advisor, agent: agent))
-    }
-
-    package nonisolated static func advisorRefusalReason(_ refusal: AdvisorChoice.Refusal, advisor: String,
-                                                 agent: AgentKind) -> String {
-        let name = ModelChoice.shortName(of: advisor)
-        return switch refusal {
-        case .advisor:
-            "\(agent.title) would not use \(name) as an advisor on this account. Pick it again from the model menu to try once more."
-        case .mainModel:
-            "This session's model does not take an advisor. Pick another model, or pick the advisor again to try once more."
-        case .unknownFlag:
-            "This version of \(agent.title) has no advisor. It needs \(AgentKind.advisorMinimumVersion) or newer."
-        }
-    }
-
-    // Said once for each advisor a session is left without, so a run of turns does not
-    // repeat it.
-    private func noteDroppedAdvisor(_ advisor: String, reason: String, sessionID: UUID) {
-        let record = recordAddingIfMissing(sessionID)
-        guard record.notedDroppedAdvisor != advisor else { return }
-        record.notedDroppedAdvisor = advisor
-        note("Running without the \(ModelChoice.shortName(of: advisor)) advisor. \(reason)",
-             sessionID: sessionID)
-    }
-
-    // Said when Claude Code left the advisor out of a turn because it ranks below the
-    // session's model, which the app cannot always foresee: a session on Claude's default
-    // model, or an advisor named in Claude's own settings. Once for each pairing, so a run
-    // of turns does not repeat it, and after the turn rather than inside its reply.
-    private func noteUnusedAdvisor(in stderr: String, sessionID: UUID) {
-        guard let pair = AdvisorChoice.unusedPair(in: stderr) else { return }
-        let record = recordAddingIfMissing(sessionID)
-        let key = "\(pair.advisor)|\(pair.model)"
-        guard record.notedUnusedAdvisor != key else { return }
-        record.notedUnusedAdvisor = key
-        note("\(AdvisorChoice.cannotAdvise(pair.advisor, pair.model)), so this turn ran without an advisor. An advisor has to be at least as capable as the session's model.",
-             sessionID: sessionID)
-    }
-
-    // How Claude Code refused this advisor for this session's login, if it did, so the
-    // next launch goes without it. `.mainModel` means the session's model was refused,
-    // whichever advisor is asked for.
-    package func advisorRefusal(_ advisor: String, in session: ChatSession) -> AdvisorChoice.Refusal? {
-        let model = ModelChoice.valid(session.settings?.model, for: session.agent,
-                                      discovered: catalog.discoveredModels[session.agent])
-        return catalog.advisorRefusal(advisor, mainModel: model,
-                                      configFolder: historyDirectory(for: session))
-    }
-
-    // Sets the session's own advisor, nil to follow the app default. Every pick, the one
-    // already set included, also tells the app to forget the advisors Claude Code refused,
-    // since picking again is how to try once more after fixing the cause. A pick in a
-    // session with nothing in it leaves no note: there is no turn to set the change
-    // against, and the pill shows it. Returns whether the setting changed.
-    @discardableResult
-    package func setAdvisor(_ value: String?, sessionID: UUID, alwaysNotes: Bool = false) -> Bool {
-        let retries = catalog.forgetAdvisorRefusals()
-        records[sessionID]?.notedDroppedAdvisor = nil
-        records[sessionID]?.notedUnusedAdvisor = nil
-        guard let session = store.session(sessionID) else { return false }
-        var settings = session.settings ?? SessionSettings()
-        let value = AdvisorChoice.valid(value)
-        guard settings.advisorModel != value else {
-            // The same pick again after a refusal is a retry, which should leave a trace.
-            if retries, !store.transcript(of: sessionID).isEmpty,
-               let advisor = AdvisorChoice.resolved(session: value,
-                                                    appDefault: catalog.defaults(for: session.agent).advisorModel,
-                                                    agent: session.agent).model {
-                note("\(session.agent.title) will be asked for the \(ModelChoice.shortName(of: advisor)) advisor again from your next prompt.",
-                     sessionID: sessionID)
-            }
-            return false
-        }
-        settings.advisorModel = value
-        store.setSettings(settings, for: sessionID)
-        if alwaysNotes || !store.transcript(of: sessionID).isEmpty {
-            note("Advisor changed to \(advisorDescription(of: session, choice: value)).",
-                 sessionID: sessionID)
-        }
-        return true
-    }
-
-    // How a session's advisor reads in a sentence, the app default spelled out.
-    package func advisorDescription(of session: ChatSession, choice: String?) -> String {
-        let agent = session.agent
-        let appDefault = catalog.defaults(for: agent).advisorModel
-        let title = AdvisorChoice.title(of: AdvisorChoice.resolved(session: choice,
-                                                                   appDefault: appDefault,
-                                                                   agent: agent),
-                                        saved: claudeSavedAdvisor(for: session))
-        return AdvisorChoice.valid(choice) == nil ? "the Code Station default (\(title))" : title
-    }
-
-    // The word typed after /advisor, which may be none, or nil when the text is not the
-    // command.
-    package nonisolated static func advisorCommandArgument(_ text: String) -> String? {
-        let line = text.trimmed
-        guard line.lowercased().hasPrefix("/advisor") else { return nil }
-        let rest = line.dropFirst("/advisor".count)
-        guard rest.isEmpty || rest.first?.isWhitespace == true else { return nil }
-        return String(rest).trimmed
-    }
-
-    // Claude Code's own /advisor saves the pick to the person's Claude settings for every
-    // session they ever start, while this session's flag would still win. So the app
-    // answers it for this session alone, always with a note.
-    private func handleAdvisorCommand(_ argument: String, sessionID: UUID) {
-        guard let session = store.session(sessionID) else { return }
-        let agent = session.agent
-        let words = AdvisorChoice.commandWords.joined(separator: ", ")
-        let current = advisorDescription(of: session, choice: session.settings?.advisorModel)
-        if argument.isEmpty {
-            note("The advisor is \(current). Type /advisor followed by one of \(words) to change it for this session.",
-                 sessionID: sessionID)
-            return
-        }
-        if let tooOld = catalog.advisorTooOldNote(for: agent) {
-            note(tooOld, sessionID: sessionID)
-            return
-        }
-        if state(sessionID).isBusy {
-            note("The advisor cannot be changed while a turn is running. Stop it first, or change it once the turn ends.",
-                 sessionID: sessionID)
-            return
-        }
-        let word = argument.lowercased()
-        let value: String?
-        if word == "default" {
-            value = nil
-        } else if let valid = AdvisorChoice.valid(word) {
-            value = valid
-        } else {
-            note("\"\(argument)\" is not an advisor. Use one of \(words).", sessionID: sessionID)
-            return
-        }
-        // The menu does not offer one that ranks below the session's model, so neither
-        // does the command.
-        if let value, let model = session.settings?.model,
-           AdvisorChoice.isNeverAttached(advisor: value, to: model) {
-            note("\(AdvisorChoice.cannotAdvise(value, model)): an advisor has to be at least as capable as the session's model. Pick a stronger advisor, or change the model first.",
-                 sessionID: sessionID)
-            return
-        }
-        if !setAdvisor(value, sessionID: sessionID, alwaysNotes: true) {
-            note("The advisor is already \(current).", sessionID: sessionID)
         }
     }
 
@@ -1840,8 +1597,7 @@ package final class SessionRunner {
             env[plan.agent.historyEnvironmentVariable] = directory
         }
         if plan.suggestsPrompts { env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"] = "1" }
-        for name in plan.environmentChanges.remove { env[name] = nil }
-        env.merge(plan.environmentChanges.set) { $1 }
+        env.merge(plan.environment) { $1 }
         env.merge(plan.serverLaunch?.environment ?? [:]) { $1 }
 
         let out = try ProcessPipe()
@@ -2165,25 +1921,6 @@ package final class SessionRunner {
         }
     }
 
-    // The main loop only moves on once its advisor has answered, so a consultation still
-    // open when it speaks or calls again is one whose answer came in a shape the app did
-    // not read. It is closed with a sentence saying so rather than as reviewed, since the
-    // answer may as well have been an error. Left open, its row would count up for the
-    // rest of the turn and the turn would never read as stalled.
-    private func closeOpenConsultations(_ turn: Turn, sessionID: UUID) {
-        let open = Set((records[sessionID]?.runningTools ?? [])
-            .filter { $0.isAdvisor && $0.parentID == nil }.map(\.id))
-        guard !open.isEmpty else { return }
-        records[sessionID]?.runningTools.removeAll { open.contains($0.id) }
-        store.updateMessage(turn.messageID, in: sessionID) { message in
-            for i in message.tools.indices
-            where open.contains(message.tools[i].id) && message.tools[i].result == nil {
-                message.tools[i].result = StreamEvent.advisorUnread
-                message.tools[i].finishedAt = Date()
-            }
-        }
-    }
-
     private func apply(_ events: [StreamEvent], sessionID: UUID, token: UUID) {
         guard let turn = turn(sessionID, token) else { return }
         let completedToolIDs = Set(events.compactMap { event -> String? in
@@ -2272,7 +2009,6 @@ package final class SessionRunner {
 
             case .text(let text):
                 setState(.streaming, for: sessionID)
-                closeOpenConsultations(turn, sessionID: sessionID)
                 refreshCodexContextAfterModelActivity(turn, sessionID: sessionID)
                 if turn.summary != nil {
                     if !turn.summaryText.isEmpty { turn.summaryText += "\n\n" }
@@ -2345,15 +2081,8 @@ package final class SessionRunner {
                     message.tools[i].status = Self.statusLine(text)
                 }
 
-            case .toolUse(var tool):
+            case .toolUse(let tool):
                 setState(.streaming, for: sessionID)
-                if tool.parentID == nil { closeOpenConsultations(turn, sessionID: sessionID) }
-                // The stream does not say which model was consulted, but the launch does.
-                if tool.isAdvisor, let advisor = turn.consultedModel,
-                   let data = try? JSONSerialization.data(withJSONObject: ["model": advisor]),
-                   let input = String(data: data, encoding: .utf8) {
-                    tool.input = input
-                }
                 refreshCodexContextAfterModelActivity(turn, sessionID: sessionID)
                 freshReply(turn, sessionID: sessionID)
                 records[sessionID]?.runningTools.append(tool)
@@ -2990,9 +2719,6 @@ package final class SessionRunner {
               !turn.stdoutOpen, !turn.stderrOpen, let status = turn.exitStatus else { return }
 
         cleanUp(turn, record: record, sessionID: sessionID)
-        if turn.summary == nil, turn.agent.takesAdvisor {
-            noteUnusedAdvisor(in: turn.stderr, sessionID: sessionID)
-        }
         restorePreviousConversation(turn, status: status, sessionID: sessionID)
         onTurnEnded(sessionID)
         if turn.summary == nil {
@@ -3054,8 +2780,8 @@ package final class SessionRunner {
             SessionLog.note(
                 "turn failed status=\(status) failure=\(turn.failure != nil) stderrBytes=\(turn.stderr.utf8.count)",
                 session: sessionID)
-            let (message, refusal) = failureDetails(turn, status: status, missingCompletion: missingCompletion)
-            if retryIfPossible(turn, message: message, advisorRefusal: refusal, sessionID: sessionID) {
+            let message = failureDetails(turn, status: status, missingCompletion: missingCompletion)
+            if retryIfPossible(turn, message: message, sessionID: sessionID) {
                 return
             }
             if store.session(sessionID)?.hasAgentConversation == true {
@@ -3089,8 +2815,7 @@ package final class SessionRunner {
         }
     }
 
-    private func failureDetails(_ turn: Turn, status: Int32, missingCompletion: Bool)
-        -> (message: String, advisorRefusal: AdvisorChoice.Refusal?) {
+    private func failureDetails(_ turn: Turn, status: Int32, missingCompletion: Bool) -> String {
         var parts: [String] = []
         if let failure = turn.failure { parts.append(failure) }
         if turn.failure == nil, missingCompletion, let streamError = turn.lastStreamError {
@@ -3104,54 +2829,25 @@ package final class SessionRunner {
                 : "\(turn.agent.title) exited with code \(status).")
         }
         let details = parts.joined(separator: "\n")
-        let advisorRefusal = turn.advisor == nil ? nil : AdvisorChoice.Refusal(in: details)
-        if advisorRefusal != nil {
-            parts.append("\(turn.agent.title) did not accept the advisor. The advisor needs version \(AgentKind.advisorMinimumVersion) or newer, and a model it can use, so updating the CLI or picking another advisor may fix this.")
-        } else if Self.rejectedArguments(details) {
+        if Self.rejectedArguments(details) {
             parts.append("\(turn.agent.title) did not accept what the app passed to it. The app needs version \(turn.agent.minimumVersion) or newer, so updating the CLI may fix this.")
         }
-        return (parts.joined(separator: "\n\n"), advisorRefusal)
+        return parts.joined(separator: "\n\n")
     }
 
-    private func retryIfPossible(_ turn: Turn, message: String, advisorRefusal: AdvisorChoice.Refusal?,
-                                 sessionID: UUID) -> Bool {
-        let prompt: String
-        let withoutAdvisor: Bool
-        let canRetryWithoutResume: Bool
-
-        // Retrying after the agent has done any work could do it twice.
-        if let refusal = advisorRefusal, let advisor = turn.advisor, !turn.answered {
-            catalog.noteAdvisorRefused(refusal, advisor: advisor, mainModel: turn.mainModel,
-                                       configFolder: turn.configFolder, agent: turn.agent)
-            // A new conversation the refused process opened was never written.
-            if !turn.resumed, turn.agentSessionID != nil {
-                store.clearAgentSessionID(agent: turn.agent, for: sessionID)
-            }
-            noteDroppedAdvisor(advisor, reason: Self.advisorRefusalReason(refusal, advisor: advisor,
-                                                                          agent: turn.agent),
-                               sessionID: sessionID)
-            SessionLog.note("advisor refused, running the turn again without it", session: sessionID)
-            prompt = turn.promptAsWritten ?? turn.prompt
-            withoutAdvisor = true
-            canRetryWithoutResume = turn.canRetryWithoutResume
-        } else if turn.canRetryWithoutResume, turn.resumed,
-                  let lost = Self.lostConversation(turn.agent), message.contains(lost) {
-            store.clearAgentSessionID(agent: turn.agent, for: sessionID)
-            store.append(
-                ChatMessage(role: .system,
-                            text: "The earlier conversation could not be resumed, so this reply starts a fresh one without the previous context."),
-                to: sessionID)
-            prompt = turn.prompt
-            withoutAdvisor = turn.withoutAdvisor
-            canRetryWithoutResume = false
-        } else {
-            return false
-        }
+    private func retryIfPossible(_ turn: Turn, message: String, sessionID: UUID) -> Bool {
+        guard turn.canRetryWithoutResume, turn.resumed,
+              let lost = Self.lostConversation(turn.agent), message.contains(lost) else { return false }
+        store.clearAgentSessionID(agent: turn.agent, for: sessionID)
+        store.append(
+            ChatMessage(role: .system,
+                        text: "The earlier conversation could not be resumed, so this reply starts a fresh one without the previous context."),
+            to: sessionID)
 
         store.release(sessionID, for: .running)
-        launch(prompt, attachments: turn.attachments, sessionID: sessionID,
-               avatarSequence: turn.avatarSequence, canRetryWithoutResume: canRetryWithoutResume,
-               isFirstTurn: turn.isFirstTurn, withoutAdvisor: withoutAdvisor)
+        launch(turn.prompt, attachments: turn.attachments, sessionID: sessionID,
+               avatarSequence: turn.avatarSequence, canRetryWithoutResume: false,
+               isFirstTurn: turn.isFirstTurn)
         if records[sessionID]?.turn == nil {
             resumeDesignWorkflowQueues(after: sessionID)
         }
@@ -3160,14 +2856,6 @@ package final class SessionRunner {
 
     private func finishSummary(_ turn: Turn, attempt: SummaryAttempt, status: Int32,
                                completedNormally: Bool, sessionID: UUID) {
-        // A recap runs with the session's advisor, so it can be the first launch
-        // to be refused one. It is not run again, but the next turn knows to go without.
-        if let advisor = turn.advisor, !turn.answered, status != 0,
-           let refusal = AdvisorChoice.Refusal(in: [turn.failure, turn.stderr]
-                .compactMap { $0 }.joined(separator: "\n")) {
-            catalog.noteAdvisorRefused(refusal, advisor: advisor, mainModel: turn.mainModel,
-                                       configFolder: turn.configFolder, agent: turn.agent)
-        }
         let streamed = turn.summaryText
         store.release(sessionID, for: .running)
 
@@ -3302,21 +2990,6 @@ package final class SessionRunner {
         package let canRetryWithoutResume: Bool
         package let summary: SummaryAttempt?
         package var isFirstTurn = false
-        // The prompt as it was handed to the launch, before a first turn wraps it with the
-        // workspace's other roots. A retry starts from this, so the roots are not listed
-        // twice.
-        package var promptAsWritten: String?
-        // Whether this turn was launched without the advisor its session asked for. A turn
-        // run again for the advisor carries this, so it cannot be retried for it twice.
-        package var withoutAdvisor = false
-        // The advisor the launch named, the model it ran on and the config folder it read,
-        // which together say what a refusal is remembered against.
-        package var advisor: String?
-        package var mainModel: String?
-        package var configFolder: String?
-        // The model a consultation is shown under: the one the launch named, or the one
-        // Claude's own settings named when the launch left it to them.
-        package var consultedModel: String?
         package var agentSessionID: String?
         package var stderr = ""
         package var failure: String?

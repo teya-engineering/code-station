@@ -4,11 +4,6 @@ package struct AgentLaunchConfiguration: Sendable {
     package let agent: AgentKind
     package let model: String?
     package let effort: String?
-    // What this launch does about the advisor, which is not always what was asked for:
-    // an advisor the CLI cannot take is launched as off.
-    package let advisor: AdvisorChoice.Resolved
-    // The advisor the session asked for when this launch goes without it.
-    package let droppedAdvisor: String?
     package let codexSandbox: CodexSandboxMode
     package let copilotAccess: CopilotAccessMode
     package let permissionMode: String
@@ -38,25 +33,13 @@ package struct AgentLaunchConfiguration: Sendable {
          additionalSystemPrompt: String? = nil,
          suggestsPrompts: Bool = false, discovered: [ModelChoice.Option]? = nil,
          acpMCPServers: [ACPMCPServer] = [], costBaseline: Double = 0,
-         swarmBoardURL: String? = nil, messageBoardURL: String? = nil, withoutAdvisor: Bool = false) {
+         swarmBoardURL: String? = nil, messageBoardURL: String? = nil) {
         self.agent = agent
         self.settings = settings
         // A session keeps its model until the user changes it, even if the app default changes.
         model = ModelChoice.valid(settings.model, for: agent, discovered: discovered)
         effort = EffortChoice.valid(settings.effort ?? defaults.effort, for: agent,
                                     model: model, discovered: discovered)
-        // Leaving the flag off is not the same as no advisor: Claude Code would fall back
-        // to the one saved in its own settings, which may be the very model that cannot
-        // be used. So an advisor that was asked for and cannot be sent is switched off.
-        let asked = AdvisorChoice.resolved(session: settings.advisorModel,
-                                           appDefault: defaults.advisorModel, agent: agent)
-        if withoutAdvisor, let id = asked.model {
-            advisor = .off
-            droppedAdvisor = id
-        } else {
-            advisor = asked
-            droppedAdvisor = nil
-        }
         codexSandbox = (settings.codexSandboxMode ?? defaults.codexSandboxMode ?? .workspaceWrite)
         copilotAccess = (settings.copilotAccessMode ?? defaults.copilotAccessMode ?? .workspace)
         permissionMode = (settings.permissionMode ?? defaults.permissionMode ?? .fallback).rawValue
@@ -71,20 +54,6 @@ package struct AgentLaunchConfiguration: Sendable {
         self.costBaseline = costBaseline
         self.swarmBoardURL = swarmBoardURL
         self.messageBoardURL = messageBoardURL
-    }
-
-    // What the launch changes in the environment it inherits from the app, as variables to
-    // set and variables to take out. Off sets the one that disables the advisor. A named
-    // advisor takes it out, since the app can inherit it and it would quietly switch off
-    // an advisor picked here. Following Claude Code's own setting touches nothing, so
-    // someone who switched the advisor off through their environment keeps it off.
-    package var environmentChanges: (set: [String: String], remove: [String]) {
-        guard agent.takesAdvisor else { return ([:], []) }
-        switch advisor {
-        case .claudeSetting: return ([:], [])
-        case .off: return ([AdvisorChoice.disablingVariable: "1"], [])
-        case .model: return ([:], [AdvisorChoice.disablingVariable])
-        }
     }
 
     package var copilotPrompt: String {
@@ -103,7 +72,6 @@ package struct AgentLaunchConfiguration: Sendable {
                              "--append-system-prompt", systemPrompt]
             if let model { arguments += ["--model", model] }
             if let effort { arguments += ["--effort", effort] }
-            if let advisor = advisor.model { arguments += ["--advisor", advisor] }
             if suggestsPrompts { arguments += ["--prompt-suggestions", "true"] }
             // The app's boards join whichever servers the session already has, and stay when
             // the person has switched the others off, since a member cannot work without one.

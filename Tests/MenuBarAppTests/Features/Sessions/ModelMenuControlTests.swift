@@ -10,7 +10,7 @@ import Testing
 struct ModelMenuControlTests {
     @Test func picksFromTheOpenMenuReachTheSessionAndCloseIt() async throws {
         _ = NSApplication.shared
-        let harness = try RunnerHarness(agent: .claudeCode, script: "exit 0", claudeAdvisor: .none)
+        let harness = try RunnerHarness(agent: .claudeCode, script: "exit 0")
         defer { harness.tearDown() }
         let id = harness.session.id
         let host = NSHostingController(rootView: VStack(alignment: .leading) {
@@ -42,37 +42,27 @@ struct ModelMenuControlTests {
         try click(opener, in: window)
         #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
         let menu = frame(of: try #require(scrollView(in: host.view)), in: host.view)
-        #expect(menu.width == PairedMenuMetrics.width - 2 * Space.sm)
-        let column = (menu.width - PairedMenuMetrics.wireGap) / 2
-        func row(_ index: Int, partner: Bool) -> CGPoint {
-            CGPoint(x: menu.minX + (partner ? column + PairedMenuMetrics.wireGap : 0) + column / 2,
-                    y: menu.minY + PairedMenuMetrics.heading + (CGFloat(index) + 0.5) * PairedMenuMetrics.row)
+        #expect(menu.width == TileMenuMetrics.width - 2 * Space.sm)
+        func row(_ index: Int) -> CGPoint {
+            CGPoint(x: menu.midX,
+                    y: menu.minY + TileMenuMetrics.heading + (CGFloat(index) + 0.5) * TileMenuMetrics.row)
         }
 
         // Each pick closes the menu, so it is opened again for the next.
-        func pick(_ index: Int, partner: Bool, reopen: Bool = true) async throws {
+        func pick(_ index: Int, reopen: Bool = true) async throws {
             if reopen {
                 try click(opener, in: window)
                 #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
             }
-            try click(row(index, partner: partner), in: window)
+            try click(row(index), in: window)
             #expect(await layoutSettles(host.view) { scrollView(in: host.view) == nil })
         }
 
-        // Sonnet, the fourth model, then Opus, the third advisor.
-        try await pick(3, partner: false, reopen: false)
+        // Sonnet, the third row, then Opus, the second.
+        try await pick(2, reopen: false)
         #expect(harness.store.session(id)?.settings?.model == "sonnet")
-        try await pick(2, partner: true)
-        #expect(harness.store.session(id)?.settings?.advisorModel == "opus")
-
-        // Opus as the model outranks nothing picked, but dims Sonnet as an advisor.
-        try await pick(2, partner: false)
+        try await pick(1)
         #expect(harness.store.session(id)?.settings?.model == "opus")
-        try click(opener, in: window)
-        #expect(await layoutSettles(host.view) { scrollView(in: host.view) != nil })
-        try click(row(3, partner: true), in: window)
-        await waitForLayout(host.view)
-        #expect(harness.store.session(id)?.settings?.advisorModel == "opus")
     }
 
     private func scrollView(in view: NSView) -> NSScrollView? {

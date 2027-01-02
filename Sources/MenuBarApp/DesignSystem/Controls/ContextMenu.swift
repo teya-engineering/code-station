@@ -23,10 +23,9 @@ enum MenuEntry {
     case heading(String)
     // A quiet line of text that says what the rows around it do. It cannot be picked.
     case note(String)
-    // Two choices made as a pair, each in its own column. It is the whole menu, and it
-    // is read again whenever what it shows changes, since the menu stays open after a
-    // pick.
-    case paired(() -> PairedMenu)
+    // One choice laid out as tiles with a sentence under them. It is the whole menu, and
+    // it is read again whenever what it shows changes.
+    case tiles(() -> TileMenu)
     // Rows that each unfold into a few options in place. It is the whole menu.
     case unfolding(UnfoldingMenu)
 
@@ -197,9 +196,9 @@ final class MenuPresenter {
 
     var hasFileSubject: Bool { entries.contains { if case .fileSubject = $0 { true } else { false } } }
 
-    var paired: (() -> PairedMenu)? {
+    var tiles: (() -> TileMenu)? {
         for entry in entries {
-            if case .paired(let menu) = entry { return menu }
+            if case .tiles(let menu) = entry { return menu }
         }
         return nil
     }
@@ -733,8 +732,8 @@ struct ContextMenuHost: View {
     }
 
     @ViewBuilder private func card(maxHeight: CGFloat, opensUpward: Bool) -> some View {
-        if let paired = presenter.paired {
-            PairedMenuView(menu: paired(), maxHeight: maxHeight, dismiss: presenter.dismiss)
+        if let tiles = presenter.tiles {
+            TileMenuView(menu: tiles(), maxHeight: maxHeight, dismiss: presenter.dismiss)
                 .floatingCard(cornerRadius: Radius.floating)
         } else if let unfolding = presenter.unfolding {
             UnfoldingMenuView(menu: unfolding,
@@ -756,7 +755,7 @@ struct ContextMenuHost: View {
             case .item(let item): [item]
             case .searchable(let searchable): searchable.items
             case .icons(let icons): icons
-            case .cards, .separator, .fileSubject, .heading, .note, .paired, .unfolding: []
+            case .cards, .separator, .fileSubject, .heading, .note, .tiles, .unfolding: []
             }
         }
         let hasChecks = items.contains(where: \.checked)
@@ -856,7 +855,7 @@ struct ContextMenuHost: View {
                         .padding(.horizontal, Space.lg)
                         .padding(.vertical, Space.xs)
                         .transition(.fadeIn)
-                case .paired, .unfolding:
+                case .tiles, .unfolding:
                     // Drawn as the whole card, never as one row of a list.
                     EmptyView()
                 }

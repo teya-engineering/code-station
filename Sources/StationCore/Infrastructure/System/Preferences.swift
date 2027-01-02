@@ -205,7 +205,6 @@ package enum Preferences {
         case .claudeCode:
             SessionSettings(model: text("claudeDefaultModel", in: store) ?? text("defaultModel", in: store),
                             effort: text("claudeDefaultEffort", in: store) ?? text("defaultEffort", in: store),
-                            advisorModel: text("claudeDefaultAdvisor", in: store),
                             permissionMode: PermissionMode(stored: store.string(forKey: "claudePermissionMode")
                                 ?? store.string(forKey: "permissionMode")))
         case .codex:
@@ -231,7 +230,7 @@ package enum Preferences {
         case .claudeCode:
             set(settings.model, "claudeDefaultModel", in: store)
             set(settings.effort, "claudeDefaultEffort", in: store)
-            set(settings.advisorModel, "claudeDefaultAdvisor", in: store)
+            store.removeObject(forKey: "claudeDefaultAdvisor")
             store.set((settings.permissionMode ?? .fallback).rawValue,
                       forKey: "claudePermissionMode")
         case .codex:

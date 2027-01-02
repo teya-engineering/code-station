@@ -233,10 +233,7 @@ final class RunnerHarness {
          memoryLimit: UInt64 = SessionMemoryLimit.automatic.bytes(),
          automaticRecapsEnabled: @escaping () -> Bool = { false },
          automaticTitlesEnabled: @escaping () -> Bool = { false },
-         promptSuggestionsEnabled: @escaping () -> Bool = { false },
-         // What Claude's own settings say about the advisor, so a test never reads the
-         // settings of whoever runs it.
-         claudeAdvisor: AdvisorChoice.Saved = .none) throws {
+         promptSuggestionsEnabled: @escaping () -> Bool = { false }) throws {
         scratch = ScratchDirectory(prefix: "runner-\(agent.rawValue)")
         executable = scratch.path("\(agent.rawValue)-fixture")
         try FixtureCLI.write(script, to: executable)
@@ -255,8 +252,7 @@ final class RunnerHarness {
                                memoryLimit: { memoryLimit },
                                automaticRecapsEnabled: automaticRecapsEnabled,
                                automaticTitlesEnabled: automaticTitlesEnabled,
-                               promptSuggestionsEnabled: promptSuggestionsEnabled,
-                               readsClaudeAdvisor: { _ in claudeAdvisor })
+                               promptSuggestionsEnabled: promptSuggestionsEnabled)
         // A title is a run of its own, so a test that wants one says what it answers.
         runner.generateTitle = { _ in .failure(.init(message: "Titles are not run in tests.")) }
     }

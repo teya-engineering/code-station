@@ -389,14 +389,14 @@ extension StreamEvent {
         case "assistant":
             let parent = parentToolUseID(of: object)
             var events = contentBlocks(of: object).compactMap {
-                assistantEvent($0, parentID: parent) ?? advisorResultEvent($0)
+                assistantEvent($0, parentID: parent)
             }
             if let tokens = promptSize(of: object) { events.append(.context(tokens: tokens)) }
             return events
 
         case "user":
             var events = contentBlocks(of: object).compactMap {
-                toolResultEvent($0) ?? advisorResultEvent($0)
+                toolResultEvent($0)
             }
             if let wakeup = wakeupEvent(object) { events.append(wakeup) }
             if let cron = cronEvent(object) { events.append(cron) }
@@ -493,10 +493,10 @@ extension StreamEvent {
         usage.cacheReadTokens = counts?["cache_read_input_tokens"] as? Int ?? 0
         usage.cacheWriteTokens = counts?["cache_creation_input_tokens"] as? Int ?? 0
 
-        // A turn can touch more than one model: subagents run on their own, and an advisor
-        // is a second model the main one consults. The turn belongs to the model its main
-        // loop answered on. Output does not say which that was, since an advisor can
-        // write more than the model that asked it, and on a resumed conversation the
+        // A turn can touch more than one model, since subagents run on their own. The turn
+        // belongs to the model its main loop answered on. Output does not say which that
+        // was, since a subagent can write more than the model that started it, and on a
+        // resumed conversation the
         // counts carry every earlier turn's models along with this one's. Only when
         // nothing named the main loop's model is the one with the most output taken.
         let models = (perModel ?? [:]).compactMap { name, value -> (String, [String: Any])? in
@@ -557,76 +557,9 @@ extension StreamEvent {
             guard let id = block["id"] as? String, let name = block["name"] as? String else { return nil }
             return .toolUse(ToolUse(id: id, name: name, input: pretty(block["input"]),
                                     parentID: parentID))
-        case "server_tool_use":
-            // A tool the API runs itself. The advisor is the only one worth a row: the
-            // CLI's own tools all arrive as plain `tool_use`. The block does not say
-            // which model was asked.
-            guard let id = block["id"] as? String,
-                  (block["name"] as? String)?.lowercased() == "advisor" else { return nil }
-            return .toolUse(ToolUse(id: id, name: ToolUse.advisorName,
-                                    input: pretty(block["input"]), parentID: parentID))
         default:
             return nil
         }
-    }
-
-    // What an advisor answered. Only the redacted shape has been seen on the stream; the
-    // API documents a readable one and an error beside it, and nothing promises the CLI
-    // passes any of them through unchanged. So this reads loosely: any block that says it
-    // is the advisor's and answers a call, with its content as an object, a list of
-    // objects or bare text. Content in a shape nobody has described is no event at all,
-    // which leaves the call for whatever the turn says next to close.
-    private static func advisorResultEvent(_ block: [String: Any]) -> StreamEvent? {
-        guard let type = (block["type"] as? String)?.lowercased(), type.contains("advisor"),
-              let id = block["tool_use_id"] as? String, !id.isEmpty else { return nil }
-
-        var parts: [[String: Any]] = [block]
-        var text: [String] = []
-        switch block["content"] {
-        case let fields as [String: Any]:
-            parts.append(fields)
-        case let list as [Any]:
-            for item in list {
-                if let fields = item as? [String: Any] {
-                    parts.append(fields)
-                } else if let words = item as? String {
-                    text.append(words)
-                } else {
-                    return nil
-                }
-            }
-        case let words as String:
-            text.append(words)
-        case nil, is NSNull:
-            break
-        default:
-            return nil
-        }
-
-        func result(_ output: String) -> StreamEvent {
-            // Neither ending below is the call failing in the way a command fails: the
-            // turn carries on without the advice. So none of them is marked an error.
-            .toolResult(id: id, output: output, isError: false, exitCode: nil)
-        }
-        // The block and its content are read alike, since nothing says which of the two a
-        // later CLI will hang an error or a refusal on.
-        let kinds = parts.map { ($0["type"] as? String)?.lowercased() ?? "" }
-        let codes = parts.compactMap { part -> String? in
-            switch part["error_code"] {
-            case let code as String: code
-            case let code as NSNumber: code.stringValue
-            default: nil
-            }
-        }
-        if !codes.isEmpty || kinds.contains(where: { $0.contains("error") }) {
-            return result(advisorUnavailable(code: codes.first { !$0.isBlank }))
-        }
-        if kinds.contains(where: { $0.contains("declin") || $0.contains("refus") }) {
-            return result(advisorDeclined)
-        }
-        // Encrypted guidance has no `text`, so it comes out the same as none at all.
-        text += parts.compactMap { $0["text"] as? String }
-        return result(truncated(text.filter { !$0.isBlank }.joined(separator: "\n")))
     }
 
     // ScheduleWakeup only says when it will fire in the structured result that travels
@@ -696,27 +629,6 @@ extension StreamEvent {
     // What a cut-down result ends with. Readers of a result's structure look for it to
     // know the end of the text is missing.
     package static let truncationMarker = "\n… truncated"
-
-    // What a consultation's result holds when the advisor gave no guidance. A call keeps
-    // nothing but its result, so these sentences are also how the row tells the two
-    // endings apart when the conversation is read back.
-    package static let advisorDeclined = "Advisor declined to advise on this request"
-    package static let advisorUnavailable = "Advisor unavailable"
-    // Written by the app, not the CLI: the main loop moved on before any answer the app
-    // could read arrived.
-    package static let advisorUnread = "Advisor answer not read"
-
-    // The API's own word for what went wrong goes in brackets after the sentence:
-    // "overloaded", "max_uses_exceeded".
-    package static func advisorUnavailable(code: String?) -> String {
-        code.map { "\(advisorUnavailable) (\($0))" } ?? advisorUnavailable
-    }
-
-    package static func saysAdvisorUnavailable(_ result: String) -> Bool {
-        result == advisorUnavailable
-            || (result.hasPrefix("\(advisorUnavailable) (") && result.hasSuffix(")")
-                && !result.contains("\n"))
-    }
 
     // Shared with the Codex parser, which cuts its command output the same way.
     package static func truncated(_ text: String) -> String {

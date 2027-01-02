@@ -736,28 +736,21 @@ enum ScratchMetrics {
     static let memberRow: CGFloat = 62
 }
 
-// A menu of two choices made as a pair: its width, the gap the wire crosses between the
-// two columns, a column's heading, the marks at the wire's ends, and the room kept for
-// the foot under a list long enough to scroll.
-enum PairedMenuMetrics {
-    static let width: CGFloat = 560
+// A menu of tiles for one choice: its width, a row and the heading over the rows, the
+// lines the foot holds, and the room kept for the foot under a list long enough to scroll.
+enum TileMenuMetrics {
+    static let width: CGFloat = 280
     static let row: CGFloat = 48
     static let tile = ControlHeight.md
-    // How much white the tile of the solid pick takes, and how strong the quieter
-    // words on that fill are.
+    // How much white the tile of the pick takes, and how strong the quieter words on
+    // its fill are.
     static let tileOnFill: Double = 0.15
     static let quietOnFill: Double = 0.76
-    static let wireGap: CGFloat = 40
     static let heading: CGFloat = 26
     static let tick: CGFloat = 14
     static let tickLine: CGFloat = 2
-    static let edge: CGFloat = 1.5
-    static let nub: CGFloat = 5
-    static let port: CGFloat = 7
-    static let comet: CGFloat = 6
-    static let dot: CGFloat = 6
+    static let footLines = 4
     static let footRoom: CGFloat = 96
-    static let dimmed: Double = 0.4
 }
 
 // A menu whose rows unfold into tiles: its width when it does not take its control's,
